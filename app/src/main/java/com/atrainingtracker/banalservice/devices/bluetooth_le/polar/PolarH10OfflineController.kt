@@ -138,6 +138,7 @@ object PolarH10OfflineController {
 
     private val isArmed = AtomicBoolean(false)
     private val isArmingInFlight = AtomicBoolean(false)
+    private val stopCleanupHoldToken = AtomicLong(0L)
     private val armedStateLock = Any()
     private val armedTokenGenerator = AtomicLong(0L)
     @Volatile
@@ -147,44 +148,24 @@ object PolarH10OfflineController {
     private var sessionStartTimeMs: Long = 0L
     @Volatile
     private var recordingStartTimeMs: Long = 0L
+    @Volatile
     private var armedDeviceId: String? = null
+    @Volatile
+    private var armedMacAddress: String? = null
     private var armedExerciseId: String? = null
 
-    @VisibleForTesting
-    var dispatcher: CoroutineDispatcher = Dispatchers.IO
-
-    @VisibleForTesting
-    var apiOverride: PolarBleApi? = null
-
-    @VisibleForTesting
-    var sdkIntOverride: Int? = null
-
-    @VisibleForTesting
-    var stopConnectionTimeoutMs: Long = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
-
-    @VisibleForTesting
-    var pendingConnectionTimeoutMs: Long = PENDING_CONNECTION_TIMEOUT_MS
-
-    @VisibleForTesting
-    var featureTimeoutMs: Long = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
-
-    @VisibleForTesting
-    var fetchExerciseTimeoutMs: Long = FETCH_EXERCISE_TIMEOUT_MS
-
-    @VisibleForTesting
-    var pftpCleanupTimeoutMs: Long = PFTP_CLEANUP_TIMEOUT_MS
-
-    @VisibleForTesting
-    var pftpReconnectSettleDelayMs: Long = PFTP_RECONNECT_SETTLE_DELAY_MS
-
-    @VisibleForTesting
-    var pmdStopSettleDelayMs: Long = PMD_STOP_SETTLE_DELAY_MS
-
-    @VisibleForTesting
-    var backfillTimeoutMs: Long = BACKFILL_TIMEOUT_MS
-
-    @VisibleForTesting
-    var clockMsProvider: () -> Long = { System.currentTimeMillis() }
+    @VisibleForTesting var dispatcher: CoroutineDispatcher = Dispatchers.IO
+    @VisibleForTesting var apiOverride: PolarBleApi? = null
+    @VisibleForTesting var sdkIntOverride: Int? = null
+    @VisibleForTesting var stopConnectionTimeoutMs: Long = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
+    @VisibleForTesting var pendingConnectionTimeoutMs: Long = PENDING_CONNECTION_TIMEOUT_MS
+    @VisibleForTesting var featureTimeoutMs: Long = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
+    @VisibleForTesting var fetchExerciseTimeoutMs: Long = FETCH_EXERCISE_TIMEOUT_MS
+    @VisibleForTesting var pftpCleanupTimeoutMs: Long = PFTP_CLEANUP_TIMEOUT_MS
+    @VisibleForTesting var pftpReconnectSettleDelayMs: Long = PFTP_RECONNECT_SETTLE_DELAY_MS
+    @VisibleForTesting var pmdStopSettleDelayMs: Long = PMD_STOP_SETTLE_DELAY_MS
+    @VisibleForTesting var backfillTimeoutMs: Long = BACKFILL_TIMEOUT_MS
+    @VisibleForTesting var clockMsProvider: () -> Long = { System.currentTimeMillis() }
 
     internal fun getEffectiveSdkInt(): Int = sdkIntOverride ?: Build.VERSION.SDK_INT
 
@@ -272,6 +253,8 @@ object PolarH10OfflineController {
             recordingStartTimeMs = 0L
         }
         isArmingInFlight.set(false)
+        releasePendingStopHold("reset_for_testing")
+        PolarStopCleanupGattHoldCoordinator.resetForTesting()
         PolarOfflineArmingPresenceGate.resetForTesting()
         apiOverride = null
         sdkIntOverride = null
@@ -286,6 +269,7 @@ object PolarH10OfflineController {
         clockMsProvider = { System.currentTimeMillis() }
         sessionStartTimeMs = 0L
         armedDeviceId = null
+        armedMacAddress = null
         armedExerciseId = null
     }
 
@@ -296,6 +280,7 @@ object PolarH10OfflineController {
      */
     @JvmStatic
     fun onWorkoutStarted(context: Context) {
+        releasePendingStopHold("new_workout_started")
         if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
             Log.d(TAG, "API level < 33 (current: ${getEffectiveSdkInt()}); Polar H10 offline recording unavailable.")
             return
@@ -345,7 +330,17 @@ object PolarH10OfflineController {
                     Log.w(TAG, "Error shutting down test PolarBleApi: ${t.message}", t)
                 }
             }
+        } else if (apiOverride == null) {
+            val prev = stopCleanupHoldToken.getAndSet(
+                PolarStopCleanupGattHoldCoordinator.acquireStopCleanupHold(context, armedDeviceId, armedMacAddress)
+            )
+            if (prev != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(prev, "superseded")
         }
+    }
+
+    private fun releasePendingStopHold(reason: String) {
+        val token = stopCleanupHoldToken.getAndSet(0L)
+        if (token != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(token, reason)
     }
 
     /**
@@ -827,48 +822,51 @@ object PolarH10OfflineController {
         endTimeMs: Long = 0L,
         runPostBackfillRecompute: Boolean = true
     ): PolarSyncResult {
-        val effectiveStartTimeMs = if (startTimeMs > 0L) startTimeMs else getEffectiveAnchorStartTimeMs()
-        if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
-            clearArmedStateIfTokenMatches(expectedArmedToken)
-            return PolarSyncResult.failure(PolarSyncFailureReason.UNKNOWN, "API level < 33")
-        }
-
-        val appContext = context.applicationContext
-        val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(appContext) { name, mac ->
-            PolarOfflineGattCoordinator.isPolarH10Device(appContext, name, macAddress = mac)
-        }
-        if (targetDevice == null) {
-            Log.d(TAG, "No enabled Polar H10 device found for backfill.")
-            clearArmedStateIfTokenMatches(expectedArmedToken)
-            return PolarSyncResult.failure(PolarSyncFailureReason.UNKNOWN, "No enabled Polar H10 device")
-        }
-        val targetMac = targetDevice.macAddress
-        val targetId = targetDevice.polarId
-        val targetDeviceName = targetDevice.name
-
-        val needsBackfill = shouldBackfill(appContext, baseFileName, workoutId, targetDeviceName)
-        Log.i(TAG, "Polar H10 stopAndBackfillWorkout: polarId=$targetId, needsBackfill=$needsBackfill")
-
-        if (apiOverride == null && PolarOfflineGattCoordinator.isTargetConfirmedDisconnected(targetId, targetMac)) {
-            Log.i(TAG, "Polar H10 $targetId confirmed disconnected at workout stop; fast-failing backfill.")
-            if (needsBackfill && workoutId > 0) {
-                recordPendingSync(appContext, workoutId, targetId, effectiveStartTimeMs, endTimeMs)
+        val holdToken = stopCleanupHoldToken.getAndSet(0L)
+        if (holdToken != 0L) PolarStopCleanupGattHoldCoordinator.refreshStopCleanupHoldWatchdog(holdToken)
+        try {
+            val effectiveStartTimeMs = if (startTimeMs > 0L) startTimeMs else getEffectiveAnchorStartTimeMs()
+            if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
+                clearArmedStateIfTokenMatches(expectedArmedToken)
+                return PolarSyncResult.failure(PolarSyncFailureReason.UNKNOWN, "API level < 33")
             }
-            clearArmedStateIfTokenMatches(expectedArmedToken)
-            return PolarSyncResult.failure(PolarSyncFailureReason.SENSOR_UNREACHABLE, "Confirmed disconnected at workout stop")
-        }
 
-        if (showOwnNotification && needsBackfill) showSyncNotification(appContext)
+            val appContext = context.applicationContext
+            val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(appContext) { name, mac ->
+                PolarOfflineGattCoordinator.isPolarH10Device(appContext, name, macAddress = mac)
+            }
+            if (targetDevice == null) {
+                Log.d(TAG, "No enabled Polar H10 device found for backfill.")
+                clearArmedStateIfTokenMatches(expectedArmedToken)
+                return PolarSyncResult.failure(PolarSyncFailureReason.UNKNOWN, "No enabled Polar H10 device")
+            }
+            val targetMac = targetDevice.macAddress
+            val targetId = targetDevice.polarId
+            val targetDeviceName = targetDevice.name
 
-        val effectiveConnectTimeoutMs = minOf(stopConnectionTimeoutMs, backfillTimeoutMs)
-        val effectiveFeatureTimeoutMs = minOf(featureTimeoutMs, backfillTimeoutMs)
-        val effectiveFetchTimeoutMs = minOf(fetchExerciseTimeoutMs, backfillTimeoutMs)
-        val outerTimeoutMs = computeOuterBleSessionTimeoutMs(
-            effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, effectiveFetchTimeoutMs, MAX_PFTP_RECOVERY_ATTEMPTS
-        )
+            val needsBackfill = shouldBackfill(appContext, baseFileName, workoutId, targetDeviceName)
+            Log.i(TAG, "Polar H10 stopAndBackfillWorkout: polarId=$targetId, needsBackfill=$needsBackfill")
 
-        var connected = false
-        return try {
+            if (apiOverride == null && PolarOfflineGattCoordinator.isTargetConfirmedDisconnected(targetId, targetMac)) {
+                Log.i(TAG, "Polar H10 $targetId confirmed disconnected at workout stop; fast-failing backfill.")
+                if (needsBackfill && workoutId > 0) {
+                    recordPendingSync(appContext, workoutId, targetId, effectiveStartTimeMs, endTimeMs)
+                }
+                clearArmedStateIfTokenMatches(expectedArmedToken)
+                return PolarSyncResult.failure(PolarSyncFailureReason.SENSOR_UNREACHABLE, "Confirmed disconnected at workout stop")
+            }
+
+            if (showOwnNotification && needsBackfill) showSyncNotification(appContext)
+
+            val effectiveConnectTimeoutMs = minOf(stopConnectionTimeoutMs, backfillTimeoutMs)
+            val effectiveFeatureTimeoutMs = minOf(featureTimeoutMs, backfillTimeoutMs)
+            val effectiveFetchTimeoutMs = minOf(fetchExerciseTimeoutMs, backfillTimeoutMs)
+            val outerTimeoutMs = computeOuterBleSessionTimeoutMs(
+                effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, effectiveFetchTimeoutMs, MAX_PFTP_RECOVERY_ATTEMPTS
+            )
+
+            var connected = false
+            return try {
             // Phase 1: BLE/PFTP fetch inside offline GATT yield lease (zero SQLite/recompute/export here)
             val phase1Outcome = PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
                 context = appContext,
@@ -1027,6 +1025,9 @@ object PolarH10OfflineController {
         } finally {
             clearArmedStateIfTokenMatches(expectedArmedToken)
             if (showOwnNotification && needsBackfill) dismissSyncNotification(appContext)
+        }
+        } finally {
+            if (holdToken != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(holdToken)
         }
     }
 
@@ -1408,6 +1409,7 @@ object PolarH10OfflineController {
 
                 synchronized(armedStateLock) {
                     armedDeviceId = polarId
+                    armedMacAddress = macAddress
                     armedExerciseId = exerciseId
                     recordingStartTimeMs = armedAtMs
                     currentArmedToken = armedTokenGenerator.incrementAndGet()

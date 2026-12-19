@@ -23,7 +23,9 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
@@ -39,6 +41,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -71,14 +74,18 @@ object WorkoutPostProcessingCoordinator {
         val banalSportType: BSportType = BSportType.UNKNOWN,
         val userSelectedSportType: BSportType? = null,
         val userSelectedSportTypeId: Long = -1L,
-        val metadataDeferredToPostTrim: Boolean = false
+        val metadataDeferredToPostTrim: Boolean = false,
+        val rawSidecarBatch: RawSidecarFinalizationBatch? = null
     )
 
     /**
      * Injectable execution boundary for deterministic pure-JVM unit testing
-     * (`TST-TRK-091`, `TST-TRK-093`, `TST-WKO-041`).
+     * (`TST-TRK-091`, `TST-TRK-093`, `TST-WKO-041`, `TST-TRK-109`).
      */
     interface PostProcessingSteps {
+        suspend fun finalizeRawSidecars(context: Context, request: PostProcessingRequest): Boolean =
+            request.rawSidecarBatch?.awaitAll() ?: true
+        fun pruneExpiredRawSidecars(context: Context) = Unit
         suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean
         suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean
         suspend fun runCarDriveTailTrim(context: Context, request: PostProcessingRequest): Boolean = false
@@ -102,6 +109,13 @@ object WorkoutPostProcessingCoordinator {
     }
 
     private object DefaultPostProcessingSteps : PostProcessingSteps {
+        override suspend fun finalizeRawSidecars(context: Context, request: PostProcessingRequest): Boolean =
+            request.rawSidecarBatch?.awaitAll() ?: true
+
+        override fun pruneExpiredRawSidecars(context: Context) {
+            PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(context)
+        }
+
         override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean {
             val baseName = request.baseFileName ?: return false
             val effectiveEndMs = resolveEffectivePolarEndTimeMs(request)
@@ -370,9 +384,10 @@ object WorkoutPostProcessingCoordinator {
         banalSportType: BSportType = BSportType.UNKNOWN,
         userSelectedSportType: BSportType? = null,
         userSelectedSportTypeId: Long = -1L,
-        metadataDeferredToPostTrim: Boolean = false
+        metadataDeferredToPostTrim: Boolean = false,
+        rawSidecarBatch: RawSidecarFinalizationBatch? = null
     ) {
-        if (workoutId <= 0L && baseFileName.isNullOrBlank()) return
+        if (workoutId <= 0L && baseFileName.isNullOrBlank() && rawSidecarBatch?.isEmpty != false) return
         val h10StartMs = if (h10Armed) PolarH10OfflineController.getEffectiveAnchorStartTimeMs() else 0L
         val h10Token = if (h10Armed) PolarH10OfflineController.getArmedSessionToken() else 0L
         val verityArmed = PolarVeritySenseOfflineController.isRecordingArmed()
@@ -396,7 +411,8 @@ object WorkoutPostProcessingCoordinator {
                 banalSportType = banalSportType,
                 userSelectedSportType = userSelectedSportType,
                 userSelectedSportTypeId = userSelectedSportTypeId,
-                metadataDeferredToPostTrim = metadataDeferredToPostTrim
+                metadataDeferredToPostTrim = metadataDeferredToPostTrim,
+                rawSidecarBatch = rawSidecarBatch
             )
         )
     }
@@ -449,7 +465,8 @@ object WorkoutPostProcessingCoordinator {
      */
     @JvmStatic
     fun enqueue(context: Context, request: PostProcessingRequest) {
-        if (request.workoutId <= 0L && request.baseFileName.isNullOrBlank()) {
+        val hasRawBatch = request.rawSidecarBatch?.isEmpty == false
+        if (request.workoutId <= 0L && request.baseFileName.isNullOrBlank() && !hasRawBatch) {
             return
         }
         val appContext = context.applicationContext ?: context
@@ -630,6 +647,22 @@ object WorkoutPostProcessingCoordinator {
         var completedNormally = false
 
         try {
+            // Step 0 (ATT-10728 / REQ-TRK-109.2): Finalize detached raw sidecars & prune expired
+            // sidecars strictly BEFORE Polar backfill, ERTS sidecar reads, and RAW_SENSOR export.
+            if (request.rawSidecarBatch?.isEmpty == false) {
+                val rawOutcome = runBooleanStageIsolated(
+                    "Raw sidecar finalization", request.workoutId, warnOnFalse = true
+                ) {
+                    steps.finalizeRawSidecars(appContext, request)
+                }
+                hadWarning = rawOutcome.hadWarning || hadWarning
+            }
+            if (!request.baseFileName.isNullOrBlank() || request.rawSidecarBatch?.isEmpty == false) {
+                hadWarning = runStageIsolated("Raw sidecar pruner", request.workoutId) {
+                    steps.pruneExpiredRawSidecars(appContext)
+                } || hadWarning
+            }
+
             if (request.workoutId > 0L) {
                 val (backfillSteps, backfillWarning, verityBackfilled) = runBackfillStages(
                     appContext, request, steps, host, completedSteps, totalSteps
@@ -801,6 +834,7 @@ object WorkoutPostProcessingCoordinator {
 
     @VisibleForTesting
     internal fun resetForTesting() {
+        supervisorJob.cancelChildren()
         synchronized(hostLock) {
             synchronized(stateLock) {
                 activeWorkouts.clear()

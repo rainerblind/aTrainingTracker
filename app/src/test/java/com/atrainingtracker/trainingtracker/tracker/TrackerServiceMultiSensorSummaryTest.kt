@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -95,7 +96,9 @@ class TrackerServiceMultiSensorSummaryTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         mockkConstructor(ContentValues::class)
         every { anyConstructed<ContentValues>().put(any<String>(), any<Int>()) } answers {
@@ -171,11 +174,13 @@ class TrackerServiceMultiSensorSummaryTest {
         mockkStatic(LocalBroadcastManager::class)
         every { LocalBroadcastManager.getInstance(any()) } returns mockLocalBroadcastManager
 
+        WorkoutRepository.resetForTesting(null)
         service = TrackerService()
     }
 
     @After
     fun tearDown() {
+        WorkoutRepository.resetForTesting(null)
         try {
             unmockkAll()
         } catch (_: ConcurrentModificationException) {

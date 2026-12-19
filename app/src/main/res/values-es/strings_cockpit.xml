@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">Deporte detallado seleccionado y bloqueado. Toca de nuevo para volver a automático.</string>
     <string name="sport_type_sub_auto_detected_cd">Detectado automáticamente mediante el sensor conectado.</string>
     <string name="sport_type_open_sub_sports_cd">Elegir deporte o subtipo</string>
+    <string name="saving_workout">Guardando entrenamiento…</string>
+    <string name="saving_workout_tab">Guardando…</string>
 </resources>

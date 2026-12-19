@@ -1,0 +1,155 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.tracking.radar
+
+import com.atrainingtracker.banalservice.devices.radar.LaneState
+import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
+import com.atrainingtracker.banalservice.devices.radar.RadarSource
+import com.atrainingtracker.banalservice.devices.radar.RadarState
+import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.RiderTurnSnapshot
+import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
+import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
+import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
+import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure-JVM unit tests for [RadarOverlayMath] off-axis & sharp-turn overlay exit guards
+ * (`REQ-TRK-105.4`, `TST-TRK-105.4`, `ATT-10652`).
+ */
+class RadarOverlayMathTest {
+
+    private fun target(
+        id: Int,
+        rangeM: Float,
+        latM: Float? = null,
+        speedMps: Float = 8.0f,
+        lane: LaneState = LaneState.PASSING_LANE
+    ) = RadarTarget(
+        targetId = id,
+        rangeMeters = rangeM,
+        approachSpeedMps = speedMps,
+        threatLevel = ThreatLevel.APPROACHING,
+        lateralOffsetMeters = latM,
+        laneState = lane,
+        vehicleSizeCategory = VehicleSizeCategory.CAR
+    )
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun resolveSmartOverlayExitStyle_suppressesTopPassOutOnTurnsAndPreservesStraightOvertakes_tstTrk105_4() {
+        // 1. Sharp rider turn detector threshold (>= 30 deg heading delta or >= 0.30 rad/s sustained yaw)
+        assertFalse(RadarOverlayExitMath.isSharpRiderTurn(RiderTurnSnapshot(0.0, 0.0)))
+        assertFalse(RadarOverlayExitMath.isSharpRiderTurn(RiderTurnSnapshot(Math.toRadians(15.0), 0.15)))
+        assertTrue(RadarOverlayExitMath.isSharpRiderTurn(RiderTurnSnapshot(Math.toRadians(35.0), 0.10)))
+        assertTrue(RadarOverlayExitMath.isSharpRiderTurn(RiderTurnSnapshot(Math.toRadians(10.0), 0.35)))
+        assertFalse(RadarOverlayExitMath.isSharpRiderTurn(RiderTurnSnapshot(Double.NaN, Double.NaN)))
+
+        // 2. Authentic 2026-12-17 sharp-turn raw & stabilized final frames (tid=167, 209, 85, 109) NEVER trigger PASS_OUT_TOP
+        val raw167 = target(167, rangeM = 4.8f, latM = 27.4f, speedMps = 10.0f)
+        val stab167 = target(167, rangeM = 27.8f, latM = 4.5f, speedMps = 0.0f)
+        val raw209 = target(209, rangeM = 10.9f, latM = 43.4f, speedMps = 16.5f)
+        val stab209 = target(209, rangeM = 44.7f, latM = 4.5f, speedMps = 0.0f)
+        val raw85 = target(85, rangeM = 3.6f, latM = 6.3f, speedMps = 2.0f)
+        val raw109 = target(109, rangeM = 0.7f, latM = -8.2f, speedMps = 4.0f)
+        for (t in listOf(raw167, stab167, raw209, stab209, raw85, raw109)) {
+            assertEquals("Off-axis tid=${t.targetId} must route to LATERAL_FADE_OUT", RadarExitStyle.LATERAL_FADE_OUT, RadarOverlayExitMath.resolveSmartOverlayExitStyle(t))
+            assertFalse("Off-axis tid=${t.targetId} must suppress PASS_OUT_TOP", RadarOverlayMath.shouldTriggerPassOutExit(t))
+        }
+
+        // 3. Sharp rider turn suppresses PASS_OUT_TOP for non-proximal targets (> 5 m Euclidean) on BOTH 2D and 1D radar
+        val midTurn2D = target(77, rangeM = 12.0f, latM = 2.5f, speedMps = 6.0f)
+        val midTurn1D = target(78, rangeM = 12.0f, latM = null, speedMps = 6.0f, lane = LaneState.UNKNOWN)
+        assertEquals(RadarExitStyle.LATERAL_FADE_OUT, RadarOverlayExitMath.resolveSmartOverlayExitStyle(midTurn2D, isSharpRiderTurn = true))
+        assertEquals(RadarExitStyle.NONE, RadarOverlayExitMath.resolveSmartOverlayExitStyle(midTurn1D, isSharpRiderTurn = true))
+        assertFalse(RadarOverlayMath.shouldTriggerPassOutExit(midTurn2D, isSharpRiderTurn = true))
+        assertFalse(RadarOverlayMath.shouldTriggerPassOutExit(midTurn1D, isSharpRiderTurn = true))
+        // True close proximity (<= 5 m) inside corridor still passes out cleanly even during a turn
+        val closeTurnPass = target(79, rangeM = 2.5f, latM = -2.0f, speedMps = 6.0f)
+        assertEquals(RadarExitStyle.PASS_OUT_TOP, RadarOverlayExitMath.resolveSmartOverlayExitStyle(closeTurnPass, isSharpRiderTurn = true))
+
+        // 4. Authentic straight-road overtakes (tid=169, tid=62, 18.0 m / -1.8 m boundary, 1D V1) preserve PASS_OUT_TOP
+        val overtake169 = target(169, rangeM = 0.3f, latM = 3.6f, speedMps = 2.0f)
+        val overtake62 = target(62, rangeM = 1.8f, latM = 0.0f, speedMps = 37.0f, lane = LaneState.IN_RIDER_LANE)
+        val boundary18m = target(1, rangeM = 18.0f, latM = -1.8f, speedMps = 15.0f)
+        val v1Overtake = target(2, rangeM = 10.0f, latM = null, speedMps = 12.0f, lane = LaneState.UNKNOWN)
+        for (t in listOf(overtake169, overtake62, boundary18m, v1Overtake)) {
+            assertEquals("Authentic overtake tid=${t.targetId} must keep PASS_OUT_TOP", RadarExitStyle.PASS_OUT_TOP, RadarOverlayExitMath.resolveSmartOverlayExitStyle(t))
+            assertTrue(RadarOverlayMath.shouldTriggerPassOutExit(t))
+        }
+        // Distant straight-road departure (> 18 m, in-corridor) and non-finite range return NONE
+        assertEquals(RadarExitStyle.NONE, RadarOverlayExitMath.resolveSmartOverlayExitStyle(target(3, 60.0f, 0.0f)))
+        assertEquals(RadarExitStyle.NONE, RadarOverlayExitMath.resolveSmartOverlayExitStyle(target(4, Float.NaN, 0.0f)))
+
+        // 5. Lateral exit horizontal swipe (RHT vs LHT), fixed Y, fixed scale, and 1 -> 0 alpha fade
+        val rhtRightMid = RadarOverlayExitMath.calculateSmartOverlayLateralExitHorizontalOffsetPx(
+            startOffsetPx = 300, exitProgress = 0.5f, lateralOffsetMeters = 6.0f,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND, markerWidthPx = 100
+        )
+        val rhtLeftMid = RadarOverlayExitMath.calculateSmartOverlayLateralExitHorizontalOffsetPx(
+            startOffsetPx = 100, exitProgress = 0.5f, lateralOffsetMeters = -6.0f,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND, markerWidthPx = 100
+        )
+        val lhtRightMid = RadarOverlayExitMath.calculateSmartOverlayLateralExitHorizontalOffsetPx(
+            startOffsetPx = 100, exitProgress = 0.5f, lateralOffsetMeters = 6.0f,
+            trafficOrientation = RadarTrafficOrientation.LEFT_HAND, markerWidthPx = 100
+        )
+        assertTrue("RHT +lat must swipe right (> 300, was $rhtRightMid)", rhtRightMid > 350)
+        assertTrue("RHT -lat must swipe left (< 100, was $rhtLeftMid)", rhtLeftMid < 50)
+        assertTrue("LHT +lat must mirror swipe left (< 100, was $lhtRightMid)", lhtRightMid < 50)
+
+        val baseY = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.40f, 1000f, 100)
+        val lateralExitY = RadarOverlayMath.resolveSmartOverlayYOffsetPx(0.40f, 0.40f, 0.75f, 1000f, 100, RadarExitStyle.LATERAL_FADE_OUT)
+        val topExitY = RadarOverlayMath.resolveSmartOverlayYOffsetPx(0.40f, 0.40f, 0.75f, 1000f, 100, RadarExitStyle.PASS_OUT_TOP)
+        assertEquals("LATERAL_FADE_OUT must keep vertical Y fixed (never shoot upward)", baseY, lateralExitY)
+        assertTrue("PASS_OUT_TOP must glide upward (< baseY)", topExitY < baseY - 200)
+
+        val scaleStart = RadarOverlayMath.resolveTopDownSilhouetteScale(0.40f, 0.40f, 175f, 0.0f, RadarExitStyle.LATERAL_FADE_OUT)
+        val scaleEnd = RadarOverlayMath.resolveTopDownSilhouetteScale(0.40f, 0.40f, 175f, 1.0f, RadarExitStyle.LATERAL_FADE_OUT)
+        assertEquals("LATERAL_FADE_OUT must keep silhouette scale fixed", scaleStart, scaleEnd, 1e-4f)
+        assertEquals(1.0f, RadarOverlayExitMath.calculateSmartOverlayExitAlpha(RadarExitStyle.PASS_OUT_TOP, 0.75f), 1e-4f)
+        assertEquals(0.25f, RadarOverlayExitMath.calculateSmartOverlayExitAlpha(RadarExitStyle.LATERAL_FADE_OUT, 0.75f), 1e-4f)
+        assertEquals(0.0f, RadarOverlayExitMath.calculateSmartOverlayExitAlpha(RadarExitStyle.LATERAL_FADE_OUT, 1.0f), 1e-4f)
+
+        // 6. RadarPassOutExitSession integrates exitStyle end-to-end across tid=167, tid=169, and sharp-turn 1D suppression
+        val session = RadarPassOutExitSession()
+        val active = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(raw167, overtake169),
+            source = RadarSource.BLE
+        )
+        val clear = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList(),
+            source = RadarSource.BLE
+        )
+        assertTrue(session.update(active, 175f, true, isConnected = true, isSmartOverlay = true).isEmpty())
+        val exits = session.update(clear, 140f, false, isConnected = true, isSmartOverlay = true)
+        assertEquals(2, exits.size)
+        val byId = exits.associateBy { it.target.targetId }
+        assertEquals(RadarExitStyle.LATERAL_FADE_OUT, byId[167]!!.exitStyle)
+        assertEquals(RadarExitStyle.PASS_OUT_TOP, byId[169]!!.exitStyle)
+    }
+}

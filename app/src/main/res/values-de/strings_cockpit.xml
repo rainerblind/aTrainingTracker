@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">Detaillierte Sportart ausgewählt und gesperrt. Erneut tippen für Automatik.</string>
     <string name="sport_type_sub_auto_detected_cd">Automatisch über verbundenen Sensor erkannt.</string>
     <string name="sport_type_open_sub_sports_cd">Sportart oder Unterart wählen</string>
+    <string name="saving_workout">Training wird gespeichert…</string>
+    <string name="saving_workout_tab">Speichern…</string>
 </resources>

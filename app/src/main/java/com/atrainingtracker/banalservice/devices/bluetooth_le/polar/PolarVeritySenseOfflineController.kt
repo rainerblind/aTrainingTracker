@@ -133,6 +133,7 @@ object PolarVeritySenseOfflineController {
     private val armedTokenGenerator = AtomicLong(0L)
     @Volatile private var currentArmedToken: Long = 0L
     private val isArmingInFlight = AtomicBoolean(false)
+    private val stopCleanupHoldToken = AtomicLong(0L)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     @Volatile private var sessionStartTimeMs: Long = 0L
@@ -172,6 +173,8 @@ object PolarVeritySenseOfflineController {
         scope.coroutineContext.cancelChildren()
         synchronized(armedStateLock) { isArmed.set(false); currentArmedToken = 0L }
         isArmingInFlight.set(false)
+        releasePendingStopHold("reset_for_testing")
+        PolarStopCleanupGattHoldCoordinator.resetForTesting()
         PolarOfflineArmingPresenceGate.resetForTesting()
         apiOverride = null
         sdkIntOverride = null
@@ -192,6 +195,7 @@ object PolarVeritySenseOfflineController {
      */
     @JvmStatic
     fun onWorkoutStarted(context: Context) {
+        releasePendingStopHold("new_workout_started")
         val readyToLaunch = when {
             getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU -> {
                 lastArmingOutcome = ArmingOutcome.SKIPPED_UNSUPPORTED_API
@@ -237,16 +241,21 @@ object PolarVeritySenseOfflineController {
             return
         }
         if (!isArmed.get()) {
-            armedDeviceId = null
-            armedMacAddress = null
+            armedDeviceId = null; armedMacAddress = null
             apiOverride?.let { api ->
-                try {
-                    api.shutDown()
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Error shutting down test PolarBleApi: ${t.message}", t)
-                }
+                try { api.shutDown() } catch (t: Throwable) { Log.w(TAG, "Test PolarBleApi shutDown: ${formatErr(t)}") }
             }
+        } else if (apiOverride == null) {
+            val prev = stopCleanupHoldToken.getAndSet(
+                PolarStopCleanupGattHoldCoordinator.acquireStopCleanupHold(context, armedDeviceId, armedMacAddress)
+            )
+            if (prev != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(prev, "superseded")
         }
+    }
+
+    private fun releasePendingStopHold(reason: String) {
+        val token = stopCleanupHoldToken.getAndSet(0L)
+        if (token != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(token, reason)
     }
 
     /**
@@ -304,7 +313,7 @@ object PolarVeritySenseOfflineController {
      * 1-Hz `HrOfflineRecording` if gaps exist, updates `WorkoutSamples.db` and `WorkoutSummaries.db`
      * without touching `WorkoutRr.db`, and removes ONLY the matched flash entry strictly post-commit (`REQ-SET-109`, `REQ-TRK-091.1`).
      */
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount", "ThrowsCount")
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount", "ThrowsCount", "NestedBlockDepth")
     suspend fun stopAndBackfillWorkout(
         context: Context,
         workoutId: Long,
@@ -313,69 +322,69 @@ object PolarVeritySenseOfflineController {
         showOwnNotification: Boolean = true,
         expectedArmedToken: Long = 0L
     ): Boolean {
+        val holdToken = stopCleanupHoldToken.getAndSet(0L)
+        if (holdToken != 0L) PolarStopCleanupGattHoldCoordinator.refreshStopCleanupHoldWatchdog(holdToken)
         val appContext = context.applicationContext
-        val (targetId, targetMac) = if (getEffectiveSdkInt() >= Build.VERSION_CODES.TIRAMISU) {
-            resolveTargetIdsForStop(appContext)
-        } else {
-            null to null
-        }
-        if (targetId == null) {
-            resetArmedState(expectedArmedToken)
-            return false
-        }
-        val needsBackfill = shouldBackfill(appContext, baseFileName)
-        val windowStartMs = if (startTimeMs > 0L) startTimeMs else System.currentTimeMillis()
-        val windowEndMs = System.currentTimeMillis()
-        Log.i(TAG, "Verity stopAndBackfill: wId=$workoutId id=$targetId needs=$needsBackfill")
-        if (apiOverride == null && PolarOfflineGattCoordinator.isTargetConfirmedDisconnected(targetId, targetMac)) {
-            Log.i(TAG, "Polar Verity Sense $targetId confirmed disconnected at workout stop; fast-failing backfill.")
-            if (needsBackfill && workoutId > 0L) {
-                recordPendingSync(appContext, workoutId, targetId, null, windowStartMs, windowEndMs)
-            }
-            resetArmedState(expectedArmedToken)
-            return false
-        }
-        if (showOwnNotification && needsBackfill) showSyncNotification(appContext)
-        val backfillCtx = StopBackfillContext(
-            workoutId, baseFileName, targetId, targetMac, windowStartMs, windowEndMs, needsBackfill
-        )
-        var matchedPath: String? = null
-        var connected = false
+        var showNotif = false
         return try {
-            val sessionOutcome = executeStopBackfillSession(appContext, backfillCtx) { connected = true }
-            matchedPath = sessionOutcome.matchedPath
-            if (!sessionOutcome.success && needsBackfill && workoutId > 0L) {
-                recordPendingSync(appContext, workoutId, targetId, matchedPath, windowStartMs, windowEndMs)
-                PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, sessionOutcome.failureReason)
-            }
-            sessionOutcome.success
-        } catch (tce: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            val failure = PolarSyncFailureClassifier.timeoutFailure(connected, tce.message)
-            Log.w(TAG, "TimeoutCancellationException during Verity stopAndBackfill: ${tce.message}")
-            if (needsBackfill && workoutId > 0L) {
-                recordPendingSync(appContext, workoutId, targetId, matchedPath, windowStartMs, windowEndMs)
-                PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, failure.failureReason)
-            }
-            false
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Log.w(TAG, "Exception during Polar Verity Sense stopAndBackfillWorkout: ${t.message}", t)
-            if (needsBackfill && workoutId > 0L) {
-                val isBusy = isSystemBusyError(t)
-                val busyTag = "${VERITY_SWIM_BUSY_PREFIX.removePrefix(VERITY_EXERCISE_PREFIX)}$targetId"
-                val pathOrBusy = if (isBusy) busyTag else matchedPath
-                recordPendingSync(appContext, workoutId, targetId, pathOrBusy, windowStartMs, windowEndMs)
-                if (!isBusy) {
-                    val reason = PolarSyncFailureClassifier.classifyThrowable(t, connected).failureReason
-                    PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, reason)
+            val (targetId, targetMac) = if (getEffectiveSdkInt() >= Build.VERSION_CODES.TIRAMISU) {
+                resolveTargetIdsForStop(appContext)
+            } else null to null
+            if (targetId == null) return false
+            val needsBackfill = shouldBackfill(appContext, baseFileName)
+            val windowStartMs = if (startTimeMs > 0L) startTimeMs else System.currentTimeMillis()
+            val windowEndMs = System.currentTimeMillis()
+            Log.i(TAG, "Verity stopAndBackfill: wId=$workoutId id=$targetId needs=$needsBackfill")
+            if (apiOverride == null && PolarOfflineGattCoordinator.isTargetConfirmedDisconnected(targetId, targetMac)) {
+                Log.i(TAG, "Verity Sense $targetId confirmed disconnected at workout stop; fast-failing.")
+                if (needsBackfill && workoutId > 0L) {
+                    recordPendingSync(appContext, workoutId, targetId, null, windowStartMs, windowEndMs)
                 }
+                return false
             }
-            false
+            if (showOwnNotification && needsBackfill) { showNotif = true; showSyncNotification(appContext) }
+            val backfillCtx = StopBackfillContext(
+                workoutId, baseFileName, targetId, targetMac, windowStartMs, windowEndMs, needsBackfill
+            )
+            var matchedPath: String? = null
+            var connected = false
+            try {
+                val sessionOutcome = executeStopBackfillSession(appContext, backfillCtx) { connected = true }
+                matchedPath = sessionOutcome.matchedPath
+                if (!sessionOutcome.success && needsBackfill && workoutId > 0L) {
+                    recordPendingSync(appContext, workoutId, targetId, matchedPath, windowStartMs, windowEndMs)
+                    PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, sessionOutcome.failureReason)
+                }
+                sessionOutcome.success
+            } catch (tce: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                val failure = PolarSyncFailureClassifier.timeoutFailure(connected, tce.message)
+                Log.w(TAG, "TimeoutCancellationException during Verity stopAndBackfill: ${tce.message}")
+                if (needsBackfill && workoutId > 0L) {
+                    recordPendingSync(appContext, workoutId, targetId, matchedPath, windowStartMs, windowEndMs)
+                    PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, failure.failureReason)
+                }
+                false
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "Exception during Verity stopAndBackfill: ${formatErr(t)}", t)
+                if (needsBackfill && workoutId > 0L) {
+                    val isBusy = isSystemBusyError(t)
+                    val busyPrefix = VERITY_SWIM_BUSY_PREFIX.removePrefix(VERITY_EXERCISE_PREFIX)
+                    val pathOrBusy = if (isBusy) "$busyPrefix$targetId" else matchedPath
+                    recordPendingSync(appContext, workoutId, targetId, pathOrBusy, windowStartMs, windowEndMs)
+                    if (!isBusy) {
+                        val reason = PolarSyncFailureClassifier.classifyThrowable(t, connected).failureReason
+                        PolarRetrySyncCoordinator.recordStopTimeFailure(workoutId, reason)
+                    }
+                }
+                false
+            }
         } finally {
             resetArmedState(expectedArmedToken)
-            if (showOwnNotification && needsBackfill) dismissSyncNotification(appContext)
+            if (showNotif) dismissSyncNotification(appContext)
+            if (holdToken != 0L) PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(holdToken)
         }
     }
 
@@ -694,18 +703,24 @@ object PolarVeritySenseOfflineController {
         return true
     }
 
-    private suspend fun stopActiveHrIfRunning(api: PolarBleApi, polarId: String): Boolean {
+    private suspend fun stopActiveHrIfRunning(
+        api: PolarBleApi,
+        polarId: String,
+        macAddress: String? = armedMacAddress
+    ): Boolean {
         return try {
-            val activeTypes = api.getOfflineRecordingStatus(polarId)
-            if (activeTypes.contains(PolarBleApi.PolarDeviceDataType.HR)) {
-                api.stopOfflineRecording(polarId, PolarBleApi.PolarDeviceDataType.HR)
+            PolarStopCleanupGattHoldCoordinator.runDisconnectAwarePftpCall(api, polarId, macAddress, "stopActiveHr") {
+                val activeTypes = api.getOfflineRecordingStatus(polarId)
+                if (activeTypes.contains(PolarBleApi.PolarDeviceDataType.HR)) {
+                    api.stopOfflineRecording(polarId, PolarBleApi.PolarDeviceDataType.HR)
+                }
             }
             true
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            if (isSystemBusyError(t)) throw t
-            Log.w(TAG, "Non-fatal error inspecting/stopping offline HR status on $polarId: ${t.message}")
+            if (isSystemBusyError(t) || PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(t)) throw t
+            Log.w(TAG, "Non-fatal error stopping offline HR on $polarId: ${formatErr(t)}")
             false
         }
     }
@@ -778,14 +793,10 @@ object PolarVeritySenseOfflineController {
             apiOverride = apiOverride
         ) { api ->
             val session = connectAndMatchSession(
-                api = api,
-                polarId = backfillCtx.polarId,
-                windowStartMs = backfillCtx.windowStartMs,
-                windowEndMs = backfillCtx.windowEndMs,
-                preferredPath = null,
-                toleranceMs = ENTRY_MATCH_TOLERANCE_MS,
-                connectTimeoutMs = stopConnectionTimeoutMs,
-                onConnected = { connected = true; onConnected() }
+                api = api, polarId = backfillCtx.polarId, macAddress = backfillCtx.macAddress,
+                windowStartMs = backfillCtx.windowStartMs, windowEndMs = backfillCtx.windowEndMs,
+                preferredPath = null, toleranceMs = ENTRY_MATCH_TOLERANCE_MS,
+                connectTimeoutMs = stopConnectionTimeoutMs, onConnected = { connected = true; onConnected() }
             )
             matchedPath = session.path
             val ok = handleStopBackfillMatch(api, appContext, backfillCtx, session)
@@ -834,12 +845,9 @@ object PolarVeritySenseOfflineController {
                 apiOverride = apiOverride
             ) { api ->
                 val session = connectAndMatchSession(
-                    api = api,
-                    polarId = polarId,
-                    windowStartMs = windowStartMs,
-                    windowEndMs = windowEndMs,
-                    preferredPath = preferredPath,
-                    toleranceMs = PENDING_MATCH_TOLERANCE_MS,
+                    api = api, polarId = polarId, macAddress = macAddress,
+                    windowStartMs = windowStartMs, windowEndMs = windowEndMs,
+                    preferredPath = preferredPath, toleranceMs = PENDING_MATCH_TOLERANCE_MS,
                     onConnected = { connected = true }
                 )
                 var alreadyCompleteFastPath = false
@@ -916,6 +924,7 @@ object PolarVeritySenseOfflineController {
     private suspend fun connectAndMatchSession(
         api: PolarBleApi,
         polarId: String,
+        macAddress: String? = armedMacAddress,
         windowStartMs: Long,
         windowEndMs: Long,
         preferredPath: String?,
@@ -928,56 +937,81 @@ object PolarVeritySenseOfflineController {
             return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
         }
         onConnected()
-        val ready = PolarOfflineGattCoordinator.awaitFeaturesReady(
-            api, polarId, REQUIRED_OFFLINE_FEATURES, featureTimeoutMs
-        )
-        if (!ready) {
+        if (!PolarOfflineGattCoordinator.awaitFeaturesReady(
+                api, polarId, REQUIRED_OFFLINE_FEATURES, featureTimeoutMs
+            )
+        ) {
             return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.TRANSFER_TIMEOUT)
         }
-        stopActiveHrIfRunning(api, polarId)
-        var listingFailureReason: PolarSyncFailureReason? = null
-        val entries = try {
-            api.listOfflineRecordings(polarId).toList()
+        try {
+            stopActiveHrIfRunning(api, polarId, macAddress)
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             if (isSystemBusyError(t)) throw t
+            if (PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(t)) {
+                Log.w(TAG, "Verity $polarId disconnected during stopActiveHr: ${formatErr(t)}")
+                return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
+            }
+        }
+        var listingFailureReason: PolarSyncFailureReason? = null
+        val entries = try {
+            runPftp(api, polarId, macAddress, "listOfflineRecordings") {
+                api.listOfflineRecordings(polarId).toList()
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (isSystemBusyError(t)) throw t
+            if (PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(t)) {
+                Log.w(TAG, "Verity $polarId disconnected during listOfflineRecordings: ${formatErr(t)}")
+                return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
+            }
             listingFailureReason = PolarSyncFailureClassifier.classifyThrowable(t, connected = true).failureReason
-            Log.w(TAG, "Error listing offline recordings on $polarId: ${t.message}")
+            Log.w(TAG, "Error listing offline recordings on $polarId: ${formatErr(t)}")
             emptyList()
         }
         val match = selectMatchingHrEntry(entries, windowStartMs, windowEndMs, preferredPath, toleranceMs)
         if (match != null) return MatchedSession(ready = true, offlineEntry = match)
         val trainingRefs = try {
-            api.getTrainingSessionReferences(polarId).toList()
+            runPftp(api, polarId, macAddress, "getTrainingSessionReferences") {
+                api.getTrainingSessionReferences(polarId).toList()
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             if (isSystemBusyError(t)) throw t
+            if (PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(t)) {
+                Log.w(TAG, "Verity $polarId disconnected during getTrainingSessionRefs: ${formatErr(t)}")
+                return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
+            }
             listingFailureReason = listingFailureReason
                 ?: PolarSyncFailureClassifier.classifyThrowable(t, connected = true).failureReason
-            Log.w(TAG, "Error listing training session references on $polarId: ${t.message}")
+            Log.w(TAG, "Error listing training session refs on $polarId: ${formatErr(t)}")
             emptyList()
         }
         for (ref in trainingRefs) {
             if (preferredPath != null && ref.path != preferredPath && !ref.path.contains(preferredPath)) continue
             val session = try {
-                api.getTrainingSession(polarId, ref)
+                runPftp(api, polarId, macAddress, "getTrainingSession") { api.getTrainingSession(polarId, ref) }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 if (isSystemBusyError(t)) throw t
+                if (PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(t)) {
+                    Log.w(TAG, "Verity $polarId disconnected during getTrainingSession: ${formatErr(t)}")
+                    return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
+                }
                 listingFailureReason = listingFailureReason
                     ?: PolarSyncFailureClassifier.classifyThrowable(t, connected = true).failureReason
-                Log.w(TAG, "Error fetching training session ${ref.path} on $polarId: ${t.message}")
+                Log.w(TAG, "Error fetching training session ${ref.path} on $polarId: ${formatErr(t)}")
                 null
             } ?: continue
             val parsed = parseSwimTrainingSession(session)
             if (parsed != null) {
-                val sessionStartMs = parsed.startTimeMs
                 val inWindow = if (windowStartMs <= 0L) true else {
                     val effectiveEndMs = if (windowEndMs >= windowStartMs) windowEndMs else windowStartMs
-                    sessionStartMs in (windowStartMs - toleranceMs)..(effectiveEndMs + toleranceMs)
+                    parsed.startTimeMs in (windowStartMs - toleranceMs)..(effectiveEndMs + toleranceMs)
                 }
                 if (inWindow) return MatchedSession(ready = true, swimRef = ref, swimSession = parsed)
             }
@@ -991,16 +1025,21 @@ object PolarVeritySenseOfflineController {
         backfillCtx: StopBackfillContext,
         session: MatchedSession
     ): Boolean {
+        val pid = backfillCtx.polarId
+        val mac = backfillCtx.macAddress
         return when {
             !session.ready -> false
             !backfillCtx.needsBackfill -> {
-                // Zero-gap fast path: skip full PFTP download while stopping & cleaning matched flash entry
                 if (session.offlineEntry != null) {
-                    api.removeOfflineRecord(backfillCtx.polarId, session.offlineEntry)
-                    Log.i(TAG, "Verity zero-gap fast path: removed flash entry ${session.offlineEntry.path} for workoutId=${backfillCtx.workoutId}")
+                    runPftp(api, pid, mac, "removeOfflineRecord") {
+                        api.removeOfflineRecord(pid, session.offlineEntry)
+                    }
+                    Log.i(TAG, "Verity zero-gap removed ${session.offlineEntry.path} (wId=${backfillCtx.workoutId})")
                 } else if (session.swimRef != null) {
-                    api.deleteTrainingSession(backfillCtx.polarId, session.swimRef)
-                    Log.i(TAG, "Verity zero-gap fast path: deleted swim session ${session.swimRef.path} for workoutId=${backfillCtx.workoutId}")
+                    runPftp(api, pid, mac, "deleteTrainingSession") {
+                        api.deleteTrainingSession(pid, session.swimRef)
+                    }
+                    Log.i(TAG, "Verity zero-gap deleted ${session.swimRef.path} (wId=${backfillCtx.workoutId})")
                 }
                 true
             }
@@ -1009,41 +1048,35 @@ object PolarVeritySenseOfflineController {
                 false
             }
             session.offlineEntry != null -> {
-                val hrData = api.getOfflineRecord(backfillCtx.polarId, session.offlineEntry, secret = null)
-                    as? PolarOfflineRecordingData.HrOfflineRecording
+                val hrData = runPftp(api, pid, mac, "getOfflineRecord", BACKFILL_TIMEOUT_MS) {
+                    api.getOfflineRecord(pid, session.offlineEntry, secret = null)
+                } as? PolarOfflineRecordingData.HrOfflineRecording
                 val committed = if (hrData != null) {
                     applyBackfillAndCommit(
-                        appContext = appContext,
-                        workoutId = backfillCtx.workoutId,
-                        baseFileName = backfillCtx.baseFileName,
-                        hrData = hrData,
-                        fallbackAnchorMs = backfillCtx.windowStartMs,
-                        clearPendingFlag = false,
-                        entryPath = session.offlineEntry.path,
-                        windowEndMs = backfillCtx.windowEndMs
+                        appContext, backfillCtx.workoutId, backfillCtx.baseFileName, hrData,
+                        backfillCtx.windowStartMs, false, session.offlineEntry.path, backfillCtx.windowEndMs
                     )
                 } else {
-                    Log.w(TAG, "Verity stop backfill: getOfflineRecord returned null for workoutId=${backfillCtx.workoutId} entry=${session.offlineEntry.path}")
+                    Log.w(TAG, "Verity getOfflineRecord null: wId=${backfillCtx.workoutId}")
                     false
                 }
                 if (committed) {
-                    // Multi-session flash safety: delete ONLY the matched entry strictly AFTER SQLite commit
-                    api.removeOfflineRecord(backfillCtx.polarId, session.offlineEntry)
-                    Log.i(TAG, "Verity stop backfill removed flash entry ${session.offlineEntry.path} for workoutId=${backfillCtx.workoutId}")
+                    runPftp(api, pid, mac, "removeOfflineRecord") {
+                        api.removeOfflineRecord(pid, session.offlineEntry)
+                    }
+                    Log.i(TAG, "Verity backfill removed ${session.offlineEntry.path} (wId=${backfillCtx.workoutId})")
                 }
                 committed
             }
             session.swimSession != null && session.swimRef != null -> {
                 val committed = applySwimBackfillAndCommit(
-                    appContext = appContext,
-                    workoutId = backfillCtx.workoutId,
-                    baseFileName = backfillCtx.baseFileName,
-                    swimSession = session.swimSession,
-                    fallbackAnchorMs = backfillCtx.windowStartMs,
-                    clearPendingFlag = false
+                    appContext, backfillCtx.workoutId, backfillCtx.baseFileName,
+                    session.swimSession, backfillCtx.windowStartMs, false
                 )
                 if (committed) {
-                    api.deleteTrainingSession(backfillCtx.polarId, session.swimRef)
+                    runPftp(api, pid, mac, "deleteTrainingSession") {
+                        api.deleteTrainingSession(pid, session.swimRef)
+                    }
                 }
                 committed
             }
@@ -1375,36 +1408,27 @@ object PolarVeritySenseOfflineController {
         return resolvedId to resolvedMac
     }
 
+    private suspend fun <T> runPftp(
+        api: PolarBleApi, pid: String, mac: String?, op: String,
+        timeoutMs: Long = PolarStopCleanupGattHoldCoordinator.stopPftpOpTimeoutMs,
+        block: suspend () -> T
+    ): T = PolarStopCleanupGattHoldCoordinator.runDisconnectAwarePftpCall(api, pid, mac, op, timeoutMs, block)
+
+    private fun formatErr(t: Throwable): String = "${t.javaClass.simpleName}: ${t.message}"
+
     private fun recordPendingSync(
-        context: Context,
-        workoutId: Long,
-        targetId: String?,
-        matchedPath: String?,
-        windowStartMs: Long,
-        windowEndMs: Long
+        context: Context, workoutId: Long, targetId: String?,
+        matchedPath: String?, windowStartMs: Long, windowEndMs: Long
     ) {
-        val devId = targetId ?: armedDeviceId
-        val taggedExerciseId = "$VERITY_EXERCISE_PREFIX${matchedPath.orEmpty()}"
-        WorkoutSummariesDatabaseManager.getInstance(context).setPolarSyncPending(
-            workoutId,
-            devId,
-            taggedExerciseId,
-            windowStartMs,
-            windowEndMs
-        )
+        val id = targetId ?: armedDeviceId
+        val exId = "$VERITY_EXERCISE_PREFIX${matchedPath.orEmpty()}"
+        WorkoutSummariesDatabaseManager.getInstance(context)
+            .setPolarSyncPending(workoutId, id, exId, windowStartMs, windowEndMs)
     }
 
     private fun stripVerityPrefix(exerciseId: String?): String? {
-        if (exerciseId.isNullOrBlank()) return null
-        if (exerciseId.startsWith(VERITY_SWIM_BUSY_PREFIX)) {
-            return null
-        }
-        val raw = if (exerciseId.startsWith(VERITY_EXERCISE_PREFIX)) {
-            exerciseId.removePrefix(VERITY_EXERCISE_PREFIX)
-        } else {
-            exerciseId
-        }
-        return raw.takeIf { it.isNotBlank() }
+        if (exerciseId.isNullOrBlank() || exerciseId.startsWith(VERITY_SWIM_BUSY_PREFIX)) return null
+        return exerciseId.removePrefix(VERITY_EXERCISE_PREFIX).takeIf { it.isNotBlank() }
     }
 
     private fun resetArmedState(expectedToken: Long = 0L) = synchronized(armedStateLock) {
@@ -1419,42 +1443,25 @@ object PolarVeritySenseOfflineController {
                 .setSmallIcon(R.drawable.ic_stat_notify_logo)
                 .setContentTitle(context.getString(R.string.notification_polar_verity_syncing_title))
                 .setContentText(context.getString(R.string.notification_polar_verity_syncing_desc))
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setOngoing(true)
-                .setAutoCancel(false)
-            val notificationManager = NotificationManagerCompat.from(context)
-            val hasPostPermission = ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (hasPostPermission || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                notificationManager.notify(POLAR_VERITY_SYNC_NOTIFICATION_ID, builder.build())
+                .setPriority(NotificationCompat.PRIORITY_LOW).setOngoing(true).setAutoCancel(false)
+            val perm = Manifest.permission.POST_NOTIFICATIONS
+            val hasPerm = ActivityCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                NotificationManagerCompat.from(context).notify(POLAR_VERITY_SYNC_NOTIFICATION_ID, builder.build())
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not show Verity sync notification: ${t.message}")
-        }
+        } catch (t: Throwable) { Log.w(TAG, "Could not show Verity sync notification: ${t.message}") }
     }
 
     private fun dismissSyncNotification(context: Context) {
-        try {
-            NotificationManagerCompat.from(context).cancel(POLAR_VERITY_SYNC_NOTIFICATION_ID)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not dismiss Verity sync notification: ${t.message}")
-        }
+        try { NotificationManagerCompat.from(context).cancel(POLAR_VERITY_SYNC_NOTIFICATION_ID) }
+        catch (t: Throwable) { Log.w(TAG, "Could not dismiss Verity sync notification: ${t.message}") }
     }
 
     private fun selectMatchingHrEntry(
-        entries: List<PolarOfflineRecordingEntry>,
-        windowStartMs: Long,
-        windowEndMs: Long,
-        preferredPath: String? = null,
-        toleranceMs: Long = ENTRY_MATCH_TOLERANCE_MS
+        entries: List<PolarOfflineRecordingEntry>, windowStartMs: Long, windowEndMs: Long,
+        preferredPath: String? = null, toleranceMs: Long = ENTRY_MATCH_TOLERANCE_MS
     ): PolarOfflineRecordingEntry? = PolarOfflineHrTimestampAligner.selectMatchingHrEntry(
-        entries = entries,
-        windowStartMs = windowStartMs,
-        windowEndMs = windowEndMs,
-        preferredPath = preferredPath,
-        toleranceMs = toleranceMs
+        entries, windowStartMs, windowEndMs, preferredPath, toleranceMs
     )
 
     private fun recordFailure(t: Throwable) {

@@ -305,6 +305,11 @@ class BANALServiceRepository private constructor(context: Context) {
     private val _wasAutoPaused = MutableStateFlow(false)
     val wasAutoPaused: StateFlow<Boolean> = _wasAutoPaused.asStateFlow()
 
+    private val stoppingCoordinator = StoppingWorkoutStateCoordinator(repositoryScope)
+    val isStoppingWorkout: StateFlow<Boolean> = stoppingCoordinator.isStoppingWorkout
+    fun markStoppingWorkoutRequested() = stoppingCoordinator.markStoppingRequested()
+    fun onTrackingFinished() = stoppingCoordinator.onTrackingFinished()
+    fun onTrackingAborted() = stoppingCoordinator.onTrackingAborted()
     private val _trackingMode = MutableLiveData<TrackingMode>()
     val trackingMode: LiveData<TrackingMode> = _trackingMode
     @Volatile
@@ -321,6 +326,7 @@ class BANALServiceRepository private constructor(context: Context) {
             val newTrackingMode = TrainingApplication.getTrackingMode()
             lastObservedTrackingMode = newTrackingMode
             if (_trackingMode.value != newTrackingMode) _trackingMode.postValue(newTrackingMode)
+            stoppingCoordinator.onTrackingModeChanged(newTrackingMode, TrainingApplication.isStoppingWorkout())
             if (newTrackingMode == TrackingMode.READY) {
                 clearBreadcrumbs()
                 lifecycleCoordinator.onTrackingStopped()
@@ -449,10 +455,7 @@ class BANALServiceRepository private constructor(context: Context) {
         lastObservedTrackingMode = TrainingApplication.getTrackingMode()
         _trackingMode.postValue(lastObservedTrackingMode)
 
-        registerInternalReceiver(
-            trackingModeReceiver,
-            IntentFilter(TrainingApplication.TRACKING_STATE_CHANGED)
-        )
+        registerInternalReceiver(trackingModeReceiver, IntentFilter(TrainingApplication.TRACKING_STATE_CHANGED))
 
         registerInternalReceiver(
             lapSummaryReceiver,
@@ -610,7 +613,10 @@ class BANALServiceRepository private constructor(context: Context) {
 
     fun onActivityStarted() = lifecycleCoordinator.onAppForegrounded()
     fun onActivityStopped() = lifecycleCoordinator.onAppBackgrounded()
-    fun onForegroundRouteChanged(route: String?) = lifecycleCoordinator.onRouteChanged(route)
+    fun onForegroundRouteChanged(route: String?) {
+        lifecycleCoordinator.onRouteChanged(route)
+        stoppingCoordinator.onForegroundRouteChanged(route)
+    }
     @Suppress("TooGenericExceptionCaught")
     private fun drainPendingFilters(binder: BANALService.BANALServiceComm) {
         if (pendingFilters.isEmpty()) return
@@ -1454,6 +1460,7 @@ class BANALServiceRepository private constructor(context: Context) {
             dispatcherOverrideForTesting = dispatcher
         }
         @JvmStatic internal fun getExistingInstanceOrNull(): BANALServiceRepository? = INSTANCE
+        @JvmStatic fun onTrackingAbortedIfInitialized() { INSTANCE?.onTrackingAborted() }
         fun getInstance(context: Context): BANALServiceRepository =
             INSTANCE ?: synchronized(this) { INSTANCE ?: BANALServiceRepository(context).also { INSTANCE = it } }
 

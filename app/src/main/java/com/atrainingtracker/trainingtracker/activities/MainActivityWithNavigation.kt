@@ -71,6 +71,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
@@ -240,7 +241,8 @@ class MainActivityWithNavigation :
 
     internal val mStopTrackingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            mDrawerController.startTrackingTitleRes = R.string.Start
+            val isStopping = TrainingApplication.isStoppingWorkout() || TrackerService.isRunning()
+            mDrawerController.startTrackingTitleRes = if (isStopping) R.string.saving_workout_tab else R.string.Start
             stopInRideBatteryMonitoring()
             clearBatteryAlertDeduplication()
         }
@@ -248,10 +250,10 @@ class MainActivityWithNavigation :
 
     internal val mTrackingStoppedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            mDrawerController.startTrackingTitleRes = R.string.Start
             stopInRideBatteryMonitoring()
             clearBatteryAlertDeduplication()
-            mSelectedFragmentId = R.id.drawer_workouts
-            navigateToDrawerItem(mSelectedFragmentId)
+            navigateToWorkoutsIfNeeded()
             syncForegroundBanalBinding()
             val workoutId = intent?.getLongExtra(TrackerService.WORKOUT_ID, -1L) ?: -1L
             checkSensorBatteryAfterWorkout(workoutId)
@@ -589,31 +591,31 @@ class MainActivityWithNavigation :
         }
     }
 
-    private fun observeNavigationEvents() {
-        WorkoutNavigationEvents.navigateToEditLiveData.observe(this) { workoutId: Long? ->
-            if (workoutId == null) return@observe
+    private fun isAlreadyAtRootWorkoutsDestination(): Boolean = navController?.takeIf(::isNavGraphReady)?.let { c ->
+        c.currentDestination?.route == NavRoutes.WORKOUTS_PATTERN &&
+            c.currentBackStackEntry?.arguments?.getBoolean(NavRoutes.ARG_PUSHED) != true
+    } ?: (mSelectedFragmentId == R.id.drawer_workouts &&
+        (mPendingDrawerItemId == null || mPendingDrawerItemId == R.id.drawer_workouts))
 
-            mSelectedFragmentId = R.id.drawer_workouts
-            mDrawerController.selectedItemId = mSelectedFragmentId
-            navigateToDrawerItem(R.id.drawer_workouts)
-        }
+    private fun navigateToWorkoutsIfNeeded(): Boolean {
+        val navigated = if (isAlreadyAtRootWorkoutsDestination()) false else navigateToDrawerItem(R.id.drawer_workouts)
+        mSelectedFragmentId = R.id.drawer_workouts
+        mDrawerController.selectedItemId = R.id.drawer_workouts
+        return navigated
+    }
+
+    private fun observeNavigationEvents() {
+        WorkoutNavigationEvents.navigateToEditLiveData.observe(this) { if (it != null) navigateToWorkoutsIfNeeded() }
 
         WorkoutNavigationEvents.navigateToClusterLiveData.observe(this) { clusterId: Long? ->
             if (clusterId == null || clusterId <= 0) return@observe
-
-            val clustersViewModel = ViewModelProvider(this)[WorkoutClustersViewModel::class.java]
-            clustersViewModel.selectClusterById(clusterId)
-
-            if (isNavGraphReady(navController)) {
-                navController?.navigate(NavRoutes.locations(clusterId))
-            }
-
+            ViewModelProvider(this)[WorkoutClustersViewModel::class.java].selectClusterById(clusterId)
+            if (isNavGraphReady(navController)) navController?.navigate(NavRoutes.locations(clusterId))
             WorkoutNavigationEvents.resetCluster()
         }
 
         WorkoutNavigationEvents.navigateToWorkoutLiveData.observe(this) { workoutId: Long? ->
             if (workoutId == null || workoutId <= 0) return@observe
-
             if (mSelectedFragmentId != R.id.drawer_workouts) {
                 mSelectedFragmentId = R.id.drawer_workouts
                 mDrawerController.selectedItemId = mSelectedFragmentId
@@ -623,13 +625,28 @@ class MainActivityWithNavigation :
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
-                tuningPreferencesDataStore.suppressAntMissingAdapterDialogFlow.collect { suppressed ->
-                    applyAntMissingAdapterSuppressionState(suppressed)
+                tuningPreferencesDataStore.suppressAntMissingAdapterDialogFlow.collect {
+                    applyAntMissingAdapterSuppressionState(it)
                 }
             }
         }
-        BANALServiceRepository.getInstance(this).trackingMode.observe(this) {
+        val repo = BANALServiceRepository.getInstance(this)
+        repo.trackingMode.observe(this) {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) syncForegroundBanalBinding()
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { repo.isStoppingWorkout.collect(::syncDrawerTrackingTitle) }
+        }
+    }
+
+    private fun syncDrawerTrackingTitle(isStopping: Boolean) {
+        if (isStopping) mDrawerController.startTrackingTitleRes = R.string.saving_workout_tab
+        else if (mDrawerController.startTrackingTitleRes == R.string.saving_workout_tab) {
+            mDrawerController.startTrackingTitleRes = when (TrainingApplication.getTrackingMode()) {
+                TrackingMode.PAUSED -> R.string.Pause
+                TrackingMode.TRACKING -> R.string.Tracking
+                else -> R.string.Start
+            }
         }
     }
 
@@ -685,7 +702,7 @@ class MainActivityWithNavigation :
             mResumingFromInterruptedNotification = false
             return
         }
-        if (!TrainingApplication.isTracking()) {
+        if (!TrainingApplication.isTracking() && !TrainingApplication.isStoppingWorkout()) {
             lifecycleScope.launch(ioDispatcher) {
                 val hasUnfinished = WorkoutRepository.getInstance(applicationContext).hasUnfinishedWorkout()
                 if (hasUnfinished) {

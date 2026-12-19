@@ -159,6 +159,8 @@ class TrackingTabsViewModel(
         )
 
     val trackingMode: LiveData<TrackingMode> = banalServiceRepository.trackingMode
+    val isStoppingWorkout: StateFlow<Boolean> =
+        com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow(banalServiceRepository.isStoppingWorkout)
     val activeSensors = banalServiceRepository.activeSensors
     val sensorSourceMapping = banalServiceRepository.sensorSourceDeviceIds
     val allTelemetry = banalServiceRepository.allActiveDevicesTelemetry

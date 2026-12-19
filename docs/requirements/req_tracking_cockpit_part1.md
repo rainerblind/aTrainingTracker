@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.34  
+**Version**: 1.0.36  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -386,7 +386,7 @@
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* `BTLERunSpeedDevice` `shutDown()`, `unregisterSensors()`, or $> 5\text{ s}$ packet silence with `mDistancePresent == false`, *When* evaluated, *Then* `mScheduler.isShutdown()` is `true`, `mSpeed` resets to `0.0`, and stale speed does not accumulate into `mDistance`.
 
-### REQ-CON-055: Radar Quick-Switch Required Action Callbacks & StVZO-Safe Deferred BLE GATT Registration (`ATT-8123`) [Verified]
+### REQ-CON-055: Radar Quick-Switch Required Action Callbacks & StVZO-Safe Deferred BLE GATT Registration (`ATT-8123`, `ATT-10716`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CON-055`
 - **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-007`
@@ -399,7 +399,7 @@
 - **Description**:
   - **REQ-CON-055.1** (*Required Quick-Switch Callbacks*): `RadarLightQuickSwitchSheet` and `RadarLightQuickSwitchSheetContent` SHALL require `onModeSelected`, `onAutoSelected`, `onSnoozeSelected`, `onResumeAudio`, and `onDismiss` without silent `= {}` defaults, firing action callbacks strictly before `onDismiss()`.
   - **REQ-CON-055.2** (*Deferred StVZO-Aware GATT Registration*): When light control and `UUID_CHARACTERISTIC_MODEL_NUMBER` are both present, `BTLERadarDevice.configureServices()` SHALL defer `RadarLightController.registerRadarDevice()` and initial light-mode dispatch until the model-number read resolves, registering once with `(isStvzo, hasHardwareBrake)` and clamping non-StVZO modes to `SOLID`.
-  - **REQ-CON-055.3** (*Immediate Absent-DIS & Bounded Timeout Fallback*): `BTLERadarDevice` SHALL register immediately when DIS/Model-Number is absent, falling back idempotently once to `(false, false)` on a `null`/empty read or `3000 ms` timeout.
+  - **REQ-CON-055.3** (*Immediate Absent-DIS & Bounded Timeout Fallback*): `BTLERadarDevice` SHALL register immediately when DIS/Model-Number is absent, falling back idempotently once to `(isStvzo = false, hasHardwareBrake = (mRadarControlWriteChar != null))` on a `null`/empty read or `3000 ms` timeout.
   - **REQ-CON-055.4** (*Disconnect/Shutdown Timer & State Isolation*): `disconnectFromGatt()` and `shutDown()` SHALL cancel fallback timers, clear model/StVZO state, and drop late callbacks for stale/disconnected GATT sessions.
 
 **Acceptance Criteria (Given-When-Then)**:
@@ -1879,6 +1879,8 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.34` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Restructured shard to Wave 1 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized 111 requirements across 6 capability sections + Section 7 Retired Traceability Archive (`REQ-WEA-001` marked `[Retired]` by `ATT-8130`); backfilled all 71 missing `- **Description**:` blocks grounded in `app/src/main/`; decomposed multi-`SHALL` blocks into atomic numbered sub-REQs with zero `MUST` leakage; moved implementation/process constraints out of normative descriptions; repaired 9 legacy `\|\|`-truncated entries (`REQ-CON-017`, `019`, `021`, `REQ-TRK-015`, `022`, `028`, `029`, `036`, `037`); preserved 100% of REQ IDs, sub-REQ anchors, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |
+| `1.0.35` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Refined `REQ-CON-055.3` (`[Planned]`, symmetric with `TST-CON-055` `v1.0.285`): absent-DIS, null/empty, and `3000 ms` timeout fallback registrations preserve `hasHardwareBrake = (mRadarControlWriteChar != null)` (`true` for RearVue 820 `6a4e2f11`, `false` for legacy `6a4e3202`). |
+| `1.0.36` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Promoted `REQ-CON-055` (`REQ-CON-055.3`, symmetric with `TST-CON-055` `v1.0.286`) to `[Verified]` (`BTLERadarDeviceTest 85/85`, `RadarLightControllerTest 50/50`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; `docs/engineering/test_evidence/tickets/ATT-10716/`). |
 | `1.0.33` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
 | `1.0.32` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-TRK-022` (`[Planned]`) for Google Play FGS minimization: removed dead `FOREGROUND_SERVICE_HEALTH`, `TrackerService.hasHealthPermission()`, `TrackerService` `\|health`, and unused `BANALService` `foregroundServiceType`, retaining strictly `FOREGROUND_SERVICE_LOCATION` (+ `WorkoutPostProcessingService` `shortService`). |
 | `1.0.31` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `REQ-TRK-059.13` (`TrackingTabsBackHandlers` in `TrackingTabsScreen.kt`) specifying Back navigation from non-control tracking tabs (`currentPage != 0`) back to Control Tracking view (`page 0`) while preserving `REQ-TRK-059.8` `moveTaskToBack(true)` on page `0` and LIFO overlay/`CONFIGURATION`/`PREVIEW` precedence (`TST-TRK-059.13`, `N/A - 0 string changes`). |

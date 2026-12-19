@@ -26,6 +26,7 @@ import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.raw.DetachedRawSidecarHandle
 import com.atrainingtracker.banalservice.devices.raw.RawSidecarAtomicFileMover
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
@@ -705,6 +706,17 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         }
     }
 
+    /** Non-blocking async stop: closes channel so buffered rows drain with `dropped = 0` (`REQ-TRK-109.1`). */
+    internal fun beginAsyncStop(): Job? = synchronized(this) {
+        if (isClosed.getAndSet(true)) return@synchronized writeJob
+        channel.close()
+        writeJob
+    }
+
+    internal fun cancelScopeAfterAsyncDrain() { scope.cancel(); isRunning.set(false) }
+
+    internal fun forceCancelScopeOnly() = scope.cancel()
+
     private fun applySalvagedFloors(
         salvagedFloors: MutableMap<Pair<String, RawTelemetryChannel>, Long>,
         floorMap: Map<Pair<String, RawTelemetryChannel>, Long>
@@ -809,7 +821,11 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             return DetachedPolarSession(prev, prevLatch, sameFileLatch, gen)
         }
 
-        private fun drainDetachedOutsideLock(detached: DetachedPolarSession, awaitSameFileOnly: Boolean) {
+        private fun drainDetachedOutsideLock(
+            detached: DetachedPolarSession,
+            awaitSameFileOnly: Boolean,
+            sameFileTimeoutMs: Long = DetachedRawSidecarHandle.ASYNC_FINALIZE_TIMEOUT_MS
+        ): Boolean {
             val prev = detached.recorder; val prevLatch = detached.drainLatch
             if (prev != null && prevLatch != null) {
                 PolarOnlineStreamingBridge.detachActiveRecorder(prev)
@@ -829,8 +845,14 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             }
             val sameLatch = detached.sameFileLatch
             if (awaitSameFileOnly && sameLatch != null && sameLatch !== prevLatch) {
-                runCatching { sameLatch.await(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+                val cleared = runCatching { sameLatch.await(sameFileTimeoutMs, TimeUnit.MILLISECONDS) }
+                    .getOrDefault(false)
+                if (!cleared) {
+                    Log.w(TAG, "Timed out after ${sameFileTimeoutMs}ms waiting for draining Polar sidecar")
+                    return false
+                }
             }
+            return true
         }
 
         private fun resolveAppVersion(): String = try {
@@ -900,6 +922,16 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         @JvmStatic
         fun isSessionActive(): Boolean = activeRecorder != null
 
+        /**
+         * Returns `true` while [fileBaseName] is actively recording or draining its `.tmp` archive,
+         * guarding salvage and retention pruning from touching live staging files (`REQ-TRK-109.2`).
+         */
+        @JvmStatic
+        fun isSessionActiveOrDraining(fileBaseName: String?): Boolean = !fileBaseName.isNullOrBlank() &&
+            synchronized(companionLock) {
+                activeRecorder?.fileBaseName == fileBaseName || drainingByFileBaseName.containsKey(fileBaseName)
+            }
+
         @JvmStatic
         fun startActiveSession(
             context: Context,
@@ -947,13 +979,13 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             resumeExisting: Boolean
         ): PolarRawTelemetryRecorder? {
             val detached = synchronized(companionLock) { detachActiveLocked(fileBaseName) }
-            drainDetachedOutsideLock(detached, awaitSameFileOnly = true)
+            if (!drainDetachedOutsideLock(detached, awaitSameFileOnly = true)) {
+                Log.w(TAG, "Refusing to clobber actively draining Polar sidecar for $fileBaseName")
+                return null
+            }
             val metadata = PolarRawMetadata(
-                schemaVersion = 2,
-                appVersion = resolveAppVersion(),
-                streamMode = "LIVE",
-                sportId = sportId,
-                sportDbId = sportId.takeIf { it > 0 }?.toLong()
+                schemaVersion = 2, appVersion = resolveAppVersion(), streamMode = "LIVE",
+                sportId = sportId, sportDbId = sportId.takeIf { it > 0 }?.toLong()
             )
             val recorder = synchronized(companionLock) {
                 if (detached.generation != sessionGeneration) {
@@ -979,6 +1011,32 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         fun stopActiveSession() {
             val detached = synchronized(companionLock) { detachActiveLocked(null) }
             drainDetachedOutsideLock(detached, awaitSameFileOnly = false)
+        }
+
+        /** Non-blocking detach where `writeJob` completion owns `isRunning` & draining cleanup (`REQ-TRK-109.1`). */
+        @JvmStatic
+        fun detachActiveSessionForAsyncFinalization(): DetachedRawSidecarHandle? {
+            val detached = synchronized(companionLock) { detachActiveLocked(null) }
+            val prev = detached.recorder
+            val prevLatch = detached.drainLatch
+            if (prev == null || prevLatch == null) return null
+            PolarOnlineStreamingBridge.detachActiveRecorder(prev)
+            return DetachedRawSidecarHandle.fromWriteJob(
+                family = "polar",
+                fileBaseName = prev.fileBaseName,
+                writeJob = prev.beginAsyncStop(),
+                onComplete = {
+                    prev.cancelScopeAfterAsyncDrain()
+                    synchronized(companionLock) {
+                        if (drainingByFileBaseName[prev.fileBaseName] === prevLatch) {
+                            drainingByFileBaseName.remove(prev.fileBaseName)
+                        }
+                    }
+                    prevLatch.countDown()
+                    runCatching { Log.i(TAG, "Finalized async PolarRawTelemetryRecorder for ${prev.fileBaseName}") }
+                },
+                forceCancelOnTimeout = { prev.forceCancelScopeOnly() }
+            )
         }
 
         /**

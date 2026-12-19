@@ -125,6 +125,7 @@ class ControlTrackingViewModelTest {
         every { mockBanalRepo.bSportType } returns MutableStateFlow(BSportType.RUN)
         every { mockBanalRepo.activeSportTypeId } returns MutableStateFlow(null)
         every { mockBanalRepo.explicitUserSportTypeId } returns MutableStateFlow(null)
+        every { mockBanalRepo.isStoppingWorkout } returns MutableStateFlow(false)
 
         mockDevicesDb = mockk(relaxed = true)
         mockkStatic(DevicesDatabaseManager::class)
@@ -1501,6 +1502,70 @@ class ControlTrackingViewModelTest {
         } finally {
             SportTypesRepository.resetForTesting(null)
         }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-TRK-109.3")
+    fun testStoppingWorkoutState_blocksStartSuppressesMorningCheckAndClearsOnFailSafe_tstTrk109_3() = runTest {
+        val stoppingFlow = MutableStateFlow(false)
+        val trackingModeLiveData = MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.isStoppingWorkout } returns stoppingFlow
+        every { mockBanalRepo.trackingMode } returns trackingModeLiveData
+        every { mockBanalRepo.markStoppingWorkoutRequested() } answers { stoppingFlow.value = true }
+
+        val configFlow = MutableStateFlow(
+            TuningConfig(
+                showMorningCheckOnStartScreen = true,
+                morningCheckCutoffHour = 12
+            )
+        )
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns configFlow
+        val mockHrv = mockk<HrvReadinessRepository>(relaxed = true)
+        coEvery { mockHrv.hasCompletedMorningCheck(any()) } returns false
+        allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
+
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                tuningPreferencesDataStore = mockTuning,
+                hrvReadinessRepository = mockHrv,
+                ioDispatcher = testDispatcher,
+                timeProvider = { java.time.LocalTime.of(8, 0) }
+            )
+        )
+
+        val morningVisibleValues = mutableListOf<Boolean>()
+        val morningJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.isMorningHrvCheckVisible.collect { morningVisibleValues.add(it) }
+        }
+        assertTrue("Morning check should initially be visible in READY", morningVisibleValues.last())
+
+        // Stopping while active arms optimistic stopping state and broadcasts REQUEST_STOP_TRACKING
+        every { TrainingApplication.isTracking() } returns true
+        viewModel.onStopTracking()
+        verify(exactly = 1) { mockBanalRepo.markStoppingWorkoutRequested() }
+        assertTrue("isStoppingWorkout must reflect active stopping", viewModel.isStoppingWorkout.value)
+        assertFalse("Morning HRV check must be suppressed while stopping", morningVisibleValues.last())
+
+        // Tapping Start while stopping MUST be ignored (no broadcast, no recovery dialog)
+        every { TrainingApplication.isTracking() } returns false
+        every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns true
+        val navEvents = mutableListOf<ControlNavigation>()
+        val navJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.navigationEvent.collect { navEvents.add(it) }
+        }
+        viewModel.onStartTracking()
+        assertTrue("Start while stopping must not trigger recovery dialog", navEvents.isEmpty())
+        verify(exactly = 1) { application.sendBroadcast(any()) } // Only REQUEST_STOP_TRACKING; zero REQUEST_START_TRACKING
+
+        // Clearing stopping state (route exit / watchdog / abort) restores morning check visibility
+        stoppingFlow.value = false
+        assertFalse(viewModel.isStoppingWorkout.value)
+        assertTrue("Morning check must restore after stopping clears", morningVisibleValues.last())
+
+        navJob.cancel()
+        morningJob.cancel()
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {

@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarHrStrea
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineArmingPresenceGate;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStopCleanupGattHoldCoordinator;
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult;
 import com.atrainingtracker.banalservice.devices.hrv.HrvTelemetryProvider;
 import com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvController;
@@ -596,7 +597,7 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
         cancelHrStalenessTimer();
         mHrHealthMonitor.reset();
         mHrCccdFailureRetried = false;
-        PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, getAddress(), null);
+        PolarStopCleanupGattHoldCoordinator.disconnectOrDeferForTeardown(mContext, getAddress(), null);
         if (mPerDeviceHrvController != null) {
             mPerDeviceHrvController.shutDown();
         }

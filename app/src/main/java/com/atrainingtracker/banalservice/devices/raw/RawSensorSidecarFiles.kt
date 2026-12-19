@@ -199,6 +199,18 @@ object RawSensorSidecarFiles {
     }
 
     /**
+     * Returns `true` if any raw telemetry recorder (`Polar`, `Smartphone`, or `Radar`) is actively
+     * recording or asynchronously draining [fileBaseName] (`REQ-TRK-109.2`).
+     */
+    @JvmStatic
+    fun isAnySessionActiveOrDraining(fileBaseName: String?): Boolean {
+        if (fileBaseName.isNullOrBlank()) return false
+        return PolarRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName) ||
+            SmartphoneRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName) ||
+            RadarRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName)
+    }
+
+    /**
      * Returns the relative export short path (e.g. `raw_sensor/2026-11-21_080000.phone_raw.csv.gz`).
      */
     @JvmStatic

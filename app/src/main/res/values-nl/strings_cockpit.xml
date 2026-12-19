@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">Gedetailleerde sport geselecteerd en vergrendeld. Tik opnieuw om terug te keren naar automatisch.</string>
     <string name="sport_type_sub_auto_detected_cd">Automatisch gedetecteerd via verbonden sensor.</string>
     <string name="sport_type_open_sub_sports_cd">Sport of subtype kiezen</string>
+    <string name="saving_workout">Training opslaan…</string>
+    <string name="saving_workout_tab">Opslaan…</string>
 </resources>

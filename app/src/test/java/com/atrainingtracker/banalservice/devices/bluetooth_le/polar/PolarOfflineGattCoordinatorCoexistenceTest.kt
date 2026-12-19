@@ -1287,4 +1287,31 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
             PolarOfflineGattCoordinator.releasePolarApi(api)
         }
     }
+
+    @Test
+    @Tst("TST-CON-082.3")
+    fun teardownDuringOfflineYieldWithoutStopHold_parksAndDrainsOnFinalYieldRelease_tstCon082_3() = runTest {
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        val polarId = "24825688"
+        val mac = "24:AC:AC:24:82:88"
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val api = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        try {
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context,
+                macAddress = mac,
+                polarId = polarId,
+                features = emptySet(),
+                timeoutMs = 5_000L,
+                disconnectOnExit = false
+            ) {
+                assertTrue(PolarStopCleanupGattHoldCoordinator.disconnectOrDeferForTeardown(context, mac, polarId))
+                verify(exactly = 0) { sharedApi.disconnectFromDevice(any()) }
+                true
+            }
+            verify(atLeast = 1) { sharedApi.disconnectFromDevice(polarId) }
+        } finally {
+            PolarOfflineGattCoordinator.releasePolarApi(api)
+        }
+    }
 }

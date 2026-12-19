@@ -555,6 +555,7 @@ private fun RadarPassingExitMarkerItem(
         usableHeightPx = usableHeightPx,
         markerStyle = markerStyle,
         exitProgressState = exitAnimatable.asState(),
+        exitStyle = exit.exitStyle,
         overrideStartRangeMeters = exit.startRangeMeters
     )
 }
@@ -570,6 +571,7 @@ private fun RadarSmartOverlayMarkerByStyle(
     usableHeightPx: Float,
     markerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     exitProgressState: State<Float>? = null,
+    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
     overrideStartRangeMeters: Float? = null
@@ -584,6 +586,7 @@ private fun RadarSmartOverlayMarkerByStyle(
             usableWidthPx = usableWidthPx,
             usableHeightPx = usableHeightPx,
             exitProgressState = exitProgressState,
+            exitStyle = exitStyle,
             longitudinalCoastSession = longitudinalCoastSession,
             coastFrameClockMsState = coastFrameClockMsState,
             overrideStartRangeMeters = overrideStartRangeMeters
@@ -597,6 +600,7 @@ private fun RadarSmartOverlayMarkerByStyle(
             usableWidthPx = usableWidthPx,
             usableHeightPx = usableHeightPx,
             exitProgressState = exitProgressState,
+            exitStyle = exitStyle,
             longitudinalCoastSession = longitudinalCoastSession,
             coastFrameClockMsState = coastFrameClockMsState,
             overrideStartRangeMeters = overrideStartRangeMeters
@@ -615,7 +619,10 @@ internal class SmartOverlayMarkerMotionState(
     val maxRangeMeters: Float,
     val animatedFractionState: State<Float>,
     val animatedHorizontalFractionState: State<Float>,
-    val exitProgressState: State<Float>?
+    val exitProgressState: State<Float>?,
+    val exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
+    val lateralOffsetMeters: Float? = null,
+    val trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND
 )
 
 /**
@@ -690,6 +697,7 @@ internal fun rememberSmartOverlayMarkerMotionState(
     trafficOrientation: RadarTrafficOrientation,
     labelPrefix: String = "smartOverlayTarget",
     exitProgressState: State<Float>? = null,
+    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
     overrideStartRangeMeters: Float? = null
@@ -717,7 +725,10 @@ internal fun rememberSmartOverlayMarkerMotionState(
         maxRangeMeters = maxRangeMeters,
         animatedFractionState = animatedFractionState,
         animatedHorizontalFractionState = animatedHorizontalFractionState,
-        exitProgressState = exitProgressState
+        exitProgressState = exitProgressState,
+        exitStyle = exitStyle,
+        lateralOffsetMeters = target.lateralOffsetMeters,
+        trafficOrientation = trafficOrientation
     )
 }
 
@@ -759,7 +770,7 @@ internal fun rememberSmartOverlayMarkerPlacementModifier(
         val fraction = motionState.animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
         val exitProgress = motionState.exitProgressState?.value
         val xFraction = clampRadarHorizontalFraction(motionState.animatedHorizontalFractionState.value)
-        val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+        val baseXOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
             horizontalFraction = xFraction,
             has2DLateralData = has2DLateralData,
             preferredEdgeSide = preferredEdgeSide,
@@ -768,11 +779,27 @@ internal fun rememberSmartOverlayMarkerPlacementModifier(
             perspectiveScale = 1.0f,
             edgeInsetPx = edgeInsetPx
         )
+        val xOffsetPx = if (exitProgress != null && motionState.exitStyle == RadarExitStyle.LATERAL_FADE_OUT) {
+            RadarOverlayExitMath.calculateSmartOverlayLateralExitHorizontalOffsetPx(
+                startOffsetPx = baseXOffsetPx,
+                exitProgress = exitProgress,
+                lateralOffsetMeters = motionState.lateralOffsetMeters,
+                trafficOrientation = motionState.trafficOrientation,
+                markerWidthPx = placeable.width
+            )
+        } else {
+            baseXOffsetPx
+        }
         val yOffsetPx = RadarOverlayMath.resolveSmartOverlayYOffsetPx(
-            fraction, motionState.normalizedY, exitProgress, usableHeightPx, placeable.height
+            fraction, motionState.normalizedY, exitProgress, usableHeightPx, placeable.height, motionState.exitStyle
         )
+        val exitAlpha = RadarOverlayExitMath.calculateSmartOverlayExitAlpha(motionState.exitStyle, exitProgress)
         layout(placeable.width, placeable.height) {
-            placeable.placeRelative(xOffsetPx, yOffsetPx)
+            if (exitAlpha < 1.0f) {
+                placeable.placeRelativeWithLayer(xOffsetPx, yOffsetPx) { alpha = exitAlpha }
+            } else {
+                placeable.placeRelative(xOffsetPx, yOffsetPx)
+            }
         }
     }
 }
@@ -794,6 +821,7 @@ private fun RadarFullScreenVehicleMarker(
     usableWidthPx: Float,
     usableHeightPx: Float,
     exitProgressState: State<Float>? = null,
+    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
     overrideStartRangeMeters: Float? = null
@@ -815,6 +843,7 @@ private fun RadarFullScreenVehicleMarker(
         trafficOrientation = trafficOrientation,
         labelPrefix = "fullScreenTarget",
         exitProgressState = exitProgressState,
+        exitStyle = exitStyle,
         longitudinalCoastSession = longitudinalCoastSession,
         coastFrameClockMsState = coastFrameClockMsState,
         overrideStartRangeMeters = overrideStartRangeMeters
@@ -838,7 +867,8 @@ private fun RadarFullScreenVehicleMarker(
                     animatedFraction = motionState.animatedFractionState.value,
                     normalizedY = motionState.normalizedY,
                     maxRangeMeters = motionState.maxRangeMeters,
-                    exitProgress = motionState.exitProgressState?.value
+                    exitProgress = motionState.exitProgressState?.value,
+                    exitStyle = motionState.exitStyle
                 )
             }
             .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)

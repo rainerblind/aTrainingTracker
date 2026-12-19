@@ -73,6 +73,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 @Composable
 fun ControlTrackingScreen(
     trackingMode: TrackingMode,
+    isStopping: Boolean = false,
     searchingFor: String?,
     devices: List<RemoteDeviceUIData>,
     currentSport: BSportType,
@@ -463,6 +464,7 @@ fun ControlTrackingScreen(
                     ControlTrackingButton(
                         modifier = Modifier.fillMaxWidth(),
                         mode = trackingMode,
+                        isStopping = isStopping,
                         enabled = true,
                         hasPermissionWarning = (hasActiveLocationSensor && !hasLocationPermission) ||
                             (hasPairedBluetoothSensors && !hasBluetoothPermission) ||

@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.syncPendingPolarWorkout
@@ -1829,5 +1830,87 @@ class PolarVeritySenseOfflineControllerTest {
         assertFalse(timeoutOk)
         verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8483L, verityPolarId, any(), any(), any()) }
         assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, PolarRetrySyncCoordinator.stateFor(8483L).failureReason)
+    }
+
+    @Test
+    @Tst("TST-CON-082.2")
+    fun stopAndBackfill_disconnectMidPftp_abortsFastWithoutCascadingAndPreservesRetry_tstCon082_2() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        val anchorMs = System.currentTimeMillis() - 60_000L
+        mockReadyFeatures(verityPolarId)
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        val disconnectedError = PolarLinkDisconnectedException("BLE GATT link lost")
+        assertEquals(
+            PolarSyncFailureReason.SENSOR_UNREACHABLE,
+            PolarSyncFailureClassifier.classifyThrowable(disconnectedError, connected = true).failureReason
+        )
+
+        // 1. Disconnect during stopActiveHrIfRunning on needsBackfill=false -> aborts immediately (0 listing/swim calls), returns false
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-19_zero_gap_dc") } returns false
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } throws disconnectedError
+        val zeroGapResult = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8503L,
+            baseFileName = "2026-12-19_zero_gap_dc",
+            startTimeMs = anchorMs
+        )
+        assertFalse("Zero-gap disconnect must not silently return true", zeroGapResult)
+        verify(exactly = 0) { mockApi.listOfflineRecordings(verityPolarId) }
+        verify(exactly = 0) { mockApi.getTrainingSessionReferences(verityPolarId) }
+
+        // 2. Disconnect during listOfflineRecordings on needsBackfill=true -> aborts without swim refs, records pending + SENSOR_UNREACHABLE
+        //    (PolarRetrySyncCoordinator.recordStopTimeFailure keeps failureReason == null strictly for SENSOR_UNREACHABLE, vs PROTOCOL_ERROR/NO_RECORDING_FOUND)
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-19_backfill_list_dc") } returns true
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.listOfflineRecordings(verityPolarId) } throws disconnectedError
+        val listDcResult = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8504L,
+            baseFileName = "2026-12-19_backfill_list_dc",
+            startTimeMs = anchorMs
+        )
+        assertFalse(listDcResult)
+        verify(exactly = 0) { mockApi.getTrainingSessionReferences(verityPolarId) }
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8504L, verityPolarId, any(), any(), any()) }
+        assertEquals(null, PolarRetrySyncCoordinator.stateFor(8504L).failureReason)
+
+        // 3. Disconnect during getTrainingSessionReferences -> returns false, records pending + SENSOR_UNREACHABLE
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-19_swim_ref_dc") } returns true
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns emptyFlow()
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } throws disconnectedError
+        val refDcResult = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8505L,
+            baseFileName = "2026-12-19_swim_ref_dc",
+            startTimeMs = anchorMs
+        )
+        assertFalse(refDcResult)
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8505L, verityPolarId, any(), any(), any()) }
+        assertEquals(null, PolarRetrySyncCoordinator.stateFor(8505L).failureReason)
+
+        // 4. Disconnect during getTrainingSession -> aborts loop on first ref with false, records pending + SENSOR_UNREACHABLE
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-19_swim_get_dc") } returns true
+        val ref1 = mockk<PolarTrainingSessionReference>(relaxed = true) { every { path } returns "/U/0/20261219/E/01" }
+        val ref2 = mockk<PolarTrainingSessionReference>(relaxed = true) { every { path } returns "/U/0/20261219/E/02" }
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } returns flowOf(ref1, ref2)
+        coEvery { mockApi.getTrainingSession(verityPolarId, ref1) } throws disconnectedError
+        val getDcResult = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8506L,
+            baseFileName = "2026-12-19_swim_get_dc",
+            startTimeMs = anchorMs
+        )
+        assertFalse(getDcResult)
+        coVerify(exactly = 0) { mockApi.getTrainingSession(verityPolarId, ref2) }
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8506L, verityPolarId, any(), any(), any()) }
+        assertEquals(null, PolarRetrySyncCoordinator.stateFor(8506L).failureReason)
     }
 }

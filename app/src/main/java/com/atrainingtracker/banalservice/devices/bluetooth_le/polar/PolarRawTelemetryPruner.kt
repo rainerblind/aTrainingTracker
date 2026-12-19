@@ -97,6 +97,8 @@ object PolarRawTelemetryPruner {
 
         for (file in files) {
             if (isEligibleSidecarFile(file)) {
+                val baseName = RawSensorSidecarFiles.extractFileBaseName(file)
+                if (RawSensorSidecarFiles.isAnySessionActiveOrDraining(baseName)) continue
                 val fileTs = resolveFileTimestamp(file, dateFormat)
                 if ((policy == RawSensorRetentionPolicy.OFF || fileTs < cutoffMs) && file.delete()) {
                     deletedCount++

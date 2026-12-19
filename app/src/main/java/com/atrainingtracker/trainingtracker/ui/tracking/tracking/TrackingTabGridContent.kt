@@ -19,13 +19,13 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
@@ -103,8 +103,9 @@ fun TrackingTabGridContent(
     isAutoPausedOverride: Boolean? = null,
     tuningConfigOverride: TuningConfig? = null
 ) {
-    val activity = (LocalContext.current as? ComponentActivity)
-        ?: throw IllegalStateException("Context must be a ComponentActivity")
+    val activity = checkNotNull(LocalActivity.current as? ComponentActivity) {
+        "Activity must be a ComponentActivity"
+    }
     val viewModel: TrackingViewModel = viewModel(
         factory = TrackingViewModelFactory(activity.application, tabViewId),
         key = "tab_$tabViewId"

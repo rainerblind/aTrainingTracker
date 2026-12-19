@@ -1158,8 +1158,7 @@ object RadarLightController {
         if (model == null) return false
         val upper = model.uppercase(Locale.US)
         return upper.contains("010-03180") ||
-            upper.contains("REARVUE 820") ||
-            upper.contains("REARVUE820")
+            upper.contains("REARVUE")
     }
 
     /**

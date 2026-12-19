@@ -2984,7 +2984,11 @@ class TrackerServiceFinalizationTest {
     fun testEndWorkout_syncsFinalizedSportDbIdAndBSportTypeToActivePolarAndPhoneSidecars_tstExp059_3() {
         val tempDir = java.nio.file.Files.createTempDirectory("att10625_tracker_sync").toFile()
         WorkoutPostProcessingCoordinator.resetForTesting()
-        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, _ -> true }
+        var capturedBatch: com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedBatch = req.rawSidecarBatch
+            true
+        }
         mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController::class)
         mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController::class)
         mockkStatic(SettingsDataStoreJavaHelper::class)
@@ -3024,6 +3028,7 @@ class TrackerServiceFinalizationTest {
             )
 
             spyingService.endWorkout(null, workoutId, baseFileName, null)
+            kotlinx.coroutines.runBlocking { capturedBatch?.awaitAll() }
 
             val polarParsed = com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReader.readFile(
                 PolarRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)
@@ -3039,6 +3044,100 @@ class TrackerServiceFinalizationTest {
             assertEquals("RUN", phoneParsed.metadata?.bSportType)
             assertEquals(6L, phoneParsed.metadata?.sportDbId)
         } finally {
+            PolarRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            WorkoutPostProcessingCoordinator.resetForTesting()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-109.1")
+    fun testEndWorkout_detachesRawSidecarsNonBlockingAndForwardsBatchToCoordinator_tstTrk109_1() {
+        val tempDir = java.nio.file.Files.createTempDirectory("att10728_tracker_detach").toFile()
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        var capturedRequest: WorkoutPostProcessingCoordinator.PostProcessingRequest? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedRequest = req
+            true
+        }
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<Long>()) } answers { self as Intent }
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController::class)
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController.isRecordingArmed() } returns false
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        every { SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(any()) } returns
+            com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy.DAYS_7
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val mockApp = mockk<Application>(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
+        every { mockApp.filesDir } returns tempDir
+        every { mockApp.packageName } returns "com.atrainingtracker"
+        every { mockApp.getSystemService(Context.SENSOR_SERVICE) } returns null
+
+        val baseFileName = "2026-12-19_013000"
+        val workoutId = 10728L
+        val sentActions = mutableListOf<String>()
+        val spyingService = object : TestableTrackerService() {
+            override fun getApplicationContext(): Context = mockApp
+            override fun sendBroadcast(intent: Intent?) {
+                intent?.action?.let { sentActions.add(it) }
+            }
+        }
+        spyingService.delegateToRealEndWorkout = true
+        every { spyingService.mWorkoutRepository.getWorkoutSportId(workoutId) } returns 6L
+        every { spyingService.mSportTypesRepository.getBSportType(6L) } returns BSportType.RUN
+
+        try {
+            val polarRec = PolarRawTelemetryRecorder.startActiveSession(mockApp, baseFileName, 1_765_000_000_000L, 1)
+            val phoneRec = SmartphoneRawTelemetryRecorder.startActiveSession(mockApp, baseFileName, 1L, BSportType.UNKNOWN.ordinal)
+            polarRec!!.recordAcc(100_000_000_000L, 10, 20, 980, deviceId = "H10-10728")
+            phoneRec!!.record(
+                com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                    100L, 1_765_000_000_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STEP
+                )
+            )
+
+            every { anyConstructed<Intent>().action } returns TrackerService.TRACKING_FINISHED_INTENT
+            spyingService.endWorkout(null, workoutId, baseFileName, null)
+
+            // Recorders are immediately detached from active slots and forwarded to coordinator batch
+            assertTrue("Polar recorder must be detached immediately", PolarRawTelemetryRecorder.getActiveRecorder() == null)
+            assertFalse("Phone recorder must be detached immediately", SmartphoneRawTelemetryRecorder.isRecordingActive())
+            val req = capturedRequest
+            org.junit.Assert.assertNotNull("endWorkout must enqueue PostProcessingRequest", req)
+            val batch = req!!.rawSidecarBatch
+            org.junit.Assert.assertNotNull("PostProcessingRequest must carry detached rawSidecarBatch", batch)
+            assertEquals(2, batch!!.handles.size)
+            assertTrue("endWorkout must broadcast TRACKING_FINISHED_INTENT", TrackerService.TRACKING_FINISHED_INTENT in sentActions)
+
+            assertTrue("Detached batch must finalize cleanly", kotlinx.coroutines.runBlocking { batch.awaitAll() })
+            assertTrue(PolarRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName).exists())
+            assertTrue(SmartphoneRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)!!.exists())
+
+            // Early-stop exit (not tracking) clears TrainingApplication.isStoppingWorkout() and emits TRACKING_ABORTED_INTENT
+            com.atrainingtracker.trainingtracker.TrainingApplication.markStoppingWorkoutRequested()
+            assertTrue(com.atrainingtracker.trainingtracker.TrainingApplication.isStoppingWorkout())
+            val idleSent = mutableListOf<String>()
+            val idleService = object : TestableTrackerService() {
+                override fun getApplicationContext(): Context = mockApp
+                override fun sendBroadcast(intent: Intent?) {
+                    intent?.action?.let { idleSent.add(it) }
+                }
+            }
+            every { anyConstructed<Intent>().action } returns TrackerService.TRACKING_ABORTED_INTENT
+            idleService.handleActionStop()
+            assertFalse("Early-stop exit must clear stopping state", com.atrainingtracker.trainingtracker.TrainingApplication.isStoppingWorkout())
+            assertTrue("Early-stop exit must broadcast TRACKING_ABORTED_INTENT", TrackerService.TRACKING_ABORTED_INTENT in idleSent)
+            idleService.onDestroy()
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.clearStoppingWorkoutState()
             PolarRawTelemetryRecorder.stopActiveSession()
             SmartphoneRawTelemetryRecorder.stopActiveSession()
             SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)

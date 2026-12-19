@@ -231,6 +231,7 @@ class TrackingTabsRadarSmartOverlayUiTest {
         val mockTurnNavRepo = mockk<TurnByTurnNavigationRepository>(relaxed = true)
 
         every { mockBanalRepo.trackingMode } returns MutableLiveData(TrackingMode.READY)
+        every { mockBanalRepo.isStoppingWorkout } returns MutableStateFlow(false)
         every { mockBanalRepo.activeSensors } returns MutableStateFlow(emptySet())
         every { mockBanalRepo.sensorSourceDeviceIds } returns MutableStateFlow(emptyMap())
         every { mockBanalRepo.allActiveDevicesTelemetry } returns MutableStateFlow(emptyList())

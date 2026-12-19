@@ -71,12 +71,7 @@ object PolarOfflineGattCoordinator {
     const val ACC_OWNER_ONLINE = "ONLINE"
     const val ACC_OWNER_OFFLINE = "OFFLINE"
     private val POLAR_ID_REGEX = Regex("""\b([0-9A-Fa-f]{8})\b""")
-    private val VERITY_MODEL_TOKENS = listOf(
-        "polar sense",
-        "verity sense",
-        "polar verity",
-        "polar oh1"
-    )
+    private val VERITY_MODEL_TOKENS = listOf("polar sense", "verity sense", "polar verity", "polar oh1")
 
     /**
      * Superset of all Polar BLE SDK features required across live streaming, H10 offline exercise
@@ -359,36 +354,40 @@ object PolarOfflineGattCoordinator {
         }
     }
 
-    /**
-     * Acquires a persistent [PolarBleApi] lease and registers [polarId]/[macAddress] and [callback]
-     * with the coordinator's active-session registry and callback multiplexer (`REQ-SET-118.1`..`.3`).
-     */
+    /** Retains a ref-counted lease on an already-open [sharedApi] without cold-creating one (`REQ-CON-081.1`). */
+    internal fun tryAcquireExistingSharedApiLease(): PolarBleApi? = synchronized(apiLock) {
+        sharedApi?.also { activeLeaseCount++ }
+    }
+
+    /** Registers a transient callback listener on the shared multiplexer (`REQ-CON-081.2`). */
+    internal fun registerTransientCallback(targetIds: Set<String>, callback: PolarBleApiCallbackProvider): Any {
+        val reg = CallbackRegistration(targetIds.map(::normalizeId).filter { it.isNotEmpty() }.toSet(), callback)
+        callbackListeners.add(reg)
+        return reg
+    }
+
+    /** Unregisters a transient callback token previously returned by [registerTransientCallback]. */
+    internal fun unregisterTransientCallback(token: Any) {
+        (token as? CallbackRegistration)?.let { callbackListeners.remove(it) }
+    }
+
+    /** Acquires a persistent [PolarBleApi] lease and registers session/callback (`REQ-SET-118.1`..`.3`). */
     @JvmStatic
     fun acquirePersistentSession(
-        context: Context,
-        polarId: String,
-        macAddress: String? = null,
+        context: Context, polarId: String, macAddress: String? = null,
         callback: PolarBleApiCallbackProvider,
         apiFactory: ((Context, Set<PolarBleApi.PolarBleSdkFeature>) -> PolarBleApi)? = null
     ): PolarBleApi {
         registerDeviceAliases(polarId, macAddress)
-        val api = acquirePolarApi(context, apiFactory)
-        registerActiveSession(polarId, api, callback, macAddress)
-        return api
+        return acquirePolarApi(context, apiFactory).also { registerActiveSession(polarId, it, callback, macAddress) }
     }
 
-    /**
-     * Unregisters a persistent bridge session and releases its ref-counted [PolarBleApi] lease (`REQ-SET-118.3`).
-     */
+    /** Unregisters a persistent bridge session and releases its ref-counted [PolarBleApi] lease (`REQ-SET-118.3`). */
     @JvmStatic
     fun releasePersistentSession(
-        polarId: String,
-        macAddress: String? = null,
-        api: PolarBleApi,
-        callback: PolarBleApiCallbackProvider? = null
+        polarId: String, macAddress: String? = null, api: PolarBleApi, callback: PolarBleApiCallbackProvider? = null
     ) {
-        unregisterActiveSession(polarId, api, macAddress, callback)
-        releasePolarApi(api)
+        unregisterActiveSession(polarId, api, macAddress, callback); releasePolarApi(api)
     }
 
     private fun removeCallbackListeners(callback: PolarBleApiCallbackProvider) {
@@ -606,6 +605,11 @@ object PolarOfflineGattCoordinator {
                         connected = awaitOrRetryManagedAttempt(api, polarId, events)
                     }
                 }
+                if (connected && !isDeviceConnected(polarId)) {
+                    val aliases = collectAliasClosure(polarId)
+                    connectedDeviceIds.addAll(aliases)
+                    connectingDeviceIds.removeAll(aliases)
+                }
                 connected
             } ?: false
         } finally {
@@ -802,29 +806,21 @@ object PolarOfflineGattCoordinator {
         batteryCache.clear(aliases)
 
         if (clearRegistrations) {
-            synchronized(accLock) {
-                for (alias in aliases) activeAccOwners.remove(alias)
-            }
+            synchronized(accLock) { for (alias in aliases) activeAccOwners.remove(alias) }
             for (alias in aliases) {
                 activeSessions.remove(alias)
-                val removedCb = activeSessionCallbacks.remove(alias)
-                removedCb?.let(::removeCallbackListeners)
+                activeSessionCallbacks.remove(alias)?.let(::removeCallbackListeners)
             }
             val orphanListeners = callbackListeners.filter { reg ->
                 reg.targetIdentifiers.isNotEmpty() && reg.targetIdentifiers.all { it in aliases }
             }
-            if (orphanListeners.isNotEmpty()) {
-                callbackListeners.removeAll(orphanListeners)
-            }
+            if (orphanListeners.isNotEmpty()) callbackListeners.removeAll(orphanListeners)
+            PolarStopCleanupGattHoldCoordinator.cancelHoldsMatching(aliases)
         }
-
         for (api in apisToDisconnect) {
             for (alias in aliases) {
-                try {
-                    api.disconnectFromDevice(alias)
-                } catch (t: Throwable) {
-                    Log.d(TAG, "Best-effort forceDisconnectDevice($alias) ignored: ${t.message}")
-                }
+                try { api.disconnectFromDevice(alias) }
+                catch (t: Throwable) { Log.d(TAG, "Best-effort forceDisconnectDevice($alias) ignored: ${t.message}") }
             }
         }
     }
@@ -974,9 +970,10 @@ object PolarOfflineGattCoordinator {
             try {
                 listener.onOfflineYieldFinished()
             } catch (t: Throwable) {
-                Log.w(TAG, "Error resuming bridge listener after offline GATT yield (${lease.polarId}): ${t.message}")
+                Log.w(TAG, "Error resuming bridge after offline yield (${lease.polarId}): ${t.message}")
             }
         }
+        PolarStopCleanupGattHoldCoordinator.onOfflineYieldReleased(lease.polarId, lease.macAddress)
     }
 
     @VisibleForTesting
@@ -1011,6 +1008,7 @@ object PolarOfflineGattCoordinator {
         batteryCache.clearAll()
         synchronized(accLock) { activeAccOwners.clear() }
         synchronized(aliasLock) { deviceAliases.clear() }
+        PolarStopCleanupGattHoldCoordinator.resetForTesting()
         PolarOfflineArmingPresenceGate.resetForTesting()
         BleScanCoordinator.resetForTesting()
     }
@@ -1408,7 +1406,6 @@ object PolarOfflineGattCoordinator {
         }
 
         val activeBridgeSession = if (apiOverride == null) getActiveSession(polarId) else null
-        val isSharedPersistentSession = activeBridgeSession != null
         val yieldLease = acquireOfflineGattYieldLease(polarId, macAddress)
         return try {
             btleDevice?.pauseGattOperations()
@@ -1418,40 +1415,36 @@ object PolarOfflineGattCoordinator {
                     apiOverride != null -> apiOverride
                     activeBridgeSession != null -> {
                         if (activeBridgeSession === synchronized(apiLock) { sharedApi }) {
-                            acquiredSharedApi = true
-                            acquirePolarApi(context)
-                        } else {
-                            activeBridgeSession
-                        }
+                            acquiredSharedApi = true; acquirePolarApi(context)
+                        } else activeBridgeSession
                     }
-                    else -> {
-                        acquiredSharedApi = true
-                        acquirePolarApi(context)
-                    }
+                    else -> { acquiredSharedApi = true; acquirePolarApi(context) }
                 }
                 try {
                     block(api)
                 } finally {
-                    if (!isSharedPersistentSession && disconnectOnExit) {
-                        try {
-                            api.disconnectFromDevice(polarId)
-                        } catch (_: Exception) {
-                            // Best-effort disconnect after PFTP exchange.
-                        }
-                        clearConnectingState(polarId, macAddress)
-                        batteryCache.clear(collectAliasClosure(polarId, macAddress))
-                    }
-                    if (acquiredSharedApi) {
-                        releasePolarApi(api)
-                    }
+                    handleYieldExitDisconnect(context, api, polarId, macAddress, apiOverride, disconnectOnExit)
+                    if (acquiredSharedApi) releasePolarApi(api)
                 }
             }
         } finally {
-            try {
-                btleDevice?.resumeGattOperations()
-            } finally {
-                releaseOfflineGattYieldLease(yieldLease)
-            }
+            try { btleDevice?.resumeGattOperations() } finally { releaseOfflineGattYieldLease(yieldLease) }
+        }
+    }
+
+    private fun handleYieldExitDisconnect(
+        context: Context, api: PolarBleApi, polarId: String, macAddress: String?,
+        apiOverride: PolarBleApi?, disconnectOnExit: Boolean
+    ) {
+        if (!disconnectOnExit) return
+        val stillHasBridge = apiOverride == null && getActiveSession(polarId) != null
+        val deferredToHold = apiOverride == null && !stillHasBridge &&
+            PolarStopCleanupGattHoldCoordinator.deferDisconnectOnActiveHoldIfHeld(context, macAddress, polarId)
+        if (!stillHasBridge && !deferredToHold) {
+            try { api.disconnectFromDevice(polarId) } catch (_: Exception) { /* Best-effort */ }
+            clearDeviceStateAcrossAliases(connectedDeviceIds, polarId, macAddress)
+            clearConnectingState(polarId, macAddress)
+            batteryCache.clear(collectAliasClosure(polarId, macAddress))
         }
     }
 
