@@ -328,4 +328,108 @@ class WheelSpeedFreshnessTrackerTest {
             assertFalse(resSteady.confirmedStoppedMask[i])
         }
     }
+
+    @Test
+    @Tst("TST-FIL-095.3")
+    fun testErtsWheelSanitizer_stopsFlatNanPrefixAndConservesSegmentEndBrakingRamp_tstFil095_3() {
+        val cM = 2.136
+
+        // 1. Late-appearing d=0.0, v=NaN prefix (2026-12-20_095929 pattern: d[0..5]=NaN, d[6..10]=0.0, v[6..10]=NaN)
+        val tsPre = LongArray(11) { it * 1_000L }
+        val spdPre = DoubleArray(11) { Double.NaN }
+        val distPre = DoubleArray(11) { if (it < 6) Double.NaN else 0.0 }
+        val resPre = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(tsPre, spdPre, distPre, null, null, cM)
+        for (k in 0..5) {
+            assertTrue("Pre-connect NaN distance i=$k must stay NaN", resPre.sanitizedSpeeds[k].isNaN())
+            assertFalse("Pre-connect i=$k must not be marked wheel-stopped", resPre.confirmedStoppedMask[k])
+        }
+        for (k in 6..10) {
+            assertEquals("Flat-NaN standstill must mark i=$k (incl. firstFiniteDistIdx=6) to 0.0", 0.0, resPre.sanitizedSpeeds[k], 1e-9)
+            assertTrue("Flat-NaN standstill must set confirmedStoppedMask[$k]", resPre.confirmedStoppedMask[k])
+        }
+
+        // 2. Post-pause flat-NaN stop where d = 931.5 m > 0 and terminates at v = 0.0 (anchor marked stopped too!)
+        val tsPost = LongArray(5) { it * 1_000L }
+        val spdPost = doubleArrayOf(Double.NaN, Double.NaN, Double.NaN, 0.0, 0.0)
+        val distPost = DoubleArray(5) { 931.5 }
+        val resPost = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(tsPost, spdPost, distPost, null, null, cM)
+        for (k in 0..4) {
+            assertEquals("Post-pause flat-NaN anchor k=$k must be zeroed", 0.0, resPost.sanitizedSpeeds[k], 1e-9)
+            assertTrue("Post-pause flat-NaN anchor k=$k must set stopped", resPost.confirmedStoppedMask[k])
+        }
+
+        // 3. Genuine < 3 s accelerating launch with advancing distance must NOT be marked stopped
+        val tsLaunch = LongArray(5) { it * 1_000L }
+        val spdLaunch = doubleArrayOf(Double.NaN, Double.NaN, 2.2, 3.8, 5.0)
+        val distLaunch = doubleArrayOf(0.0, 0.0, 2.136, 6.408, 10.680)
+        val resLaunch = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(tsLaunch, spdLaunch, distLaunch, null, null, cM)
+        assertFalse("Short < 3 s launch prefix before advance must remain non-stopped", resLaunch.confirmedStoppedMask[0])
+        assertFalse("Short < 3 s launch prefix before advance must remain non-stopped", resLaunch.confirmedStoppedMask[1])
+        assertEquals(2.2, resLaunch.sanitizedSpeeds[2], 1e-9)
+
+        // 4. Segment-end decelerating braking ramp cut off before 0.0 m/s (2026-12-20_095929 i=384..387: 6.37 m -> 4.27 m)
+        val tsEnd = LongArray(5) { it * 1_000L }
+        val spdEnd = doubleArrayOf(4.27, 4.27, 2.5, 2.1, 1.77) // steady cruise [0..1], braking [2..4]: 2.5+2.1+1.77 = 6.37 m
+        val distEnd = doubleArrayOf(100.0, 104.27, 106.405, 108.54, 108.54) // ddActual = 108.54 - 104.27 = 4.27 m
+        val resEnd = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(tsEnd, spdEnd, distEnd, null, null, cM)
+        val endRampInteg = resEnd.sanitizedSpeeds[2] + resEnd.sanitizedSpeeds[3] + resEnd.sanitizedSpeeds[4]
+        assertEquals("Inclusive segment-end braking ramp must conserve exact 4.27 m", 4.27, endRampInteg, 1e-6)
+
+        // 5. Dual-wheel aggregation: pre-connect Double.NaN, staggered stop (0.000 m inflation), 1-tick NaN drop, dead cruise sensor
+        val tsDual = LongArray(12) { it * 1_000L }
+        val fSpd = doubleArrayOf(Double.NaN, Double.NaN, 5.0, 5.0, 5.0, 2.136, 0.0, 0.0, 5.0, Double.NaN, 5.0, 5.0)
+        val fDist = doubleArrayOf(Double.NaN, Double.NaN, 0.0, 5.0, 10.0, 12.136, 12.136, 12.136, 17.136, Double.NaN, 27.136, 32.136)
+        val rSpd = doubleArrayOf(Double.NaN, Double.NaN, 5.0, 5.0, 5.0, 2.136, 2.136, 0.0, 5.0, 5.0, 5.0, 5.0)
+        val rDist = doubleArrayOf(Double.NaN, Double.NaN, 0.0, 5.0, 10.0, 10.0, 12.136, 12.136, 17.136, 22.136, 27.136, 32.136)
+        val dualAgg = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            tsDual,
+            listOf(
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(fSpd, fDist),
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(rSpd, rDist)
+            ),
+            null, null, cM
+        )
+        val aggDist = dualAgg.aggregatedDistancesM!!
+        assertTrue("Pre-connect aggDist[0] must stay Double.NaN (never 0.0)", aggDist[0].isNaN())
+        assertTrue("Pre-connect aggDist[1] must stay Double.NaN (never 0.0)", aggDist[1].isNaN())
+        assertEquals("Staggered dual-wheel stop must telescope to exact 12.136 m (zero +0.5 rev inflation)", 12.136, aggDist[6], 1e-6)
+        assertEquals("1-tick NaN drop on Wheel F must bridge cleanly without double-counting", 27.136, aggDist[10], 1e-6)
+        assertEquals("Final dual-wheel aggregated distance must equal exact 32.136 m", 32.136, aggDist[11], 1e-6)
+
+        // Single-wheel 1-tick NaN drop (100.0, NaN, 112.0) must recover full +12.0 m
+        val tsDrop = LongArray(4) { it * 1_000L }
+        val dropAgg = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            tsDrop,
+            listOf(
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(
+                    doubleArrayOf(6.0, Double.NaN, 6.0, 6.0),
+                    doubleArrayOf(100.0, Double.NaN, 112.0, 118.0)
+                )
+            ),
+            null, null, cM
+        )
+        val dropDist = dropAgg.aggregatedDistancesM!!
+        assertTrue("1-tick NaN drop stays NaN on dropout tick", dropDist[1].isNaN())
+        assertEquals("Single-wheel 1-tick NaN drop must recover exact 112.0 m", 112.0, dropDist[2], 1e-6)
+        assertEquals("Subsequent tick must equal 118.0 m", 118.0, dropDist[3], 1e-6)
+
+        // Sustained dead wheel during cruise (>= 4 ticks stopped while sibling cruises) is excluded -> full 1.0x sibling delta
+        val tsDead = LongArray(10) { it * 1_000L }
+        val deadAgg = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            tsDead,
+            listOf(
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(
+                    DoubleArray(10) { if (it < 2) 5.0 else 0.0 },
+                    DoubleArray(10) { if (it < 2) it * 5.0 else 5.0 }
+                ),
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(
+                    DoubleArray(10) { 5.0 },
+                    DoubleArray(10) { it * 5.0 }
+                )
+            ),
+            null, null, cM
+        )
+        val deadDist = deadAgg.aggregatedDistancesM!!
+        assertEquals("Sustained dead cruise wheel must be excluded so healthy wheel gives full 45.0 m", 45.0, deadDist[9], 1e-6)
+    }
 }

@@ -20,9 +20,11 @@ package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.odometry.ErtsWheelSpeedSanitizer
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
 import com.atrainingtracker.banalservice.odometry.FootPodSpeedFreshnessTracker
@@ -34,6 +36,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore
 import java.util.Locale
 import kotlin.math.abs
 
@@ -47,6 +50,8 @@ internal object ErtsFootPodOdometryHelper {
 
     internal const val PASS2_MIN_FACTOR_DELTA = 0.005
     private const val NON_TRIVIAL_FACTOR_EPS = 1e-4
+    private const val MAX_FOOTPOD_STEP_DELTA_MPS = 15.0
+    private const val ONE_SECOND_MS = 1_000L
     private val EXCLUDED_WHEEL_TOKENS = listOf("RADAR", "YAW", "CADENCE", "ATT", "GPS", "Google")
 
     internal fun isWheelSpeedColumn(colName: String, knownWheelDeviceNames: Set<String> = emptySet()): Boolean {
@@ -121,7 +126,13 @@ internal object ErtsFootPodOdometryHelper {
     )
     internal data class FootPodPass1Result(
         val aggregation: FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult?,
-        val plans: List<FootPodDeviceCalibrationPlan>
+        val plans: List<FootPodDeviceCalibrationPlan>,
+        val aggregatedDistancesM: DoubleArray? = null
+    )
+
+    private data class AggregatedFootPodOdometry(
+        val sanitization: FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult,
+        val aggregatedDistancesM: DoubleArray?
     )
 
     internal fun discoverFootPodColumns(
@@ -172,9 +183,9 @@ internal object ErtsFootPodOdometryHelper {
             rescaleCapturedSeries(it.capture, timestampsMs, it.timeline, it.preWorkoutFallback, it.activeTargetFactor)
         }
         val agg = if (calSeries.isNotEmpty()) {
-            aggregateFootPodSeries(timestampsMs, calSeries, gnssSpeeds, pauseGapMask)
+            aggregateFootPodSeriesWithDistance(timestampsMs, calSeries, gnssSpeeds, pauseGapMask)
         } else null
-        return FootPodPass1Result(agg, plans)
+        return FootPodPass1Result(agg?.sanitization, plans, agg?.aggregatedDistancesM)
     }
 
     @Suppress("LongParameterList")
@@ -214,11 +225,12 @@ internal object ErtsFootPodOdometryHelper {
             context, workoutId, plans, rawRows, pass1Odometry, pass1Altitude, pauseMask, timestampsMs
         )
         return if (!triggered || seriesList.isEmpty()) null else {
-            val agg = aggregateFootPodSeries(timestampsMs, seriesList, gnssSpeeds, pauseMask)
+            val agg = aggregateFootPodSeriesWithDistance(timestampsMs, seriesList, gnssSpeeds, pauseMask)
             rawRows.mapIndexed { i, row ->
                 row.copy(
-                    footPodSpeedMps = agg.sanitizedSpeeds[i].takeIf { it.isFinite() },
-                    footPodStoppedConfirmed = agg.confirmedStoppedMask[i]
+                    footPodSpeedMps = agg.sanitization.sanitizedSpeeds[i].takeIf { it.isFinite() },
+                    footPodStoppedConfirmed = agg.sanitization.confirmedStoppedMask[i],
+                    footPodDistanceM = agg.aggregatedDistancesM?.get(i)?.takeIf { it.isFinite() }
                 )
             }
         }
@@ -313,10 +325,92 @@ internal object ErtsFootPodOdometryHelper {
         return sanitizeFactor(sessionInit ?: shoeInit ?: deviceFallback)
     }
 
-    private fun aggregateFootPodSeries(
+    /** Enriches parsed [rows] with timing, wall-clock anchor, baro sidecar, and wheel/foot-pod series. */
+    @Suppress("LongParameterList")
+    internal fun applyTimingAndExternalSensors(
+        rows: MutableList<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        timing: ErtsPostWorkoutRecomputer.ReconstructedTiming,
+        parsedWallTsList: List<Long?>,
+        wheelAgg: WheelSpeedFreshnessTracker.ErtsWheelSanitizationResult?,
+        podPass1: FootPodPass1Result,
+        sidecarBaro: DoubleArray?
+    ) {
+        for (i in rows.indices) {
+            rows[i] = rows[i].copy(
+                timestampMs = timing.timestampsMs[i],
+                parsedWallTsMs = parsedWallTsList.getOrNull(i),
+                rawBaroAltitude = sidecarBaro?.get(i)?.takeIf { it.isFinite() } ?: rows[i].rawBaroAltitude,
+                isPauseGap = timing.pauseGapMask[i],
+                wheelSpeedMps = wheelAgg?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
+                wheelStoppedConfirmed = wheelAgg?.confirmedStoppedMask?.get(i) == true,
+                wheelDistanceM = wheelAgg?.aggregatedDistancesM?.get(i)?.takeIf { it.isFinite() },
+                footPodSpeedMps = podPass1.aggregation?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
+                footPodStoppedConfirmed = podPass1.aggregation?.confirmedStoppedMask?.get(i) == true,
+                footPodDistanceM = podPass1.aggregatedDistancesM?.get(i)?.takeIf { it.isFinite() }
+            )
+        }
+    }
+
+    /**
+     * Synchronizes persisted `workout_pauses` rows on the caller's open [summariesDb] transaction
+     * against a monotonic parsed-`TIME` wall-clock timeline, skipping unanchored workouts and
+     * gating coordinates on [hasOutputGnssFix] (`REQ-FIL-095.1`, `REQ-FIL-019.3`, `ATT-10624`).
+     */
+    @Suppress("LongParameterList")
+    internal fun syncPausesIfAnchored(
+        summariesDbManager: WorkoutSummariesDatabaseManager,
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        cumulativeDistances: List<Double>?,
+        hasOutputGnssFix: (ErtsPostWorkoutRecomputer.RawSampleRow) -> Boolean
+    ) {
+        val n = rawRows.size
+        val valid = smoothedOdometry != null && cumulativeDistances != null &&
+            n > 0 && smoothedOdometry.size == n && cumulativeDistances.size == n
+        if (!valid) return
+        val firstAnchorIdx = rawRows.indexOfFirst { it.parsedWallTsMs != null }
+        if (firstAnchorIdx < 0) return
+        val wallTsMs = buildMonotonicWallClockTimeline(rawRows, firstAnchorIdx)
+        val distArr = DoubleArray(n) { cumulativeDistances!![it] }
+        val latArr = DoubleArray(n) { i ->
+            if (hasOutputGnssFix(rawRows[i])) smoothedOdometry!![i].latitude else Double.NaN
+        }
+        val lonArr = DoubleArray(n) { i ->
+            if (hasOutputGnssFix(rawRows[i])) smoothedOdometry!![i].longitude else Double.NaN
+        }
+        WorkoutPauseStore { summariesDbManager }
+            .syncPausesWithSmoothedTimeline(summariesDb, workoutId, wallTsMs, distArr, latArr, lonArr)
+    }
+
+    private fun buildMonotonicWallClockTimeline(
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        firstAnchorIdx: Int
+    ): LongArray {
+        val n = rawRows.size
+        val wallTs = LongArray(n)
+        val anchorMs = rawRows[firstAnchorIdx].parsedWallTsMs!!
+        for (k in 0 until firstAnchorIdx) {
+            wallTs[k] = anchorMs - (firstAnchorIdx - k).toLong() * ONE_SECOND_MS
+        }
+        wallTs[firstAnchorIdx] = anchorMs
+        for (k in (firstAnchorIdx + 1) until n) {
+            val raw = rawRows[k].parsedWallTsMs
+            wallTs[k] = if (raw != null) {
+                maxOf(wallTs[k - 1], raw)
+            } else {
+                wallTs[k - 1] + maxOf(0L, rawRows[k].timestampMs - rawRows[k - 1].timestampMs)
+            }
+        }
+        return wallTs
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod")
+    private fun aggregateFootPodSeriesWithDistance(
         ts: LongArray, seriesList: List<FootPodSpeedFreshnessTracker.ErtsFootPodSeries>,
         gnss: DoubleArray, pause: BooleanArray
-    ): FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult {
+    ): AggregatedFootPodOdometry {
         val n = ts.size; val outSpd = DoubleArray(n) { Double.NaN }; val outStop = BooleanArray(n)
         val perPod = seriesList.map { s ->
             FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(
@@ -332,7 +426,13 @@ internal object ErtsFootPodOdometryHelper {
             }
             if (cnt > 0) outSpd[i] = sum / cnt else if (anyStop) { outSpd[i] = 0.0; outStop[i] = true }
         }
-        return FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult(outSpd, outStop)
+        val aggDist = ErtsWheelSpeedSanitizer.aggregateDistanceSeries(
+            ts, seriesList.map { it.distancesM }, null, pause, MAX_FOOTPOD_STEP_DELTA_MPS
+        )
+        return AggregatedFootPodOdometry(
+            FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult(outSpd, outStop),
+            aggDist
+        )
     }
     internal fun hasAttFusedColumns(colNames: Set<String>): Boolean = colNames.any { col ->
         val lower = col.lowercase(Locale.US)

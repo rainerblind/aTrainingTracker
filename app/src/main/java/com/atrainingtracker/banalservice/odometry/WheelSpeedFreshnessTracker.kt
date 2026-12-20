@@ -44,7 +44,11 @@ class WheelSpeedFreshnessTracker {
 
     data class ErtsWheelSeries(val speedsMps: DoubleArray, val distancesM: DoubleArray? = null)
 
-    data class ErtsWheelSanitizationResult(val sanitizedSpeeds: DoubleArray, val confirmedStoppedMask: BooleanArray)
+    data class ErtsWheelSanitizationResult(
+        val sanitizedSpeeds: DoubleArray,
+        val confirmedStoppedMask: BooleanArray,
+        val aggregatedDistancesM: DoubleArray? = null
+    )
 
     private class SensorSlot(
         var active: Boolean = false, var sensorId: Long = DEFAULT_SENSOR_ID,

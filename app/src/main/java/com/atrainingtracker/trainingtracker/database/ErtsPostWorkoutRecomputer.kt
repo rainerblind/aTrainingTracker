@@ -395,21 +395,9 @@ object ErtsPostWorkoutRecomputer {
                 null
             }
             usedSidecarRawBaro = sidecarBaro != null
-            for (i in result.indices) {
-                result[i] = result[i].copy(
-                    timestampMs = timing.timestampsMs[i],
-                    rawBaroAltitude = if (sidecarBaro != null) {
-                        sidecarBaro[i].takeIf { it.isFinite() }
-                    } else {
-                        result[i].rawBaroAltitude
-                    },
-                    isPauseGap = timing.pauseGapMask[i],
-                    wheelSpeedMps = wheelAgg?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
-                    wheelStoppedConfirmed = wheelAgg?.confirmedStoppedMask?.get(i) == true,
-                    footPodSpeedMps = podPass1.aggregation?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
-                    footPodStoppedConfirmed = podPass1.aggregation?.confirmedStoppedMask?.get(i) == true
-                )
-            }
+            ErtsFootPodOdometryHelper.applyTimingAndExternalSensors(
+                result, timing, parsedWallTsList, wheelAgg, podPass1, sidecarBaro
+            )
         }
         if (!hasExplicitDemColumn && result.isNotEmpty()) {
             val offlineDem = ErtsDemReferenceResolver.resolveOfflineDemElevations(
@@ -854,8 +842,9 @@ object ErtsPostWorkoutRecomputer {
                 speedMps = row.speedMps, bearingDeg = row.bearingDeg, accuracyMeters = row.accuracyM,
                 worldYawRateRadPerSec = row.yawRateRadPerSec, wheelSpeedMps = row.wheelSpeedMps,
                 carriageMode = row.effectiveCarriageMode, isPauseGap = row.isPauseGap,
-                wheelStoppedConfirmed = row.wheelStoppedConfirmed,
-                footPodSpeedMps = row.footPodSpeedMps, footPodStoppedConfirmed = row.footPodStoppedConfirmed
+                wheelDistanceM = row.wheelDistanceM, wheelStoppedConfirmed = row.wheelStoppedConfirmed,
+                footPodSpeedMps = row.footPodSpeedMps, footPodStoppedConfirmed = row.footPodStoppedConfirmed,
+                footPodDistanceM = row.footPodDistanceM
             )
         }
         return RawSidecarPdrRtsRefiner.smoothOrRefine(context, baseFileName, rawSamples, sportType)
@@ -1117,6 +1106,7 @@ object ErtsPostWorkoutRecomputer {
         // Compute polyline and distance stream
         var polyline: String? = null
         var distanceStream: String? = null
+        var cumulativeDistances: List<Double>? = null
         var totalDistance = 0.0
 
         if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
@@ -1137,6 +1127,7 @@ object ErtsPostWorkoutRecomputer {
                 cumDist += pt.deltaDistanceMeters
                 cumDist
             }
+            cumulativeDistances = distances
             distanceStream = StreamSummaryCalculator.encodeDoubleStreamOrEmpty(subsampleStream(distances))
             totalDistance = cumDist
         }
@@ -1182,6 +1173,10 @@ object ErtsPostWorkoutRecomputer {
             if (rdPlan != null) {
                 ErtsRunningDynamicsRecomputer.persistSummaryExtrema(summariesDbManager, summariesDb, workoutId, rdPlan)
             }
+            ErtsFootPodOdometryHelper.syncPausesIfAnchored(
+                summariesDbManager, summariesDb, workoutId, rawRows,
+                smoothedOdometry, cumulativeDistances, ::hasOutputGnssFix
+            )
         }
 
         // REQ-FIL-025.4 / REQ-STB-048.4: Sync Laps.db strictly post-commit (never nested inside WorkoutSummaries.db tx)
@@ -1485,6 +1480,9 @@ object ErtsPostWorkoutRecomputer {
         val referenceIsGps: Boolean = false,
         val footPodSpeedMps: Double? = null,
         val footPodStoppedConfirmed: Boolean = false,
-        val hasCanonicalGnssFix: Boolean = false
+        val hasCanonicalGnssFix: Boolean = false,
+        val parsedWallTsMs: Long? = null,
+        val wheelDistanceM: Double? = null,
+        val footPodDistanceM: Double? = null
     )
 }
