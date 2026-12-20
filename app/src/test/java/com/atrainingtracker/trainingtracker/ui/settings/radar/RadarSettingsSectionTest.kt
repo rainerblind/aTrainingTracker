@@ -771,4 +771,136 @@ class RadarSettingsSectionTest {
         }
         assertTrue("Captured DE PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
+
+    /**
+     * TST-TRK-062.5 (ATT-10653): Verifies Screen Edge helper text appears strictly in Smart Overlay
+     * mode (including legacy FULL_SCREEN resolution) and stays hidden in Compact Strip mode.
+     */
+    @Test
+    @Tst("TST-TRK-062.5")
+    fun screenEdgeHelperText_visibleStrictlyInSmartOverlayMode_tstTrk062_5() {
+        renderSection(
+            initialConfig = TuningConfig(
+                radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+                radarEdgeSide = RadarEdgeSide.RIGHT
+            )
+        )
+
+        val helperText = context.getString(R.string.radar_overlay_edge_smart_overlay_desc)
+        val smartOverlayLabel = context.getString(R.string.radar_overlay_mode_fullscreen)
+        val compactStripLabel = context.getString(R.string.radar_overlay_mode_compact_strip)
+
+        composeTestRule.onNodeWithText(helperText).assertDoesNotExist()
+
+        composeTestRule.onNodeWithText(smartOverlayLabel).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(helperText).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(compactStripLabel).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(helperText).assertDoesNotExist()
+    }
+
+    /**
+     * TST-TRK-062.5 (ATT-10653): Verifies legacy RadarEdgeSide.FULL_SCREEN resolves to Smart Overlay
+     * and displays the Screen Edge helper explanation.
+     */
+    @Test
+    @Tst("TST-TRK-062.5")
+    fun screenEdgeHelperText_legacyFullScreenEdgeSide_showsHelperText_tstTrk062_5() {
+        renderSection(
+            initialConfig = TuningConfig(
+                radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+                radarEdgeSide = RadarEdgeSide.FULL_SCREEN
+            )
+        )
+        val helperText = context.getString(R.string.radar_overlay_edge_smart_overlay_desc)
+        composeTestRule.onNodeWithText(helperText).performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10653): Captures EN 360dp visual verification PNG of
+     * RadarSettingsSection with Smart Overlay selected and Screen Edge helper explanation visible.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h900dp-xhdpi")
+    fun smartOverlayScreenEdgeHelper_en360dpRendersUnclipped_capturesPng_rule85_tstTrk062_9() {
+        captureSmartOverlayHelperScreenshot(
+            rootTag = "Att10653RadarSettingsEnRoot",
+            bundleFilename = "att10653_smart_overlay_helper_en.png",
+            tmpFilename = "att10653_smart_overlay_helper_en.png"
+        )
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10653): Captures German stress-locale 360dp visual verification PNG
+     * of RadarSettingsSection with Smart Overlay selected and Screen Edge helper explanation visible.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xhdpi")
+    fun smartOverlayScreenEdgeHelper_de360dpRendersUnclipped_capturesPng_rule85_tstTrk062_9() {
+        captureSmartOverlayHelperScreenshot(
+            rootTag = "Att10653RadarSettingsDeRoot",
+            bundleFilename = "att10653_smart_overlay_helper.png",
+            tmpFilename = "att10653_smart_overlay_helper.png"
+        )
+    }
+
+    private fun captureSmartOverlayHelperScreenshot(
+        rootTag: String,
+        bundleFilename: String,
+        tmpFilename: String
+    ) {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
+            radarEdgeSide = RadarEdgeSide.RIGHT
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag(rootTag)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_settings_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_side)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_smart_overlay_desc)).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag(rootTag)
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10653/screenshots/$bundleFilename")
+        val forceCapture = System.getProperty("att.capture.screenshots") == "true"
+        if (!outFile.exists() || forceCapture) {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        if (forceCapture) {
+            val tmpFile = File("/tmp", tmpFilename)
+            FileOutputStream(tmpFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
 }

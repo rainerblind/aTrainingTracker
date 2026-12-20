@@ -50,6 +50,7 @@
     <string name="radar_overlay_edge_side">Bord d\'écran</string>
     <string name="radar_overlay_edge_left">Bord gauche</string>
     <string name="radar_overlay_edge_right">Bord droit</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Aligne les radars 1D (ANT+/V1) sur ce bord avec le badge à l\'opposé ; les radars V2 2D utilisent les voies pleine largeur</string>
     <string name="radar_overlay_threats_format">%1$d menaces</string>
     <string name="radar_overlay_threats_fast_format">%1$d menaces (grande vitesse)</string>
 

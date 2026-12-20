@@ -50,6 +50,7 @@
     <string name="radar_overlay_edge_side">Schermrand</string>
     <string name="radar_overlay_edge_left">Linkerrand</string>
     <string name="radar_overlay_edge_right">Rechterrand</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Lijnt 1D-radars (ANT+/V1) uit langs deze rand met de badge in de tegenoverliggende hoek; 2D V2-radars gebruiken volledige rijstroken</string>
     <string name="radar_overlay_threats_format">%1$d gevaren</string>
     <string name="radar_overlay_threats_fast_format">%1$d gevaren (hoge snelheid)</string>
 

@@ -144,6 +144,11 @@ fun RadarSettingsSection(
                     actualDataStore.updateRadarEdgeSide(side)
                 }
             },
+            helperText = if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
+                stringResource(R.string.radar_overlay_edge_smart_overlay_desc)
+            } else {
+                null
+            },
             labelProvider = { side ->
                 when (side) {
                     RadarEdgeSide.LEFT -> stringResource(R.string.radar_overlay_edge_left)
