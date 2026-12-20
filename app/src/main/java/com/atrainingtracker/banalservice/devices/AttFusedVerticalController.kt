@@ -88,6 +88,7 @@ class AttFusedVerticalController(
         private const val MIN_BROADCAST_DELTA_M = 0.1
         private const val MAX_BROADCAST_DELTA_M = 500.0
         private const val MAX_VAM_MPH = 3000.0
+        private const val CONFIRMED_STANDSTILL_SPEED_MPS = 0.1
         const val ASCENT_DESCENT_HYSTERESIS_METERS = 2.0
         const val DEM_STALENESS_THRESHOLD_MS = 15_000L
         const val STANDSTILL_SLOPE_CLEAR_DELAY_MS = 10_000L
@@ -110,6 +111,7 @@ class AttFusedVerticalController(
     private var lastBaroEmitTimestampMs: Long = -1L
     private var lastBaroBucketTimestampMs: Long = -1L
     private var isExplicitlyCalibrated: Boolean = false
+    private var uncountedCalibrationDeltaM: Double = 0.0
     private var lastCalibrationWallTimeMs: Long = -1L
     private var effectiveRBaro: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
     private var lastObservedCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
@@ -234,9 +236,7 @@ class AttFusedVerticalController(
         } else {
             KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS
         }
-        if (ekf.updateReferenceAltitude(refAltM, variance)) {
-            resetAscentDescentAnchor()
-        }
+        applyReferenceUpdate(refAltM, variance)
         publishAltitudeAndMetrics(getCurrentSpeed(), nowMs)
     }
 
@@ -262,7 +262,7 @@ class AttFusedVerticalController(
         val speed = if (mode.profile.forceStationaryPinning) 0.0 else getCurrentSpeed()
         checkReferenceAltitude(nowMs)
 
-        ekf.predict(dtSec, speed)
+        ekf.predict(dtSec, speed, allowStandstillClamping = isConfirmedStandstill(mode, speed))
         publishAltitudeAndMetrics(speed, nowMs)
         return state
     }
@@ -294,10 +294,13 @@ class AttFusedVerticalController(
         if (isCalibrated() && ekf.isInitialized &&
             abs(ekf.altitude - referenceAltitudeM) < CALIBRATION_IDEMPOTENT_EPS_M
         ) {
+            isExplicitlyCalibrated = true
+            ekf.markExplicitlyCalibratedAnchor()
             return CalibrationOutcome(applied = true)
         }
 
         val wasInitialized = ekf.isInitialized
+        val wasAnchored = wasInitialized && (!ekf.is3StateMode || ekf.hasReferenceAnchor)
         val deltaOffset = if (wasInitialized) referenceAltitudeM - ekf.altitude else 0.0
 
         baroBucket.reset()
@@ -309,21 +312,38 @@ class AttFusedVerticalController(
         }
 
         isExplicitlyCalibrated = true
-        ascentDescentAnchorAltitude = referenceAltitudeM
+        recordUncountedCalibrationDelta(wasAnchored, deltaOffset)
+        ascentDescentAnchorAltitude = if (wasAnchored && !ascentDescentAnchorAltitude.isNaN()) {
+            ascentDescentAnchorAltitude + deltaOffset
+        } else {
+            referenceAltitudeM
+        }
         lastAltitude = referenceAltitudeM
         host.onEmitAltitude(referenceAltitudeM)
 
         val prevWallMs = lastCalibrationWallTimeMs
         lastCalibrationWallTimeMs = wallClockMs
-        val dispatch = if (wasInitialized &&
-            abs(deltaOffset) >= MIN_BROADCAST_DELTA_M &&
-            abs(deltaOffset) <= MAX_BROADCAST_DELTA_M
-        ) {
-            CalibrationDispatch(deltaOffset, prevWallMs, wallClockMs)
-        } else {
-            null
+        return CalibrationOutcome(
+            applied = true,
+            dispatch = buildCalibrationDispatch(wasInitialized, deltaOffset, prevWallMs, wallClockMs)
+        )
+    }
+
+    private fun recordUncountedCalibrationDelta(wasAnchored: Boolean, deltaOffset: Double) {
+        if (wasAnchored && deltaOffset.isFinite()) {
+            uncountedCalibrationDeltaM = (uncountedCalibrationDeltaM + deltaOffset)
+                .coerceIn(-MAX_BROADCAST_DELTA_M, MAX_BROADCAST_DELTA_M)
         }
-        return CalibrationOutcome(applied = true, dispatch = dispatch)
+    }
+
+    private fun buildCalibrationDispatch(
+        wasInitialized: Boolean,
+        deltaOffset: Double,
+        prevWallMs: Long,
+        wallClockMs: Long
+    ): CalibrationDispatch? {
+        val inRange = abs(deltaOffset) >= MIN_BROADCAST_DELTA_M && abs(deltaOffset) <= MAX_BROADCAST_DELTA_M
+        return if (wasInitialized && inRange) CalibrationDispatch(deltaOffset, prevWallMs, wallClockMs) else null
     }
 
     /** Silently re-anchors live EKF & hysteresis on crash/service resume (`REQ-STB-025.3`, `REQ-FIL-072.3`). */
@@ -341,6 +361,7 @@ class AttFusedVerticalController(
         ekf.setMode(isEffectiveDem || isEffectiveGps)
         ekf.reanchorOnResume(lastAltitudeM)
         isExplicitlyCalibrated = true
+        uncountedCalibrationDeltaM = 0.0
         ascentDescentAnchorAltitude = lastAltitudeM
         lastAltitude = lastAltitudeM
         host.onEmitAltitude(lastAltitudeM)
@@ -350,6 +371,7 @@ class AttFusedVerticalController(
     @Synchronized
     fun onAccumulatorsReset() {
         resetAscentDescentAnchor()
+        uncountedCalibrationDeltaM = 0.0
         lastCalibrationWallTimeMs = -1L
         if (ekf.is3StateMode && !ekf.hasReferenceAnchor) {
             firstBaroTimestampMs = -1L
@@ -377,6 +399,7 @@ class AttFusedVerticalController(
         lastBaroEmitTimestampMs = -1L
         lastBaroBucketTimestampMs = -1L
         isExplicitlyCalibrated = false
+        uncountedCalibrationDeltaM = 0.0
         lastCalibrationWallTimeMs = -1L
         effectiveRBaro = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
         lastObservedCarriageMode = PhoneCarriageMode.UNKNOWN
@@ -431,7 +454,7 @@ class AttFusedVerticalController(
         val speed = getCurrentSpeed()
         val slewSpeed = if (dispersionVarM2 > 0.0) 0.0 else speed
         val slewAlt = baroFilter.filterSlewOnly(rawAltM, timestampMs, slewSpeed)
-        val isStandstill = mode.profile.forceStationaryPinning || speed < ekf.standstillSpeedThresholdMps
+        val isStandstill = isConfirmedStandstill(mode, speed)
         val varBaro = effectiveRBaro + BarometricBucketDispersion.ekfEffectiveDispersionVarM2(dispersionVarM2)
 
         ekf.setMode(isEffectiveDem || isEffectiveGps)
@@ -470,9 +493,7 @@ class AttFusedVerticalController(
         val (demVal, demTs) = candidate
         if (demTs > lastDemUpdateTimestampMs && demTs <= maxRefTimestampMs && demVal.isFinite()) {
             lastDemUpdateTimestampMs = demTs
-            if (ekf.updateReferenceAltitude(demVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)) {
-                resetAscentDescentAnchor()
-            }
+            applyReferenceUpdate(demVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
             return true
         }
         return demTs > 0L && (nowMs - demTs) in 0L..DEM_STALENESS_THRESHOLD_MS
@@ -484,9 +505,7 @@ class AttFusedVerticalController(
         val (gpsVal, gpsTs) = candidate
         if (gpsTs <= lastGpsUpdateTimestampMs || gpsTs > maxRefTimestampMs || !gpsVal.isFinite()) return
         lastGpsUpdateTimestampMs = gpsTs
-        if (ekf.updateReferenceAltitude(gpsVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)) {
-            resetAscentDescentAnchor()
-        }
+        applyReferenceUpdate(gpsVal, KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)
     }
 
     private fun shouldDeferGpsForStartupDemGrace(nowMs: Long): Boolean {
@@ -513,6 +532,31 @@ class AttFusedVerticalController(
     private fun resetAscentDescentAnchor() {
         ascentDescentAnchorAltitude = Double.NaN
         lastAltitude = Double.NaN
+    }
+
+    private fun applyReferenceUpdate(refAltM: Double, variance: Double) {
+        val isStop = isConfirmedStandstill(lastObservedCarriageMode, getCurrentSpeed())
+        if (ekf.updateReferenceAltitude(refAltM, variance)) resetAscentDescentAnchor()
+        else absorbReferenceAnchorShift(ekf.lastReferenceDatumShiftM, isStop)
+    }
+
+    private fun isConfirmedStandstill(mode: PhoneCarriageMode, speedMps: Double): Boolean =
+        mode.profile.forceStationaryPinning || (isEffectiveSpeed && speedMps < CONFIRMED_STANDSTILL_SPEED_MPS)
+
+    private fun absorbReferenceAnchorShift(dhRef: Double, isStandstill: Boolean) {
+        if (!dhRef.isFinite() || dhRef == 0.0) return
+        var remaining = dhRef
+        if (remaining * uncountedCalibrationDeltaM < 0.0) {
+            val mag = min(abs(remaining), abs(uncountedCalibrationDeltaM))
+            if (mag > 0.0) {
+                val reverted = if (remaining > 0.0) mag else -mag
+                uncountedCalibrationDeltaM += reverted
+                if (!ascentDescentAnchorAltitude.isNaN()) ascentDescentAnchorAltitude += reverted
+                remaining -= reverted
+            }
+        }
+        val anchor = ascentDescentAnchorAltitude
+        if (isStandstill && remaining != 0.0 && !anchor.isNaN()) ascentDescentAnchorAltitude = anchor + remaining
     }
 
     private fun publishAltitudeAndMetrics(speedMps: Double, nowMs: Long) {

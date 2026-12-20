@@ -2645,6 +2645,235 @@ class AttFusedDeviceTest {
         }
     }
 
+    // REQ-FIL-094.2 / TST-FIL-094.2: Bounded post-calibration opposing-revert absorption across all 3 reference
+    // paths (handleReferenceAltitude, tryConsumeDemReference, tryConsumeGpsReference), simultaneous standstill +
+    // opposing DEM pull non-double-shift (lastAltitude += reverted), idempotent exact-match anchor mark,
+    // standstill DEM jitter suppression with partial-climb retention, and lifecycle resets.
+    @Tst("TST-FIL-094.2")
+    @Test
+    fun testCalibrationRevertAbsorptionAndStandstillDemDriftSuppression_tstFil094_2() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        AttFusedAltitudePreferences.setGpsEnabled(mockContext, true)
+        val device = TestableAttFusedDevice()
+        try {
+            val vc = device.verticalController
+            // 1. Moving anchor at 462.2 m via DEM, then exact-match idempotent calibration activates calibrated anchor
+            fakeMonoMs = 1_000L
+            device.onLocationChanged(gpsLocation(48.65674, 9.05454, speedMps = 3.0f, monoMs = 1_000L))
+            device.onSensorChanged(pressureEvent(969.0f, 1_000L))
+            vc.handleReferenceAltitude(462.2, isDem = true, nowMs = 1_000L)
+            device.calculateVerticalMetrics(1_000L)
+            assertFalse(device.verticalEkf.isExplicitlyCalibratedAnchor)
+            device.calibrateAltimeter(462.25)
+            assertTrue("Idempotent exact-match calibration must activate isExplicitlyCalibratedAnchor",
+                device.verticalEkf.isExplicitlyCalibratedAnchor)
+
+            // 2. Mid-run Known Location snap UP +5.8 m -> 468.0 m followed by opposing 462.0 m DEM/GPS pulls on flat baro
+            //    exercising all 3 reference paths: handleReferenceAltitude, tryConsumeDemReference, tryConsumeGpsReference
+            device.calibrateAltimeter(468.0)
+            val ascAfterCal = (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0
+            val descAfterCal = (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0
+            for (sec in 2..25) {
+                val ts = sec * 1_000L
+                fakeMonoMs = ts
+                device.onLocationChanged(gpsLocation(48.65674 + sec * 0.00003, 9.05454, speedMps = 3.0f, monoMs = ts))
+                device.onSensorChanged(pressureEvent(969.0f, ts))
+                when (sec % 3) {
+                    0 -> vc.handleReferenceAltitude(462.0, isDem = true, nowMs = ts)
+                    1 -> vc.bufferDirectDemReference(462.0, ts)
+                    else -> {
+                        vc.lastDemUpdateTimestampMsForTest = 0L // allow GPS fallback path
+                        vc.bufferDirectGpsReference(460.0, ts)
+                    }
+                }
+                device.calculateVerticalMetrics(ts)
+            }
+            val ascAfterRevert = (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0
+            val descAfterRevert = (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0
+            assertEquals("Opposing post-calibration DEM/GPS revert must emit 0.0 m fake ascent", ascAfterCal, ascAfterRevert, 0.01)
+            assertEquals("Opposing post-calibration DEM/GPS revert must emit 0.0 m fake descent", descAfterCal, descAfterRevert, 0.01)
+
+            // 3. Simultaneous standstill (speed = 0.0 < 0.3) + opposing DEM pull must NOT double-shift anchor (0 fake asc/desc)
+            var currentSpeed = 0.0
+            var emittedAsc = 0.0
+            var emittedDesc = 0.0
+            val stopCtrl = AttFusedVerticalController(
+                context = mockContext,
+                useDirectPreferences = true,
+                host = object : AttFusedVerticalController.VerticalHost {
+                    override fun resolveSpeedMps(): Double = currentSpeed
+                    override fun resolveCarriageMode() = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun currentAltitudeValue(): Double? = null
+                    override fun onEmitAltitude(altM: Double?) = Unit
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun onEmitAscentIncrement(deltaM: Double) { emittedAsc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) { emittedDesc += deltaM }
+                }
+            )
+            stopCtrl.refreshCachedPreferences()
+            stopCtrl.handlePressureMeasurement(969.0f, 1_000L)
+            stopCtrl.handleReferenceAltitude(430.0, isDem = true, nowMs = 1_000L)
+            stopCtrl.calculateMetrics(1_000L)
+            stopCtrl.calibrate(438.0, 1_000L)
+            emittedAsc = 0.0; emittedDesc = 0.0
+            // Force a large opposing DEM pull during standstill (speed = 0.0 < 0.3): must NOT emit +2.0 m fake ascent!
+            for (sec in 2..60) {
+                val ts = sec * 1_000L
+                stopCtrl.handlePressureMeasurement(969.0f, ts)
+                stopCtrl.handleReferenceAltitude(420.0, isDem = true, nowMs = ts)
+                stopCtrl.calculateMetrics(ts)
+            }
+            assertEquals("Simultaneous standstill + opposing DEM pull must emit 0.0 m fake ascent (no double-shift)", 0.0, emittedAsc, 0.01)
+            assertEquals("Simultaneous standstill + opposing DEM pull must emit 0.0 m fake descent", 0.0, emittedDesc, 0.01)
+
+            // 4. Standstill DEM jitter without calibration emits 0.0 m fake ascent/descent while retaining pre-stop partial climb
+            emittedAsc = 0.0; emittedDesc = 0.0
+            currentSpeed = 2.5
+            val jitterCtrl = AttFusedVerticalController(
+                context = mockContext,
+                useDirectPreferences = true,
+                host = object : AttFusedVerticalController.VerticalHost {
+                    override fun resolveSpeedMps(): Double = currentSpeed
+                    override fun resolveCarriageMode() = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun currentAltitudeValue(): Double? = null
+                    override fun onEmitAltitude(altM: Double?) = Unit
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun onEmitAscentIncrement(deltaM: Double) { emittedAsc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) { emittedDesc += deltaM }
+                }
+            )
+            jitterCtrl.refreshCachedPreferences()
+            val pBase = 969.0f
+            // Warm up baro+DEM baseline at flat 444.0 m (10 s moving so baroBias converges cleanly)
+            for (w in 1..10) {
+                val ts = w * 1_000L
+                jitterCtrl.handlePressureMeasurement(pBase, ts)
+                jitterCtrl.handleReferenceAltitude(444.0, isDem = true, nowMs = ts)
+                jitterCtrl.calculateMetrics(ts)
+            }
+            emittedAsc = 0.0; emittedDesc = 0.0
+            // Climb ~+1.0 m across 10 s (passes 5-sample median filter cleanly, stays below 2.0 m hysteresis)
+            for (s in 1..10) {
+                val ts = (10 + s) * 1_000L
+                val dropHpa = minOf(s, 5) * 0.024f // -0.12 hPa ~= +1.0 m
+                jitterCtrl.handlePressureMeasurement(pBase - dropHpa, ts)
+                jitterCtrl.calculateMetrics(ts)
+            }
+            assertEquals("Pre-stop +1.0 m climb must not cross 2.0 m hysteresis yet", 0.0, emittedAsc, 0.01)
+            // Stop: large upward DEM jitter steps during standstill must emit 0.0 m fake ascent/descent
+            currentSpeed = 0.0
+            val pAtStop = pBase - 0.120f
+            for (k in 1..10) {
+                val ts = (20 + k) * 1_000L
+                jitterCtrl.handlePressureMeasurement(pAtStop, ts)
+                jitterCtrl.handleReferenceAltitude(455.0, isDem = true, nowMs = ts)
+                jitterCtrl.calculateMetrics(ts)
+            }
+            assertEquals("Standstill DEM jitter must emit 0.0 m fake ascent", 0.0, emittedAsc, 0.01)
+            assertEquals("Standstill DEM jitter must emit 0.0 m fake descent", 0.0, emittedDesc, 0.01)
+            // Resume moving +1.5 m climb (< 2.0 m alone) + hold for median/EKF settle:
+            // crosses 2.0 m hysteresis strictly because pre-stop +1.0 m partial climb was preserved across standstill.
+            currentSpeed = 2.5
+            for (s in 1..12) {
+                val ts = (30 + s) * 1_000L
+                val dropHpa = minOf(s, 6) * 0.030f // -0.18 hPa ~= +1.5 m
+                jitterCtrl.handlePressureMeasurement(pAtStop - dropHpa, ts)
+                jitterCtrl.calculateMetrics(ts)
+            }
+            assertTrue("Pre-stop partial climb must be preserved across standstill (emittedAsc=$emittedAsc)", emittedAsc >= 2.0)
+
+            // 5a. Stage 6 Bounce 1/5 (Finding 1): Speed source disabled (pref_att_fused_alt_use_speed = false)
+            //     with monotonic +10 m baro climb MUST still emit ASCENT >= 8.0 m (never swallowed by standstill).
+            prefsMap[AttFusedAltitudePreferences.KEY_USE_SPEED] = false
+            var speedDisabledAsc = 0.0
+            val speedOffCtrl = AttFusedVerticalController(
+                context = mockContext,
+                useDirectPreferences = true,
+                host = object : AttFusedVerticalController.VerticalHost {
+                    override fun resolveSpeedMps(): Double = 0.0
+                    override fun resolveCarriageMode() = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun currentAltitudeValue(): Double? = null
+                    override fun onEmitAltitude(altM: Double?) = Unit
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun onEmitAscentIncrement(deltaM: Double) { speedDisabledAsc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) = Unit
+                }
+            )
+            speedOffCtrl.refreshCachedPreferences()
+            assertFalse("Speed preference disabled must set isEffectiveSpeed=false", speedOffCtrl.isEffectiveSpeed)
+            speedOffCtrl.handlePressureMeasurement(pBase, 1_000L)
+            speedOffCtrl.handleReferenceAltitude(440.0, isDem = true, nowMs = 1_000L)
+            speedOffCtrl.calculateMetrics(1_000L)
+            speedOffCtrl.calibrate(440.0, 1_000L)
+            speedDisabledAsc = 0.0
+            // Monotonic +10.0 m barometric climb over 20 s + 5 s settle (exact ISA start altitude matching pBase)
+            val pBaseAltM = 44330.0 * (1.0 - (pBase / 1013.25).pow(0.19029495718363465))
+            for (s in 1..25) {
+                val ts = (1 + s) * 1_000L
+                val climbFrac = minOf(s, 20) / 20.0
+                val altM = pBaseAltM + 10.0 * climbFrac
+                val hPa = (1013.25 * (1.0 - altM / 44330.0).pow(1.0 / 0.19029495718363465)).toFloat()
+                speedOffCtrl.handlePressureMeasurement(hPa, ts)
+                speedOffCtrl.calculateMetrics(ts)
+            }
+            assertTrue(
+                "Speed-disabled monotonic +10 m baro climb must emit ASCENT >= 8.0 m (was $speedDisabledAsc)",
+                speedDisabledAsc >= 8.0
+            )
+
+            // 5b. Stage 6 Bounce 1/5 (Finding 1): Sustained slow steep climb / stairs at 0.2 m/s (< 0.3 m/s)
+            //     MUST still accumulate barometric ascent (never swallowed by standstill DEM-jitter guard).
+            prefsMap[AttFusedAltitudePreferences.KEY_USE_SPEED] = true
+            var slowClimbAsc = 0.0
+            val slowClimbCtrl = AttFusedVerticalController(
+                context = mockContext,
+                useDirectPreferences = true,
+                host = object : AttFusedVerticalController.VerticalHost {
+                    override fun resolveSpeedMps(): Double = 0.2
+                    override fun resolveCarriageMode() = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun currentAltitudeValue(): Double? = null
+                    override fun onEmitAltitude(altM: Double?) = Unit
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun onEmitAscentIncrement(deltaM: Double) { slowClimbAsc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) = Unit
+                }
+            )
+            slowClimbCtrl.refreshCachedPreferences()
+            assertTrue("Speed preference enabled must set isEffectiveSpeed=true", slowClimbCtrl.isEffectiveSpeed)
+            slowClimbCtrl.handlePressureMeasurement(pBase, 1_000L)
+            slowClimbCtrl.handleReferenceAltitude(440.0, isDem = true, nowMs = 1_000L)
+            slowClimbCtrl.calculateMetrics(1_000L)
+            slowClimbCtrl.calibrate(440.0, 1_000L)
+            slowClimbAsc = 0.0
+            for (s in 1..25) {
+                val ts = (1 + s) * 1_000L
+                val climbFrac = minOf(s, 20) / 20.0
+                val altM = pBaseAltM + 10.0 * climbFrac
+                val hPa = (1013.25 * (1.0 - altM / 44330.0).pow(1.0 / 0.19029495718363465)).toFloat()
+                slowClimbCtrl.handlePressureMeasurement(hPa, ts)
+                slowClimbCtrl.calculateMetrics(ts)
+            }
+            assertTrue(
+                "Sustained 0.2 m/s slow steep climb (+10 m baro) must emit ASCENT >= 8.0 m (was $slowClimbAsc)",
+                slowClimbAsc >= 8.0
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

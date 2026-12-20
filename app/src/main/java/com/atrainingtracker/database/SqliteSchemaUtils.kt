@@ -120,6 +120,36 @@ object SqliteSchemaUtils {
     }
 
     /**
+     * Quotes [rawIdentifier] using SQL-standard double quotes (`"..."`), escaping embedded `"` as `""`.
+     */
+    @JvmStatic
+    fun quoteSqlIdentifier(rawIdentifier: String): String {
+        return "\"${rawIdentifier.replace("\"", "\"\"")}\""
+    }
+
+    /**
+     * Strips outer SQL identifier quotes (`"..."` or legacy `'...'`) and unescapes doubled quotes
+     * without mutating internal apostrophes or quotes (`REQ-TRK-029.1`, `REQ-DAT-054`).
+     */
+    @JvmStatic
+    fun unquoteSqlIdentifier(identifier: String?): String = when {
+        identifier == null -> ""
+        identifier.length >= 2 && identifier.startsWith("\"") && identifier.endsWith("\"") ->
+            identifier.substring(1, identifier.length - 1).replace("\"\"", "\"")
+        identifier.length >= 2 && identifier.startsWith("'") && identifier.endsWith("'") ->
+            identifier.substring(1, identifier.length - 1).replace("''", "'")
+        else -> identifier
+    }
+
+    /**
+     * Normalizes a workout sample table identifier to its canonical double-quoted cache key (`"..."`).
+     */
+    @JvmStatic
+    fun normalizeTableKey(tableName: String): String {
+        return quoteSqlIdentifier(unquoteSqlIdentifier(tableName.trim()))
+    }
+
+    /**
      * Retrieves all column names currently present in [tableName] using {@code PRAGMA table_info},
      * returning a case-insensitive [Set]. Returns an empty set safely if the table does not exist
      * or the query fails.

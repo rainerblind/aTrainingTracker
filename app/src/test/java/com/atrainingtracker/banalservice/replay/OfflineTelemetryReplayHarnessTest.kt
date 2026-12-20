@@ -4567,4 +4567,73 @@ class OfflineTelemetryReplayHarnessTest {
             }
         }
     }
+
+    // REQ-FIL-094.4 / TST-FIL-094.4: Committed in-repo 2026-12-16_182445 (Prinzessin Runde #28, zero /tmp dependency)
+    // closed-loop replay across +5.09 m baro weather drift, 3 Known Location calibrations (438/468/438 m), and
+    // standstill (i=1141..1159): |mean bias| <= 2.0 m, r >= 0.995, |ASCENT - DESCENT| <= 3.0 m, 0 standstill ascent.
+    @Tst("TST-FIL-094.4")
+    @Test
+    fun replay_prinzessinRunde28ClosedLoopBiasAndAsymmetry_tstFil094_4() {
+        val stream = javaClass.getResourceAsStream("/fixtures/att10623_2026-12-16_182445_compact.csv.gz")
+            ?: error("Missing committed fixture /fixtures/att10623_2026-12-16_182445_compact.csv.gz")
+        val samples = ArrayList<OfflineTelemetryReplayHarness.VerticalFixtureSample>(4_250)
+        java.io.BufferedReader(java.io.InputStreamReader(java.util.zip.GZIPInputStream(stream), Charsets.UTF_8)).use { br ->
+            br.readLine() // header: t_sec,lat,lon,speed_mps,baro_isa_m,gf_msl_m,gps_msl_m,cal_alt_m
+            var line = br.readLine()
+            while (line != null) {
+                val p = line.split(",")
+                if (p.size >= 8) {
+                    val tSec = p[0].toInt()
+                    val speed = p[3].toDoubleOrNull() ?: 0.0
+                    val baro = p[4].toDoubleOrNull() ?: Double.NaN
+                    val gf = p[5].toDoubleOrNull() ?: Double.NaN
+                    val cal = p[7].toDoubleOrNull() ?: Double.NaN
+                    samples.add(OfflineTelemetryReplayHarness.VerticalFixtureSample(tSec, speed, baro, gf, cal))
+                }
+                line = br.readLine()
+            }
+        }
+        assertEquals("Committed 2026-12-16_182445 fixture must contain 4,213 1-Hz rows", 4_213, samples.size)
+
+        val res = OfflineTelemetryReplayHarness.replayVerticalFixture(samples)
+        val n = samples.size
+        // Build detrended barometric reference anchored to start/end Home 438.0 m (+5.09 m linear pressure drift removed)
+        val baroStart = samples.first().baroIsaM
+        val baroDriftTotal = samples.last().baroIsaM - baroStart
+        val ekfAlts = mutableListOf<Double>()
+        val refAlts = mutableListOf<Double>()
+        var biasSum = 0.0
+        for (i in 2 until n) {
+            val frac = i.toDouble() / (n - 1).toDouble()
+            val refBaroAligned = 438.0 + (samples[i].baroIsaM - baroStart) - frac * baroDriftTotal
+            ekfAlts.add(res.altitudesM[i])
+            refAlts.add(refBaroAligned)
+            biasSum += (res.altitudesM[i] - refBaroAligned)
+        }
+        val meanBias = biasSum / ekfAlts.size
+        val mE = ekfAlts.average(); val mR = refAlts.average()
+        var cov = 0.0; var vE = 0.0; var vR = 0.0
+        for (k in ekfAlts.indices) {
+            val de = ekfAlts[k] - mE; val dr = refAlts[k] - mR
+            cov += de * dr; vE += de * de; vR += dr * dr
+        }
+        val corrR = cov / kotlin.math.sqrt(vE * vR)
+        val loopAsymmetry = kotlin.math.abs(res.ascentM - res.descentM)
+        val loopClosure = kotlin.math.abs(res.altitudesM.last() - res.altitudesM[2])
+        val standstillAscGain = res.ascentByRow[1159] - res.ascentByRow[1140]
+        val standstillDescGain = res.descentByRow[1159] - res.descentByRow[1140]
+        println(
+            "ATT-10623_REPLAY_182445: start=${"%.2f".format(Locale.US, res.altitudesM[2])} " +
+                "end=${"%.2f".format(Locale.US, res.altitudesM.last())} bias=${"%.2f".format(Locale.US, meanBias)} " +
+                "r=${"%.4f".format(Locale.US, corrR)} asc=${"%.1f".format(Locale.US, res.ascentM)} " +
+                "desc=${"%.1f".format(Locale.US, res.descentM)} asym=${"%.2f".format(Locale.US, loopAsymmetry)} " +
+                "stopAsc=${"%.2f".format(Locale.US, standstillAscGain)}"
+        )
+        assertTrue("Mean bias vs baro reference must be <= 2.0 m (was $meanBias m)", kotlin.math.abs(meanBias) <= 2.0)
+        assertTrue("Correlation vs baro reference must be >= 0.995 (was $corrR)", corrR >= 0.995)
+        assertTrue("Closed-loop |ASCENT - DESCENT| must be <= 3.0 m (was $loopAsymmetry m)", loopAsymmetry <= 3.0)
+        assertTrue("Closed-loop end-vs-start closure must be <= 2.5 m (was $loopClosure m)", loopClosure <= 2.5)
+        assertEquals("Standstill segment i=1141..1159 must add 0.0 m fake ascent", 0.0, standstillAscGain, 1e-6)
+        assertEquals("Standstill segment i=1141..1159 must add 0.0 m fake descent", 0.0, standstillDescGain, 1e-6)
+    }
 }

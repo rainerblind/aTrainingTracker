@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.113  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 60
+**Total Requirements**: 61
 
 ---
 
@@ -252,6 +252,30 @@
   - **REQ-DAT-038.1** (*Symmetrical Schema v27 `workout_photos` Table*): `WorkoutSummariesDbHelper` (`DB_VERSION >= 27`) SHALL define `workout_photos` and `idx_workout_photos_workout_id` identically in `onCreate` and `onUpgrade` while referencing `DB_VERSION` in `DatabaseSchemaRegistry`.
   - **REQ-DAT-038.2** (*EXIF & Trackpoint Coordinate Interpolation*): `WorkoutPhotoManager` SHALL extract EXIF timestamps and coordinates for attached photos and interpolate missing GPS coordinates from `WorkoutSamples.db` when `taken_at_ms` falls within workout bounds.
   - **REQ-DAT-038.3** (*Cascading Photo Deletion*): Deleting a photo or deleting a workout SHALL remove corresponding `workout_photos` rows and delete stored image files under `filesDir/workout_photos/<workout_id>/`.
+
+### REQ-DAT-054: Proactive In-Memory WorkoutSamples Table Column Cache & Pre-Insert DDL Provisioning (`ATT-10720`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-DAT-054`
+- **System Requirement(s)**: Derived (SW-only) — Internal per-table SQLite column-set caching and proactive pre-insert `ALTER TABLE ADD COLUMN` provisioning in `WorkoutSamplesDatabaseManager` / `WorkoutRepository`, refining `REQ-TRK-051.1` and `REQ-DAT-047.2` with zero external hardware, BLE/ANT+, Android FGS/HAL, or cloud API changes.
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesColumnCache.kt`, `WorkoutRepository.kt`, `SqliteSchemaUtils.kt`, `MultisportLapSamplesRepositoryHelper.kt` (`WorkoutSamplesDatabaseManager.java <= 1,500`, `WorkoutRepository.kt <= 5,117`)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminates repeated `E/SQLiteLog` missing-column errors, failed native `SQLiteException` insert compiles, and lock contention (`Long db operation`) on the 1-Hz workout recording hot path when fused or device-qualified sensor columns appear dynamically (`ATT-10720`).
+- **Description**:
+  - **REQ-DAT-054.1** (*Eager Initialization & Lazy Crash-Recovery Hydration*): For every workout sample table, the sample-persistence cache SHALL initialize known columns upon table creation and lazily hydrate existing column metadata via `PRAGMA table_info` on the first post-recovery write when uncached, without caching empty results for non-existent tables.
+  - **REQ-DAT-054.2** (*Proactive Pre-Insert Column Provisioning*): Before inserting a 1-Hz workout sample row, the persistence layer SHALL diff incoming unquoted column identifiers case-insensitively against the cached column set and provision any missing columns via double-quoted `ALTER TABLE ADD COLUMN` statements before executing the single insert.
+  - **REQ-DAT-054.3** (*Defensive Fallback & Transactional Cache Invalidation*): The persistence layer SHALL retain the reactive missing-column and missing-table recovery fallback and invalidate or re-synchronize the affected table cache entry whenever a sample transaction fails to commit or encounters a schema exception.
+  - **REQ-DAT-054.4** (*Thread-Safe Lifecycle & Deletion Cleanup*): The per-table column cache SHALL enforce thread-safe access across concurrent executors and evict or synchronize cached entries upon table drop, workout deletion, database closure, and out-of-band lap/kinematics column additions.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-TRK-051.1` (`req_tracking_cockpit_part1.md`, `ATT-4968`) and `REQ-DAT-047.2` (`SqliteSchemaUtils`, `ATT-6036`), preserving `REQ-TRK-029.1`/`.2` (`ATT-3985`) and `REQ-TRK-026.4` (`ATT-3980`).
+  2. *Historical Origin & Commit Trace*: `ATT-4968` introduced `PRAGMA table_info` discovery in `handleMissingColumns()` to bypass `SQLiteConnection.mPreparedStatementCache` staleness on Android `<= 14`; `ATT-7909` / `ATT-9944` relocated `handleMissingColumns()` to `WorkoutRepository` without proactive pre-insert caching.
+  3. *Root Reason for Existing Formulation*: Reactive `PRAGMA table_info` recovery prevented duplicate-column crashes and self-healed missing tables after process death, but catching `SQLiteException` per newly observed sensor column generated noisy `E/SQLiteLog` errors and wasted SQLite compiles.
+  4. *Preservation of Core Invariants*: Preserves `PRAGMA table_info` truth source, double-quoted `"..."` / `""` identifier escaping, case-insensitive column matching, missing-table self-healing (`createNewTable`), decoupled `WorkoutSummaries` commits (`REQ-TRK-051.2`), and existing `IF-SWE-06` signatures.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a newly started or crash-recovered workout session where dynamic sensor columns (such as `ALTITUDE_att_fused`, `PACE_spm (endurance rear)`, or `RADAR_CLOSEST_DISTANCE_m (RearVue8)`) appear mid-workout, *When* 1-Hz sample rows are persisted, *Then* missing columns are provisioned via `ALTER TABLE ADD COLUMN` before `INSERT` with zero missing-column `SQLiteException` throws, zero duplicate-column errors, and clean cache eviction on table deletion or database closure.
+- **Invariants**: Preserves `PRAGMA table_info` schema truth, SQL double-quote identifier escaping, case-insensitive column lookups, missing-table self-healing, decoupled `WorkoutSummaries` transactions (`REQ-TRK-051.2`), `WorkoutSamplesDatabaseManager.java <= 1,500` LoC, `WorkoutRepository.kt <= 5,117` LoC, and zero UI string changes.
 
 ---
 
@@ -939,6 +963,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.114` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `REQ-DAT-054` (`.1`–`.4`, `Q1`–`Q5` compliant with Chesterton's Fence audit, `Derived (SW-only)`) to `[Verified]` across `WorkoutSamplesColumnCache.kt` (`208 / 1,500`), `WorkoutSamplesDatabaseManager.java` (`1,480 / 1,500`), `WorkoutRepository.kt` (`5,057 / 5,117`), `SqliteSchemaUtils.kt` (`289`), `MultisportLapSamplesRepositoryHelper.kt` (`221`), SWE.3 `persistence_managers.md` & `workout_repository.md`, `99/99` Tier-1 targeted & contract tests PASS across `15` suites (`WorkoutSamplesColumnCacheTest` `6/6`, `0` fail/err/skip, `0` warnings on modified files), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/` (`N/A - 0 string changes`). |
 | `1.0.113` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Promoted `REQ-DAT-053` (`.5`–`.8`) to `[Verified]` after Gate 3 (`ATT-10698`) PASS implementation across `PowerOutlierClassifier.kt` (`384`), `WorkoutPowerOutlierQueries.kt` (`365`), `PowerOutlierBackfillHelper.kt` (`538`), `PowerOutlierBanner.kt` (`324`), SQLite v39 migration (`WorkoutSummariesDatabaseManager.java` `3,082/3,148`), `WorkoutRepository.kt` (`5,052/5,117`), `9/9` locale parity in `strings_workout_details.xml`, `134/134` Tier-1 targeted unit/migration/Compose/contract tests PASS (`0` fail/err/skip), live `emulator-5554` v38->v39 migration + `power_outlier_backfill_v1.done` verification (`CRASH_LOGCAT_CLEAN`), `read_file` visual inspection of EN & DE `1.3x` Light/Dark banners (`Rule 8.5`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10641/`). |
 | `1.0.112` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Refined `REQ-DAT-053` (`[Planned]`, added `REQ-DAT-053.5`–`REQ-DAT-053.8`, `REQ-PRO-161` `Q1`–`Q5` compliant with Chesterton's Fence audit) for two-tier workout-level power outlier detection (Tier 1 cascading hard physiological ceilings/raw contamination/EF `> 5.0 W/bpm` + Tier 2 `2.2x` personal-median EF soft anomaly), SQLite v39 `powerOutlierState` user-override persistence, ingestion/finalization/idempotent backfill auto-exclusion, and 9-locale workout detail banners (`en, de, es, fr, it, ja, nl, pl, pt`). |
 | `1.0.111` | 2026-12-18 | Lane 2 Author (`ATT-10640`, `--as agent1`) | `ATT-10640` | Promoted `REQ-MIG-068` (`REQ-MIG-068.1`–`.4`) to `[Verified]` across `LegacyTcxLapRepairInputStream.kt` (`549` LoC) and `TcxParser.kt` (`760` LoC) (`114/114` targeted tests PASS across `33` suites incl. `TcxParserTest` `8/8`, `TcxWorkoutParserTest` `8/8`, `TcxCourseParserTest` `6/6`, `StravaBulkExportImporterTest` `7/7`, `TCXFileWriterLapTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0` findings; `0` compiler warnings on modified files). |

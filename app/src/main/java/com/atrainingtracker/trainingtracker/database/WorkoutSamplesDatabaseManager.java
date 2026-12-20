@@ -42,6 +42,7 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.sensor.SensorType;
+import com.atrainingtracker.banalservice.sensor.SensorValueType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries;
 import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath;
@@ -51,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 
@@ -59,6 +61,7 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
     private static final boolean DEBUG = TrainingApplication.getDebug(true);
     private static volatile WorkoutSamplesDatabaseManager cInstance;
     private final Context mContext;
+    private final WorkoutSamplesColumnCache mColumnCache = new WorkoutSamplesColumnCache();
 
     private WorkoutSamplesDatabaseManager(@NonNull Context context) {
         super(new WorkoutSamplesDbHelper(context));
@@ -400,16 +403,30 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         // first of all, delete an existing db.
         // this is necessary when the user starts tracking twice within one minute (might be due to failures) (really necessary???)
         db.execSQL("drop table if exists " + table);
+        mColumnCache.invalidateTable(table);
 
         String execSQL = "create table " + table + "(" + makeColumns(sensorTypes) + ")";
         if (DEBUG) Log.d(TAG, "execSQL: " + execSQL);
 
         db.execSQL(execSQL);
+        mColumnCache.onTableCreated(db, table, sensorTypes);
     }
 
     public void deleteWorkout(String baseFileName) {
-        getDatabase().execSQL("drop table if exists " + getTableName(baseFileName));
+        String table = getTableName(baseFileName);
+        getDatabase().execSQL("drop table if exists " + table);
+        mColumnCache.invalidateTable(table);
     }
+
+    public void ensureColumnsForInsert(@NonNull SQLiteDatabase db, @NonNull String tableName, @NonNull ContentValues values, @Nullable Map<String, SensorValueType> name2Type) { mColumnCache.ensureColumnsForInsert(db, tableName, values, name2Type); }
+    public void invalidateTableColumnsCache(@Nullable String tableName) { mColumnCache.invalidateTable(tableName); }
+    public void recordColumnAdded(@NonNull String tableName, @NonNull String columnName) {
+        SQLiteDatabase db = getOpenDatabaseOrNull();
+        if (db != null) mColumnCache.recordColumnAdded(db, tableName, columnName); else mColumnCache.clear();
+    }
+    @VisibleForTesting @Nullable public Set<String> getCachedTableColumnsForTesting(@NonNull String tableName) { return mColumnCache.getCachedColumnsSnapshot(tableName); }
+    @Override public synchronized void closeDatabase() { mColumnCache.clear(); super.closeDatabase(); }
+    @Override @VisibleForTesting public synchronized void setDatabaseForTesting(@Nullable SQLiteDatabase database) { mColumnCache.clear(); super.setDatabaseForTesting(database); }
 
     /**
      * Prunes unselected sample rows and updates cumulative and spatial fields
@@ -557,11 +574,14 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             return 0;
         }
 
+        boolean lapNrAdded = false;
+        boolean committed = false;
         db.beginTransaction();
         try {
             boolean hasLapNr = existsColumnInTable(db, table, SensorType.LAP_NR.name());
             if (!hasLapNr) {
                 db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.LAP_NR.name() + " INTEGER DEFAULT 1");
+                lapNrAdded = true;
             }
 
             String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = COALESCE(" + SensorType.LAP_NR.name() + ", 1) + 1 WHERE _id >= ?";
@@ -572,12 +592,14 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
 
             db.setTransactionSuccessful();
+            committed = true;
             return rowsAffected;
         } catch (Exception e) {
             Log.e(TAG, "Error incrementing lap numbers from sample row " + splitRowId, e);
             throw e;
         } finally {
             db.endTransaction();
+            syncLapNrCacheAfterTransaction(db, table, committed, lapNrAdded);
         }
     }
 
@@ -640,11 +662,14 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             return 0;
         }
 
+        boolean lapNrAdded = false;
+        boolean committed = false;
         db.beginTransaction();
         try {
             boolean hasLapNr = existsColumnInTable(db, table, SensorType.LAP_NR.name());
             if (!hasLapNr) {
                 db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.LAP_NR.name() + " INTEGER DEFAULT 1");
+                lapNrAdded = true;
             }
 
             String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = ? WHERE _id >= ? AND _id <= ?";
@@ -657,12 +682,14 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
 
             db.setTransactionSuccessful();
+            committed = true;
             return rowsAffected;
         } catch (Exception e) {
             Log.e(TAG, "Error updating lap numbers for sample range [" + startRowId + ", " + endRowId + "] to " + newLapNr, e);
             throw e;
         } finally {
             db.endTransaction();
+            syncLapNrCacheAfterTransaction(db, table, committed, lapNrAdded);
         }
     }
 
@@ -1167,21 +1194,9 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         SQLiteDatabase db = getDatabase();
         String table = getTableName(baseFileName);
 
-        if (!existsColumnInTable(db, table, SensorType.DISTANCE_m.name())) {
-            try {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.DISTANCE_m.name() + " REAL DEFAULT 0.0");
-            } catch (Exception ignored) {}
-        }
-        if (!existsColumnInTable(db, table, SensorType.SPEED_mps.name())) {
-            try {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.SPEED_mps.name() + " REAL DEFAULT 0.0");
-            } catch (Exception ignored) {}
-        }
-        if (!existsColumnInTable(db, table, SensorType.LAP_NR.name())) {
-            try {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.LAP_NR.name() + " INTEGER DEFAULT 1");
-            } catch (Exception ignored) {}
-        }
+        ensureColumnWithCache(db, table, SensorType.DISTANCE_m.name(), "REAL DEFAULT 0.0");
+        ensureColumnWithCache(db, table, SensorType.SPEED_mps.name(), "REAL DEFAULT 0.0");
+        ensureColumnWithCache(db, table, SensorType.LAP_NR.name(), "INTEGER DEFAULT 1");
 
         db.beginTransaction();
         try {
@@ -1327,6 +1342,21 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
         }
         return 0L;
+    }
+
+    private void syncLapNrCacheAfterTransaction(SQLiteDatabase db, String table, boolean committed, boolean lapNrAdded) {
+        if (!lapNrAdded) return;
+        if (committed) mColumnCache.recordColumnAdded(db, table, SensorType.LAP_NR.name());
+        else mColumnCache.invalidateTable(table);
+    }
+
+    private void ensureColumnWithCache(SQLiteDatabase db, String table, String colName, String sqlTypeAndDefault) {
+        if (!existsColumnInTable(db, table, colName)) {
+            try {
+                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + colName + " " + sqlTypeAndDefault);
+                mColumnCache.recordColumnAdded(db, table, colName);
+            } catch (Exception ignored) {}
+        }
     }
 
     private static boolean existsColumnInTable(@NonNull SQLiteDatabase inDatabase, String inTable, String columnToCheck) {
