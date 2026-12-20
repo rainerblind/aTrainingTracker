@@ -154,17 +154,19 @@ class ItpmsLocationBridgeAndSyncTest {
         assertNull("Target past latest timestamp must never extrapolate", sync.interpolateAt(sensorId, 2_001L))
         assertNull("Target before earliest timestamp must never extrapolate", sync.interpolateAt(sensorId, 999L))
 
-        // Gap > 3000 ms must reject interpolation
+        // Gap <= 5000 ms (3500 ms CYCPLUS burst) interpolates cleanly; gap > 5000 ms must reject interpolation
         assertFalse(sync.recordWheelDistance(sensorId, 50.0, 5_500L))
-        assertNull("Span > 3000 ms must reject interpolation", sync.interpolateAt(sensorId, 3_500L))
+        assertEquals(31.7142857, sync.interpolateAt(sensorId, 3_500L)!!, 1e-4)
+        assertFalse(sync.recordWheelDistance(sensorId, 90.0, 11_000L))
+        assertNull("Span > 5000 ms must reject interpolation", sync.interpolateAt(sensorId, 8_000L))
 
         // Backward distance jump (accumulator reset) must clear previous slot and return true
-        assertTrue("Backward distance jump must trigger reset", sync.recordWheelDistance(sensorId, 2.0, 6_000L))
-        assertNull("Post-reset slot has single point and cannot interpolate older target", sync.interpolateAt(sensorId, 5_750L))
-        assertEquals(2.0, sync.interpolateAt(sensorId, 6_000L)!!, 1e-9)
+        assertTrue("Backward distance jump must trigger reset", sync.recordWheelDistance(sensorId, 2.0, 12_000L))
+        assertNull("Post-reset slot has single point and cannot interpolate older target", sync.interpolateAt(sensorId, 11_500L))
+        assertEquals(2.0, sync.interpolateAt(sensorId, 12_000L)!!, 1e-9)
 
         sync.removeSensor(sensorId)
-        assertNull(sync.interpolateAt(sensorId, 6_000L))
+        assertNull(sync.interpolateAt(sensorId, 12_000L))
     }
 
     // REQ-SEN-040.3 / TST-SEN-040.3
@@ -310,5 +312,351 @@ class ItpmsLocationBridgeAndSyncTest {
             "Converged circumference ${est.startCircumferenceMeters} m must match true $trueCirc m within 0.20% (err=$relError)",
             relError <= 0.002
         )
+    }
+
+    // REQ-SEN-040.2 / TST-SEN-040.2: Strict-FIFO 6-fix/4.5s pending queue, 5s span & disconnect pruning without survivor stall
+    @Test
+    @Tst("TST-SEN-040.2")
+    fun testMultiFixPendingQueueAndFiveSecondSpan_bracketsBurstDelayedFrontRearSensors_tstSen040_2() {
+        val frontId = 31L
+        val rearId = 30L
+        var nowMonoMs = 10_000L
+        ItpmsLocationBridge.monotonicClockMsProvider = { nowMonoMs }
+
+        val frontDev = mockWheelDevice(frontId, DeviceType.BIKE_SPEED, calibrationMeters = 2.136, distanceValue = 0.0)
+        val rearDev = mockWheelDevice(rearId, DeviceType.BIKE_SPEED, calibrationMeters = 2.136, distanceValue = 0.0)
+        val mockDm = mockk<DeviceManager>(relaxed = true)
+        every { mockDm.activeDevicesIncludingSpeedAndLocationDevices } returns listOf(frontDev, rearDev)
+        every { mockDm.databaseIdsOfActiveRemoteDevices } returns listOf(frontId, rearId)
+
+        mockkStatic(BANALService::class)
+        mockkStatic(TrainingApplication::class)
+        every { BANALService.getDeviceManager() } returns mockDm
+        every { BANALService.isStaticIndoorMode() } returns false
+        every { BANALService.getServiceContext() } returns mockContext
+        every { BANALService.getActiveSensorData(SensorType.WORLD_YAW_RATE_radps) } returns null
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val dispatched = mutableListOf<Pair<Long, Map<Long, Double>>>()
+        val mockRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every {
+            mockRepo.onRawGnssItpmsSample(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            dispatched.add(arg<Long>(8) to arg<Map<Long, Double>>(1).toMap())
+        }
+        BANALServiceRepository.resetForTesting(mockRepo)
+
+        // Seed both sensors at t=10_000 ms
+        ItpmsLocationBridge.onWheelDistanceSample(frontId, 0.0, 10_000L)
+        ItpmsLocationBridge.onWheelDistanceSample(rearId, 0.0, 10_000L)
+
+        // Enqueue 3 GNSS fixes (11s, 12s, 13s) while front streams promptly but rear has a 3.5 s CYCPLUS burst gap!
+        for (sec in 1..3) {
+            nowMonoMs = 10_000L + sec * 1_000L
+            ItpmsLocationBridge.onRawGnssLocation(
+                mockContext,
+                mockLocation(48.1 + sec * 0.0001, 11.5, 5.0f, 0f, 8.0f, nowMonoMs)
+            )
+            nowMonoMs += 200L
+            ItpmsLocationBridge.onWheelDistanceSample(frontId, sec * 8.0, nowMonoMs)
+        }
+        assertTrue("Queued fixes must wait for delayed rear sensor rather than dropping/reordering", dispatched.isEmpty())
+
+        // Rear burst arrives at t=13.5 s (span 3.5 s <= 5.0 s) -> ALL 3 queued fixes drain in strict FIFO chronological order with BOTH wheels!
+        nowMonoMs = 13_500L
+        ItpmsLocationBridge.onWheelDistanceSample(rearId, 28.0, 13_500L)
+        assertEquals(listOf(11_000L, 12_000L, 13_000L), dispatched.map { it.first })
+        assertTrue("Every drained fix must contain BOTH front & rear interpolated distances", dispatched.all { it.second.size == 2 })
+
+        // Disconnect pruning: enqueue G14 & G15 with front bracketed at 15.2 s, then disconnect rear -> G14 & G15 drain IMMEDIATELY (no 4.5 s stall!)
+        dispatched.clear()
+        nowMonoMs = 14_000L
+        ItpmsLocationBridge.onRawGnssLocation(mockContext, mockLocation(48.1004, 11.5, 5.0f, 0f, 8.0f, 14_000L))
+        nowMonoMs = 15_000L
+        ItpmsLocationBridge.onRawGnssLocation(mockContext, mockLocation(48.1005, 11.5, 5.0f, 0f, 8.0f, 15_000L))
+        nowMonoMs = 15_200L
+        ItpmsLocationBridge.onWheelDistanceSample(frontId, 40.0, 15_200L)
+        assertTrue("Before rear disconnect, fixes wait on rear", dispatched.isEmpty())
+
+        every { mockDm.activeDevicesIncludingSpeedAndLocationDevices } returns listOf(frontDev)
+        ItpmsLocationBridge.onWheelSensorDisconnected(rearId)
+        assertEquals("Pruning disconnected rear must drain surviving front fixes immediately in FIFO order", listOf(14_000L, 15_000L), dispatched.map { it.first })
+        assertTrue(dispatched.all { it.second.containsKey(frontId) })
+    }
+
+    // REQ-SEN-040.1, .2, .6, .7 / TST-SEN-040.1: Real Pixel 10 att10630 GPS + reconstructed BLE CSC wheelEventTime 5-ride carry-over & 2026-12-19 handlebar burst replay
+    @Test
+    @Tst("TST-SEN-040.1")
+    fun testRealPixel10Att10630AndHandlebarBurstReplay_convergesAndEliminatesFrontRearSlip_tstSen040_1() {
+        val frontId = 31L
+        val rearId = 30L
+        val eqId = 13L
+        val cal = 2.136
+
+        // Part A: Authentic Pixel 10 att10630_2026-12-16_060629_compact.csv.gz GPS + reconstructed BLE CSC 1/1024 s wheelEventTime packets (5-ride carry-over)
+        val rawStream = requireNotNull(
+            javaClass.classLoader?.getResourceAsStream("fixtures/att10630_2026-12-16_060629_compact.csv.gz")
+        ) { "Missing real Pixel 10 fixture att10630_2026-12-16_060629_compact.csv.gz" }
+        val csvRows = java.util.zip.GZIPInputStream(rawStream).bufferedReader().useLines { lines ->
+            val iter = lines.iterator()
+            val header = iter.next().split(",")
+            val idx = header.withIndex().associate { it.value.trim() to it.index }
+            iter.asSequence().map { it.split(",") }.filter { cols ->
+                cols.size >= header.size &&
+                    cols[idx["lat"]!!].isNotBlank() &&
+                    cols[idx["wfdist"]!!].isNotBlank() &&
+                    cols[idx["wrdist"]!!].isNotBlank()
+            }.map { cols ->
+                mapOf(
+                    "tt" to cols[idx["tt"]!!].toDouble(),
+                    "lat" to cols[idx["lat"]!!].toDouble(),
+                    "lon" to cols[idx["lon"]!!].toDouble(),
+                    "acc" to cols[idx["acc"]!!].toDouble(),
+                    "gspd" to cols[idx["gspd"]!!].toDouble(),
+                    "gbrg" to cols[idx["gbrg"]!!].toDouble(),
+                    "wfdist" to cols[idx["wfdist"]!!].toDouble(),
+                    "wrdist" to cols[idx["wrdist"]!!].toDouble()
+                )
+            }.toList()
+        }
+        assertTrue("att10630 fixture must contain > 250 dual-wheel rows", csvRows.size > 250)
+
+        var nowMonoMs = 100_000L
+        ItpmsLocationBridge.monotonicClockMsProvider = { nowMonoMs }
+
+        var liveFrontDist = 0.0
+        var liveRearDist = 0.0
+        val frontDev = mockWheelDevice(frontId, DeviceType.BIKE_SPEED, calibrationMeters = cal, distanceValue = 0.0)
+        val rearDev = mockWheelDevice(rearId, DeviceType.BIKE_SPEED, calibrationMeters = cal, distanceValue = 0.0)
+        val frontSensor = frontDev.getSensor(SensorType.DISTANCE_m)!!
+        val rearSensor = rearDev.getSensor(SensorType.DISTANCE_m)!!
+        every { frontSensor.value } answers { liveFrontDist }
+        every { rearSensor.value } answers { liveRearDist }
+
+        val mockDm = mockk<DeviceManager>(relaxed = true)
+        every { mockDm.activeDevicesIncludingSpeedAndLocationDevices } returns listOf(frontDev, rearDev)
+        every { mockDm.databaseIdsOfActiveRemoteDevices } returns listOf(frontId, rearId)
+
+        mockkStatic(BANALService::class)
+        mockkStatic(TrainingApplication::class)
+        every { BANALService.getDeviceManager() } returns mockDm
+        every { BANALService.isStaticIndoorMode() } returns false
+        every { BANALService.getServiceContext() } returns mockContext
+        every { BANALService.getActiveSensorData(SensorType.WORLD_YAW_RATE_radps) } returns null
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val writtenBaselines = mutableMapOf<Long, Double>()
+        val persistedHistory = mutableListOf<Triple<Long, com.atrainingtracker.trainingtracker.database.WheelPosition, Int>>()
+        val bikeEq = com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData(
+            eqId, "Endurance", com.atrainingtracker.banalservice.BSportType.BIKE, 0, null, null, false
+        )
+        val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockEqRepo.equipmentList } returns listOf(bikeEq)
+        every { mockEqRepo.getDeviceIdsForEquipment(eqId) } returns listOf(frontId, rearId)
+        every { mockEqRepo.getDeviceWheelPositionsForEquipment(eqId) } returns mapOf(
+            frontId to com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT,
+            rearId to com.atrainingtracker.trainingtracker.database.WheelPosition.REAR
+        )
+        every { mockEqRepo.getWheelPosition(eqId, frontId) } returns com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT
+        every { mockEqRepo.getWheelPosition(eqId, rearId) } returns com.atrainingtracker.trainingtracker.database.WheelPosition.REAR
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } answers {
+            persistedHistory.add(Triple(firstArg(), thirdArg(), arg(3)))
+            persistedHistory.size.toLong()
+        }
+        EquipmentRepository.resetForTesting(mockEqRepo)
+
+        val carryOver = mutableMapOf<Pair<Long, Long>, List<IndirectTpmsEstimator.CalibrationBlock>>()
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        repo.configureItpmsForTesting(
+            loader = { writtenBaselines[it] ?: 0.0 },
+            ioDispatcher = testDispatcher,
+            rawReader = { writtenBaselines[it] ?: 0.0 },
+            writer = { id, m -> writtenBaselines[id] = m },
+            historyReader = { emptyList() },
+            carryOverReader = { d, e, _ -> carryOver[d to e].orEmpty() },
+            carryOverWriter = { d, e, blocks, _ -> carryOver[d to e] = blocks },
+            carryOverPairClearer = { d, e -> carryOver.remove(d to e) }
+        )
+        repo.simulateActiveEquipmentResolvedForTesting(eqId, listOf(frontId, rearId))
+
+        // Deduplicate stale 1-Hz CSV logger GPS repeats (matching Android LocationManager fresh-fix delivery)
+        val freshFixes = ArrayList<Map<String, Double>>(csvRows.size)
+        for (row in csvRows) {
+            val prev = freshFixes.lastOrNull()
+            if (prev == null || row["lat"] != prev["lat"] || row["lon"] != prev["lon"]) freshFixes.add(row)
+        }
+        val trueFrontCirc = 2.142
+        val trueRearCirc = 2.130
+
+        // Replay 5 short commutes along real Pixel 10 att10630 GPS trajectory with reconstructed BLE CSC 1/1024 s wheelEventTime packets + 2.8 s CYCPLUS bursts
+        var rideBaseMonoMs = 100_000L
+        for (ride in 1..5) {
+            ItpmsLocationBridge.resetSessionState()
+            repo.onItpmsTrackingStartedForTesting()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val cscFront = com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker(1024)
+            val cscRear = com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker(1024)
+            val listener = ItpmsLocationBridge.createWheelMeasurementListener()
+            val t0 = freshFixes.first()["tt"]!!
+            var truePathMeters = 0.0
+            var prevFRevs = 0L; var prevRRevs = 0L
+            liveFrontDist = 0.0; liveRearDist = 0.0
+
+            // Seed initial BLE CSC baselines at true physical t0
+            nowMonoMs = rideBaseMonoMs
+            cscFront.processWheel(0L, 0L, cal, nowMonoMs)
+            cscRear.processWheel(0L, 0L, cal, nowMonoMs)
+            listener.onWheelDistance(frontId, 0.0, nowMonoMs, nowMonoMs)
+            listener.onWheelDistance(rearId, 0.0, nowMonoMs, nowMonoMs)
+
+            for ((rowIdx, row) in freshFixes.withIndex()) {
+                val relSec = row["tt"]!! - t0
+                val gnssTsMs = rideBaseMonoMs + (relSec * 1_000.0).toLong()
+                if (rowIdx > 0) {
+                    val prev = freshFixes[rowIdx - 1]
+                    val dtPrev = row["tt"]!! - prev["tt"]!!
+                    val stepMeters = com.atrainingtracker.trainingtracker.routes.GeoUtils.haversineDistanceMeters(
+                        prev["lat"]!!, prev["lon"]!!, row["lat"]!!, row["lon"]!!
+                    )
+                    if (dtPrev in 0.5..7.0 && stepMeters.isFinite() && stepMeters in 0.0..45.0) {
+                        truePathMeters += stepMeters
+                    }
+                }
+                nowMonoMs = maxOf(nowMonoMs, gnssTsMs + 100L)
+                ItpmsLocationBridge.onRawGnssLocation(
+                    mockContext,
+                    mockLocation(
+                        lat = row["lat"]!!, lon = row["lon"]!!,
+                        acc = row["acc"]!!.toFloat(), bearing = row["gbrg"]!!.toFloat(),
+                        speed = row["gspd"]!!.toFloat(), elapsedMs = gnssTsMs
+                    )
+                )
+                // Reconstruct physical wheel revolutions + 1/1024 s hardware wheelEventTime with authentic 2.8 s CYCPLUS BLE burst jitter
+                val fRevs = kotlin.math.floor(truePathMeters / trueFrontCirc).toLong().coerceAtLeast(prevFRevs)
+                val rRevs = kotlin.math.floor(truePathMeters / trueRearCirc).toLong().coerceAtLeast(prevRRevs)
+                val hwTick = ((relSec * 1024.0).toLong()) and 0xFFFFL
+                val bleDelayMs = if (rowIdx % 17 == 5) 2_800L else 120L
+                val arrivalMonoMs = maxOf(nowMonoMs, gnssTsMs + bleDelayMs)
+                if (fRevs > prevFRevs) {
+                    nowMonoMs = arrivalMonoMs
+                    val u = cscFront.processWheel(fRevs, hwTick, cal, nowMonoMs)
+                    if (u.status == com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker.WheelStatus.COMPUTED) {
+                        liveFrontDist += u.deltaDistanceMeters
+                        listener.onWheelDistance(frontId, liveFrontDist, nowMonoMs, u.eventTimestampMonoMs)
+                    }
+                    prevFRevs = fRevs
+                }
+                if (rRevs > prevRRevs) {
+                    nowMonoMs = arrivalMonoMs
+                    val u = cscRear.processWheel(rRevs, hwTick, cal, nowMonoMs)
+                    if (u.status == com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker.WheelStatus.COMPUTED) {
+                        liveRearDist += u.deltaDistanceMeters
+                        listener.onWheelDistance(rearId, liveRearDist, nowMonoMs, u.eventTimestampMonoMs)
+                    }
+                    prevRRevs = rRevs
+                }
+            }
+            repo.clearBreadcrumbs()
+            repo.persistConvergedCircumferences(equipmentId = eqId, timestampMs = rideBaseMonoMs + 600_000L)
+            rideBaseMonoMs += 1_000_000L
+            if (writtenBaselines.containsKey(frontId) && writtenBaselines.containsKey(rearId)) break
+        }
+
+        val diag = "written=$writtenBaselines carryOver=${carryOver.mapValues { it.value.size }} " +
+            "frontBlocks=${carryOver[frontId to eqId]?.map { "%.4f".format(it.circumferenceMeters) }}"
+        assertTrue("Front wheel must converge and persist baseline across att10630 carry-over rides ($diag)", writtenBaselines.containsKey(frontId))
+        assertTrue("Rear wheel must converge and persist baseline across att10630 carry-over rides ($diag)", writtenBaselines.containsKey(rearId))
+        assertTrue(
+            "Front persisted baseline ${writtenBaselines[frontId]} must be within 0.6% of $trueFrontCirc",
+            abs(writtenBaselines[frontId]!! - trueFrontCirc) / trueFrontCirc < 0.006
+        )
+        assertTrue(
+            "Rear persisted baseline ${writtenBaselines[rearId]} must be within 0.6% of $trueRearCirc",
+            abs(writtenBaselines[rearId]!! - trueRearCirc) / trueRearCirc < 0.006
+        )
+        assertTrue("WheelCircumferenceHistory must receive FRONT row", persistedHistory.any { it.second == com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT })
+        assertTrue("WheelCircumferenceHistory must receive REAR row", persistedHistory.any { it.second == com.atrainingtracker.trainingtracker.database.WheelPosition.REAR })
+
+        // Part B: Modeled 2026-12-19_085437 handlebar ride (+/-5 deg/s yaw weave, noisy GNSS position jitter, staggered 3 s CYCPLUS bursts, acc ~ 6.1 m)
+        val yawSensorData = mockk<SensorData<Double>>(relaxed = true)
+        var currentYawRadps = 0.0
+        every { yawSensorData.value } answers { currentYawRadps }
+        every { BANALService.getActiveSensorData(SensorType.WORLD_YAW_RATE_radps) } returns yawSensorData
+
+        ItpmsLocationBridge.resetSessionState()
+        val frontOnlyEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        val rearOnlyEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        repo.perDeviceItpmsEstimators[frontId] = frontOnlyEst
+        repo.perDeviceItpmsEstimators[rearId] = rearOnlyEst
+
+        val cscF = com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker(1024)
+        val cscR = com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker(1024)
+        val bridgeListener = ItpmsLocationBridge.createWheelMeasurementListener()
+        val rng = Random(20261219L)
+        val speedMps = 6.8
+        val metersPerDegLat = 111_194.92664455873
+        val startMs = 9_000_000L
+        var fCum = 0L; var rCum = 0L
+        liveFrontDist = 0.0; liveRearDist = 0.0
+        nowMonoMs = startMs
+        cscF.processWheel(0L, 0L, cal, nowMonoMs); cscR.processWheel(0L, 0L, cal, nowMonoMs)
+        bridgeListener.onWheelDistance(frontId, 0.0, nowMonoMs, nowMonoMs)
+        bridgeListener.onWheelDistance(rearId, 0.0, nowMonoMs, nowMonoMs)
+
+        for (sec in 1..600) {
+            val tMs = startMs + sec * 1_000L
+            currentYawRadps = Math.toRadians(if (sec % 2 == 0) 5.0 else -5.0)
+            nowMonoMs = maxOf(nowMonoMs, tMs + 100L)
+            val acc = (6.10 + rng.nextGaussian() * 0.8).coerceIn(4.5, 8.5).toFloat()
+            val gnssPosJitterM = rng.nextGaussian() * 0.45
+            ItpmsLocationBridge.onRawGnssLocation(
+                mockContext,
+                mockLocation(48.65 + (sec * speedMps + gnssPosJitterM) / metersPerDegLat, 9.05, acc, 0f, speedMps.toFloat(), tMs)
+            )
+            // Staggered 3 s CYCPLUS bursts on front (mod 19) and rear (mod 23) with authentic hardware event time t_N = N*cal/v
+            val frontBurstHold = (sec % 19) in 5..7
+            val rearBurstHold = (sec % 23) in 9..11
+            if (!frontBurstHold) {
+                val targetRevs = kotlin.math.floor((sec * speedMps) / cal).toLong()
+                if (targetRevs > fCum) {
+                    val hwTimeSec = (targetRevs * cal) / speedMps
+                    val hwTick = kotlin.math.round(hwTimeSec * 1024.0).toLong() and 0xFFFFL
+                    nowMonoMs = maxOf(nowMonoMs, tMs + if ((sec % 19) == 8) 1_900L else 150L)
+                    val u = cscF.processWheel(targetRevs, hwTick, cal, nowMonoMs)
+                    if (u.status == com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker.WheelStatus.COMPUTED) {
+                        liveFrontDist += u.deltaDistanceMeters
+                        bridgeListener.onWheelDistance(frontId, liveFrontDist, nowMonoMs, u.eventTimestampMonoMs)
+                    }
+                    fCum = targetRevs
+                }
+            }
+            if (!rearBurstHold) {
+                val targetRevs = kotlin.math.floor((sec * speedMps) / cal).toLong()
+                if (targetRevs > rCum) {
+                    val hwTimeSec = (targetRevs * cal) / speedMps
+                    val hwTick = kotlin.math.round(hwTimeSec * 1024.0).toLong() and 0xFFFFL
+                    nowMonoMs = maxOf(nowMonoMs, tMs + if ((sec % 23) == 12) 2_200L else 180L)
+                    val u = cscR.processWheel(targetRevs, hwTick, cal, nowMonoMs)
+                    if (u.status == com.atrainingtracker.banalservice.devices.bluetooth_le.CscRevolutionTracker.WheelStatus.COMPUTED) {
+                        liveRearDist += u.deltaDistanceMeters
+                        bridgeListener.onWheelDistance(rearId, liveRearDist, nowMonoMs, u.eventTimestampMonoMs)
+                    }
+                    rCum = targetRevs
+                }
+            }
+        }
+        assertTrue(
+            "Handlebar weave + CYCPLUS burst front sensor must lock (blocks=${frontOnlyEst.calibrationBlockCount}, r95=${frontOnlyEst.calibrationCiRelativeHalfWidth})",
+            frontOnlyEst.isStartLocked
+        )
+        assertTrue(
+            "Handlebar weave + CYCPLUS burst rear sensor must lock (blocks=${rearOnlyEst.calibrationBlockCount}, r95=${rearOnlyEst.calibrationCiRelativeHalfWidth})",
+            rearOnlyEst.isStartLocked
+        )
+        val frontRearDiffMm = abs(frontOnlyEst.startCircumferenceMeters - rearOnlyEst.startCircumferenceMeters) * 1000.0
+        assertTrue("Front vs rear disagreement ($frontRearDiffMm mm) must be < 15 mm", frontRearDiffMm < 15.0)
+        assertTrue(abs(frontOnlyEst.startCircumferenceMeters - cal) / cal < 0.0035)
+        assertTrue(abs(rearOnlyEst.startCircumferenceMeters - cal) / cal < 0.0035)
     }
 }

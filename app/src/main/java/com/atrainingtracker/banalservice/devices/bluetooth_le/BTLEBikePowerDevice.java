@@ -509,6 +509,7 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
                                     mDistanceSensor,
                                     mLapDistanceSensor,
                                     null,
+                                    mMySensorManager,
                                     TAG,
                                     DEBUG);
                         }

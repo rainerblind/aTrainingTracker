@@ -306,6 +306,36 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
             MySensorManager wheelNotificationTarget,
             String tag,
             boolean debug) {
+        applyWheelSample(
+                tracker,
+                cumulativeWheelRevolutions,
+                wheelEventTime,
+                calibrationFactor,
+                nowMs,
+                speedSensor,
+                paceSensor,
+                distanceSensor,
+                lapDistanceSensor,
+                wheelNotificationTarget,
+                wheelNotificationTarget,
+                tag,
+                debug);
+    }
+
+    static void applyWheelSample(
+            CscRevolutionTracker tracker,
+            long cumulativeWheelRevolutions,
+            long wheelEventTime,
+            double calibrationFactor,
+            long nowMs,
+            MySensor<Double> speedSensor,
+            MySensor<Double> paceSensor,
+            MyDoubleAccumulatorSensor distanceSensor,
+            MyDoubleAccumulatorSensor lapDistanceSensor,
+            @Nullable MySensorManager wheelNotificationTarget,
+            @Nullable MySensorManager wheelEventTarget,
+            String tag,
+            boolean debug) {
         if (speedSensor == null) {
             return;
         }
@@ -322,12 +352,12 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                 double deltaDistanceMeters = update.getDeltaDistanceMeters();
                 if (debug) Log.i(tag, "got new distance delta: " + deltaDistanceMeters);
                 if (Double.isFinite(deltaDistanceMeters) && deltaDistanceMeters >= 0.0) {
-                    if (distanceSensor != null) {
-                        distanceSensor.increment(deltaDistanceMeters);
-                    }
-                    if (lapDistanceSensor != null) {
-                        lapDistanceSensor.increment(deltaDistanceMeters);
-                    }
+                    incrementWheelDistanceWithEventTime(
+                            distanceSensor,
+                            lapDistanceSensor,
+                            deltaDistanceMeters,
+                            wheelEventTarget,
+                            update.getEventTimestampMonoMs());
                 }
                 if (wheelNotificationTarget != null) {
                     long sensorId = MySensorManager.resolveWheelSensorId(speedSensor);
@@ -346,6 +376,31 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
             case INITIAL_BASELINE:
             case NO_UPDATE:
                 break;
+        }
+    }
+
+    private static void incrementWheelDistanceWithEventTime(
+            @Nullable MyDoubleAccumulatorSensor distanceSensor,
+            @Nullable MyDoubleAccumulatorSensor lapDistanceSensor,
+            double deltaDistanceMeters,
+            @Nullable MySensorManager wheelEventTarget,
+            long eventTimestampMonoMs) {
+        boolean tagEventTime = eventTimestampMonoMs >= 0L && wheelEventTarget != null && distanceSensor != null;
+        long distSensorId = tagEventTime ? MySensorManager.resolveWheelSensorId(distanceSensor) : 0L;
+        if (tagEventTime) {
+            wheelEventTarget.setPendingWheelEventTimestampMonoMs(distSensorId, eventTimestampMonoMs);
+        }
+        try {
+            if (distanceSensor != null) {
+                distanceSensor.increment(deltaDistanceMeters);
+            }
+            if (lapDistanceSensor != null) {
+                lapDistanceSensor.increment(deltaDistanceMeters);
+            }
+        } finally {
+            if (tagEventTime) {
+                wheelEventTarget.clearPendingWheelEventTimestampMonoMs(distSensorId);
+            }
         }
     }
 

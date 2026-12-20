@@ -36,6 +36,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
@@ -888,6 +889,8 @@ class BTLEMeasurementParsingTest {
     fun testBikeDevice_and_BikePower_identicalEventTimeZeroesAfterFourPackets() {
         val cscDevice = TestBikeSpeedAndCadenceDevice(mockContext, mockSensorManager, 120L, "AA:BB:CC:DD:EE:20")
         val pwrDevice = TestBikePowerDevice(mockContext, mockSensorManager, 121L, "AA:BB:CC:DD:EE:21")
+        cscDevice.setClockMsForTesting { 10_000L }
+        pwrDevice.setClockMsForTesting { 10_000L }
 
         cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(10L, 1000, 10, 1000)))
         cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(12L, 2024, 12, 2024)))
@@ -1371,6 +1374,97 @@ class BTLEMeasurementParsingTest {
         assertNotNull(scDevice.wheelDecayRunnableForTesting)
         scDevice.shutDown()
         assertNull("shutDown must cancel wheel decay timer", scDevice.wheelDecayRunnableForTesting)
+    }
+
+    // REQ-SEN-040.2, REQ-SEN-042.4 / TST-SEN-040.2: Hardware wheelEventTime propagation via MySensorManager try/finally & shutDown clear
+    @Tst("TST-SEN-040.2")
+    @Test
+    fun testBtleBikeAndPowerDevice_propagatesHardwareEventTimeWithTryFinallyCleanup_tstSen040_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        val realSensorManager = spyk(MySensorManager(mockContext))
+        val observedEventTimes = mutableListOf<Triple<Long, Double, Long>>()
+        var throwOnDistance = false
+        val listener = object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(
+                sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long, eventTimestampMonoMs: Long
+            ) {
+                observedEventTimes.add(Triple(sensorId, accumulatedDistanceMeters, eventTimestampMonoMs))
+                if (throwOnDistance) throw IllegalStateException("Simulated downstream error")
+            }
+        }
+        realSensorManager.addWheelMeasurementListener(listener)
+
+        val speedDevice = TestBikeSpeedDevice(mockContext, realSensorManager, 401L, "AA:BB:CC:DD:EE:41")
+        val powerDevice = TestBikePowerDevice(mockContext, realSensorManager, 402L, "AA:BB:CC:DD:EE:42")
+        speedDevice.setCalibrationFactorForTest(2.136)
+        powerDevice.setCalibrationFactorForTest(2.136)
+        realSensorManager.registerSensor(speedDevice.getDistanceSensor())
+        realSensorManager.registerSensor(powerDevice.getDistanceSensor())
+
+        var nowMs = 20_000L
+        speedDevice.setClockMsForTesting { nowMs }
+        powerDevice.setClockMsForTesting { nowMs }
+
+        // 1. Baseline packets at t=20_000 ms
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(10L, 1000)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 10L, 2000, 10, 1000)))
+
+        // 2. Prompt +1.0 s packets at t=21_000 ms
+        nowMs = 21_000L
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(13L, 2024)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 13L, 4048, 11, 2024)))
+
+        // 3. Delayed +1.0 s hw packets arriving 2.2 s late at t=24_200 ms -> eventTimestampMonoMs must align near 22_000 ms!
+        nowMs = 24_200L
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(16L, 3048)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 16L, 6096, 12, 3048)))
+
+        val speedEvents = observedEventTimes.filter { it.first == 401L }
+        val powerEvents = observedEventTimes.filter { it.first == 402L }
+        assertTrue("Expected >= 2 CSC distance events, got $speedEvents", speedEvents.size >= 2)
+        assertTrue("Expected >= 2 CPS distance events, got $powerEvents", powerEvents.size >= 2)
+        assertTrue("CSC delayed packet must propagate hardware event time ~22_000 ms, got ${speedEvents.last()}", speedEvents.last().third in 21_999L..22_005L)
+        assertTrue("CPS delayed packet must propagate hardware event time ~22_000 ms, got ${powerEvents.last()}", powerEvents.last().third in 21_999L..22_005L)
+
+        // REQ-SEN-042.4: BTLEBikePowerDevice must still NEVER invoke notifyWheelRevolutions
+        verify(exactly = 0) { realSensorManager.notifyWheelRevolutions(402L, any<Double>(), any<Double>(), any<Long>()) }
+        verify(atLeast = 2) { realSensorManager.notifyWheelRevolutions(401L, any<Double>(), any<Double>(), any<Long>()) }
+
+        // 4. try/finally cleanup: after applyWheelSample returns (even if listener throws), direct increment sees -1L (no leak)
+        throwOnDistance = true
+        nowMs = 25_200L
+        runCatching {
+            speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(19L, 4072)))
+        }
+        throwOnDistance = false
+        speedDevice.getDistanceSensor().increment(1.0)
+        assertEquals(
+            "Direct non-BLE distance increment after applyWheelSample must see -1L (no leaked pending event time)",
+            -1L,
+            observedEventTimes.last().third
+        )
+
+        // 5. MySensorManager.shutDown() clears any manually set pending event timestamp
+        realSensorManager.setPendingWheelEventTimestampMonoMs(401L, 99_999L)
+        realSensorManager.shutDown()
+        val reattached = mutableListOf<Long>()
+        realSensorManager.addWheelMeasurementListener(object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long, eventTimestampMonoMs: Long) {
+                reattached.add(eventTimestampMonoMs)
+            }
+        })
+        realSensorManager.registerSensor(speedDevice.getDistanceSensor())
+        speedDevice.getDistanceSensor().increment(1.0)
+        assertTrue("shutDown() must clear pending event-time map, got $reattached", reattached.isNotEmpty() && reattached.all { it == -1L })
     }
 }
 

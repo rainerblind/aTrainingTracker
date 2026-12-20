@@ -96,7 +96,7 @@ class WheelDistanceSynchronizer {
     /**
      * Linearly interpolates accumulated wheel distance at [targetTsMonoMs] strictly when
      * bracketed by recorded monotonic samples (`t0 <= targetTsMonoMs <= t1`,
-     * `t1 - t0 in 1..3000 ms`, `d1 >= d0`). Never extrapolates; returns `null` when unbracketed.
+     * `t1 - t0 in 1..5000 ms`, `d1 >= d0`). Never extrapolates; returns `null` when unbracketed.
      */
     fun interpolateAt(sensorId: Long, targetTsMonoMs: Long): Double? = synchronized(lock) {
         val ring = rings[sensorId]
@@ -141,8 +141,8 @@ class WheelDistanceSynchronizer {
     }
 
     companion object {
-        private const val RING_CAPACITY = 8
+        private const val RING_CAPACITY = 16
         private const val BACKWARD_JUMP_TOLERANCE_M = 1e-6
-        const val MAX_INTERPOLATION_SPAN_MS = 3_000L
+        const val MAX_INTERPOLATION_SPAN_MS = 5_000L
     }
 }

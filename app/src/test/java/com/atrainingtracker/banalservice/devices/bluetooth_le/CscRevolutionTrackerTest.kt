@@ -570,4 +570,77 @@ class CscRevolutionTrackerTest {
         assertEquals(0.0, stalled2_5s.speedMps, 0.0)
         assertEquals(CscRevolutionTracker.NO_DECAY_TIMER_MS, cpsTracker.nextWheelDecayDelayMs(cpsNowMs + 2_500L))
     }
+
+    // REQ-SEN-040.2 / TST-SEN-040.2: Lower-envelope hardware wheelEventTime alignment, rollover re-anchor & post-out-of-range recovery
+    @Tst("TST-SEN-040.2")
+    @Test
+    fun testWheelEventClockAlignment_eliminatesBleDeliveryJitterAndReanchorsAfterStopRollover_tstSen040_2() {
+        val csc = CscRevolutionTracker(wheelTimeResolution = 1024)
+        val cal = 2.136
+
+        // 1. Baseline at hw=1000 ticks, now=10_000 ms
+        val init = csc.processWheel(100L, 1000L, cal, nowMs = 10_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.INITIAL_BASELINE, init.status)
+        assertEquals(CscRevolutionTracker.NO_EVENT_TIMESTAMP, init.eventTimestampMonoMs)
+
+        // 2. Prompt packet: +1.0 s hw (+1024 ticks), arrives at 11_000 ms -> aligned == 11_000 ms
+        val p1 = csc.processWheel(103L, 2024L, cal, nowMs = 11_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, p1.status)
+        assertEquals(11_000L, p1.eventTimestampMonoMs)
+
+        // 3. Delayed CYCPLUS burst: +1.0 s hw (+1024 ticks), delayed by 2.4 s (arrives at 14_400 ms)
+        // Lower-envelope offset rejects the 2.4 s arrival delay -> aligned stays near 12_000 ms (<= nowMs)!
+        val p2 = csc.processWheel(106L, 3048L, cal, nowMs = 14_400L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, p2.status)
+        assertTrue(
+            "Delayed BLE burst must align to hardware event time (~12_000 ms), got ${p2.eventTimestampMonoMs}",
+            p2.eventTimestampMonoMs in 11_999L..12_005L
+        )
+        assertTrue("Aligned timestamp must remain causal (<= nowMs)", p2.eventTimestampMonoMs <= 14_400L)
+
+        // 4. Prompt catch-up packet: +1.0 s hw (+1024 ticks), arrives at 14_420 ms -> aligned ~13_000 ms, strictly monotonic
+        val p3 = csc.processWheel(109L, 4072L, cal, nowMs = 14_420L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, p3.status)
+        assertTrue(p3.eventTimestampMonoMs in 12_999L..13_005L)
+        assertTrue(p3.eventTimestampMonoMs >= p2.eventTimestampMonoMs)
+
+        // 5. Lower-latency arrival snaps offset down while preserving monotonicity (aligned == nowMs)
+        val p4 = csc.processWheel(112L, 5096L, cal, nowMs = 13_950L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, p4.status)
+        assertEquals(13_950L, p4.eventTimestampMonoMs)
+        assertTrue(p4.eventTimestampMonoMs >= p3.eventTimestampMonoMs)
+
+        // 6. Stop > 64 s (UINT16 rollover: 70 s elapsed in wall monotonic clock, +6 s mod 64 s in hw ticks)
+        val postStop = csc.processWheel(114L, (5096L + 6144L) and 0xFFFFL, cal, nowMs = 83_950L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, postStop.status)
+        assertEquals("Offset jump > 5 s must re-anchor cleanly after > 64 s stop", 83_950L, postStop.eventTimestampMonoMs)
+
+        // 7. IGNORED_OUT_OF_RANGE clears aligner (while keeping lastWheelRevolutionsValid=true),
+        // and the very next valid packet MUST re-initialize inside computeWheelDelta() instead of staying -1L!
+        val bad = csc.processWheel(114L + 15_000L, (11240L + 1024L) and 0xFFFFL, cal, nowMs = 85_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, bad.status)
+        assertEquals(CscRevolutionTracker.NO_EVENT_TIMESTAMP, bad.eventTimestampMonoMs)
+
+        val recovered = csc.processWheel(114L + 15_003L, (12264L + 1024L) and 0xFFFFL, cal, nowMs = 86_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, recovered.status)
+        assertEquals("First valid packet after IGNORED_OUT_OF_RANGE must re-init aligner", 86_000L, recovered.eventTimestampMonoMs)
+
+        val afterRecovered = csc.processWheel(114L + 15_006L, (13288L + 1024L) and 0xFFFFL, cal, nowMs = 89_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, afterRecovered.status)
+        assertTrue(
+            "Subsequent delayed packet after recovery must track hardware clock (~87_000 ms), got ${afterRecovered.eventTimestampMonoMs}",
+            afterRecovered.eventTimestampMonoMs in 86_999L..87_005L
+        )
+
+        // 8. CPS 2048 Hz resolution alignment & reset() parity
+        val cps = CscRevolutionTracker(wheelTimeResolution = 2048)
+        cps.processWheel(50L, 1000L, cal, nowMs = 50_000L)
+        val cpsP1 = cps.processWheel(53L, 3048L, cal, nowMs = 51_000L) // +1.0 s @ 2048 Hz
+        assertEquals(51_000L, cpsP1.eventTimestampMonoMs)
+        val cpsDelayed = cps.processWheel(56L, 5096L, cal, nowMs = 54_500L) // +1.0 s hw, +2.5 s BLE delay
+        assertTrue(cpsDelayed.eventTimestampMonoMs in 51_999L..52_005L)
+        cps.reset()
+        assertEquals(CscRevolutionTracker.WheelStatus.INITIAL_BASELINE, cps.processWheel(56L, 5096L, cal, 60_000L).status)
+        assertEquals(61_000L, cps.processWheel(59L, 7144L, cal, 61_000L).eventTimestampMonoMs)
+    }
 }

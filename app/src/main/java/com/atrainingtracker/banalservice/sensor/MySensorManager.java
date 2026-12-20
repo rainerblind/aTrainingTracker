@@ -57,6 +57,11 @@ public class MySensorManager extends MyDevice {
             onWheelDistance(accumulatedDistanceMeters, timestampMs);
         }
 
+        default void onWheelDistance(
+                long sensorId, double accumulatedDistanceMeters, long timestampMs, long eventTimestampMonoMs) {
+            onWheelDistance(sensorId, accumulatedDistanceMeters, timestampMs);
+        }
+
         default void onWheelRevolutions(
                 long sensorId, double deltaRevolutions, double totalRevolutions, long timestampMs) {
             onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs);
@@ -176,6 +181,7 @@ public class MySensorManager extends MyDevice {
 
     protected final List<WheelMeasurementListener> mWheelMeasurementListeners = new CopyOnWriteArrayList<>();
     protected final Map<MySensor<?>, MySensor.SensorListener<?>> mWheelSensorListeners = new ConcurrentHashMap<>();
+    protected final ConcurrentHashMap<Long, Long> mPendingWheelEventMonoMs = new ConcurrentHashMap<>();
     protected final List<FootPodMeasurementListener> mFootPodMeasurementListeners = new CopyOnWriteArrayList<>();
     protected final Map<MySensor<?>, MySensor.SensorListener<?>> mFootPodSensorListeners = new ConcurrentHashMap<>();
 
@@ -245,6 +251,7 @@ public class MySensorManager extends MyDevice {
         }
         detachSensorListeners(mWheelSensorListeners);
         mWheelMeasurementListeners.clear();
+        mPendingWheelEventMonoMs.clear();
         detachSensorListeners(mFootPodSensorListeners);
         mFootPodMeasurementListeners.clear();
         mAllSensorsMapMap.clear();
@@ -283,14 +290,31 @@ public class MySensorManager extends MyDevice {
         }
     }
 
+    public void setPendingWheelEventTimestampMonoMs(long sensorId, long eventTimestampMonoMs) {
+        if (eventTimestampMonoMs >= 0L) {
+            mPendingWheelEventMonoMs.put(sensorId, eventTimestampMonoMs);
+        } else {
+            mPendingWheelEventMonoMs.remove(sensorId);
+        }
+    }
+
+    public void clearPendingWheelEventTimestampMonoMs(long sensorId) {
+        mPendingWheelEventMonoMs.remove(sensorId);
+    }
+
     public void notifyWheelDistance(double accumulatedDistanceMeters, long timestampMs) {
-        notifyWheelDistance(0L, accumulatedDistanceMeters, timestampMs);
+        notifyWheelDistance(0L, accumulatedDistanceMeters, timestampMs, -1L);
     }
 
     public void notifyWheelDistance(long sensorId, double accumulatedDistanceMeters, long timestampMs) {
+        notifyWheelDistance(sensorId, accumulatedDistanceMeters, timestampMs, -1L);
+    }
+
+    public void notifyWheelDistance(
+            long sensorId, double accumulatedDistanceMeters, long timestampMs, long eventTimestampMonoMs) {
         for (WheelMeasurementListener listener : mWheelMeasurementListeners) {
             try {
-                listener.onWheelDistance(sensorId, accumulatedDistanceMeters, timestampMs);
+                listener.onWheelDistance(sensorId, accumulatedDistanceMeters, timestampMs, eventTimestampMonoMs);
             } catch (Exception e) {
                 if (DEBUG) Log.w(TAG, "Error in notifyWheelDistance: " + e.getMessage());
             }
@@ -421,7 +445,10 @@ public class MySensorManager extends MyDevice {
         } else if (sensorType == SensorType.DISTANCE_m) {
             MySensor.SensorListener<Double> listener = distance -> {
                 if (distance != null) {
-                    notifyWheelDistance(sensorId, distance, System.currentTimeMillis());
+                    Long eventMonoMs = mPendingWheelEventMonoMs.get(sensorId);
+                    notifyWheelDistance(
+                            sensorId, distance, System.currentTimeMillis(),
+                            eventMonoMs != null ? eventMonoMs : -1L);
                 }
             };
             mWheelSensorListeners.put(mySensor, listener);

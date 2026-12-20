@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /**
  * Pure-JVM stateful tracker for BLE Cycling Speed and Cadence (0x2A5B) and Cycling Power (0x2A63)
@@ -62,7 +64,8 @@ class CscRevolutionTracker @JvmOverloads constructor(
         val distanceMeters: Double = 0.0,
         val revDiff: Long = 0L,
         val deltaDistanceMeters: Double = 0.0,
-        val timeDiff: Long = 0L
+        val timeDiff: Long = 0L,
+        val eventTimestampMonoMs: Long = NO_EVENT_TIMESTAMP
     )
 
     enum class CrankStatus {
@@ -93,6 +96,10 @@ class CscRevolutionTracker @JvmOverloads constructor(
     private var lastWheelRevPeriodSec = 0.0
     private var lastPublishedWheelSpeedMps = 0.0
     private var lastWheelMotionTimestampMs = NO_TIMESTAMP
+    private var wheelClockInitialized = false
+    private var unwrappedWheelEventTimeMs = 0.0
+    private var wheelClockOffsetMs = 0.0
+    private var lastAlignedEventMonoMs = NO_EVENT_TIMESTAMP
 
     /**
      * Evaluates a wheel revolution notification sample and updates baseline state unconditionally.
@@ -112,6 +119,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
             initWheelRevolutions = maskedRevs
             identicalWheelTime = 0
             clearWheelDecayState()
+            initWheelClockAligner(nowMs)
             WheelUpdate(status = WheelStatus.INITIAL_BASELINE)
         } else {
             // UINT16 modular subtraction preserves the sample across 32s (2048 Hz) / 64s (1024 Hz) timer rollovers.
@@ -189,6 +197,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         if (!isWheelSamplePlausible(calibrationFactor, revDiff, deltaDistanceMeters, speedMps)) {
             initWheelRevolutions = maskedRevs
             clearWheelDecayState()
+            clearWheelClockAligner()
             return WheelUpdate(
                 status = WheelStatus.IGNORED_OUT_OF_RANGE,
                 speedMps = speedMps,
@@ -205,6 +214,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         } else {
             clearWheelDecayState()
         }
+        val eventTimestampMonoMs = advanceWheelClockAligner(timeDiff, nowMs)
         val paceSpm = if (revDiff != 0L && speedMps > 0.0) 1.0 / speedMps else null
         val totalRevs = (maskedRevs - initWheelRevolutions) and UINT32_MASK
         val distanceMeters = if (totalRevs == 0L) 0.0 else calibrationFactor * totalRevs
@@ -215,7 +225,8 @@ class CscRevolutionTracker @JvmOverloads constructor(
             distanceMeters = distanceMeters,
             revDiff = revDiff,
             deltaDistanceMeters = deltaDistanceMeters,
-            timeDiff = timeDiff
+            timeDiff = timeDiff,
+            eventTimestampMonoMs = eventTimestampMonoMs
         )
     }
 
@@ -298,6 +309,49 @@ class CscRevolutionTracker @JvmOverloads constructor(
         lastWheelMotionTimestampMs = NO_TIMESTAMP
     }
 
+    private fun initWheelClockAligner(nowMs: Long) {
+        if (nowMs >= 0L) {
+            wheelClockInitialized = true
+            unwrappedWheelEventTimeMs = 0.0
+            wheelClockOffsetMs = nowMs.toDouble()
+            lastAlignedEventMonoMs = nowMs
+        } else {
+            clearWheelClockAligner()
+        }
+    }
+
+    private fun clearWheelClockAligner() {
+        wheelClockInitialized = false
+        unwrappedWheelEventTimeMs = 0.0
+        wheelClockOffsetMs = 0.0
+        lastAlignedEventMonoMs = NO_EVENT_TIMESTAMP
+    }
+
+    private fun advanceWheelClockAligner(timeDiff: Long, nowMs: Long): Long = when {
+        nowMs < 0L -> NO_EVENT_TIMESTAMP
+        !wheelClockInitialized -> {
+            initWheelClockAligner(nowMs)
+            lastAlignedEventMonoMs
+        }
+        else -> {
+            val dtHwMs = (timeDiff.toDouble() * MILLIS_PER_SECOND) / wheelTimeResolution.toDouble()
+            unwrappedWheelEventTimeMs += dtHwMs
+            val obsOffset = nowMs.toDouble() - unwrappedWheelEventTimeMs
+            val offsetDiff = obsOffset - wheelClockOffsetMs
+            if (abs(offsetDiff) > MAX_CLOCK_OFFSET_JUMP_MS || offsetDiff < 0.0) {
+                wheelClockOffsetMs = obsOffset
+            } else {
+                val maxUpwardDrift = (dtHwMs / MILLIS_PER_SECOND) * MAX_CLOCK_DRIFT_MS_PER_SEC
+                wheelClockOffsetMs += min(offsetDiff, maxUpwardDrift)
+            }
+            val candidate = (unwrappedWheelEventTimeMs + wheelClockOffsetMs).roundToLong()
+            val floorTs = if (lastAlignedEventMonoMs != NO_EVENT_TIMESTAMP) lastAlignedEventMonoMs else candidate
+            val aligned = min(nowMs, max(floorTs, candidate))
+            lastAlignedEventMonoMs = aligned
+            aligned
+        }
+    }
+
     private fun isWheelSamplePlausible(
         calibrationFactor: Double,
         revDiff: Long,
@@ -377,6 +431,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         identicalWheelTime = 0
         identicalCrankTime = 0
         clearWheelDecayState()
+        clearWheelClockAligner()
     }
 
     companion object {
@@ -391,6 +446,9 @@ class CscRevolutionTracker @JvmOverloads constructor(
         const val DECAY_TICK_INTERVAL_MS = 500L
         const val MIN_ELAPSED_CLOCK_ADVANCE_MS = 50L
         const val NO_DECAY_TIMER_MS = -1L
+        const val NO_EVENT_TIMESTAMP = -1L
+        const val MAX_CLOCK_OFFSET_JUMP_MS = 5_000.0
+        const val MAX_CLOCK_DRIFT_MS_PER_SEC = 0.25
         private const val MILLIS_PER_SECOND = 1000.0
         private const val NANOS_PER_MILLI = 1_000_000L
         private const val NO_TIMESTAMP = Long.MIN_VALUE

@@ -467,4 +467,71 @@ class ItpmsSessionCoordinatorResilienceTest {
         verify(exactly = 2) { dualWheelEstimator.breakSegment() }
         assertFalse(dualWheelEstimator.isStartLocked)
     }
+
+    // REQ-SEN-040.7 / TST-SEN-040.7: Finalization persists baseline (when <= 0.0) & history, preserves nominal calibrationFactor, and logs diagnostics safely
+    @Test
+    @Tst("TST-SEN-040.7")
+    fun testPersistConvergedCircumferences_logsDiagnosticsAndPreservesNominalCalibrationFactor_tstSen040_7() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(dispatcher + SupervisorJob())
+        val coordinator = ItpmsSessionCoordinator(
+            appContext = mockContext,
+            repositoryScope = scope,
+            itpmsEstimator = itpmsEstimator,
+            perDeviceItpmsEstimators = perDeviceEstimators,
+            dualWheelTpmsEstimator = dualWheelEstimator,
+            activeDeviceIdsProvider = { listOf(31L, 30L) }
+        )
+
+        val persistedBaselines = mutableMapOf<Long, Double>()
+        val clearedPairs = mutableListOf<Pair<Long, Long>>()
+        coordinator.configureForTesting(
+            ioDispatcher = dispatcher,
+            rawReader = { id -> if (id == 31L) 0.0 else 2.136 }, // 31 pending (0.0), 30 already calibrated
+            writer = { id, meters -> persistedBaselines[id] = meters },
+            carryOverPairClearer = { d, e -> clearedPairs.add(d to e) }
+        )
+
+        val frontDev = createWheelDevice(31L, calibrationMeters = 2.136) { 0.0 }
+        perDeviceEstimators[31L] = IndirectTpmsEstimator(0.0).also { lockEstimator(it, 2.142) }
+        perDeviceEstimators[30L] = IndirectTpmsEstimator(2.136).also { lockEstimator(it, 2.134) }
+
+        val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } returnsMany listOf(701L, 702L)
+        EquipmentRepository.resetForTesting(mockEqRepo)
+
+        val loggedLines = mutableListOf<String>()
+        every { Log.i(any<String>(), any<String>()) } answers {
+            loggedLines.add(secondArg())
+            0
+        }
+
+        val inserted = coordinator.persistConvergedCircumferences(
+            targetEquipmentId = 13L,
+            positionLookup = { _, id -> if (id == 31L) WheelPosition.FRONT else WheelPosition.REAR },
+            timestampMs = 50_000L
+        )
+
+        assertEquals(listOf(701L, 702L), inserted)
+        assertEquals("Only pending (<= 0.0) baseline must be persisted", setOf(31L), persistedBaselines.keys)
+        assertEquals(2.142, persistedBaselines[31L]!!, 1e-4)
+        assertEquals("Nominal calibrationFactor must NEVER be overwritten", 2.136, frontDev.calibrationFactor, 1e-9)
+        assertEquals(setOf(31L to 13L, 30L to 13L), clearedPairs.toSet())
+        assertTrue(
+            "Finalization must emit structured Log.i diagnostic summary",
+            loggedLines.any { it.contains("iTPMS finalize") && it.contains("eq=13") && it.contains("locked=2") }
+        )
+
+        // Plain-JVM safety: even if Log.i throws RuntimeException, persistConvergedCircumferences must still succeed cleanly
+        perDeviceEstimators.clear()
+        perDeviceEstimators[31L] = IndirectTpmsEstimator(0.0).also { lockEstimator(it, 2.140) }
+        every { Log.i(any<String>(), any<String>()) } throws RuntimeException("Method i in android.util.Log not mocked")
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } returns 703L
+        val insertedOnLogThrow = coordinator.persistConvergedCircumferences(
+            targetEquipmentId = 13L,
+            positionLookup = { _, _ -> WheelPosition.FRONT },
+            timestampMs = 60_000L
+        )
+        assertEquals(listOf(703L), insertedOnLogThrow)
+    }
 }

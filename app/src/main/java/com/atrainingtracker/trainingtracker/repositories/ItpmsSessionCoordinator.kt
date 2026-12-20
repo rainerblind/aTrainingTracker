@@ -417,56 +417,75 @@ internal class ItpmsSessionCoordinator(
         }
     }
     internal fun persistConvergedCircumferences(
-        targetEquipmentId: Long?,
-        positionLookup: (Long, Long) -> WheelPosition,
-        timestampMs: Long,
-        fallbackEquipmentResolver: ((Set<Long>) -> Long?)? = null
+        targetEquipmentId: Long?, positionLookup: (Long, Long) -> WheelPosition,
+        timestampMs: Long, fallbackEquipmentResolver: ((Set<Long>) -> Long?)? = null
     ): List<Long> {
         val mergedPerDevice = LinkedHashMap<Long, Double>()
         val mergedPartialPerDevice = LinkedHashMap<Long, List<IndirectTpmsEstimator.CalibrationBlock>>()
-        val resolvedFallback: Double?
-        val snapshotGen: Long
+        val estimatorDiagnostics: List<String>
+        val resolvedFallback: Double?; val snapshotGen: Long
         synchronized(itpmsLock) {
             snapshotGen = sessionGeneration.get()
-            mergedPerDevice.putAll(pendingPersistPerDevice)
-            snapshotLockedEstimatorsLocked(mergedPerDevice)
+            mergedPerDevice.putAll(pendingPersistPerDevice); snapshotLockedEstimatorsLocked(mergedPerDevice)
             mergedPartialPerDevice.putAll(pendingPartialBlocksPerDevice)
             snapshotPartialEstimatorsLocked(mergedPartialPerDevice)
             for (lockedId in mergedPerDevice.keys) mergedPartialPerDevice.remove(lockedId)
             resolvedFallback = liveLockedFallbackMeters() ?: pendingPersistFallbackMeters
+            estimatorDiagnostics = collectEstimatorDiagnosticsLocked()
         }
-        persistLearnedDeviceBaselines(mergedPerDevice)
+        val baselines = persistLearnedDeviceBaselines(mergedPerDevice)
         val resolvedEqId = targetEquipmentId?.takeIf { it > 0L }
-            ?: fallbackEquipmentResolver?.invoke(mergedPerDevice.keys + mergedPartialPerDevice.keys)
-                ?.takeIf { it > 0L }
-            ?: return emptyList()
-        val persistedDeviceIds = HashSet<Long>()
-        val savedPartialDeviceIds = HashSet<Long>()
+            ?: fallbackEquipmentResolver?.invoke(mergedPerDevice.keys + mergedPartialPerDevice.keys)?.takeIf { it > 0L }
+        if (resolvedEqId == null) {
+            logFinalizationDiagnostics(null, mergedPerDevice.size, baselines, 0, 0, estimatorDiagnostics)
+            return emptyList()
+        }
+        val persistedDeviceIds = HashSet<Long>(); val savedPartialDeviceIds = HashSet<Long>()
         var fallbackPersisted = false
         try {
             val inserted = persistHistoryRecords(
-                resolvedEqId, mergedPerDevice, resolvedFallback, positionLookup, timestampMs,
-                persistedDeviceIds
+                resolvedEqId, mergedPerDevice, resolvedFallback, positionLookup, timestampMs, persistedDeviceIds
             ) { fallbackPersisted = true }
-            for ((devId, blocks) in mergedPartialPerDevice) {
-                if (runCatching { carryOverSaver(devId, resolvedEqId, blocks, timestampMs) }.isSuccess) {
-                    savedPartialDeviceIds.add(devId)
-                }
-            }
+            persistPartialCarryOverLockedSafe(mergedPartialPerDevice, resolvedEqId, timestampMs, savedPartialDeviceIds)
+            logFinalizationDiagnostics(
+                resolvedEqId, mergedPerDevice.size, baselines, inserted.size,
+                savedPartialDeviceIds.size, estimatorDiagnostics
+            )
             return inserted
         } finally {
-            for (lockedId in persistedDeviceIds) runCatching { carryOverClearPair(lockedId, resolvedEqId) }
-            val allPerDevicePersisted = mergedPerDevice.isNotEmpty() &&
-                persistedDeviceIds.containsAll(mergedPerDevice.keys)
-            synchronized(itpmsLock) {
-                if (sessionGeneration.get() == snapshotGen) {
-                    for (devId in persistedDeviceIds) {
-                        pendingPersistPerDevice.remove(devId)
-                        pendingPartialBlocksPerDevice.remove(devId)
-                    }
-                    for (devId in savedPartialDeviceIds) pendingPartialBlocksPerDevice.remove(devId)
-                    if (fallbackPersisted || allPerDevicePersisted) pendingPersistFallbackMeters = null
+            finalizePersistCleanup(
+                resolvedEqId, snapshotGen, mergedPerDevice.keys, persistedDeviceIds,
+                savedPartialDeviceIds, fallbackPersisted
+            )
+        }
+    }
+    private fun collectEstimatorDiagnosticsLocked(): List<String> = perDeviceItpmsEstimators.entries.map { (id, est) ->
+        val r95 = est.calibrationCiRelativeHalfWidth.takeIf { it.isFinite() }
+            ?.let { String.format(Locale.US, "%.3f%%", it * PERCENT_SCALE) } ?: "n/a"
+        "$id(L=${est.isStartLocked},b=${est.calibrationBlockCount},r95=$r95)"
+    }
+    private fun persistPartialCarryOverLockedSafe(
+        partials: Map<Long, List<IndirectTpmsEstimator.CalibrationBlock>>,
+        eqId: Long, timestampMs: Long, savedIds: MutableSet<Long>
+    ) {
+        for ((devId, blocks) in partials) {
+            if (runCatching { carryOverSaver(devId, eqId, blocks, timestampMs) }.isSuccess) savedIds.add(devId)
+        }
+    }
+    @Suppress("LongParameterList")
+    private fun finalizePersistCleanup(
+        eqId: Long, snapshotGen: Long, lockedKeys: Set<Long>, persistedIds: Set<Long>,
+        savedPartialIds: Set<Long>, fallbackPersisted: Boolean
+    ) {
+        for (lockedId in persistedIds) runCatching { carryOverClearPair(lockedId, eqId) }
+        val allPerDevicePersisted = lockedKeys.isNotEmpty() && persistedIds.containsAll(lockedKeys)
+        synchronized(itpmsLock) {
+            if (sessionGeneration.get() == snapshotGen) {
+                for (devId in persistedIds) {
+                    pendingPersistPerDevice.remove(devId); pendingPartialBlocksPerDevice.remove(devId)
                 }
+                for (devId in savedPartialIds) pendingPartialBlocksPerDevice.remove(devId)
+                if (fallbackPersisted || allPerDevicePersisted) pendingPersistFallbackMeters = null
             }
         }
     }
@@ -483,35 +502,46 @@ internal class ItpmsSessionCoordinator(
             val rowId = eqRepo.addCircumferenceHistory(
                 eqId, timestampMs, positionLookup(eqId, devId), (meters * MILLIMETERS_PER_METER).roundToInt(), src
             )
-            if (rowId > 0L) {
-                inserted.add(rowId)
-                persistedDeviceIds.add(devId)
-            }
+            if (rowId > 0L) { inserted.add(rowId); persistedDeviceIds.add(devId) }
         }
         if (inserted.isEmpty() && fallbackMeters != null) {
             val rowId = eqRepo.addCircumferenceHistory(
                 eqId, timestampMs, WheelPosition.UNSPECIFIED, (fallbackMeters * MILLIMETERS_PER_METER).roundToInt(), src
             )
-            if (rowId > 0L) {
-                inserted.add(rowId)
-                onFallbackPersisted()
-            }
+            if (rowId > 0L) { inserted.add(rowId); onFallbackPersisted() }
         }
         return inserted
     }
-    private fun persistLearnedDeviceBaselines(convergedPerDevice: Map<Long, Double>) {
+    private fun persistLearnedDeviceBaselines(convergedPerDevice: Map<Long, Double>): Int {
+        var persistedCount = 0
         for ((devId, circMeters) in convergedPerDevice) {
             val existingRaw = if (devId > 0L && isValidCircumferenceMeters(circMeters)) {
                 runCatching { rawBaselineReader(devId) }.getOrNull()
             } else null
             val needsPersist = existingRaw != null && (!existingRaw.isFinite() || existingRaw <= 0.0)
             if (needsPersist && runCatching { baselineCircumferenceWriter(devId, circMeters) }.isSuccess) {
+                persistedCount++
                 synchronized(itpmsLock) {
                     nextBaselineLoadGeneration(devId); cachedBaselineCircumferences[devId] = circMeters
                     perDeviceItpmsEstimators[devId]?.baselineCircumferenceMeters = circMeters
                 }
                 DeviceDataRepository.notifyBaselineCircumferenceLearned(devId, circMeters)
             }
+        }
+        return persistedCount
+    }
+
+    @Suppress("LongParameterList")
+    private fun logFinalizationDiagnostics(
+        eqId: Long?, locked: Int, baselines: Int, history: Int, partials: Int, diag: List<String>
+    ) {
+        if ((locked + baselines + history + partials) == 0 && diag.isEmpty()) return
+        runCatching {
+            Log.i(
+                TAG,
+                "iTPMS finalize eq=${eqId ?: "unresolved"} locked=$locked baselines=$baselines " +
+                    "history=$history partials=$partials est=${diag.joinToString(",")}"
+            )
         }
     }
     private fun ensureBaselineLoaded(deviceId: Long): Double {
@@ -643,6 +673,7 @@ internal class ItpmsSessionCoordinator(
         private const val DEFAULT_CALIBRATION_METERS = 2.100
         private const val MILLIMETERS_PER_METER = 1000.0
         private const val MILLIS_PER_SECOND = 1000.0
+        private const val PERCENT_SCALE = 100.0
         private const val MAX_DUAL_BEARING_DT_SEC = 5.0
         private const val MAX_DUAL_BEARING_AGE_MS = 5_000L
         private const val MAX_FALLBACK_ACC_M = 12.0
