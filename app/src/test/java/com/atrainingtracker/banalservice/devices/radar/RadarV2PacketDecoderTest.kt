@@ -86,37 +86,57 @@ class RadarV2PacketDecoderTest {
 
     @Test
     @Tst("TST-CON-030.3")
-    fun testSpeedYSentinelAndStationaryRecedingClutter_decodeAsThreatNone() {
+    fun testSpeedYSentinelRecedingAndSpeedMatchedClassification() {
         val payload = byteArrayOf(0x02, 0x38) +
             encodeTarget(1, 26, 12.0f, -1.5f, 0x80.toByte()) + // 0x80 unknown sentinel (previously +64 m/s!)
-            encodeTarget(2, 26, 9.7f, -1.1f, 0x00) +           // stationary / parked (speedY == 0)
-            encodeTarget(3, 26, 14.0f, 1.8f, 0x06) +           // receding (speedY == +3.0 m/s)
-            encodeTarget(4, 26, 185.0f, -1.0f, (-20).toByte()) + // out of plausible range (> 180 m)
-            encodeTarget(5, 36, 35.0f, -2.0f, (-30).toByte(), lengthRaw = 32, widthRaw = 10) // genuine fast truck (8.0x2.5 m, 15.0 m/s)
+            encodeTarget(2, 26, 9.7f, -1.1f, 0x00) +           // speed-matched NORMAL_STABLE (0.0 m/s) -> APPROACHING
+            encodeTarget(3, 23, 9.5f, -0.8f, 0x00) +           // speed-matched NORMAL (0.0 m/s) -> APPROACHING
+            encodeTarget(4, 36, 9.2f, -1.0f, 0x00) +           // speed-matched HIGH (0.0 m/s) -> APPROACHING
+            encodeTarget(5, 16, 9.5f, -1.0f, 0x00) +           // off-corridor LOW (0.0 m/s) -> NONE
+            encodeTarget(6, 13, 9.5f, -1.0f, 0x00) +           // off-corridor LOW_STABLE (0.0 m/s) -> NONE
+            encodeTarget(7, 4, 9.5f, -1.0f, 0x00) +            // UNKNOWN (0.0 m/s) -> NONE
+            encodeTarget(8, 26, 14.0f, 1.8f, 0x01) +           // receding (-0.5 m/s, rawSpeedY=+1) -> NONE
+            encodeTarget(9, 26, 14.0f, 1.8f, 0x06) +           // receding (-3.0 m/s, rawSpeedY=+6) -> NONE
+            encodeTarget(10, 26, 0.0f, -2.5f, 0x00) +          // post-pass zero range -> NONE
+            encodeTarget(11, 26, -2.1f, -2.8f, (-12).toByte()) + // post-pass negative range -> NONE
+            encodeTarget(12, 26, 185.0f, -1.0f, (-20).toByte()) + // out of plausible range (> 180 m) -> NONE
+            encodeTarget(13, 36, 35.0f, -2.0f, (-30).toByte(), lengthRaw = 32, widthRaw = 10) // genuine fast truck (8.0x2.5 m, 15.0 m/s)
 
         val targets = RadarV2PacketDecoder.parseV2ThreatPacket(payload)!!
-        assertEquals(5, targets.size)
+        assertEquals(13, targets.size)
 
         // Target 1: 0x80 sentinel -> 0.0 m/s, null longitudinalSpeedMps, ThreatLevel.NONE
         assertEquals(0.0f, targets[0].approachSpeedMps, 0.001f)
         assertNull(targets[0].longitudinalSpeedMps)
         assertEquals(ThreatLevel.NONE, targets[0].threatLevel)
 
-        // Target 2: stationary -> ThreatLevel.NONE
-        assertEquals(0.0f, targets[1].approachSpeedMps, 0.001f)
-        assertEquals(ThreatLevel.NONE, targets[1].threatLevel)
+        // Targets 2-4: speed-matched active-corridor (NORMAL_STABLE, NORMAL, HIGH) -> APPROACHING @ 0.0 m/s
+        for (idx in 1..3) {
+            assertEquals(0.0f, targets[idx].approachSpeedMps, 0.001f)
+            assertEquals(0.0f, targets[idx].longitudinalSpeedMps!!, 0.001f)
+            assertEquals("Active-corridor speed-matched target idx=$idx must stay APPROACHING", ThreatLevel.APPROACHING, targets[idx].threatLevel)
+        }
 
-        // Target 3: receding -> ThreatLevel.NONE
-        assertEquals(0.0f, targets[2].approachSpeedMps, 0.001f)
-        assertEquals(ThreatLevel.NONE, targets[2].threatLevel)
+        // Targets 5-7: off-corridor LOW / LOW_STABLE / UNKNOWN at 0.0 m/s -> ThreatLevel.NONE
+        for (idx in 4..6) {
+            assertEquals("Non-active threat class idx=$idx must remain NONE", ThreatLevel.NONE, targets[idx].threatLevel)
+        }
 
-        // Target 4: out of range (> 180 m) -> ThreatLevel.NONE
-        assertEquals(ThreatLevel.NONE, targets[3].threatLevel)
+        // Targets 8-9: receding (rawSpeedY > 0) -> 0.0 m/s clamped, ThreatLevel.NONE
+        for (idx in 7..8) {
+            assertEquals(0.0f, targets[idx].approachSpeedMps, 0.001f)
+            assertEquals("Receding target idx=$idx must decode NONE", ThreatLevel.NONE, targets[idx].threatLevel)
+        }
 
-        // Target 5: genuine fast truck -> FAST_APPROACHING
-        assertEquals(15.0f, targets[4].approachSpeedMps, 0.001f)
-        assertEquals(ThreatLevel.FAST_APPROACHING, targets[4].threatLevel)
-        assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, targets[4].vehicleSizeCategory)
+        // Targets 10-12: post-pass (<= 0 m) and out-of-range (> 180 m) -> ThreatLevel.NONE
+        assertEquals(ThreatLevel.NONE, targets[9].threatLevel)
+        assertEquals(ThreatLevel.NONE, targets[10].threatLevel)
+        assertEquals(ThreatLevel.NONE, targets[11].threatLevel)
+
+        // Target 13: genuine fast truck -> FAST_APPROACHING
+        assertEquals(15.0f, targets[12].approachSpeedMps, 0.001f)
+        assertEquals(ThreatLevel.FAST_APPROACHING, targets[12].threatLevel)
+        assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, targets[12].vehicleSizeCategory)
     }
 
     private fun hexToBytes(hex: String): ByteArray =
@@ -506,5 +526,139 @@ class RadarV2PacketDecoderTest {
         assertEquals("Real passing car tid=169 must count cleanly without phantom tid=62", 1, aggregator.getVehicleCount())
         assertEquals("No large vehicles in 2026-12-17 ride", 0, aggregator.getLargeVehicleCount())
         assertEquals(3.6, tid169Clearance!!, 0.1)
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261218_tid158AndTid165SpeedMatched_retainsClosestDistanceAndThreatCount() {
+        val phantomFilter = RadarV2PhantomTrackFilter()
+        var simTimeMs = 10_000L
+        val aggregator = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { RiderTurnSnapshot() })
+
+        // Verbatim 2026-12-18_060947.radar_raw.csv.gz frames: tid=158 trails at 9.0-9.7 m with rawSpeedY=0x00 while tid=165 approaches at 74.1-67.3 m
+        val twoCarSequence = listOf(
+            Pair(0L, "02C49E1AED07031007FF80A51AF72F171007FD80"),    // 06:11:19.600 tid=158 9.6 m @ 0.5 m/s, tid=165 74.1 m @ 1.5 m/s
+            Pair(717L, "02089E1AEDFF021007FF80A51AEDE7161007FD80"),  // 06:11:20.317 tid=158 9.5 m @ 0.5 m/s, tid=165 73.2 m @ 1.5 m/s
+            Pair(720L, "02189E1AEEFF0210070080A51AEDD7161007FD80"),  // 06:11:20.320 tid=158 9.5 m @ 0.0 m/s (speed-matched!)
+            Pair(984L, "02389E1AEF070310070080A51AEBAF161007FD80"),  // 06:11:20.584 tid=158 9.6 m @ 0.0 m/s
+            Pair(1264L, "02689E1AF3070310070080A51AF84F161007FC80"), // 06:11:20.864 tid=158 9.6 m @ 0.0 m/s, tid=165 71.3 m @ 2.0 m/s
+            Pair(1530L, "02889E1AF40F0310070080A51A0220161007FC80"), // 06:11:21.130 tid=158 9.7 m @ 0.0 m/s, tid=165 70.8 m @ 2.0 m/s
+            Pair(1793L, "02A89E1AF60F0310070080A51A14F8151007FC80"), // 06:11:21.393 tid=158 9.7 m @ 0.0 m/s, tid=165 70.3 m @ 2.0 m/s
+            Pair(1982L, "02B89E1AF6D70210070080A51A1FE8151007FC80"), // 06:11:21.582 tid=158 9.0 m @ 0.0 m/s, tid=165 70.1 m @ 2.0 m/s
+            Pair(2163L, "02D89E1AF4D70210070080A51A2CC8151007FB80"), // 06:11:21.763 tid=158 9.0 m @ 0.0 m/s, tid=165 69.7 m @ 2.5 m/s
+            Pair(2429L, "02F89E1AF4DF0210070080A51A23A0151007FC80"), // 06:11:22.029 tid=158 9.1 m @ 0.0 m/s, tid=165 69.2 m @ 2.0 m/s
+            Pair(2791L, "022C9E1AF0E7021007FF80A51A1950151007FC80")  // 06:11:22.391 tid=158 9.2 m @ 0.5 m/s, tid=165 68.2 m @ 2.0 m/s
+        )
+        for ((dt, hex) in twoCarSequence) {
+            simTimeMs = 10_000L + dt
+            val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
+            val t158 = decoded.first { it.targetId == 158 }
+            assertEquals("Speed-matched tid=158 at ${t158.rangeMeters} m must stay APPROACHING", ThreatLevel.APPROACHING, t158.threatLevel)
+            val filtered = phantomFilter.filterScan(decoded, simTimeMs)
+            assertEquals("Both tid=158 and tid=165 must remain in liveDisplayTargets", listOf(158, 165), filtered.liveDisplayTargets.map { it.targetId })
+            aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertTrue("Threat count must stay >= 2 while both cars are tracked", snap.threatCount >= 2)
+            assertTrue("Closest distance must remain near tid=158 (9.0-9.7 m), not jump to 70.3 m (got ${snap.closestDistanceMeters})", snap.closestDistanceMeters!! in 9.0..9.7)
+        }
+
+        // Subsequent acceleration and overtake of tid=158 (continuous track 9.6 -> 4.6 -> -2.1 m @ 6.0 m/s) still counts strictly once
+        val overtakeFrames = listOf(
+            Pair(3592L, "028C9E1AE7070310070080A51A21B8141007FC80"), // rng=9.6, 0.0 m/s
+            Pair(4406L, "02FC9E1AF3FF0210070080"),                   // rng=9.5, 0.0 m/s
+            Pair(5304L, "02609E1AF4BF021007FD80"),                   // rng=8.7, 1.5 m/s
+            Pair(6112L, "02D09E1AEF27021007FB80"),                   // rng=6.8, 2.5 m/s
+            Pair(7021L, "02449E1AEC77011007FA80C617EECF080000FB80"), // rng=4.6, 3.0 m/s
+            Pair(7284L, "02649E1AE71F011007F780C617EB77080000FB80"), // rng=3.5, 4.5 m/s
+            Pair(7552L, "02849E1AE6D7001007F380C617E207091007FB80"), // rng=2.6, 6.5 m/s
+            Pair(7732L, "00A49E1AE55F001007F480C617EEE7081007FA80"), // rng=1.1, 6.0 m/s
+            Pair(8017L, "00C49E1AE50F001007F580C617EFA7081007FA80"), // rng=0.1, 5.5 m/s
+            Pair(8199L, "00D49E1AE4DFFF1007F480C617ED7F081007FA80"), // rng=-0.5 -> NONE post-pass tail
+            Pair(8464L, "00F49E1AE45FFF1007F480C617EB1F081007F980")  // rng=-2.1 -> NONE post-pass tail
+        )
+        for ((dt, hex) in overtakeFrames) {
+            simTimeMs = 10_000L + dt
+            val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
+            val t158 = decoded.first { it.targetId == 158 }
+            if (t158.rangeMeters <= 0.0f) {
+                assertEquals("Post-pass negative range must stay ThreatLevel.NONE", ThreatLevel.NONE, t158.threatLevel)
+            }
+            val filtered = phantomFilter.filterScan(decoded, simTimeMs)
+            aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+        }
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList(), simTimeMs)
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow(simTimeMs)
+        assertEquals("Overtaking tid=158 must count strictly once", 1, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261218_tid203SpeedMatchedThenReceding_persistsWhileTrailingAndClearsOnRecede() {
+        val phantomFilter = RadarV2PhantomTrackFilter()
+        var simTimeMs = 20_000L
+        val aggregator = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { RiderTurnSnapshot() })
+
+        // Verbatim 2026-12-18_060947.radar_raw.csv.gz frames for tid=203: approach -> 12 s speed-matched (0.0 m/s) -> receding (rawSpeedY=+1..+3) -> exit at 15.1 m
+        val approachFrames = listOf(
+            Pair(0L, "02A4CB1AF2DF0E0000FA80"),     // 47.5 m @ 3.0 m/s
+            Pair(8912L, "0218CB1AEC47061007FB80"),  // 20.0 m @ 2.5 m/s
+            Pair(12689L, "02FCCB1AF4A7031007FE80")  // 11.6 m @ 1.0 m/s
+        )
+        val speedMatchedFrames = listOf(
+            Pair(15762L, "0284CB1AF6970210070080"), // 06:11:43.095 8.2 m @ 0.0 m/s
+            Pair(16921L, "02F4CB1AEEDF0210070080"), // 06:11:44.254 9.1 m @ 0.0 m/s
+            Pair(17823L, "0288CB1AEDE70210070080"), // 06:11:45.156 9.2 m @ 0.0 m/s
+            Pair(18554L, "02D8CB1AF0D70210070080"), // 06:11:45.887 9.0 m @ 0.0 m/s
+            Pair(19449L, "025CCB1AEDEF0210070080"), // 06:11:46.782 9.3 m @ 0.0 m/s
+            Pair(20441L, "02BCCB1AEBAF0210070080"), // 06:11:47.774 8.5 m @ 0.0 m/s
+            Pair(21327L, "0230CB1AEFE70210070080"), // 06:11:48.660 9.2 m @ 0.0 m/s
+            Pair(22134L, "02B0CB1AF4EF0210070080"), // 06:11:49.467 9.3 m @ 0.0 m/s
+            Pair(23035L, "0214CB1AEDE70210070080"), // 06:11:50.368 9.2 m @ 0.0 m/s
+            Pair(24124L, "02B4CB1AF1E70210070080"), // 06:11:51.457 9.2 m @ 0.0 m/s
+            Pair(25288L, "0248CB1AF3FF0210070080"), // 06:11:52.621 9.5 m @ 0.0 m/s
+            Pair(26546L, "02D8CB1A0BF80210070080"), // 06:11:53.879 9.5 m @ 0.0 m/s
+            Pair(27268L, "023CCB1A16100310070080")  // 06:11:54.601 9.8 m @ 0.0 m/s
+        )
+        val recedingFrames = listOf(
+            Pair(27634L, "027CCB1A1D080310070180"), // 06:11:54.967 9.7 m @ -0.5 m/s (rawSpeedY=+1)
+            Pair(28891L, "0200CB1A2A700310070280"), // 06:11:56.224 11.0 m @ -1.0 m/s (rawSpeedY=+2)
+            Pair(29711L, "0270CB1A2B080410070280"), // 06:11:57.044 12.9 m @ -1.0 m/s (rawSpeedY=+2)
+            Pair(30692L, "02F0CB1A19680410070380")  // 06:11:58.025 14.1 m @ -1.5 m/s (rawSpeedY=+3)
+        )
+
+        for ((dt, hex) in approachFrames) {
+            simTimeMs = 20_000L + dt
+            val filtered = phantomFilter.filterScan(RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!, simTimeMs)
+            aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+        }
+        for ((dt, hex) in speedMatchedFrames) {
+            simTimeMs = 20_000L + dt
+            val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
+            assertEquals("Speed-matched tid=203 must stay APPROACHING", ThreatLevel.APPROACHING, decoded.single().threatLevel)
+            assertEquals(0.0f, decoded.single().approachSpeedMps, 0.001f)
+            val filtered = phantomFilter.filterScan(decoded, simTimeMs)
+            assertEquals("Speed-matched tid=203 must stay visible in liveDisplayTargets", listOf(203), filtered.liveDisplayTargets.map { it.targetId })
+            aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertEquals("RADAR_THREAT_COUNT must stay 1 while tid=203 trails at 0.0 m/s", 1, snap.threatCount)
+            assertTrue("RADAR_CLOSEST_DISTANCE_m must remain ~8-10 m (got ${snap.closestDistanceMeters})", snap.closestDistanceMeters!! in 8.0..10.0)
+        }
+        for ((dt, hex) in recedingFrames) {
+            simTimeMs = 20_000L + dt
+            val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
+            assertEquals("Receding tid=203 (rawSpeedY > 0) must decode ThreatLevel.NONE", ThreatLevel.NONE, decoded.single().threatLevel)
+            assertEquals(0.0f, decoded.single().approachSpeedMps, 0.001f)
+            val filtered = phantomFilter.filterScan(decoded, simTimeMs)
+            assertTrue("Receding tid=203 must be excluded from liveDisplayTargets", filtered.liveDisplayTargets.isEmpty())
+            aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+        }
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList(), simTimeMs)
+        simTimeMs += 1_300L
+        val finalSnap = aggregator.sampleAndResetWindow(simTimeMs)
+        assertEquals("Non-passing speed-matched tid=203 must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
+        assertNull("Non-passing tid=203 must NOT latch RADAR_PASSING_DISTANCE_m", finalSnap.passingDistanceMeters)
     }
 }

@@ -886,4 +886,99 @@ class RadarWindowAggregatorTest {
         assertEquals(3.1, recordedClearances[1], 0.1)
         assertEquals(2.1, recordedClearances[2], 0.1)
     }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testSpeedMatchedTrailing_tid158AndTid165_noClosestDistanceJump() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        // Verbatim 2026-12-18_060947 frames: tid=158 speed-matched at 9.0-9.7 m (0.0 m/s) while tid=165 approaches at 74.1-68.2 m (1.5-2.5 m/s)
+        val frames = listOf(
+            Pair(0L, "02C49E1AED07031007FF80A51AF72F171007FD80"),
+            Pair(183L, "02D49E1AEC07031007FF80A51AF11F171007FD80"),
+            Pair(351L, "02E49E1AEC07031007FF80A51AEE07171007FD80"),
+            Pair(720L, "02189E1AEEFF0210070080A51AEDD7161007FD80"),
+            Pair(1001L, "02489E1AF1070310070080A51AEBA7161007FD80"),
+            Pair(1264L, "02689E1AF3070310070080A51AF84F161007FC80"),
+            Pair(1530L, "02889E1AF40F0310070080A51A0220161007FC80"),
+            Pair(1793L, "02A89E1AF60F0310070080A51A14F8151007FC80"),
+            Pair(1982L, "02B89E1AF6D70210070080A51A1FE8151007FC80"),
+            Pair(2163L, "02D89E1AF4D70210070080A51A2CC8151007FB80"),
+            Pair(2429L, "02F89E1AF4DF0210070080A51A23A0151007FC80"),
+            Pair(2791L, "022C9E1AF0E7021007FF80A51A1950151007FC80")
+        )
+        for ((idx, step) in frames.withIndex()) {
+            simTimeMs = 1_000L + step.first
+            val targets = RadarV2PacketDecoder.parseV2ThreatPacket(hex(step.second))!!
+            aggregator.onTargetsUpdated(targets, simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertEquals("Both tid=158 and tid=165 must be counted in RADAR_THREAT_COUNT", 2, snap.threatCount)
+            assertTrue(
+                "RADAR_CLOSEST_DISTANCE_m must stay locked on tid=158 (9.0-9.7 m), not jump to 70.3 m (got ${snap.closestDistanceMeters})",
+                snap.closestDistanceMeters!! in 9.0..9.7
+            )
+            // Gate 3 Guardrail #2: once tid=165's closing speed is confirmed (>= 2 frames), RADAR_APPROACH_SPEED_mps
+            // must preserve tid=165's closing speed (> 0 m/s) while closest distance stays locked on tid=158
+            if (idx >= 2) {
+                assertTrue(
+                    "RADAR_APPROACH_SPEED_mps must preserve approaching tid=165 (>= 1.5 m/s) while tid=158 is 0.0 m/s (got ${snap.approachSpeedMps})",
+                    snap.approachSpeedMps >= 1.5
+                )
+            }
+        }
+        assertEquals("Neither trailing car has passed yet", 0, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testSpeedMatchedTrailingExpiry_tid203AndZurPostPattern_noFalsePassInflation() {
+        // 1. tid=203 pattern: closes 47.5 -> 8.2 m, trails speed-matched (APPROACHING @ 0.0 m/s) for 6 s, then drops back and expires
+        for (r in floatArrayOf(47.5f, 30.0f, 15.0f, 8.2f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(203, r, 3.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.4f)), simTimeMs)
+            simTimeMs += 250L
+        }
+        for (r in floatArrayOf(8.5f, 8.8f, 9.0f, 9.2f, 8.6f, 9.1f, 9.4f, 9.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(203, r, 0.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertEquals("Single speed-matched trailing car must hold threatCount == 1", 1, snap.threatCount)
+            assertTrue("Closest distance must remain ~8.2-9.5 m (got ${snap.closestDistanceMeters})", snap.closestDistanceMeters!! in 8.15..9.55)
+            simTimeMs += 500L
+        }
+        aggregator.onTargetsUpdated(emptyList(), simTimeMs)
+        simTimeMs += 1_300L
+        val snap203 = aggregator.sampleAndResetWindow(simTimeMs)
+        assertEquals("Speed-matched tid=203 expiring without passing must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
+        assertNull("Speed-matched tid=203 must NOT latch RADAR_PASSING_DISTANCE_m", snap203.passingDistanceMeters)
+
+        // 2. Zur Post #3 pattern: tid=27 (8.9 -> 20.2 m) and tid=93 (15.9 -> 7.2 m) trailing closely at 0.0 m/s then expiring without passing
+        simTimeMs += 2_000L
+        for (r in floatArrayOf(15.9f, 11.5f, 8.5f, 7.2f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(93, r, 2.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)), simTimeMs)
+            simTimeMs += 250L
+        }
+        for (r in floatArrayOf(7.2f, 7.4f, 7.3f, 7.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(93, r, 0.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)), simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertEquals(1, snap.threatCount)
+            assertTrue(snap.closestDistanceMeters!! in 7.15..7.55)
+            simTimeMs += 500L
+        }
+        aggregator.onTargetsUpdated(emptyList(), simTimeMs)
+        simTimeMs += 1_300L
+        val snap93 = aggregator.sampleAndResetWindow(simTimeMs)
+        assertEquals("Non-overtaking speed-matched tid=93 expiring at 7.5 m must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
+        assertNull("Non-overtaking tid=93 must NOT latch RADAR_PASSING_DISTANCE_m", snap93.passingDistanceMeters)
+
+        simTimeMs += 2_000L
+        for (r in floatArrayOf(8.9f, 12.0f, 16.5f, 20.2f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(27, r, 0.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.0f)), simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            assertEquals(1, snap.threatCount)
+            assertNotNull(snap.closestDistanceMeters)
+            simTimeMs += 500L
+        }
+        aggregator.onTargetsUpdated(emptyList(), simTimeMs)
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow(simTimeMs)
+        assertEquals("Non-overtaking speed-matched tid=27 (8.9 -> 20.2 m) must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
+    }
 }

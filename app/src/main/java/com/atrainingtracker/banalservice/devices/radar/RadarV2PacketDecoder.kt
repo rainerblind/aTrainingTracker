@@ -59,7 +59,8 @@ data class RadarV2FilteredScan(val liveDisplayTargets: List<RadarTarget>, val ag
  *
  * Handles 2-byte idle heartbeats, non-destructive 5/6-byte device-status frames (`0x0004`), final (`0x02`) and
  * `>= 20`-byte continuation (`0x00`) target frames, Garmin `byte[1]` [RadarV2ThreatClass] decoding, dimension-based
- * [VehicleSizeCategory], `rawSpeedY == 0x80` sentinel, and `LOW`/unconfirmed wide-lateral phantom exclusion.
+ * [VehicleSizeCategory], `rawSpeedY == 0x80` sentinel, speed-matched (`rawSpeedY == 0`) active-corridor persistence
+ * vs. receding (`rawSpeedY > 0`) exclusion, and `LOW`/unconfirmed wide-lateral phantom exclusion.
  */
 object RadarV2PacketDecoder {
     private const val HEADER_BYTES = 2; private const val STATUS_LEN_5 = 5; private const val STATUS_LEN_6 = 6
@@ -152,6 +153,7 @@ object RadarV2PacketDecoder {
         val sizeCategory = classifyVehicleSize(lengthMeters, widthMeters)
         val rawSpeedY = payload[offset + OFF_SPD_Y]
         val speedYUnknown = (rawSpeedY.toInt() and BYTE_MASK) == UNKNOWN_SPEED_SENTINEL
+        val isReceding = !speedYUnknown && rawSpeedY > 0
         val approachSpeedMps = if (speedYUnknown) 0.0f else (-rawSpeedY * SPD_SCALE).coerceAtLeast(0.0f)
         val longitudinalSpeedMps: Float? = if (speedYUnknown) null else approachSpeedMps
         val rawSpeedX = payload[offset + OFF_SPD_X]
@@ -161,7 +163,7 @@ object RadarV2PacketDecoder {
             lengthMeters, widthMeters, lateralOffsetMeters, approachSpeedMps
         )
         val threatLevel = classifyThreatLevel(
-            threatClass, speedYUnknown, rangeMeters, approachSpeedMps, unconfirmedWidePhantom
+            threatClass, speedYUnknown, isReceding, rangeMeters, approachSpeedMps, unconfirmedWidePhantom
         )
         return RadarTarget(
             targetId, rangeMeters, approachSpeedMps, threatLevel, lateralOffsetMeters,
@@ -176,14 +178,15 @@ object RadarV2PacketDecoder {
         abs(lateralOffsetMeters) > WIDE_LATERAL_PHANTOM_MIN_OFFSET_M && approachSpeedMps >= FAST_APPROACHING_MPS
 
     private fun classifyThreatLevel(
-        threatClass: RadarV2ThreatClass, speedYUnknown: Boolean, rangeMeters: Float,
+        threatClass: RadarV2ThreatClass, speedYUnknown: Boolean, isReceding: Boolean, rangeMeters: Float,
         approachSpeedMps: Float, unconfirmedWidePhantom: Boolean
     ): ThreatLevel {
         val validRange = rangeMeters.isFinite() && rangeMeters > 0.0f && rangeMeters <= MAX_RANGE_M
-        val eligible = threatClass.isActiveCorridorThreat && !speedYUnknown && validRange && !unconfirmedWidePhantom
+        val eligible = threatClass.isActiveCorridorThreat && !speedYUnknown && !isReceding &&
+            validRange && !unconfirmedWidePhantom
         return when {
             eligible && approachSpeedMps >= FAST_APPROACHING_MPS -> ThreatLevel.FAST_APPROACHING
-            eligible && approachSpeedMps > 0.0f -> ThreatLevel.APPROACHING
+            eligible -> ThreatLevel.APPROACHING
             else -> ThreatLevel.NONE
         }
     }
