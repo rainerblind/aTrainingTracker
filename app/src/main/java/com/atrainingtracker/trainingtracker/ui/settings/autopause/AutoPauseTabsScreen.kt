@@ -83,7 +83,7 @@ private data class AutoPauseTabItem(
 
 /**
  * Dedicated tabbed full-screen settings cockpit for sport-specific Auto-Pause configuration
- * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924, ATT-10539).
+ * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924, ATT-10539, ATT-10632).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -317,16 +317,10 @@ private fun AutoPauseSportTabContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = stringResource(R.string.tuning_auto_pause_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auto_pause_sport_card_${sportType.name}"),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
