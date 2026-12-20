@@ -686,6 +686,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         val tableName = getSamplesTableName(baseFileName)
 
         var sampleInserted = false
+        var samplesCommitted = false
         var summariesCommitted = false
         samplesDb.beginTransaction()
         try {
@@ -693,12 +694,18 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                 samplesDb, summariesDb, tableName, baseFileName, workoutId,
                 samplingValues, summaryValues, extremaUpdates, streamIncrement, name2Type, onSampleFailure
             )
-            if (sampleInserted) samplesDb.setTransactionSuccessful()
+            if (sampleInserted) {
+                samplesDb.setTransactionSuccessful()
+                samplesCommitted = true
+            }
             summariesCommitted = true
         } catch (e: Exception) {
             onSampleFailure?.onFailure("Error during async DB write for table $tableName", e)
         } finally {
             samplesDb.endTransaction()
+            if (!samplesCommitted) {
+                samplesManager.invalidateTableColumnsCache(tableName)
+            }
         }
 
         if (summariesCommitted) {
@@ -720,9 +727,11 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         summariesDb.beginTransaction()
         try {
             val sampleInserted = try {
+                samplesManager.ensureColumnsForInsert(samplesDb, tableName, samplingValues, name2Type)
                 samplesDb.insertOrThrow(tableName, null, samplingValues)
                 true
             } catch (e: android.database.SQLException) {
+                samplesManager.invalidateTableColumnsCache(tableName)
                 handleMissingColumns(samplesDb, tableName, samplingValues, name2Type, e, baseFileName, onSampleFailure)
             }
             applyLiveExtremaAndSummaryUpdate(summariesDb, workoutId, summaryValues, extremaUpdates, streamIncrement)
@@ -800,19 +809,15 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
 
         try {
             for (key in values.keySet()) {
-                val queryKey = if (key.startsWith("\"") && key.endsWith("\"") && key.length >= 2) {
-                    key.substring(1, key.length - 1).replace("\"\"", "\"")
-                } else key
-                if (!existingColumns.contains(queryKey)) {
-                    val valueType = name2Type?.get(key)
-                    val type = when (valueType) {
-                        SensorValueType.INTEGER -> "int"
-                        SensorValueType.DOUBLE -> "double"
-                        else -> "text"
-                    }
-                    val quotedColumn = "\"${queryKey.replace("\"", "\"\"")}\""
+                val queryKey = SqliteSchemaUtils.unquoteSqlIdentifier(key)
+                if (queryKey.isNotEmpty() && !existingColumns.contains(queryKey)) {
+                    val type = com.atrainingtracker.trainingtracker.database.WorkoutSamplesColumnCache.sqlColumnTypeFor(
+                        name2Type?.get(key) ?: name2Type?.get(queryKey)
+                    )
+                    val quotedColumn = SqliteSchemaUtils.quoteSqlIdentifier(queryKey)
                     samplesDb.execSQL("ALTER TABLE $currentTable ADD COLUMN $quotedColumn $type null;")
                     existingColumns.add(queryKey)
+                    samplesManager.recordColumnAdded(currentTable, queryKey)
                 }
             }
             samplesDb.insertOrThrow(currentTable, null, values)

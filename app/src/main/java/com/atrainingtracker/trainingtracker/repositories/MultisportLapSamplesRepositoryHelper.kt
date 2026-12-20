@@ -107,27 +107,31 @@ internal object MultisportLapSamplesRepositoryHelper {
         if (baseFileName.isBlank() || windows.isEmpty() || !samplesManager.existsTable(baseFileName)) return
         val db = samplesManager.database
         val table = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
-        applyTransitionWindowsToTable(db, table, windows)
+        if (applyTransitionWindowsToTable(db, table, windows)) {
+            samplesManager.recordColumnAdded(table, SensorType.LAP_NR.name)
+        }
     }
 
     internal fun applyTransitionWindowsToTable(
         db: SQLiteDatabase,
         table: String,
         windows: List<MultisportLapTransitionWindow>
-    ) {
+    ): Boolean {
         val columns = if (windows.isEmpty()) emptySet() else SqliteSchemaUtils.getTableColumnNames(db, table)
         val lapNrCol = SensorType.LAP_NR.name
         val timeTotalCol = SensorType.TIME_TOTAL.name
         val timeCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
         val hasTimeTotal = columns.contains(timeTotalCol)
         val hasTimeCol = columns.contains(timeCol)
-        if (!hasTimeTotal && !hasTimeCol) return
+        if (!hasTimeTotal && !hasTimeCol) return false
 
         val epochExpr = "CAST(strftime('%s', $timeCol) AS INTEGER)"
+        var lapNrAdded = false
         db.beginTransaction()
         try {
             if (!columns.contains(lapNrCol)) {
                 db.execSQL("ALTER TABLE $table ADD COLUMN $lapNrCol INTEGER DEFAULT 1")
+                lapNrAdded = true
             }
             for (window in windows) {
                 applySingleWindow(db, table, lapNrCol, timeTotalCol, epochExpr, hasTimeTotal, hasTimeCol, window)
@@ -136,6 +140,7 @@ internal object MultisportLapSamplesRepositoryHelper {
         } finally {
             db.endTransaction()
         }
+        return lapNrAdded
     }
 
     @Suppress("LongParameterList")

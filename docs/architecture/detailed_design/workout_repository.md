@@ -1,16 +1,16 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.25  
+**Version**: 1.0.26  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,052 LOC)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,057 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapSplitAndMoveCalculator`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutPowerOutlierQueries`, `PowerOutlierBackfillHelper`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `RadarTrafficSummaryCalculator`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-DAT-054`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
 
 ---
 
@@ -53,7 +53,7 @@ stateDiagram-v2
 | :--- | :--- | :--- | :--- |
 | `loadAllWorkouts()` | `isListLoading.compareAndSet(false, true)` | Clears `deletedDuringLoadIds`, streams summary pages on `Dispatchers.IO`, filters tombstoned IDs, resets `isListLoading=false` in `finally` | `IDLE` |
 | `refreshWorkout(workoutId)` | `synchronized(activeReloadWorkoutIds)` | If already active, adds to `dirtyReloadWorkoutIds` and returns; otherwise loops until `dirtyReloadWorkoutIds.remove(workoutId)` is false, updating `_allWorkouts` | `IDLE` |
-| `recordLiveSample(...)` | Valid `samplesDb` & `summariesDb` | Runs dual-DB transaction (`samplesDb` + `summariesDb`), invokes `handleMissingColumns()` on missing table/column `SQLException`, updates extrema and encoded streams | `IDLE` |
+| `recordLiveSample(...)` | Valid `samplesDb` & `summariesDb` | Runs dual-DB transaction (`samplesDb` + `summariesDb`), proactively provisions missing columns via `samplesManager.ensureColumnsForInsert(...)` before `insertOrThrow()`, retains `handleMissingColumns()` fallback & invalidates table cache on rollback/exception, updates extrema and encoded streams | `IDLE` |
 | `cropWorkout(workoutId, startIndex, endIndex)` | `cropMutex.withLock` | Trims 1-Hz samples, adjusts laps/extrema/streams atomically on `Dispatchers.IO`, refreshes in-memory cache | `IDLE` |
 | `deleteWorkout(id)` | `isListLoading.get()` check | Records tombstone in `deletedDuringLoadIds` when loading; delegates to `WorkoutDeletionHelper` / `WorkoutDeletionCoordinator` (`deleteWorkoutCascade(id)`), checks primary `summariesManager.deleteWorkout` truthiness (aborting before secondary stores on `false`/error), isolates all 8 secondary store/sidecar cleanups post-primary commit, syncs cluster repo, filters `_allWorkouts`, and emits post-commit `WorkoutMutationEvent.Deleted` (bulk `deleteOldWorkoutsCascade` guards non-empty `deletedIds` & emits single `BulkDeleted`) | `IDLE` |
 
@@ -76,7 +76,7 @@ stateDiagram-v2
 * **Synchronized / Lock-Free Coordination**: `cropMutex` serializes crop transactions; `activeReloadWorkoutIds` / `dirtyReloadWorkoutIds` coalesce concurrent single-workout refreshes; `isListLoading` + `deletedDuringLoadIds` guarantee tombstone consistency.
 
 ### 4.3 Error Handling & Fault Recovery
-* **Live Schema Self-Healing (`handleMissingColumns`)**: Catches `SQLException` (`no such table`, `no such column`, `has no column named`) during `recordLiveSample`, recreates missing sample tables or executes `ALTER TABLE ADD COLUMN`, and surfaces unrecoverable faults via `LiveSampleFailureCallback`.
+* **Live Schema Self-Healing (`handleMissingColumns`) & Proactive Pre-Insert Cache (`REQ-DAT-054`)**: Invokes `samplesManager.ensureColumnsForInsert()` before `insertOrThrow()` to provision missing columns proactively without `E/SQLiteLog` errors; retains `handleMissingColumns()` as defensive `SQLException` (`no such table`, `no such column`, `has no column named`) fallback and invalidates the table cache whenever `samplesDb` fails to commit or throws `SQLException`.
 * **Deletion Tombstone Protection**: Concurrent `deleteWorkout(id)` during `loadAllWorkouts()` records `id` in `deletedDuringLoadIds`, preventing stale in-memory batches from re-introducing deleted workouts.
 * **Cancellation Safety & Delegate Persistence Isolation (`REQ-STB-038.4`, `REQ-STB-043.2`–`.3`)**: All coroutine `catch` / `runCatching` blocks route through `util/CoroutineSafety.kt` (`rethrowIfCancellation()`, `runCatchingCancellable`) so `CancellationException` and JVM `Error`s always propagate cleanly; `RaceResultsStore.upsertRaceResult()` updates existing `id > 0L` standalone rows in place on workout linking (atomically pruning orphaned standalone rows on `workout_id` collisions) and returns `-1L` on non-cancellation SQLite exceptions; `WorkoutDeletionCoordinator` isolates every secondary store cleanup independently after primary summary deletion succeeds and returns truthful status.
 
@@ -84,7 +84,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,052 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `150 / 480` LoC, `ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,057 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `150 / 480` LoC, `ArchitectureConformanceContractTest`).
 
 ---
 
@@ -130,3 +130,4 @@ stateDiagram-v2
 | `1.0.23` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Delegated `computeRadarTrafficSummaryFromSamples()` to pure-JVM `O(1)` streaming `RadarTrafficSummaryCalculator` (`150 / 480` LoC, shrinking `WorkoutRepository.kt` to `5,021 / 5,117` LoC) for event-based `highThreatPassCount` (`radarApproachSpeedMps >= 15.0 m/s` per `radarVehicleCount` increment with 4-tick clear carry), `0.0..4.0 m` plausible passing clearance bounds, and isolated-spike (`>= 35.0 m/s` with `0.0` boundary neighbors) rejection (`REQ-RAD-005`, `TST-RAD-005.2`, `REQ-PRO-114`). |
 | `1.0.24` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Hardened `splitLapAtSample`, `moveLapBoundary`, and `deleteLap` (`5,026 / 5,117` LoC): passed explicit `splitLapNr = splitPoint.lapNr` and `workoutId` to `LapSplitAndMoveCalculator` (preserving shifted custom lap metadata and eliminating `rowId`-as-`workoutId` fallback with conserved boundary intervals) and replaced `removedBoundaryLapNr >= existingLaps.size` with an adjacent-pair existence check supporting non-contiguous lap merges (`REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-PRO-114`). |
 | `1.0.25` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Delegated `dismissSoftPowerAnomaly`, `applyHardPowerOutlierIfNotOverridden`, `onHistoricalPowerOutliersExcluded`, and sequential post-peak outlier backfill to `WorkoutMmpRepositoryHelper` (`5,052 / 5,117` LoC), propagated `powerOutlierState` in `saveWorkoutWithRaceResult`, and wired post-crop Tier 1 hard outlier auto-exclusion in `cropWorkout` (`REQ-DAT-053.7`). |
+| `1.0.26` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Wired `samplesManager.ensureColumnsForInsert()` proactively before `insertOrThrow()` in `recordLiveSample()` with rollback/exception cache invalidation and shared `SqliteSchemaUtils` identifier helpers (`5,057 / 5,117` LoC, `REQ-DAT-054`). |

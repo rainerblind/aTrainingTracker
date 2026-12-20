@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.118  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 161
+**Total Tests**: 162
 
 ---
 
@@ -2858,6 +2858,19 @@
 
 ---
 
+### TST-DAT-054: Proactive `WorkoutSamples` In-Memory Column Cache & Pre-Insert DDL Provisioning Verification (`ATT-10720`) [Verified]
+- **Requirement(s)**: `REQ-DAT-054`
+- **Component**: `WorkoutSamplesDatabaseManager`, `WorkoutSamplesColumnCache`, `WorkoutRepository`, `SqliteSchemaUtils`, `MultisportLapSamplesRepositoryHelper`
+- **Jira**: `ATT-10720`
+- **Test Code**: `WorkoutSamplesColumnCacheTest.kt`, `WorkoutSamplesDatabaseManagerTest.kt`, `WorkoutSamplesDatabaseManagerEscapingTest.kt`, `TrackerServiceDeviceNameQuotingTest.kt`, `TrackerServiceResumeTest.kt`, `TrackerServiceDecoupledSummaryTest.kt`, `TrackerServicePragmaSchemaTest.kt`, `MeasuredNfrBenchmarkTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Verification Evidence**: `99/99` Tier-1 targeted unit, real-SQLite Robolectric, NFR, and contract tests PASS across `15` suites (`WorkoutSamplesColumnCacheTest` `6/6`, `WorkoutSamplesDatabaseManagerTest` `12/12`, `WorkoutSamplesDatabaseManagerEscapingTest` `6/6`, `TrackerServiceDeviceNameQuotingTest` `3/3`, `TrackerServiceResumeTest` `21/21`, `TrackerServiceDecoupledSummaryTest` `4/4`, `TrackerServicePragmaSchemaTest` `4/4`, `SqliteSchemaUtilsTest` `6/6`, `PersistenceSqliteIntegrationTest` `6/6`, `WorkoutRepositoryStreamTest` `3/3`, `TryWithResourcesCursorAuditTest` `5/5`, `MeasuredNfrBenchmarkTest.testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms` `1/1`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`; `0` fail/err/skip, `0` warnings on modified files); SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10720/`.
+- **Test Description**:
+  1. *Eager Creation Cache & Proactive Pre-Insert Provisioning (`TST-DAT-054.1` — `WorkoutSamplesColumnCacheTest`)*: Create a real SQLite workout sample table via `WorkoutSamplesDatabaseManager.createNewTable(...)`, then persist 1-Hz sample rows via `WorkoutRepository.recordLiveSample(...)` introducing dynamic fused (`ALTITUDE_att_fused`) and device-qualified (`"VERTICAL_SPEED (Vertical speed and slope)"`, `"RADAR_CLOSEST_DISTANCE_m (RearVue8)"`, apostrophe/double-quote device names) columns across consecutive ticks; spy on `SQLiteDatabase.insertOrThrow` and assert zero missing-column `SQLException` throws on `insertOrThrow`, `ALTER TABLE ADD COLUMN` executes strictly once per new column, subsequent steady-state ticks execute zero `PRAGMA table_info` queries and zero `ALTER TABLE` statements, and all inserted values round-trip cleanly. Tag `@Tst("TST-DAT-054.1")`.
+  2. *Crash-Recovery `PRAGMA table_info` Hydration & Missing-Table Non-Poisoning (`TST-DAT-054.2` — `WorkoutSamplesColumnCacheTest`, `TrackerServiceResumeTest`)*: Pre-create a workout table directly in real SQLite, reset/clear the in-memory `WorkoutSamplesDatabaseManager` cache (simulating process death + crash-recovery resume), and persist a sample containing both existing and net-new columns via `recordLiveSample(...)`; assert the cache hydrates via `PRAGMA table_info`, adds only truly missing columns without `duplicate column name` errors, skips empty `PRAGMA` results for non-existent tables so `handleMissingColumns()` self-heals via `createNewTable()`, and matches column names case-insensitively. Tag `@Tst("TST-DAT-054.2")`.
+  3. *Rollback Invalidation, Defensive Fallback, Concurrent Safety & Lifecycle Eviction (`TST-DAT-054.3` — `WorkoutSamplesColumnCacheTest`, `TrackerServiceDecoupledSummaryTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`)*: Simulate a failed/rolled-back `samplesDb` transaction after proactive `ALTER TABLE` and assert the table's cache entry is invalidated so the next tick re-hydrates and re-adds the rolled-back column; verify `deleteWorkout()`, `closeDatabase()`, and `setDatabaseForTesting()` clear/evict cached entries cleanly; verify `incrementLapNumbersFromSample()`, `updateLapNumberForSampleRange()`, and `patchSwimKinematics()` keep cached columns synchronized; verify multi-threaded concurrent calls across threads never throw `ConcurrentModificationException` or duplicate DDL; verify `WorkoutSamplesDatabaseManager.java <= 1,500` LoC, `WorkoutRepository.kt <= 5,117` LoC, and SWE.3 parity. Tag `@Tst("TST-DAT-054.3")`.
+
+---
+
 ### TST-EXP-054: Unified Running Dynamics Domain, `Laps.db` v4 Migration & Lossless Garmin FIT Round-Trip Verification (`ATT-8191`) [Verified]
 - **Requirement(s)**: `REQ-EXP-054`
 - **Component**: `SensorType`, `SensorSubCategory`, `ActivityType`, `DeviceType`, `MyHelper`, `RunningDynamicsMath`, `VerticalOscillationFormatter`, `GroundContactBalanceFormatter`, `StepLengthFormatter`, `VerticalRatioFormatter`, `LapRunningDynamics`, `LapsDatabaseManager`, `LapData`, `ImportEngine`, `WorkoutRepository`, `WorkoutDataMapper`, `TrackerService`, `FitRunningDynamicsCodec`, `FitFileWriter`, `FitWorkoutParser`, `LegacyImportEngine`
@@ -3031,6 +3044,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.119` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `TST-DAT-054` (`TST-DAT-054.1`–`.3`, symmetric with `REQ-DAT-054`, `@Tst`-tagged in `WorkoutSamplesColumnCacheTest.kt` `6/6`) to `[Verified]` (`99/99` Tier-1 targeted & contract tests PASS across `15` suites, `0` fail/err/skip, `0` compiler warnings on modified files; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/`). |
 | `1.0.118` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-DAT-053`: read `TIME` alongside `POWER` in `PowerOutlierBackfillHelper` passing `timestampsSec` into `computeMmpPeakPowers` (auto-pause gap non-stitching regression test in `PowerOutlierBackfillTest` `3/3`), gated `PowerOutlierClassifier` & `computePlausiblePowerEf` on `hasAnyValidPowerSample` (all-null summary/EF fallback regression test in `PowerOutlierClassifierTest` `6/6`), removed 2 redundant `!!` assertions in `WorkoutPowerOutlierQueries` (`0` Kotlin compiler warnings, `0` diff-scoped Detekt findings), and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10641/`). |
 | `1.0.117` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Promoted `TST-DAT-053` (`.6`–`.9`) to `[Verified]` (`134/134` Tier-1 targeted unit/migration/Compose/stress-locale/contract tests PASS across `14` suites, `0` fail/err/skip, live `emulator-5554` v38->v39 migration & `power_outlier_backfill_v1.done` + Light/Dark EN & DE `1.3x` PNG inspection via `read_file`, `CRASH_LOGCAT_CLEAN`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10641/`). |
 | `1.0.116` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Refined `TST-DAT-053` (`[Planned]`, added `TST-DAT-053.6`–`TST-DAT-053.9` symmetric with `REQ-DAT-053.5`–`.8`) covering pure-JVM Tier 1/Tier 2 power outlier classification, SQLite v38->v39 `powerOutlierState` migration & override preservation, idempotent `Dispatchers.IO` historical outlier backfill + MMP cache refresh, and 9-locale (`en, de, es, fr, it, ja, nl, pl, pt`) workout detail banners. |

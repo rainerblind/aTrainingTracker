@@ -348,22 +348,21 @@ class WorkoutSensorMergeRepository private constructor(
         val db = samplesManager.database
         val table = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
 
-        return db.inTransaction { txDb ->
-            for (sensor in columnsToAdd) {
-                if (sensor in sensorsToWrite) {
-                    SqliteSchemaUtils.addColumnIfNotExists(
-                        txDb,
-                        table,
-                        sensor.name,
-                        sqlTypeFor(sensor),
-                        null
-                    )
-                }
+        val addedColumns = columnsToAdd.filter { it in sensorsToWrite }
+        val updatedRows = db.inTransaction { txDb ->
+            for (sensor in addedColumns) {
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    txDb,
+                    table,
+                    sensor.name,
+                    sqlTypeFor(sensor),
+                    null
+                )
             }
 
             val setClause = sensorsToWrite.joinToString(", ") { "\"${it.name}\" = ?" }
             val updateSql = "UPDATE $table SET $setClause WHERE ${WorkoutSamplesDbHelper.C_ID} = ?"
-            var updatedRows = 0
+            var count = 0
             txDb.compileStatement(updateSql).use { stmt ->
                 for (update in rowUpdates) {
                     stmt.clearBindings()
@@ -388,11 +387,15 @@ class WorkoutSensorMergeRepository private constructor(
                         }
                     }
                     stmt.bindLong(sensorsToWrite.size + 1, update.rowId)
-                    updatedRows += stmt.executeUpdateDelete()
+                    count += stmt.executeUpdateDelete()
                 }
             }
-            updatedRows
+            count
         }
+        for (sensor in addedColumns) {
+            samplesManager.recordColumnAdded(table, sensor.name)
+        }
+        return updatedRows
     }
 
     /**
