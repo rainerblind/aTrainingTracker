@@ -212,6 +212,7 @@ class EditDeviceViewModel internal constructor(
     private var radarThreatFlashObserverJob: Job? = null
     private var historyLoadJob: Job? = null
     private var historyObserverJob: Job? = null
+    private var baselineObserverJob: Job? = null
     private var footPodLoadJob: Job? = null
     private var footPodObserverJob: Job? = null
 
@@ -220,6 +221,7 @@ class EditDeviceViewModel internal constructor(
         radarThreatFlashObserverJob?.cancel(); radarThreatFlashObserverJob = null
         historyLoadJob?.cancel(); historyLoadJob = null
         historyObserverJob?.cancel(); historyObserverJob = null
+        baselineObserverJob?.cancel(); baselineObserverJob = null
         footPodLoadJob?.cancel(); footPodLoadJob = null
         footPodObserverJob?.cancel(); footPodObserverJob = null
     }
@@ -368,6 +370,23 @@ class EditDeviceViewModel internal constructor(
                 }
                 if (_editingId.value == deviceId) {
                     _wheelCircumferenceHistory.value = refreshed
+                }
+            }
+        }
+        baselineObserverJob?.cancel()
+        baselineObserverJob = viewModelScope.launch {
+            DeviceDataRepository.baselineCircumferenceChanged.collect { changedDeviceId ->
+                if (changedDeviceId == deviceId && _editingId.value == deviceId && !hasPendingBaselineReset) {
+                    val freshBaseline = devicesRepository.getDeviceSnapshotById(deviceId)?.baselineCircumference
+                    if (freshBaseline != null) {
+                        _deviceSnapshot.update { current ->
+                            if (current != null && current.id == deviceId && !hasPendingBaselineReset) {
+                                current.copy(baselineCircumference = freshBaseline)
+                            } else {
+                                current
+                            }
+                        }
+                    }
                 }
             }
         }

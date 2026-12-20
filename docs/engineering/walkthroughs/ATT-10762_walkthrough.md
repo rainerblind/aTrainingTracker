@@ -1,0 +1,34 @@
+# Stage 5: Walkthrough - ATT-10762: Post-Workout ERTS-Aligned Wheel Circumference Calibration & History Persistence
+
+**Ticket**: [ATT-10762](https://atrainingtracker.atlassian.net/browse/ATT-10762) (`5 SP`, `Feature`, `tier-a`) | **Parent Epic**: [ATT-166](https://atrainingtracker.atlassian.net/browse/ATT-166) | **Target Release**: `V5.0.0`  
+**Branch**: `feature/ATT-10762` (intact for Stage 6 Cold Review) | **Requirements**: `REQ-SEN-049` (`.1`–`.4`) `[Verified]` | **Tests**: `TST-SEN-049` (`.1`–`.4`) `[Verified]`  
+**Evidence Bundle**: [manifest.json](../test_evidence/tickets/ATT-10762/manifest.json) | **UI / Localization**: `N/A - 0 UI layout or string changes`
+
+---
+
+## 1. Summary of Changes & Final LoC Compliance
+1. **Pure-JVM GNSS-Only ERTS Wheel Estimator** — `PostWorkoutWheelCircumferenceEstimator.kt` (`356 / 360` LoC, `0` `android.*` deps):
+   - Computes 3D arc length strictly from a shared **GNSS-only** in-memory `ExtendedRtsOdometrySmoother.smoothSamples(...)` pass (`wheelSpeedMps = null`, `wheelStoppedConfirmed = false`, `0` DB writes, `0.000%` circularity under `±8%` misconfigured nominal `Devices4.calibrationFactor`).
+   - Gates authentic raw GNSS (`hasValidGnssFix(row.latitude, row.longitude)` + `accuracyM in 0.0..15.0`, never `hasCanonicalGnssFix`), smoothed trajectory course rate (`<= 12.0 deg/s`), segment straightness (`chord / arc >= 0.985`), speed (`>= 3.0 m/s`), pause boundaries, and wheel stalls (`<= 6` ticks).
+   - Uses EIV-free inverse-OLS (`Var(d) / Cov(d, r)`) over fresh `dw > 0` ticks inside `60..250 m` anchored segments (canceling 1-Hz BLE phase-beat sawtooth and CYCPLUS stalls/bursts without attenuation bias), MAD-scaled squared-Huber IRLS (`k = 2.0 * max(1.4826 * MAD, 0.003 * median)`), Student-t 95% CI, chronological stationarity (`olsDrift <= 1.0%`, `halfDrift <= 0.85%` rejecting `-1.5%`/`-2.0%` slow punctures), and dual-tier write-once baseline eligibility (`>= 4` blocks, `>= 1,000 m`, `relHalfWidth <= 0.60%`, `olsDrift <= 0.50%`, `halfDrift <= 0.40%`).
+2. **Fault-Isolated Post-Commit ERTS Orchestrator & Deduplication** — `WheelCircumferencePostWorkoutCalibrator.kt` (`376 / 380` LoC), `ErtsPostWorkoutRecomputer.kt` (`1,490 / 1,492` LoC), `WheelCircumferenceRecord.kt` (`37 / 55` LoC), `EquipmentRepository.kt` (`529 / 545` LoC):
+   - Wired at Step 6 of `ErtsPostWorkoutRecomputer.recomputeWorkout()` strictly post-`WorkoutSummaries.db` commit (`runCatching` + `rethrowIfCancellation()`, zero DB->UI upward imports via `ItpmsSessionCoordinator.notifyBaselineCircumferenceLearned`).
+   - Reads strictly device-attributed `DISTANCE_m (<devName>)` via `.use {}` (preserving `REQ-FIL-017.3` immutability), rejects `TRAINER == 1`, `< 30` raw GNSS fixes, non-bike/unlinked workouts, and foreign/unlinked wheel sensors (`equipmentRepo.getWheelPosition(targetBikeId, deviceId) != null`, zero `UNSPECIFIED` pollution); aligns bike scope with `PostWorkoutFinalizer` + cross-bike live dedup across `[startMs, maxOf(endMs, startMs + timeTotalSec * 1_000L) + 120_000L]`.
+   - Persists `SOURCE_POST_WORKOUT_ERTS` (`Equipment.db` v7, `0` migrations) and initializes pending `Devices4.baselineCircumference` (`<= 0.0` only) strictly when `isBaselineEligible && !isStale`, never mutating nominal `Devices4.calibrationFactor` (`REQ-SEN-033`) or existing positive baselines.
+3. **Carry-Over Hygiene, Strict Legacy Backfill & Reactive UI Refresh** — `ItpmsCalibrationCarryOverStore.kt` (`196 / 200` LoC), `ItpmsSessionCoordinator.kt` (`689 / 695` LoC), `EditDeviceViewModel.kt` (`911 / 920` LoC):
+   - Added leaf-locked `clearIfNotNewerThan(..., maxUpdatedAtMs)` so historical/delayed re-ERTS never wipes carry-over blocks from a newer short ride.
+   - Kept `tryBackfillLegacyGnssBaseline()` strictly restricted to legacy `SOURCE_GNSS_AUTO` (Stage 6 Bounce 1/5 heal: history-only `SOURCE_POST_WORKOUT_ERTS` rows never bypass the `REQ-SEN-049.3` `isBaselineEligible` baseline gate on subsequent iTPMS loads).
+   - Added `EditDeviceViewModel.baselineObserverJob` on `DeviceDataRepository.baselineCircumferenceChanged` (skipped on `hasPendingBaselineReset`, zero `hasUnsavedChanges` dirtying, cancelled on `cancelObservers()`).
+
+---
+
+## 2. Verification Results & Replay Metrics (`TST-SEN-049.1`–`.4`)
+* **Tier-1 Targeted Unit, Replay, UI & Contract Suites (`106 / 106 PASS`, `0` skipped, `0` warnings)**:
+  * `PostWorkoutWheelCircumferenceEstimatorTest` (`3/3`), `WheelCircumferencePostWorkoutCalibratorTest` (`3/3`), `ErtsPostWorkoutRecomputerTest` (`36/36`), `WheelCircumferenceHistoryDbTest` (`4/4`), `ItpmsCalibrationCarryOverStoreTest` (`4/4`), `ItpmsSessionCoordinatorResilienceTest` (`7/7`), `EditDeviceViewModelWheelCalibrationReactiveTest` (`1/1`), `EditDeviceWheelCircumferenceTest` (`14/14`), `WheelCircumferenceHistoryChartTest` (`7/7`), `WheelCircumferenceHistoryChartUiTest` (`5/5`), `InterfaceSignatureDriftContractTest` (`3/3`), `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`).
+* **Authentic Pixel 10 Replay (`att10630_2026-12-16_060629_compact.csv.gz`, `1.9 km`, GNSS-only ERTS riding truth `2,108 mm`)**:
+  * **FRONT**: `2,094 mm` (`-0.65%`, `6` blocks / `1,495 m`, `scatter = 0.76%`, `r95 = 0.82%`, `ols = 0.56%`, `half = 0.49%`, `isConverged = true`, `isBaselineEligible = false`).
+  * **REAR**: `2,090 mm` (`-0.87%`, `6` blocks / `1,495 m`, `scatter = 0.85%`, `r95 = 0.92%`, `ols = 0.92%`, `half = 0.80%`, `isConverged = true`, `isBaselineEligible = false`); inter-wheel agreement **`0.22%` (`4 mm`)**.
+  * **Zero Circularity (`±8%` nominal error through real `ExtendedRtsOdometrySmoother`)**: recovered within `<= 0.5%`; modeled `2026-12-19` `~2.0 km` ride recovered both wheels within `<= 0.5%` with `isBaselineEligible = true`.
+* **Static Analysis & Governance**: `:app:detekt` (`0` violations in diff); `check_static_analysis_baselines.py --require-pmd` PASS (`detekt=8168`, `lint=128`, `Recycle=0`, `pmd=60`); `verify_requirement_governance.py` PASS (`0` errors); `docs/tests/tst_tracking_cockpit_part2.md` untouched (`3,995/4,000` lines); companion `ATT-10761` live iTPMS files untouched (`0` overlap).
+* **Reactive UI Visual Proof (`Rule 8.5`)**: [ATT-10762_reactive_wheel_calibration.png](img/ATT-10762_reactive_wheel_calibration.png) (`114 KB`) verified via visual inspection showing nominal `2105` preserved while baseline updates reactively to `2136 mm` and `WheelCircumferenceHistoryChart` renders the `POST_WORKOUT_ERTS` point.
+* **SWE.2 & SWE.3 Sync**: Updated `docs/architecture.md` (`v1.0.125`), `persistence_managers.md` (`v1.0.21`), `fusion_ekf.md` (`v1.0.61`), `banal_service.md` (`v1.0.53`), `sysreq_live_tracking.md` (`v2.0.77`), `system_software_traceability.md` (`v2.0.85`), `req_tracking_cockpit_part4.md` (`v1.0.73`), and `tst_tracking_cockpit_part3.md` (`v1.0.88`).

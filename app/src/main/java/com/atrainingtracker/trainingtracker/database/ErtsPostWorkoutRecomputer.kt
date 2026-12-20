@@ -226,6 +226,11 @@ object ErtsPostWorkoutRecomputer {
                 context, workoutId, samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
             )
 
+            // 6. Fault-isolated post-workout ERTS wheel circumference calibration (REQ-SEN-049.2)
+            WheelCircumferencePostWorkoutCalibrator.calibratePostWorkoutSafely(
+                context, workoutId, samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
+            )
+
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
         } catch (t: Throwable) {

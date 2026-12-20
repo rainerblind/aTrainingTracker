@@ -141,6 +141,24 @@ object ItpmsCalibrationCarryOverStore {
         val key = buildKey(deviceId, equipmentId) ?: return
         synchronized(ioLock) { getPrefs(context)?.let { p -> runCatching { p.edit().remove(key).apply() } } }
     }
+
+    /**
+     * Atomically clears carry-over for `(deviceId, equipmentId)` when absent, malformed, or last
+     * updated `<= maxUpdatedAtMs`, preserving newer blocks from a subsequent ride (`REQ-SEN-049.3`).
+     */
+    fun clearIfNotNewerThan(
+        context: Context?, deviceId: Long, equipmentId: Long, maxUpdatedAtMs: Long
+    ): Boolean {
+        val key = buildKey(deviceId, equipmentId) ?: return false
+        return synchronized(ioLock) {
+            val prefs = getPrefs(context) ?: return@synchronized false
+            val raw = runCatching { prefs.getString(key, null) }.getOrNull() ?: return@synchronized true
+            val record = decodePayload(raw)
+            if (record != null && record.updatedAtMs > maxUpdatedAtMs) false else {
+                runCatching { prefs.edit().remove(key).apply() }; true
+            }
+        }
+    }
     /** Atomically removes all carry-over entries matching exact [deviceId] across all bikes. */
     fun clearForDevice(context: Context?, deviceId: Long) {
         if (deviceId > 0L) clearMatchingKeys(context) { it.first == deviceId }

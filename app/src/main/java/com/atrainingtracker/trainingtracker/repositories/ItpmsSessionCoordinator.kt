@@ -683,5 +683,7 @@ internal class ItpmsSessionCoordinator(
         internal const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0
         internal fun isValidCircumferenceMeters(meters: Double): Boolean =
             meters.isFinite() && meters in MIN_VALID_CIRCUMFERENCE_METERS..MAX_VALID_CIRCUMFERENCE_METERS
+        internal fun notifyBaselineCircumferenceLearned(deviceId: Long, circumferenceMeters: Double) =
+            DeviceDataRepository.notifyBaselineCircumferenceLearned(deviceId, circumferenceMeters)
     }
 }

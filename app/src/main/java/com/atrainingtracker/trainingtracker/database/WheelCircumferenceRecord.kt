@@ -31,6 +31,7 @@ data class WheelCircumferenceRecord(
 ) {
     companion object {
         const val SOURCE_GNSS_AUTO = "GNSS_AUTO"
+        const val SOURCE_POST_WORKOUT_ERTS = "POST_WORKOUT_ERTS"
         const val SOURCE_MANUAL_RESET = "MANUAL_RESET"
     }
 }
