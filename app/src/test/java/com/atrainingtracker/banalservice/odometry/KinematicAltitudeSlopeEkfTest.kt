@@ -961,4 +961,98 @@ class KinematicAltitudeSlopeEkfTest {
             climbEkf.slopePercent in 4.5..7.5)
         assertSymmetricSpd3x3(climbEkf)
     }
+
+    // REQ-FIL-094.1 / TST-FIL-094.1: Calibrated-anchor covariance tightening (pre-reset anchorBaroVarM2,
+    // Ref-before-Baro p22, preserved moving slope), calibrated DEM/GPS variance floors, and lastReferenceDatumShiftM.
+    @Tst("TST-FIL-094.1")
+    @Test
+    fun testCalibratedAnchorCovarianceRetentionAndReferenceVarianceFloor_tstFil094_1() {
+        // 1. Moving baro-equipped EKF with elevated pre-calibration pocket/wind baro variance (12.0 m^2)
+        val ekf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        for (t in 0..25) {
+            val trueAlt = 460.0 + t * 3.0 * 0.05 // +5% climb at 3 m/s
+            if (t > 0) ekf.predict(1.0, 3.0)
+            ekf.updateBarometer(trueAlt - 75.0, varBaro = if (t == 25) 12.0 else 0.25, isStandstill = false, speedMps = 3.0)
+            if (t == 0) ekf.updateReferenceAltitude(460.0, varRef = 25.0)
+        }
+        val slopeBeforeCal = ekf.slope
+        assertTrue("Pre-calibration moving slope must be positive (was $slopeBeforeCal)", slopeBeforeCal > 0.03)
+        assertFalse(ekf.isExplicitlyCalibratedAnchor)
+
+        assertTrue(ekf.calibrateReferenceAltitude(468.0))
+        assertTrue(ekf.isExplicitlyCalibratedAnchor)
+        assertEquals(KinematicAltitudeSlopeEkf.HIGH_PRECISION_ANCHOR_VAR, ekf.p00, 1e-9)
+        assertEquals("Moving slope must be preserved across explicit calibration", slopeBeforeCal, ekf.slope, 1e-9)
+        assertTrue("p11 must be tightened <= DEFAULT_CALIBRATED_SLOPE_VAR (was ${ekf.p11})",
+            ekf.p11 <= KinematicAltitudeSlopeEkf.DEFAULT_CALIBRATED_SLOPE_VAR + 1e-12)
+        assertEquals(
+            "p22 must capture pre-reset anchorBaroVarM2=12.0 before resetting lastBaroVarM2=rBaro",
+            12.25,
+            ekf.p22,
+            1e-9
+        )
+        assertEquals(0.0, ekf.lastReferenceDatumShiftM, 1e-12)
+
+        // 2. Subsequent -6.0 m offset DEM updates are strongly damped by CALIBRATED_DEM_VAR_FLOOR_M2 (150 m^2)
+        //    vs uncalibrated 25 m^2, and report exact lastReferenceDatumShiftM = k0 * yEff
+        val uncalEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        uncalEkf.updateBarometer(393.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+        uncalEkf.updateReferenceAltitude(468.0, varRef = 25.0)
+        var calShiftSum = 0.0
+        for (t in 1..20) {
+            ekf.predict(1.0, 3.0)
+            ekf.updateBarometer(393.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+            val preAlt = ekf.altitude
+            assertFalse(ekf.updateReferenceAltitude(462.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM))
+            assertEquals("lastReferenceDatumShiftM must match exact altitude shift", ekf.altitude - preAlt, ekf.lastReferenceDatumShiftM, 1e-9)
+            calShiftSum += ekf.lastReferenceDatumShiftM
+
+            uncalEkf.predict(1.0, 3.0)
+            uncalEkf.updateBarometer(393.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+            uncalEkf.updateReferenceAltitude(462.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        }
+        assertTrue("Calibrated EKF must resist -6 m DEM pull much better than uncalibrated (cal=${ekf.altitude}, uncal=${uncalEkf.altitude})",
+            ekf.altitude > uncalEkf.altitude + 1.5)
+        assertTrue("Cumulative negative shift must be negative ($calShiftSum)", calShiftSum < -0.05)
+
+        // Non-finite reference input resets lastReferenceDatumShiftM to 0.0 cleanly
+        assertFalse(ekf.updateReferenceAltitude(Double.NaN, varRef = 25.0))
+        assertEquals(0.0, ekf.lastReferenceDatumShiftM, 1e-12)
+
+        // 3. Ref-before-Baro explicit calibration retains p22=100.0 without baro, then tightens p22 on first baro arrival
+        val preBaroEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        assertTrue(preBaroEkf.calibrateReferenceAltitude(438.0))
+        assertEquals("Without baro sample, p22 must stay 100.0", 100.0, preBaroEkf.p22, 1e-9)
+        preBaroEkf.updateBarometer(360.0, varBaro = 1.5, isStandstill = false, speedMps = 3.0)
+        assertEquals("Ref-before-Baro calibrated arrival must tighten p22 = max(1.0, p00 + safeVarBaro)", 1.75, preBaroEkf.p22, 1e-9)
+        preBaroEkf.predict(1.0, 3.0)
+        preBaroEkf.updateBarometer(361.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+        assertTrue("First second +1.0 m climb after Ref-before-Baro calibration must achieve >10x un-tightened gain (alt=${preBaroEkf.altitude})",
+            preBaroEkf.altitude > 438.10)
+        for (sec in 2..12) {
+            preBaroEkf.predict(1.0, 3.0)
+            preBaroEkf.updateBarometer(360.0 + sec * 0.5, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+        }
+        assertTrue("Sustained climb after Ref-before-Baro calibration must track cleanly (alt=${preBaroEkf.altitude})",
+            preBaroEkf.altitude > 442.0)
+
+        // 4. markExplicitlyCalibratedAnchor(), reanchorOnResume(), setMode(), and reset() lifecycle invariants
+        val lifeEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        lifeEkf.updateBarometer(360.0, varBaro = 0.25)
+        lifeEkf.updateReferenceAltitude(438.0, varRef = 25.0)
+        assertFalse(lifeEkf.isExplicitlyCalibratedAnchor)
+        lifeEkf.markExplicitlyCalibratedAnchor()
+        assertTrue(lifeEkf.isExplicitlyCalibratedAnchor)
+        lifeEkf.reanchorOnResume(438.0)
+        assertFalse("reanchorOnResume must clear isExplicitlyCalibratedAnchor", lifeEkf.isExplicitlyCalibratedAnchor)
+        assertTrue(lifeEkf.calibrateReferenceAltitude(440.0))
+        lifeEkf.setMode(false)
+        assertFalse("setMode must clear isExplicitlyCalibratedAnchor", lifeEkf.isExplicitlyCalibratedAnchor)
+        lifeEkf.setMode(true)
+        assertTrue(lifeEkf.calibrateReferenceAltitude(440.0))
+        lifeEkf.reset()
+        assertFalse("reset must clear isExplicitlyCalibratedAnchor", lifeEkf.isExplicitlyCalibratedAnchor)
+        assertEquals(0.0, lifeEkf.lastReferenceDatumShiftM, 1e-12)
+        assertSymmetricSpd3x3(ekf)
+    }
 }

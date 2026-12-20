@@ -280,6 +280,7 @@ object ErtsPostWorkoutRecomputer {
         val result = mutableListOf<RawSampleRow>()
         var footPodPlans: List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan> = emptyList()
         var usedSidecarRawBaro = false
+        var hasExplicitDemColumn = false
         db.query(tableName, null, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC").use { cursor ->
             val colNames = cursor.columnNames.toSet()
             val idIdx = cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.C_ID)
@@ -305,6 +306,7 @@ object ErtsPostWorkoutRecomputer {
             // Look for reference altitude (DEM / GPS altitude device column)
             val demColName = colNames.firstOrNull { it.contains("DEM", ignoreCase = true) || it.contains("Topografische", ignoreCase = true) }
             val demIdx = if (demColName != null) cursor.getColumnIndex(demColName) else -1
+            hasExplicitDemColumn = demIdx >= 0
 
             val gpsAltColName = colNames.firstOrNull { it.startsWith("ALTITUDE (GPS", ignoreCase = true) }
             val gpsAltIdx = if (gpsAltColName != null) cursor.getColumnIndex(gpsAltColName) else -1
@@ -402,6 +404,16 @@ object ErtsPostWorkoutRecomputer {
                     footPodSpeedMps = podPass1.aggregation?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
                     footPodStoppedConfirmed = podPass1.aggregation?.confirmedStoppedMask?.get(i) == true
                 )
+            }
+        }
+        if (!hasExplicitDemColumn && result.isNotEmpty()) {
+            val offlineDem = ErtsDemReferenceResolver.resolveOfflineDemElevations(
+                context, result.map { it.latitude }, result.map { it.longitude }
+            )
+            for (i in result.indices) {
+                if (offlineDem[i].isFinite()) {
+                    result[i] = result[i].copy(referenceAltitude = offlineDem[i], referenceIsGps = false)
+                }
             }
         }
         return resolveCarriageModesAndFilterBaro(result, sportType, usedSidecarRawBaro) to footPodPlans

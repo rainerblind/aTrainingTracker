@@ -1454,4 +1454,37 @@ object OfflineTelemetryReplayHarness {
             series = emptyList()
         )
     }
+    /** 1-Hz compact vertical fixture sample (`REQ-FIL-094.4`, `ATT-10623`). */
+    data class VerticalFixtureSample(val tSec: Int, val speedMps: Double, val baroIsaM: Double, val refAltM: Double, val calibrationAltM: Double = Double.NaN)
+    data class VerticalFixtureReplayResult(val altitudesM: DoubleArray, val ascentM: Double, val descentM: Double, val ascentByRow: DoubleArray, val descentByRow: DoubleArray)
+    fun replayVerticalFixture(samples: List<VerticalFixtureSample>): VerticalFixtureReplayResult {
+        val n = samples.size; val alts = DoubleArray(n) { Double.NaN }; val ascS = DoubleArray(n); val descS = DoubleArray(n)
+        var curSpd = 0.0; var curAlt: Double? = null; var asc = 0.0; var desc = 0.0
+        io.mockk.mockkStatic(android.util.Log::class, com.atrainingtracker.trainingtracker.TrainingApplication::class, com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class, android.hardware.SensorManager::class)
+        io.mockk.mockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences)
+        try {
+            io.mockk.every { android.util.Log.d(any<String>(), any<String>()) } returns 0
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isTracking() } returns true
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isPaused() } returns false
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isAutoPaused() } returns false
+            io.mockk.every { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+            io.mockk.every { android.hardware.SensorManager.getAltitude(any(), any()) } answers { (44330.0 * (1.0 - Math.pow(secondArg<Float>() / 1013.25, 0.19029495718363465))).toFloat() }
+            io.mockk.every { com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.getDirectEffectiveState(any()) } returns com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.EffectiveState(true, true, false, true)
+            val ctrl = com.atrainingtracker.banalservice.devices.AttFusedVerticalController(io.mockk.mockk(relaxed = true), true, object : com.atrainingtracker.banalservice.devices.AttFusedVerticalController.VerticalHost {
+                override fun resolveCarriageMode() = PhoneCarriageMode.RUN_WAIST_HIP; override fun resolveSpeedMps() = curSpd
+                override fun readLegacyDemSensor(): Pair<Double, Long>? = null; override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                override fun onEmitAltitude(altM: Double?) { curAlt = altM }; override fun onEmitSlope(slopePercent: Int) = Unit
+                override fun onEmitVerticalSpeed(vamMph: Int) = Unit; override fun currentAltitudeValue() = curAlt
+                override fun onEmitAscentIncrement(deltaM: Double) { asc += deltaM }; override fun onEmitDescentIncrement(deltaM: Double) { desc += deltaM }
+            }).apply { refreshCachedPreferences() }
+            for (i in 0 until n) {
+                val s = samples[i]; val tsMs = (s.tSec + 1) * 1_000L; curSpd = s.speedMps
+                if (s.baroIsaM.isFinite()) ctrl.handlePressureMeasurement((1013.25 * Math.pow(1.0 - s.baroIsaM / 44330.0, 1.0 / 0.19029495718363465)).toFloat(), tsMs)
+                if (!s.calibrationAltM.isFinite() && s.refAltM.isFinite()) ctrl.bufferDirectDemReference(s.refAltM, tsMs)
+                ctrl.calculateMetrics(tsMs); if (s.calibrationAltM.isFinite()) ctrl.calibrate(s.calibrationAltM, tsMs)
+                alts[i] = curAlt ?: ctrl.ekf.altitude; ascS[i] = asc; descS[i] = desc
+            }
+        } finally { io.mockk.unmockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences); io.mockk.unmockkStatic(android.util.Log::class, com.atrainingtracker.trainingtracker.TrainingApplication::class, com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class, android.hardware.SensorManager::class) }
+        return VerticalFixtureReplayResult(alts, asc, desc, ascS, descS)
+    }
 }

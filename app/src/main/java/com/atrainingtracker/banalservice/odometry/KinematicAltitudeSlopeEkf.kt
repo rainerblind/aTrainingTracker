@@ -52,9 +52,13 @@ class KinematicAltitudeSlopeEkf(
     companion object {
         const val DEFAULT_Q_SLOPE = 1e-4 // Process noise per meter of travel
         const val DEFAULT_Q_ALTITUDE = 1e-3 // Vertical process noise per second of travel
+        const val SPEEDLESS_Q_ALTITUDE = 0.25 // Speedless/slow-climb vertical Q < 0.3 m/s (REQ-FIL-094.2)
         const val DEFAULT_Q_BIAS = 1e-4 // Baro bias process noise per second
         const val DEFAULT_VAR_BARO = 0.25 // (0.5 m)^2
         const val HIGH_PRECISION_ANCHOR_VAR = 0.25 // (0.5 m)^2 manual/KnownLocation anchor variance (REQ-FIL-072.3)
+        const val DEFAULT_CALIBRATED_SLOPE_VAR = 0.0025 // Tight post-calibration slope variance (REQ-FIL-094.1)
+        const val CALIBRATED_DEM_VAR_FLOOR_M2 = 150.0 // Calibrated-anchor DEM variance floor (REQ-FIL-094.1)
+        const val CALIBRATED_GPS_VAR_FLOOR_M2 = 900.0 // Calibrated-anchor GPS variance floor (REQ-FIL-094.1)
         const val DEFAULT_UNANCHORED_ALT_VAR = 400.0 // (20.0 m)^2 unanchored 3-state baro variance
         const val DEFAULT_VAR_DEM = 25.0 // (5.0 m)^2 SRTM/DEM vertical uncertainty (REQ-FIL-037.1)
         const val DEFAULT_VAR_GPS = 64.0 // (8.0 m)^2 GPS vertical uncertainty > DEFAULT_VAR_DEM (REQ-FIL-037.1)
@@ -110,6 +114,14 @@ class KinematicAltitudeSlopeEkf(
 
     @Volatile
     var hasReferenceAnchor: Boolean = false
+        private set
+
+    @Volatile
+    var isExplicitlyCalibratedAnchor: Boolean = false
+        private set
+
+    @Volatile
+    var lastReferenceDatumShiftM: Double = 0.0
         private set
 
     @Volatile
@@ -174,6 +186,8 @@ class KinematicAltitudeSlopeEkf(
         p21 = 0.0
         p22 = 100.0
         hasReferenceAnchor = false
+        isExplicitlyCalibratedAnchor = false
+        lastReferenceDatumShiftM = 0.0
         hasBarometerSample = false
         standstillDurationSec = 0.0
         lastSpeedMps = 0.0
@@ -203,67 +217,90 @@ class KinematicAltitudeSlopeEkf(
      */
     @Synchronized
     fun reanchorOnResume(lastAltitudeM: Double) {
-        applyExplicitAnchor(lastAltitudeM, DEFAULT_VAR_DEM)
+        applyExplicitAnchor(lastAltitudeM, DEFAULT_VAR_DEM, isExplicitCalibration = false)
+    }
+
+    /**
+     * Marks an already-initialized anchor as explicitly calibrated without altering state
+     * (used on idempotent exact-match Known Location calibrations, `REQ-FIL-094.1`).
+     */
+    @Synchronized
+    fun markExplicitlyCalibratedAnchor() {
+        if (isInitialized) {
+            isExplicitlyCalibratedAnchor = true
+        }
     }
 
     /**
      * Explicitly calibrates the live EKF to ground-truth [referenceAltitudeM] (manual cockpit or
-     * Known-Location calibration, `REQ-FIL-072.3`, `ATT-9957`) using [HIGH_PRECISION_ANCHOR_VAR].
-     * Absorbs ISA pressure offset cleanly into [baroBias] (3-State) or [twoStateBaroOffsetM] /
-     * [pendingTwoStateResumeAnchor] (2-State) before or after the first barometer sample.
+     * Known-Location calibration, `REQ-FIL-072.3`, `REQ-FIL-094.1`, `ATT-9957`, `ATT-10623`) using
+     * [HIGH_PRECISION_ANCHOR_VAR]. Absorbs ISA pressure offset cleanly into [baroBias] (3-State) or
+     * [twoStateBaroOffsetM] / [pendingTwoStateResumeAnchor] (2-State) before or after the first
+     * barometer sample.
      *
      * @return `true` if [referenceAltitudeM] was finite and within `(-500, 9000)` m and applied.
      */
     @Synchronized
     fun calibrateReferenceAltitude(referenceAltitudeM: Double): Boolean =
-        applyExplicitAnchor(referenceAltitudeM, HIGH_PRECISION_ANCHOR_VAR)
+        applyExplicitAnchor(referenceAltitudeM, HIGH_PRECISION_ANCHOR_VAR, isExplicitCalibration = true)
 
-    private fun applyExplicitAnchor(targetAltitudeM: Double, threeStateVarM2: Double): Boolean {
+    private fun applyExplicitAnchor(
+        targetAltitudeM: Double,
+        threeStateVarM2: Double,
+        isExplicitCalibration: Boolean
+    ): Boolean {
         if (!targetAltitudeM.isFinite() || targetAltitudeM <= -500.0 || targetAltitudeM >= 9000.0) return false
+        val anchorBaroVarM2 = lastBaroVarM2
         altitude = targetAltitudeM
-        slope = 0.0
+        slope = if (isExplicitCalibration && isInitialized && slope.isFinite()) slope else 0.0
         lastBaroVarM2 = rBaro
-        p01 = 0.0
-        p10 = 0.0
-        p11 = 0.01
-        p02 = 0.0
-        p20 = 0.0
-        p12 = 0.0
-        p21 = 0.0
+        lastReferenceDatumShiftM = 0.0
+        isExplicitlyCalibratedAnchor = isExplicitCalibration
+        p01 = 0.0; p10 = 0.0
+        p11 = resolveAnchorSlopeVariance(isExplicitCalibration)
+        p02 = 0.0; p20 = 0.0; p12 = 0.0; p21 = 0.0
         distSinceLastRefM = 0.0
         demJumpScore = 0.0
         demChatterVarM2 = 0.0
         if (is3StateMode) {
-            p00 = threeStateVarM2
-            p22 = 100.0
-            hasReferenceAnchor = true
-            lastRefAltM = targetAltitudeM
-            lastRefVarM2 = threeStateVarM2
-            if (hasBarometerSample && lastBaroAltM.isFinite()) {
-                baroBias = lastBaroAltM - targetAltitudeM
-                lastRefBaroAltM = lastBaroAltM
-                resetJitterTracker(lastBaroAltM)
-            } else {
-                baroBias = 0.0
-                lastRefBaroAltM = Double.NaN
-            }
-            twoStateBaroOffsetM = 0.0
-            pendingTwoStateResumeAnchor = false
+            applyThreeStateAnchor(targetAltitudeM, threeStateVarM2, anchorBaroVarM2, isExplicitCalibration)
         } else {
-            p00 = rBaro
-            p22 = 100.0
-            lastRefVarM2 = Double.NaN
-            if (hasBarometerSample && lastBaroAltM.isFinite()) {
-                twoStateBaroOffsetM = lastBaroAltM - targetAltitudeM
-                pendingTwoStateResumeAnchor = false
-                resetJitterTracker(lastBaroAltM)
-            } else {
-                twoStateBaroOffsetM = 0.0
-                pendingTwoStateResumeAnchor = true
-            }
+            applyTwoStateAnchor(targetAltitudeM)
         }
         isInitialized = true
         return true
+    }
+
+    private fun resolveAnchorSlopeVariance(isExplicitCalibration: Boolean): Double {
+        if (!isExplicitCalibration) return 0.01
+        val hasValidPrior = isInitialized && p11.isFinite() && p11 > 0.0
+        return if (hasValidPrior) min(p11, DEFAULT_CALIBRATED_SLOPE_VAR) else DEFAULT_CALIBRATED_SLOPE_VAR
+    }
+
+    private fun applyThreeStateAnchor(
+        targetAltitudeM: Double,
+        threeStateVarM2: Double,
+        anchorBaroVarM2: Double,
+        isExplicitCalibration: Boolean
+    ) {
+        p00 = threeStateVarM2; hasReferenceAnchor = true; lastRefAltM = targetAltitudeM; lastRefVarM2 = threeStateVarM2
+        if (hasBarometerSample && lastBaroAltM.isFinite()) {
+            p22 = if (isExplicitCalibration) max(1.0, threeStateVarM2 + anchorBaroVarM2) else 100.0
+            baroBias = lastBaroAltM - targetAltitudeM; lastRefBaroAltM = lastBaroAltM; resetJitterTracker(lastBaroAltM)
+        } else {
+            p22 = 100.0; baroBias = 0.0; lastRefBaroAltM = Double.NaN
+        }
+        twoStateBaroOffsetM = 0.0; pendingTwoStateResumeAnchor = false
+    }
+
+    private fun applyTwoStateAnchor(targetAltitudeM: Double) {
+        p00 = rBaro; p22 = 100.0; lastRefVarM2 = Double.NaN
+        if (hasBarometerSample && lastBaroAltM.isFinite()) {
+            twoStateBaroOffsetM = lastBaroAltM - targetAltitudeM; pendingTwoStateResumeAnchor = false
+            resetJitterTracker(lastBaroAltM)
+        } else {
+            twoStateBaroOffsetM = 0.0; pendingTwoStateResumeAnchor = true
+        }
     }
 
     @Synchronized
@@ -271,6 +308,8 @@ class KinematicAltitudeSlopeEkf(
         if (is3StateMode == threeState) return
         is3StateMode = threeState
         hasReferenceAnchor = false
+        isExplicitlyCalibratedAnchor = false
+        lastReferenceDatumShiftM = 0.0
         lastBaroVarM2 = rBaro
         lastRefAltM = Double.NaN
         lastRefVarM2 = Double.NaN
@@ -318,7 +357,11 @@ class KinematicAltitudeSlopeEkf(
      * Bounds `dtSec` to `MAX_DT_SEC` to prevent unbounded covariance growth after pause.
      */
     @Synchronized
-    fun predict(dtSec: Double, speedMps: Double, deltaDistM: Double = speedMps * dtSec) {
+    @JvmOverloads
+    fun predict(
+        dtSec: Double, speedMps: Double, deltaDistM: Double = speedMps * dtSec,
+        allowStandstillClamping: Boolean = true
+    ) {
         if (!isInitialized || dtSec <= 0.0) return
 
         val dtClamped = dtSec.coerceIn(0.0, MAX_DT_SEC)
@@ -326,31 +369,13 @@ class KinematicAltitudeSlopeEkf(
         lastSpeedMps = speed
         val deltaDistCalculated = if (deltaDistM == speedMps * dtSec) speed * dtClamped else deltaDistM
         val isStandstill = speed < standstillSpeedThresholdMps || deltaDistCalculated < 1e-5
-        val deltaDist = if (isStandstill) 0.0 else max(0.0, deltaDistCalculated)
-
         if (isStandstill) {
-            // Standstill clamping: dh = 0, Qg = 0, Qh = 0
-            standstillDurationSec += dtClamped
-            if (standstillDurationSec >= STANDSTILL_SLOPE_GRACE_SEC && slope != 0.0) {
-                val decay = exp(-dtClamped / STANDSTILL_SLOPE_DECAY_TAU_SEC)
-                val decayed = slope * decay
-                slope = if (abs(decayed) < 0.005) 0.0 else decayed
-                p01 *= decay
-                p10 = p01
-                if (is3StateMode) {
-                    p12 *= decay
-                    p21 = p12
-                }
-            }
-            if (is3StateMode) {
-                p22 += qBias * dtClamped
-            }
+            predictStandstill(dtClamped, allowStandstillClamping)
             return
         }
+        val deltaDist = max(0.0, deltaDistCalculated)
         standstillDurationSec = 0.0
-        if (deltaDist.isFinite()) {
-            distSinceLastRefM = min(MAX_REF_STEP_DIST_M, distSinceLastRefM + deltaDist)
-        }
+        if (deltaDist.isFinite()) distSinceLastRefM = min(MAX_REF_STEP_DIST_M, distSinceLastRefM + deltaDist)
 
         // Kinematic state propagation: h_k = h_{k-1} + g_{k-1} * deltaDist
         altitude += slope * deltaDist
@@ -375,6 +400,24 @@ class KinematicAltitudeSlopeEkf(
             p20 = p02New
             p22 += qBias * dtClamped
         }
+    }
+
+    private fun predictStandstill(dtClamped: Double, allowStandstillClamping: Boolean) {
+        // Standstill clamping: dh = 0, Qg = 0; add vertical process noise only when speed clamping is disabled
+        standstillDurationSec += dtClamped
+        if (standstillDurationSec >= STANDSTILL_SLOPE_GRACE_SEC && slope != 0.0) {
+            val decay = exp(-dtClamped / STANDSTILL_SLOPE_DECAY_TAU_SEC)
+            val decayed = slope * decay
+            slope = if (abs(decayed) < 0.005) 0.0 else decayed
+            p01 *= decay
+            p10 = p01
+            if (is3StateMode) {
+                p12 *= decay
+                p21 = p12
+            }
+        }
+        if (!allowStandstillClamping) p00 += SPEEDLESS_Q_ALTITUDE * dtClamped
+        if (is3StateMode) p22 += qBias * dtClamped
     }
 
     /**
@@ -420,6 +463,9 @@ class KinematicAltitudeSlopeEkf(
             // Ref-before-Baro: absorb initial weather-pressure offset into baroBias without pulling altitude
             // and seed step-gating baro reference so the first post-anchor DEM update computes true deltaBaro (REQ-FIL-037.2)
             baroBias = baroAltM - altitude
+            if (isExplicitlyCalibratedAnchor) {
+                p22 = max(1.0, p00 + safeVarBaro)
+            }
             hasBarometerSample = true
             lastBaroAltM = baroAltM
             lastRefBaroAltM = if (lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD) baroAltM else Double.NaN
@@ -539,6 +585,7 @@ class KinematicAltitudeSlopeEkf(
         varRef: Double = rDem,
         enableStepGating: Boolean = varRef > DEM_HIGH_PRECISION_VAR_THRESHOLD
     ): Boolean {
+        lastReferenceDatumShiftM = 0.0
         if (!refAltM.isFinite() || !varRef.isFinite() || varRef <= 0.0) return false
 
         if (!isInitialized) {
@@ -592,7 +639,9 @@ class KinematicAltitudeSlopeEkf(
         }
 
         val y = refAltM - altitude
-        val stepVarRef = computeStepGatedRefVariance(refAltM, varRef, enableStepGating)
+        val baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= DEM_DATUM_BLEND_MAX_BARO_VAR
+        val calibratedVarRef = resolveCalibratedReferenceVariance(varRef, enableStepGating, baroSlopeDecoupled)
+        val stepVarRef = computeStepGatedRefVariance(refAltM, calibratedVarRef, enableStepGating)
         val refHuberK = min(huberK, DEM_INNOVATION_HUBER_K)
         val sStep = p00 + stepVarRef
         val normRes = abs(y) / sqrt(max(1e-9, sStep))
@@ -614,8 +663,7 @@ class KinematicAltitudeSlopeEkf(
         // Pair DEM-to-slope decoupling (k1 = 0) and datum-invariant k2 blend strictly on the same guard
         // (baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= 100.0 m^2) so running/walking dispersion
         // eliminates DEM slope spikes & tug-of-war while severe >100 m^2 pocket waves keep DEM tracking intact
-        // (REQ-FIL-037.1, REQ-FIL-040.1, REQ-FIL-048.1, REQ-FIL-054.1).
-        val baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= DEM_DATUM_BLEND_MAX_BARO_VAR
+        // (REQ-FIL-037.1, REQ-FIL-040.1, REQ-FIL-048.1, REQ-FIL-054.1, REQ-FIL-094.1).
         val k1Eff = if (baroSlopeDecoupled || isStandstill) 0.0 else (p10 / s) * gainScale
 
         if (!is3StateMode) {
@@ -631,12 +679,27 @@ class KinematicAltitudeSlopeEkf(
             } else {
                 k2Opt
             }
-            altitude += k0 * yEff
+            val datumShift = k0 * yEff
+            if ((baroSlopeDecoupled || !hasBarometerSample) && datumShift.isFinite()) {
+                lastReferenceDatumShiftM = datumShift
+            }
+            altitude += datumShift
             slope = clampPhysicalSlope(slope + k1Eff * yEff)
             baroBias += k2 * yEff
             josephUpdate3x3(k0, k1Eff, k2, effectiveVarRef)
         }
         return false
+    }
+
+    private fun resolveCalibratedReferenceVariance(
+        varRef: Double,
+        enableStepGating: Boolean,
+        baroSlopeDecoupled: Boolean
+    ): Double {
+        val calibratedThreeState = is3StateMode && isExplicitlyCalibratedAnchor
+        if (!calibratedThreeState || !enableStepGating || !baroSlopeDecoupled) return varRef
+        val floorM2 = if (varRef >= DEFAULT_VAR_GPS) CALIBRATED_GPS_VAR_FLOOR_M2 else CALIBRATED_DEM_VAR_FLOOR_M2
+        return max(varRef, floorM2)
     }
 
     private fun computeStepGatedRefVariance(

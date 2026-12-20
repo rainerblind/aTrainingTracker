@@ -4339,4 +4339,169 @@ class ErtsPostWorkoutRecomputerTest {
             sidecarFile.delete()
         }
     }
+
+    // REQ-FIL-094.3 / TST-FIL-094.3: Post-workout ERTS offline DEM resolution restores ~438 m datum over -13 m
+    // canopy GPS when WorkoutSamples.db lacks a legacy DEM column, rejects corrupt 0.0 m / ROUTE_SEED entries,
+    // keeps device columns byte-immutable (REQ-FIL-017.3), and preserves explicit DB DEM column precedence.
+    @Tst("TST-FIL-094.3")
+    @Test
+    fun testOfflineDemReferenceRestoresDatumOverCanopyGps_tstFil094_3() = runBlocking {
+        val baseFileName = "att10623_offline_dem_test"
+        val workoutId = createWorkout(baseFileName)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val elevCacheDb = ElevationCacheDatabaseManager.getInstance(context)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"LATITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"LONGITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE_att_fused\" REAL")
+
+        val latBase = 48.65674
+        val lonBase = 9.05454
+        val origFused = DoubleArray(40)
+        val origGps = DoubleArray(40)
+        val cacheItems = mutableListOf<ElevationCacheItem>()
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 40) {
+                val lat = latBase + sec * 0.00003
+                val lon = lonBase + sec * 0.00003
+                val fusedAlt = 438.0 + (sec % 10) * 0.1
+                val canopyGpsAlt = fusedAlt - 13.0 // -13 m forest canopy bias (2026-12-16_182445)
+                origFused[sec] = fusedAlt
+                origGps[sec] = canopyGpsAlt
+                samplesDb.insertOrThrow(
+                    tableName, null,
+                    ContentValues().apply {
+                        put("time", "2026-12-16 17:25:${"%02d".format(sec)}")
+                        put(SensorType.TIME_TOTAL.name, sec + 1L)
+                        put(SensorType.TIME_ACTIVE.name, sec + 1L)
+                        put(SensorType.LATITUDE.name, lat)
+                        put(SensorType.LONGITUDE.name, lon)
+                        put("\"LATITUDE (GPS)\"", lat)
+                        put("\"LONGITUDE (GPS)\"", lon)
+                        put(SensorType.SPEED_mps.name, 3.0)
+                        put(SensorType.PACE_spm.name, 1.0 / 3.0)
+                        put(SensorType.BEARING.name, 45.0)
+                        put(SensorType.ACCURACY.name, 6.0)
+                        put(SensorType.DISTANCE_m.name, sec * 3.0)
+                        put(SensorType.ALTITUDE.name, fusedAlt)
+                        put(SensorType.SLOPE.name, 0.0)
+                        put(SensorType.VERTICAL_SPEED.name, 0.0)
+                        put(SensorType.ASCENT.name, 0.0)
+                        put(SensorType.DESCENT.name, 0.0)
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+                        put("\"ALTITUDE_att_fused\"", fusedAlt)
+                        put("\"ALTITUDE (GPS)\"", canopyGpsAlt)
+                    }
+                )
+                val latE5 = ElevationCacheDatabaseManager.toE5(lat)
+                val lonE5 = ElevationCacheDatabaseManager.toE5(lon)
+                when (sec) {
+                    5 -> cacheItems.add(ElevationCacheItem(0L, latE5, lonE5, 0.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE, 1L))
+                    10 -> cacheItems.add(ElevationCacheItem(0L, latE5, lonE5, 400.0, ElevationCacheDatabaseManager.SOURCE_ROUTE_SEED, 1L))
+                    else -> cacheItems.add(ElevationCacheItem(0L, latE5, lonE5, 438.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE, 1L))
+                }
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+        elevCacheDb.putBatchElevations(cacheItems)
+
+        try {
+            // 1. Without legacy DB DEM column: ERTS resolves offline SOURCE_DEM_CACHE (~438.0 m) over -13 m canopy GPS
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+            val restoredAlts = mutableListOf<Double>()
+            samplesDb.query(
+                tableName,
+                arrayOf(SensorType.ALTITUDE.name, "\"ALTITUDE_att_fused\"", "\"ALTITUDE (GPS)\""),
+                null, null, null, null, "_id ASC"
+            ).use { c ->
+                var idx = 0
+                while (c.moveToNext()) {
+                    restoredAlts.add(c.getDouble(0))
+                    assertEquals("ALTITUDE_att_fused must remain byte-immutable", origFused[idx], c.getDouble(1), 0.0)
+                    assertEquals("ALTITUDE (GPS) must remain byte-immutable", origGps[idx], c.getDouble(2), 0.0)
+                    idx++
+                }
+            }
+            val meanRestored = restoredAlts.average()
+            assertTrue(
+                "Offline DEM must restore ERTS datum within <= 2.0 m of 438.0 m over -13 m canopy GPS (was $meanRestored m)",
+                abs(meanRestored - 438.0) <= 2.0
+            )
+
+            // 2. Explicit legacy DB DEM column takes 100% precedence over offline ElevationCache (438.0 m)
+            val explicitBase = "att10623_explicit_dem_test"
+            val workoutId2 = createWorkout(explicitBase)
+            val tableName2 = WorkoutSamplesDatabaseManager.getTableName(explicitBase)
+            samplesDbManager.createNewTable(
+                explicitBase,
+                listOf(
+                    SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                    SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                    SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                    SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+                )
+            )
+            samplesDb.execSQL("ALTER TABLE $tableName2 ADD COLUMN \"ALTITUDE (GPS)\" REAL")
+            samplesDb.execSQL("ALTER TABLE $tableName2 ADD COLUMN \"ALTITUDE (DEM)\" REAL")
+            samplesDb.beginTransaction()
+            try {
+                for (sec in 0 until 40) {
+                    val lat = latBase + sec * 0.00003
+                    val lon = lonBase + sec * 0.00003
+                    val fusedAlt = 438.0 + (sec % 10) * 0.1
+                    samplesDb.insertOrThrow(
+                        tableName2, null,
+                        ContentValues().apply {
+                            put("time", "2026-12-16 18:25:${"%02d".format(sec)}")
+                            put(SensorType.TIME_TOTAL.name, sec + 1L)
+                            put(SensorType.TIME_ACTIVE.name, sec + 1L)
+                            put(SensorType.LATITUDE.name, lat)
+                            put(SensorType.LONGITUDE.name, lon)
+                            put(SensorType.SPEED_mps.name, 3.0)
+                            put(SensorType.PACE_spm.name, 1.0 / 3.0)
+                            put(SensorType.BEARING.name, 45.0)
+                            put(SensorType.ACCURACY.name, 6.0)
+                            put(SensorType.DISTANCE_m.name, sec * 3.0)
+                            put(SensorType.ALTITUDE.name, fusedAlt)
+                            put(SensorType.SLOPE.name, 0.0)
+                            put(SensorType.VERTICAL_SPEED.name, 0.0)
+                            put(SensorType.ASCENT.name, 0.0)
+                            put(SensorType.DESCENT.name, 0.0)
+                            put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+                            put("\"ALTITUDE (GPS)\"", fusedAlt - 13.0)
+                            put("\"ALTITUDE (DEM)\"", 460.0)
+                        }
+                    )
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId2))
+            val explicitDemAlts = mutableListOf<Double>()
+            samplesDb.query(tableName2, arrayOf(SensorType.ALTITUDE.name), null, null, null, null, "_id ASC").use { c ->
+                while (c.moveToNext()) explicitDemAlts.add(c.getDouble(0))
+            }
+            val meanExplicit = explicitDemAlts.average()
+            assertTrue(
+                "Explicit DB DEM column (460.0 m) must take precedence over offline DEM cache (was $meanExplicit m)",
+                abs(meanExplicit - 460.0) <= 2.0
+            )
+        } finally {
+            ElevationCacheDatabaseManager.resetForTesting(null)
+        }
+    }
 }
