@@ -2120,7 +2120,6 @@
     <!-- Auto-Pause Tuning & Cockpit (REQ-TRK-018 / ATT-45) -->
     <string name="auto_pause_title">Auto-Pause</string>
     <string name="tuning_auto_pause_title">Auto-Pause</string>
-    <string name="tuning_auto_pause_desc">Aufzeichnung bei Stillstand automatisch pausieren</string>
     <string name="tuning_auto_pause_enable_title">Auto-Pause aktivieren</string>
     <string name="tuning_auto_pause_bike_title">Radfahren</string>
     <string name="tuning_auto_pause_run_title">Laufen</string>

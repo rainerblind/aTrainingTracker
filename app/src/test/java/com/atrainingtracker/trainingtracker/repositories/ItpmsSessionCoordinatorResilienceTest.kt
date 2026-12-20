@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.DualWheelTpmsEstimator
 import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
+import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
@@ -533,5 +534,73 @@ class ItpmsSessionCoordinatorResilienceTest {
             timestampMs = 60_000L
         )
         assertEquals(listOf(703L), insertedOnLogThrow)
+    }
+
+    // REQ-SEN-049.3 / TST-SEN-049.3: Legacy baseline backfill must NOT promote history-only SOURCE_POST_WORKOUT_ERTS
+    // rows into Devices4.baselineCircumference (preserving the tight isBaselineEligible gate), while still backfilling
+    // legacy SOURCE_GNSS_AUTO history rows.
+    @Test
+    @Tst("TST-SEN-049.3")
+    fun testBackfillLegacyBaseline_rejectsPostWorkoutErtsAndAcceptsLegacyGnssAuto_tstSen049_3() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(dispatcher + SupervisorJob())
+        val coordinator = ItpmsSessionCoordinator(
+            appContext = mockContext,
+            repositoryScope = scope,
+            itpmsEstimator = itpmsEstimator,
+            perDeviceItpmsEstimators = perDeviceEstimators,
+            dualWheelTpmsEstimator = dualWheelEstimator,
+            activeDeviceIdsProvider = { listOf(41L, 42L) }
+        )
+        val writtenBaselines = mutableMapOf<Long, Double>()
+        coordinator.configureForTesting(
+            ioDispatcher = dispatcher,
+            rawReader = { 0.0 },
+            writer = { id, meters -> writtenBaselines[id] = meters },
+            historyReader = { devId ->
+                when (devId) {
+                    41L -> listOf(
+                        WheelCircumferenceRecord(
+                            id = 1L,
+                            equipmentId = 13L,
+                            timestampMs = 100_000L,
+                            wheelPosition = WheelPosition.FRONT,
+                            circumferenceMm = 2094,
+                            source = WheelCircumferenceRecord.SOURCE_POST_WORKOUT_ERTS
+                        )
+                    )
+                    42L -> listOf(
+                        WheelCircumferenceRecord(
+                            id = 2L,
+                            equipmentId = 13L,
+                            timestampMs = 100_000L,
+                            wheelPosition = WheelPosition.REAR,
+                            circumferenceMm = 2136,
+                            source = WheelCircumferenceRecord.SOURCE_GNSS_AUTO
+                        )
+                    )
+                    else -> emptyList()
+                }
+            }
+        )
+        perDeviceEstimators[41L] = IndirectTpmsEstimator(0.0)
+        perDeviceEstimators[42L] = IndirectTpmsEstimator(0.0)
+
+        coordinator.refreshBaselineForDevice(41L)
+        coordinator.refreshBaselineForDevice(42L)
+        advanceUntilIdle()
+
+        assertFalse(
+            "History-only POST_WORKOUT_ERTS row must NEVER backfill pending baseline (REQ-SEN-049.3)",
+            writtenBaselines.containsKey(41L)
+        )
+        assertEquals(0.0, perDeviceEstimators[41L]!!.baselineCircumferenceMeters, 1e-9)
+        assertEquals(
+            "Legacy GNSS_AUTO history row must still backfill pending baseline",
+            2.136,
+            writtenBaselines[42L]!!,
+            1e-6
+        )
+        assertEquals(2.136, perDeviceEstimators[42L]!!.baselineCircumferenceMeters, 1e-6)
     }
 }

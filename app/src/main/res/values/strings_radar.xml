@@ -50,6 +50,7 @@
     <string name="radar_overlay_edge_side">Screen Edge</string>
     <string name="radar_overlay_edge_left">Left Edge</string>
     <string name="radar_overlay_edge_right">Right Edge</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Aligns 1D radars (ANT+/V1) along this edge with the badge in the opposite corner; 2D V2 radars use full-width lanes</string>
     <string name="radar_overlay_threats_format">%1$d threats</string>
     <string name="radar_overlay_threats_fast_format">%1$d threats (high speed)</string>
 

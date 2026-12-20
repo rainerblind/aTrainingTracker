@@ -23,13 +23,17 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
+import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
@@ -1238,5 +1242,271 @@ class PostWorkoutFinalizerTest {
             mockDiscoveryManager.resolveIdentityForLockedBaseSport(baseRunWorkoutId, BSportType.RUN, any<Double>())
         }
         verify(exactly = 1) { mockRepo.applyInferredIdentity(baseRunWorkoutId, runIdentity) }
+    }
+
+    private fun buildRealMultiSportDiscoveryManager(
+        deviceIds: Set<Long>,
+        equipmentId: Long,
+        linkedSportIds: List<Long>,
+        speedMatchedSportIds: List<Long>,
+        explicitSportId: Long = -1L
+    ): EquipmentAndSportTypeDiscoveryManager {
+        val sportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
+        val activeDevices = mockk<ActiveDevicesDbHelper>(relaxed = true)
+        val equipmentDb = mockk<EquipmentDbHelper>(relaxed = true)
+        val linkMgr = mockk<SportTypeEquipmentLinkManager>(relaxed = true)
+        val summariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { activeDevices.getDatabaseIdsOfActiveDevices(any()) } returns deviceIds.toList()
+        deviceIds.forEach { dId ->
+            every { equipmentDb.getLinkedEquipmentIdsFromDeviceId(dId) } returns listOf(equipmentId)
+        }
+        every { equipmentDb.isEquipmentRetired(equipmentId) } returns false
+        every { linkMgr.getSportTypeIdsForEquipment(equipmentId) } returns linkedSportIds
+        every { sportDb.getSportTypesIdList(any(), any<Double>()) } returns speedMatchedSportIds
+        linkedSportIds.forEach { sId ->
+            every { sportDb.getBSportType(sId) } returns BSportType.BIKE
+            every { sportDb.getUIName(sId) } returns if (sId == 102L) "Einkaufen" else "Radeln"
+            every { sportDb.getStravaName(sId) } returns if (sId == 102L) "EBikeRide" else "Ride"
+        }
+        if (explicitSportId > 0L) {
+            every { sportDb.getBSportType(explicitSportId) } returns BSportType.BIKE
+            every { sportDb.getUIName(explicitSportId) } returns "Radeln"
+            every { sportDb.getStravaName(explicitSportId) } returns "Ride"
+            every { linkMgr.getEquipmentIdsForSport(explicitSportId) } returns listOf(equipmentId)
+            every { equipmentDb.getEquipmentNameFromId(equipmentId) } returns "CityBike"
+            every { equipmentDb.getEquipmentId("CityBike") } returns equipmentId
+        }
+        return EquipmentAndSportTypeDiscoveryManager(
+            context = mockContext,
+            sportTypeManager = sportDb,
+            activeDevicesHelper = activeDevices,
+            equipmentDbHelper = equipmentDb,
+            sportTypeEquipmentLinkHelper = linkMgr,
+            workoutSummariesManager = summariesDb
+        )
+    }
+
+    @Test
+    @Tst("TST-SET-021")
+    fun finalizeLiveSession_multiSportHardwareIntersectsClusterAndRespectsVetoes_TST_SET_021() {
+        val radelnId = 101L
+        val einkaufenId = 102L
+        val mtbDisjointId = 103L
+        val bikeId = 77L
+        val einkaufenCluster = WorkoutCluster(
+            id = 50L, name = "Zum Bäcker", probableSportId = einkaufenId,
+            startLat = 48.100, startLng = 11.500, endLat = 48.105, endLng = 11.505,
+            maxDispLat = 48.105, maxDispLng = 11.505, refDistance = 1000.0,
+            hitCount = 3, hasCounter = true, bSportType = BSportType.BIKE
+        )
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.105, 11.505)
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.cluster_autoname_format, *anyVararg())
+        } answers {
+            val a = args[1] as Array<*>
+            "${a[0]} #${a[1]}"
+        }
+
+        // Criterion 1: Multi-sport bike {Radeln, Einkaufen} intersects cluster Einkaufen -> selects Einkaufen + keeps bikeId
+        val multiSportManager = buildRealMultiSportDiscoveryManager(
+            deviceIds = setOf(10L),
+            equipmentId = bikeId,
+            linkedSportIds = listOf(radelnId, einkaufenId),
+            speedMatchedSportIds = listOf(radelnId)
+        )
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns multiSportManager
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), eq(setOf(BSportType.BIKE)),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns einkaufenCluster
+
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+
+        verify(exactly = 1) {
+            mockRepo.applyInferredIdentity(
+                42L,
+                match { it.sportId == einkaufenId && it.equipmentId == bikeId && it.isHighConfidence && it.stravaSportName == "EBikeRide" }
+            )
+        }
+        verify(exactly = 1) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, 42L, einkaufenId, BSportType.BIKE)
+        }
+
+        // Criterion 2a: Disjoint cluster sport on multi-sport bike -> hardware sovereignty preserves Radeln
+        val disjointCluster = einkaufenCluster.copy(id = 51L, probableSportId = mtbDisjointId)
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), eq(setOf(BSportType.BIKE)),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns disjointCluster
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+        verify(atLeast = 1) {
+            mockRepo.applyInferredIdentity(
+                42L,
+                match { it.sportId == radelnId && it.equipmentId == bikeId && it.isHighConfidence }
+            )
+        }
+
+        // Criterion 2b: Single-sport bike {Radeln} + cluster Einkaufen -> hardware veto preserves Radeln
+        val singleSportManager = buildRealMultiSportDiscoveryManager(
+            deviceIds = setOf(10L),
+            equipmentId = bikeId,
+            linkedSportIds = listOf(radelnId),
+            speedMatchedSportIds = listOf(radelnId)
+        )
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns singleSportManager
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), eq(setOf(BSportType.BIKE)),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns einkaufenCluster
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+        verify(atLeast = 2) {
+            mockRepo.applyInferredIdentity(
+                42L,
+                match { it.sportId == radelnId && it.equipmentId == bikeId && it.isHighConfidence }
+            )
+        }
+
+        // Criterion 3: Explicit user detailed sport Radeln overrides cluster Einkaufen even on multi-sport bike
+        val explicitManager = buildRealMultiSportDiscoveryManager(
+            deviceIds = setOf(10L),
+            equipmentId = bikeId,
+            linkedSportIds = listOf(radelnId, einkaufenId),
+            speedMatchedSportIds = listOf(radelnId),
+            explicitSportId = radelnId
+        )
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns explicitManager
+        val explicitSnapshot = TrackerService.BanalFinalizationSnapshot(
+            1, 133, 1000.0,
+            setOf(10L), emptySet(), null,
+            BSportType.BIKE, BSportType.BIKE, radelnId,
+            7.5, true, 1000.0, 133, null, BSportType.BIKE, radelnId
+        )
+        PostWorkoutFinalizer.finalizeLiveSession(createInput(snapshot = explicitSnapshot))
+        verify(atLeast = 3) {
+            mockRepo.applyInferredIdentity(
+                42L,
+                match { it.sportId == radelnId && it.isHighConfidence }
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-021")
+    fun recomputeMetadataAfterTailTrim_multiSportHardwareIntersectsClusterAndRespectsVetoes_TST_SET_021() {
+        val radelnId = 101L
+        val einkaufenId = 102L
+        val bikeId = 77L
+        val workoutId = 905L
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val einkaufenCluster = WorkoutCluster(
+            id = 55L, name = "Zum Bäcker", probableSportId = einkaufenId,
+            startLat = start.latitude, startLng = start.longitude,
+            endLat = end.latitude, endLng = end.longitude,
+            maxDispLat = apex.latitude, maxDispLng = apex.longitude,
+            refDistance = 2000.0, hitCount = 3, hasCounter = true, bSportType = BSportType.BIKE
+        )
+        val multiSportManager = buildRealMultiSportDiscoveryManager(
+            deviceIds = setOf(10L),
+            equipmentId = bikeId,
+            linkedSportIds = listOf(radelnId, einkaufenId),
+            speedMatchedSportIds = listOf(radelnId),
+            explicitSportId = radelnId
+        )
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(workoutId) } returns 2000.0
+        every { mockRepo.getWorkoutAvgSpeed(workoutId) } returns 6.5
+        every { mockRepo.getWorkoutFileBaseName(workoutId) } returns "2026-12-20_errand"
+        every { mockRepo.getWorkoutName(workoutId) } returns "2026-12-20_errand"
+        every { mockRepo.getWorkoutClusterId(workoutId) } returns -1L
+        every { mockRepo.getWorkoutPolyline(workoutId) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-12-20_errand") } returns
+            PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.cluster_autoname_format, *anyVararg())
+        } answers {
+            val a = args[1] as Array<*>
+            "${a[0]} #${a[1]}"
+        }
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), eq(setOf(BSportType.BIKE)),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns einkaufenCluster
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+
+        // Criterion 1: Post-trim recomputation intersects multi-sport bike with Einkaufen cluster
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = workoutId,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.BIKE,
+                userSelectedSportType = null,
+                userSelectedSportTypeId = -1L,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { multiSportManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+        verify(exactly = 1) {
+            mockRepo.applyInferredIdentity(
+                workoutId,
+                match { it.sportId == einkaufenId && it.equipmentId == bikeId && it.isHighConfidence }
+            )
+        }
+        verify(exactly = 1) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, workoutId, einkaufenId, BSportType.BIKE)
+        }
+
+        // Criterion 3: Explicit user detailed sport Radeln overrides cluster Einkaufen post-trim
+        val explicitWorkoutId = 906L
+        every { mockRepo.getExtremaPosition(explicitWorkoutId, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(explicitWorkoutId, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(explicitWorkoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(explicitWorkoutId) } returns 2000.0
+        every { mockRepo.getWorkoutAvgSpeed(explicitWorkoutId) } returns 6.5
+        every { mockRepo.getWorkoutFileBaseName(explicitWorkoutId) } returns "2026-12-20_explicit"
+        every { mockRepo.getWorkoutName(explicitWorkoutId) } returns "2026-12-20_explicit"
+        every { mockRepo.getWorkoutClusterId(explicitWorkoutId) } returns -1L
+        every { mockRepo.getWorkoutPolyline(explicitWorkoutId) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-12-20_explicit") } returns
+            PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = explicitWorkoutId,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.BIKE,
+                userSelectedSportType = BSportType.BIKE,
+                userSelectedSportTypeId = radelnId,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { multiSportManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+        verify(exactly = 1) {
+            mockRepo.applyInferredIdentity(
+                explicitWorkoutId,
+                match { it.sportId == radelnId && it.isHighConfidence }
+            )
+        }
     }
 }

@@ -72,7 +72,8 @@ data class RawOdometrySample(
     val wheelStoppedConfirmed: Boolean = false,
     val footPodSpeedMps: Double? = null,
     val footPodStoppedConfirmed: Boolean = false,
-    val footPodCadenceSpm: Double? = null
+    val footPodCadenceSpm: Double? = null,
+    val footPodDistanceM: Double? = null
 ) {
     /**
      * Checks whether this sample contains a physically valid, non-Null-Island GNSS position fix (REQ-FIL-019.1).
@@ -163,12 +164,17 @@ object ExtendedRtsOdometrySmoother {
             sample.footPodSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
 
     private fun isWheelStoppedGnssMoving(s: RawOdometrySample): Boolean {
+        if (s.carriageMode == PhoneCarriageMode.STATIONARY) return false
         val wZero = s.wheelSpeedMps?.let { it.isFinite() && it <= STATIONARY_SPEED_THRESHOLD_MPS } == true
         val spd = s.speedMps?.takeIf { it.isFinite() }
         val stoppedAndTrusted = (s.wheelStoppedConfirmed || wZero) && isGnssSpeedTrusted(s)
         return stoppedAndTrusted && spd != null && spd > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS
     }
-    private fun computeSustainedWheelDismountMask(samples: List<RawOdometrySample>): BooleanArray {
+    private fun computeSustainedWheelDismountMask(
+        samples: List<RawOdometrySample>,
+        refLat: Double,
+        refLon: Double
+    ): BooleanArray {
         val n = samples.size
         val mask = BooleanArray(n) { samples[it].carriageMode == PhoneCarriageMode.WALKING_TRANSITION }
         var i = 0
@@ -176,7 +182,10 @@ object ExtendedRtsOdometrySmoother {
             if (!isWheelStoppedGnssMoving(samples[i])) { i++; continue }
             var j = i + 1; while (j < n && isWheelStoppedGnssMoving(samples[j])) j++
             val span = samples[j - 1].timestampMs - samples[i].timestampMs
-            if (j - i >= SUSTAINED_DISMOUNT_MIN_SAMPLES && span >= SUSTAINED_DISMOUNT_MIN_SPAN_MS) {
+            val sustained = j - i >= SUSTAINED_DISMOUNT_MIN_SAMPLES && span >= SUSTAINED_DISMOUNT_MIN_SPAN_MS
+            val chordOk = sustained &&
+                ErtsExternalDistanceConserver.hasCorroboratingDismountChord(samples, i, j, refLat, refLon)
+            if (chordOk) {
                 for (k in i until j) mask[k] = true
             }
             i = j
@@ -275,6 +284,10 @@ object ExtendedRtsOdometrySmoother {
             if (masks.velocityDecoupled && masks.gnssAnchored != null) {
                 reconcileTrajectorySpeeds(snapshots, masks, smoothedStates)
             }
+            ErtsExternalDistanceConserver.conserveExternalRuns(
+                snapshots, masks.stationary, masks.discontinuity, masks.pauseGap,
+                masks.externalConservation, smoothedStates
+            )
             buildSmoothedPoints(snapshots, smoothedStates, refLat, refLon, masks.pauseGap)
         }
     }
@@ -283,7 +296,8 @@ object ExtendedRtsOdometrySmoother {
         val stationary: BooleanArray?, val discontinuity: BooleanArray?,
         val maxSpeedEnvelope: DoubleArray?, val pauseGap: BooleanArray?,
         val wheelActive: BooleanArray?, val velocityDecoupled: Boolean = false,
-        val gnssAnchored: BooleanArray? = null
+        val gnssAnchored: BooleanArray? = null,
+        val externalConservation: ErtsExternalDistanceConserver.ExternalConservationInputs? = null
     )
 
     private class RtsBackwardScratch {
@@ -648,12 +662,16 @@ object ExtendedRtsOdometrySmoother {
         } else null
         val wheelSan = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(segTs, segRawWheel, segWheelDist, segGnss)
         val hasFootPod = samples.any { it.footPodSpeedMps != null }
+        val hasFootPodDist = samples.any { it.footPodDistanceM?.isFinite() == true }
+        val segPodDist = if (hasFootPodDist) {
+            DoubleArray(samples.size) { samples[it].footPodDistanceM ?: Double.NaN }
+        } else null
         val podSan = if (hasFootPod) {
             val segRawPod = DoubleArray(samples.size) { samples[it].footPodSpeedMps ?: Double.NaN }
             val segPodCad = if (samples.any { it.footPodCadenceSpm?.isFinite() == true }) {
                 DoubleArray(samples.size) { samples[it].footPodCadenceSpm ?: Double.NaN }
             } else null
-            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(segTs, segRawPod, null, segPodCad, segGnss)
+            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(segTs, segRawPod, segPodDist, segPodCad, segGnss)
         } else null
         val effectiveSamples = samples.mapIndexed { i, s ->
             val sanW = wheelSan.sanitizedSpeeds[i].takeIf { it.isFinite() }
@@ -672,10 +690,13 @@ object ExtendedRtsOdometrySmoother {
             }
         }
 
-        val sustainedDismountMask = computeSustainedWheelDismountMask(effectiveSamples)
+        val sustainedDismountMask = computeSustainedWheelDismountMask(effectiveSamples, refLat, refLon)
         val stationaryMask = BooleanArray(effectiveSamples.size) { i ->
             isStationarySample(effectiveSamples[i], allowWheelDismount = sustainedDismountMask[i])
         }
+        ErtsExternalDistanceConserver.clampZeroDisplacementColdStartDopplerBursts(
+            effectiveSamples, stationaryMask, refLat, refLon
+        )
         val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
         val hasDirectSpeed = effectiveSamples.indices.any { i ->
             !stationaryMask[i] && (
@@ -686,6 +707,11 @@ object ExtendedRtsOdometrySmoother {
         }
         val discontinuityMask = BooleanArray(samples.size)
         val wheelSpeedActiveMask = BooleanArray(samples.size)
+        val wheelOnlyActiveMask = BooleanArray(samples.size)
+        val wheelStoppedMask = BooleanArray(samples.size)
+        val wheelIsolatedSpikeMask = BooleanArray(samples.size)
+        val footPodOnlyActiveMask = BooleanArray(samples.size)
+        val footPodStoppedMask = BooleanArray(samples.size)
         val gnssAnchoredMask = BooleanArray(samples.size)
 
         val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
@@ -767,6 +793,10 @@ object ExtendedRtsOdometrySmoother {
             val footPodActive = !isStationary && validFootPodSpeed != null &&
                 validFootPodSpeed > STATIONARY_SPEED_THRESHOLD_MPS
             wheelSpeedActiveMask[i] = wheelActive || footPodActive
+            wheelOnlyActiveMask[i] = wheelActive
+            wheelStoppedMask[i] = effSample.wheelStoppedConfirmed
+            footPodOnlyActiveMask[i] = footPodActive
+            footPodStoppedMask[i] = effSample.footPodStoppedConfirmed
             val useAntiAliasedYaw = dtSec >= ONE_HZ_REPLAY_MIN_DT_SEC && validWheelSpeed == null
             val rawYawRate = sample.worldYawRateRadPerSec?.takeIf { it.isFinite() } ?: 0.0
             val yawRate = if (useAntiAliasedYaw) filteredYawRates[i] else rawYawRate
@@ -863,11 +893,9 @@ object ExtendedRtsOdometrySmoother {
                 ekf.applyZeroVelocityUpdate(sample.timestampMs)
             } else {
                 validWheelSpeed?.let { ws ->
-                    val wVar = if (isIsolatedWheelSpeedSpike(effectiveSamples, stationaryMask, i, ws)) {
-                        ISOLATED_WHEEL_SPIKE_VARIANCE_MPS2
-                    } else {
-                        WHEEL_SPEED_VARIANCE_MPS2
-                    }
+                    val isSpike = isIsolatedWheelSpeedSpike(effectiveSamples, stationaryMask, i, ws)
+                    wheelIsolatedSpikeMask[i] = isSpike
+                    val wVar = if (isSpike) ISOLATED_WHEEL_SPIKE_VARIANCE_MPS2 else WHEEL_SPEED_VARIANCE_MPS2
                     ekf.updateSpeed(ws, wVar, sample.timestampMs)
                 } ?: validFootPodSpeed?.let { ps ->
                     ekf.updateSpeed(ps, FOOT_POD_SPEED_VARIANCE_MPS2, sample.timestampMs)
@@ -936,12 +964,24 @@ object ExtendedRtsOdometrySmoother {
         val reconcileAnchorMask = expandBracketedCanopyAnchorMask(
             effectiveSamples, stationaryMask, discontinuityMask, wheelSpeedActiveMask, gatedSpeeds, gnssAnchoredMask
         )
+        val externalConservation = if (segWheelDist != null || segPodDist != null) {
+            ErtsExternalDistanceConserver.ExternalConservationInputs(
+                wheelActive = wheelOnlyActiveMask,
+                wheelStopped = wheelStoppedMask,
+                wheelIsolatedSpike = wheelIsolatedSpikeMask,
+                wheelDistancesM = segWheelDist,
+                footPodActive = footPodOnlyActiveMask,
+                footPodStopped = footPodStoppedMask,
+                footPodDistancesM = segPodDist
+            )
+        } else null
         return smoothSnapshotsInternal(
             snapshots, refLat, refLon,
             RtsBackwardMasks(
                 stationaryMask, discontinuityMask, maxSpeedEnvelope,
                 pauseGap = null, wheelActive = wheelSpeedActiveMask,
-                velocityDecoupled = hasDirectSpeed, gnssAnchored = reconcileAnchorMask
+                velocityDecoupled = hasDirectSpeed, gnssAnchored = reconcileAnchorMask,
+                externalConservation = externalConservation
             )
         )
     }

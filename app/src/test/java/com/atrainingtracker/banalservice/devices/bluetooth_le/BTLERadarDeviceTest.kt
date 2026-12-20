@@ -855,7 +855,7 @@ class BTLERadarDeviceTest {
         assertNotNull(targets)
         assertEquals(2, targets!!.size)
 
-        // Target 0: Car at range 9.7m behind rider, lateral offset -1.1m (left), length 4.0m, width 1.75m, speed 0 m/s -> NONE (ATT-10551)
+        // Target 0: Car at range 9.7m behind rider, lateral offset -1.1m (left), length 4.0m, width 1.75m, byte[1]=23 (NORMAL), speed 0 m/s -> APPROACHING (ATT-10704)
         val t0 = targets[0]
         assertEquals(156, t0.targetId)
         assertEquals(VehicleSizeCategory.CAR, t0.vehicleSizeCategory)
@@ -864,7 +864,7 @@ class BTLERadarDeviceTest {
         assertEquals(4.0f, t0.vehicleLengthMeters!!, 0.001f)
         assertEquals(1.75f, t0.vehicleWidthMeters!!, 0.001f)
         assertEquals(0.0f, t0.approachSpeedMps, 0.001f)
-        assertEquals(ThreatLevel.NONE, t0.threatLevel)
+        assertEquals(ThreatLevel.APPROACHING, t0.threatLevel)
         assertEquals(LaneState.CHANGING_LANE, t0.laneState)
 
         // Target 1: Bus/Truck at range 29.7m behind rider, lateral offset 5.9m (right), length 15.0m, width 2.25m, closing speed 1.5 m/s
@@ -4016,5 +4016,61 @@ class BTLERadarDeviceTest {
         val legacyStep = BTLERadarDevice.parseV1ThreatPacket(v1Packet(1, 5, 60), legacyHistory, 2_000L)!![0]
         assertEquals(20.0f, legacyStep.approachSpeedMps, 0.01f)
         assertEquals(ThreatLevel.FAST_APPROACHING, legacyStep.threatLevel)
+    }
+
+    /**
+     * TST-CON-030.3 / REQ-CON-030.3.3 (ATT-10704):
+     * Verifies end-to-end BLE V2 speed-matched trailing car persistence (tid=203 @ 0.0 m/s):
+     * RadarStateRepository holds ThreatLevel.APPROACHING without APPROACHING -> NONE -> APPROACHING
+     * flapping, clears cleanly on receding rawSpeedY > 0 frames, and keeps vehicleCount == 0.
+     */
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2SpeedMatchedTrailing_preservesLiveOverlayAndAvoidsThreatFlapping() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 80_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        radarDevice.setPauseStateSupplierForTesting { false }
+
+        val trailingSequence = listOf(
+            "02A4CB1AF2DF0E0000FA80", // tid=203 47.5 m @ 3.0 m/s
+            "02FCCB1AF4A7031007FE80", // tid=203 11.6 m @ 1.0 m/s
+            "0284CB1AF6970210070080", // tid=203 8.2 m @ 0.0 m/s (speed-matched)
+            "02D4CB1AF1C7021007FF80", // tid=203 8.8 m @ 0.5 m/s
+            "02F4CB1AEEDF0210070080", // tid=203 9.1 m @ 0.0 m/s (speed-matched)
+            "0288CB1AEDE70210070080", // tid=203 9.2 m @ 0.0 m/s (speed-matched)
+            "025CCB1AEDEF0210070080", // tid=203 9.3 m @ 0.0 m/s (speed-matched)
+            "02BCCB1AEBAF0210070080"  // tid=203 8.5 m @ 0.0 m/s (speed-matched)
+        )
+        for (h in trailingSequence) {
+            every { mockV2Char.value } returns hex(h)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            val state = RadarStateRepository.getState()
+            assertEquals("Speed-matched tid=203 must stay in live overlay targets", listOf(203), state.targets.map { it.targetId })
+            assertEquals("overallThreatLevel must hold APPROACHING without flapping to NONE", ThreatLevel.APPROACHING, state.overallThreatLevel)
+            nowMs += 250L
+        }
+
+        // Receding rawSpeedY=+1/+2 frames cleanly drop from live overlay and transition overallThreatLevel to NONE
+        for (h in listOf("027CCB1A1D080310070180", "0200CB1A2A700310070280")) {
+            every { mockV2Char.value } returns hex(h)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            val state = RadarStateRepository.getState()
+            assertTrue("Receding tid=203 must clear from live overlay", state.targets.isEmpty())
+            assertEquals("Receding tid=203 must drop overallThreatLevel to NONE", ThreatLevel.NONE, state.overallThreatLevel)
+            nowMs += 250L
+        }
+
+        // Clear heartbeat + grace expiry -> vehicleCount stays 0
+        every { mockV2Char.value } returns hex("0200")
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        nowMs += 1_500L
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        assertEquals("Non-passing speed-matched tid=203 must NOT increment vehicleCount", 0, radarDevice.windowAggregatorForTesting.getVehicleCount())
     }
 }

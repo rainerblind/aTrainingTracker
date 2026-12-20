@@ -295,6 +295,51 @@ internal class WorkoutPauseStore(
         return rows
     }
 
+    /** Synchronizes `workout_pauses` for [workoutId] on caller's open [db] tx (`REQ-FIL-095.1`, `REQ-FIL-019.3`). */
+    @Suppress("LongParameterList")
+    internal fun syncPausesWithSmoothedTimeline(
+        db: SQLiteDatabase, workoutId: Long, sampleWallTsMs: LongArray,
+        sampleDistM: DoubleArray, sampleLat: DoubleArray, sampleLon: DoubleArray
+    ): Int {
+        val n = sampleWallTsMs.size
+        val validDb = workoutId > 0L && n > 0 && db.isOpen
+        val aligned = sampleDistM.size == n && sampleLat.size == n && sampleLon.size == n
+        if (!validDb || !aligned) return 0
+        var updated = 0
+        for (pause in queryAllPauses(db, workoutId)) {
+            val k = findLastIndexAtOrBefore(sampleWallTsMs, pause.startTimeMs)
+            val matchedDist = resolveMatchedDistanceM(sampleDistM, k) ?: continue
+            val values = buildPauseSyncValues(matchedDist, sampleLat, sampleLon, k)
+            updated += db.update(
+                WorkoutPauseSchema.TABLE, values,
+                "${WorkoutPauseSchema.C_ID} = ? AND ${WorkoutPauseSchema.WORKOUT_ID} = ?",
+                arrayOf(pause.id.toString(), workoutId.toString())
+            )
+        }
+        return updated
+    }
+
+    private fun resolveMatchedDistanceM(sampleDistM: DoubleArray, k: Int): Double? =
+        if (k < 0) 0.0 else sampleDistM[k].takeIf { it.isFinite() }?.coerceAtLeast(0.0)
+
+    private fun buildPauseSyncValues(
+        matchedDist: Double, sampleLat: DoubleArray, sampleLon: DoubleArray, k: Int
+    ): ContentValues = ContentValues().apply {
+        put(WorkoutPauseSchema.DISTANCE_M, matchedDist)
+        if (k >= 0 && WorkoutPauseGeoSanitizer.isValidCoordinate(sampleLat[k], sampleLon[k])) {
+            put(WorkoutPauseSchema.LATITUDE, sampleLat[k]); put(WorkoutPauseSchema.LONGITUDE, sampleLon[k])
+        }
+    }
+
+    private fun findLastIndexAtOrBefore(sortedTsMs: LongArray, targetMs: Long): Int {
+        var lo = 0; var hi = sortedTsMs.size - 1; var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (sortedTsMs[mid] <= targetMs) { ans = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        return ans
+    }
+
     private fun queryOpenPausesForUnfinishedWorkouts(db: SQLiteDatabase): List<WorkoutPause> {
         val rows = ArrayList<WorkoutPause>()
         val summaries = WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE

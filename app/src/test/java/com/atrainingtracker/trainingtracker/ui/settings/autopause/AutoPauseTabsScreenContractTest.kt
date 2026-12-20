@@ -106,4 +106,19 @@ class AutoPauseTabsScreenContractTest {
             removedFormatter
         )
     }
+
+    @Test
+    fun testAutoPauseRedundantTopSubtitleString_isRemovedAcrossAllLocales() {
+        val locales = listOf(
+            "values", "values-de", "values-es", "values-fr",
+            "values-it", "values-ja", "values-nl", "values-pl", "values-pt"
+        )
+        for (locale in locales) {
+            val strings = LocalizationTestCache.getStrings(locale, "strings.xml")
+            assertNull(
+                "$locale must not retain unused tuning_auto_pause_desc (ATT-10632)",
+                strings["tuning_auto_pause_desc"]
+            )
+        }
+    }
 }

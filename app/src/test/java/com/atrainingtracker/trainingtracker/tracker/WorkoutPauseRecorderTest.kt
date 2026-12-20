@@ -21,10 +21,16 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
+import com.atrainingtracker.banalservice.sensor.SensorData
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseType
 import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -229,5 +235,43 @@ class WorkoutPauseRecorderTest {
         assertEquals(1, rows31.size)
         assertEquals(WorkoutPauseType.AUTO, rows31[0].pauseType)
         assertEquals(16L, rows31[0].durationSec)
+    }
+
+    @Test
+    @Tst("TST-FIL-095.1")
+    fun testCaptureTick_prefersAuthoritativeBestDistanceOverLaggedFallback_tstFil095_1() {
+        val comm = mockk<BANALServiceComm>(relaxed = true)
+        every { comm.getBestSensorData(SensorType.LATITUDE) } returns null
+        every { comm.getBestSensorData(SensorType.LONGITUDE) } returns null
+        val freshDist = SensorData<Double>(SensorType.DISTANCE_m, 1_512.4, null, "test")
+        every { comm.getBestSensorData(SensorType.DISTANCE_m) } returns freshDist
+        val snapFresh = WorkoutPauseRecorder.captureTick(comm, distanceTotalM = 1_500.0, nowMs = 10_000L)
+        assertEquals(
+            "captureTick() must prefer fresher canonical DISTANCE_m over 1-tick lagged fallback",
+            1_512.4,
+            snapFresh.distanceM!!,
+            1e-9
+        )
+
+        // Resume regression guard: lower sensor accumulator must not regress below distanceTotalM
+        val lowerDist = SensorData<Double>(SensorType.DISTANCE_m, 12.0, null, "test")
+        every { comm.getBestSensorData(SensorType.DISTANCE_m) } returns lowerDist
+        val snapResume = WorkoutPauseRecorder.captureTick(comm, distanceTotalM = 1_512.4, nowMs = 11_000L)
+        assertEquals(
+            "captureTick() must take maxOf to avoid regressing on lower post-resume sensor total",
+            1_512.4,
+            snapResume.distanceM!!,
+            1e-9
+        )
+
+        // Null / NaN sensor fallback
+        every { comm.getBestSensorData(SensorType.DISTANCE_m) } returns null
+        val snapNull = WorkoutPauseRecorder.captureTick(comm, distanceTotalM = 842.5, nowMs = 12_000L)
+        assertEquals(842.5, snapNull.distanceM!!, 1e-9)
+
+        val nanDist = SensorData<Double>(SensorType.DISTANCE_m, Double.NaN, null, "test")
+        every { comm.getBestSensorData(SensorType.DISTANCE_m) } returns nanDist
+        val snapNan = WorkoutPauseRecorder.captureTick(comm, distanceTotalM = Double.NaN, nowMs = 13_000L)
+        assertNull(snapNan.distanceM)
     }
 }

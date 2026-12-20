@@ -2035,7 +2035,6 @@
     <!-- Auto-Pause Tuning & Cockpit (REQ-TRK-018 / ATT-45) -->
     <string name="auto_pause_title">Pausa automatica</string>
     <string name="tuning_auto_pause_title">Pausa automatica</string>
-    <string name="tuning_auto_pause_desc">Metti automaticamente in pausa la registrazione da fermo</string>
     <string name="tuning_auto_pause_enable_title">Attiva pausa automatica</string>
     <string name="tuning_auto_pause_bike_title">Ciclismo</string>
     <string name="tuning_auto_pause_run_title">Corsa</string>

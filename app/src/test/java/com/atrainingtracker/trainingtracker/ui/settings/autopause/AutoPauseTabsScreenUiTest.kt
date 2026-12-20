@@ -145,6 +145,71 @@ class AutoPauseTabsScreenUiTest {
     }
 
     @Test
+    fun sportTabContent_omitsRedundantTopSubtitle_andStartsCardCleanlyBelowTabRow() {
+        val viewModel = createViewModel(
+            TuningConfig(
+                startInAutoPauseEnabled = false,
+                autoPauseBikeEnabled = true,
+                autoPauseRunEnabled = true,
+                autoPauseOtherEnabled = true
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                AutoPauseTabsScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val tabRowBounds = composeTestRule
+            .onNodeWithTag("auto_pause_sport_tab_row")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val bikeCardBounds = composeTestRule
+            .onNodeWithTag("auto_pause_sport_card_BIKE")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+
+        val topGap = bikeCardBounds.top - tabRowBounds.bottom
+        assertTrue(
+            "Bike card must start cleanly 16.dp below tab row without redundant subtitle (actual gap: $topGap)",
+            topGap >= 14.dp && topGap <= 18.dp
+        )
+
+        composeTestRule
+            .onNodeWithText("Automatically pause recording when stationary")
+            .assertDoesNotExist()
+        composeTestRule
+            .onNodeWithText("Aufzeichnung bei Stillstand automatisch pausieren")
+            .assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("auto_pause_sport_tab_RUN").performClick()
+        composeTestRule.waitForIdle()
+        val runCardBounds = composeTestRule
+            .onNodeWithTag("auto_pause_sport_card_RUN")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val runTopGap = runCardBounds.top - tabRowBounds.bottom
+        assertTrue(
+            "Running card must start cleanly 16.dp below tab row without redundant subtitle (actual gap: $runTopGap)",
+            runTopGap >= 14.dp && runTopGap <= 18.dp
+        )
+
+        composeTestRule.onNodeWithTag("auto_pause_sport_tab_UNKNOWN").performClick()
+        composeTestRule.waitForIdle()
+        val otherCardBounds = composeTestRule
+            .onNodeWithTag("auto_pause_sport_card_UNKNOWN")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val otherTopGap = otherCardBounds.top - tabRowBounds.bottom
+        assertTrue(
+            "Other Sports card must start cleanly 16.dp below tab row without redundant subtitle (actual gap: $otherTopGap)",
+            otherTopGap >= 14.dp && otherTopGap <= 18.dp
+        )
+    }
+
+    @Test
     fun disabledSportTab_hidesAllThreeSlidersAndShowsOnlyEnableToggle() {
         val viewModel = createViewModel(
             TuningConfig(
@@ -298,10 +363,10 @@ class AutoPauseTabsScreenUiTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun captureVisualEvidenceScreenshots_lightDarkEnabledDisabledDeStress() {
         val scenarios = listOf(
-            ScreenshotScenario("de", darkTheme = false, bikeEnabled = true, fileName = "ATT-10539_de_light_enabled.png"),
-            ScreenshotScenario("de", darkTheme = true, bikeEnabled = true, fileName = "ATT-10539_de_dark_enabled.png"),
-            ScreenshotScenario("de", darkTheme = false, bikeEnabled = false, fileName = "ATT-10539_de_light_disabled.png"),
-            ScreenshotScenario("en", darkTheme = false, bikeEnabled = true, fileName = "ATT-10539_en_light_enabled.png")
+            ScreenshotScenario("de", darkTheme = false, bikeEnabled = true, fileName = "ATT-10632_de_light_enabled.png"),
+            ScreenshotScenario("de", darkTheme = true, bikeEnabled = true, fileName = "ATT-10632_de_dark_enabled.png"),
+            ScreenshotScenario("de", darkTheme = false, bikeEnabled = false, fileName = "ATT-10632_de_light_disabled.png"),
+            ScreenshotScenario("en", darkTheme = false, bikeEnabled = true, fileName = "ATT-10632_en_light_enabled.png")
         )
 
         var activeIndex = androidx.compose.runtime.mutableStateOf(0)
@@ -364,7 +429,7 @@ class AutoPauseTabsScreenUiTest {
                 .asAndroidBitmap()
             val outFile = GoldenScreenshotOutput.saveBitmapPng(
                 bitmap = bitmap,
-                trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10539/screenshots/${scenario.fileName}"
+                trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10632/screenshots/${scenario.fileName}"
             )
             assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
             assertTrue("Screenshot must be non-empty", outFile.length() > 0L)

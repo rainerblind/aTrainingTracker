@@ -33,6 +33,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
@@ -56,7 +57,7 @@ import java.time.LocalDateTime
  * and suggested sport dropdown expansion in [EditWorkoutViewModel] according to REQ-SET-064 and TST-SET-056 (ATT-820).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-// Linked test specs: TST-SET-021
+// Linked test specs: TST-SET-021, TST-SET-056
 class EditWorkoutClusteringTest {
 
     private val testDispatcher = StandardTestDispatcher()
@@ -74,6 +75,8 @@ class EditWorkoutClusteringTest {
     private val sportEinkaufen = SimpleSportTypeInfo(150L, "Einkaufen", BSportType.BIKE)
     private val sportRunning = SimpleSportTypeInfo(200L, "Running", BSportType.RUN)
     private val sportCycling = SimpleSportTypeInfo(100L, "Road Cycling", BSportType.BIKE)
+    private val sportRadeln = SimpleSportTypeInfo(101L, "Radeln", BSportType.BIKE)
+    private val sportGravel = SimpleSportTypeInfo(102L, "Gravel", BSportType.BIKE)
 
     private val clusterEinkaufen = WorkoutCluster(
         id = 10L,
@@ -142,14 +145,21 @@ class EditWorkoutClusteringTest {
         WorkoutClusterEngine.resetForTesting(mockClusterEngine)
 
         every { mockEquipmentRepository.equipmentList } returns emptyList()
-        every { mockSportTypesRepository.sportTypesList } returns listOf(sportEinkaufen, sportRunning, sportCycling)
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            sportEinkaufen, sportRunning, sportCycling, sportRadeln, sportGravel
+        )
         every { mockWorkoutRepository.initialWorkoutLoaded } returns initialWorkoutLoadedLiveEvent
 
         every { mockSportTypeDatabaseManager.getBSportType(150L) } returns BSportType.BIKE
         every { mockSportTypeDatabaseManager.getBSportType(200L) } returns BSportType.RUN
         every { mockSportTypeDatabaseManager.getBSportType(100L) } returns BSportType.BIKE
+        every { mockSportTypeDatabaseManager.getBSportType(101L) } returns BSportType.BIKE
+        every { mockSportTypeDatabaseManager.getBSportType(102L) } returns BSportType.BIKE
         every { mockSportTypeDatabaseManager.getUIName(150L) } returns "Einkaufen"
         every { mockSportTypeDatabaseManager.getUIName(200L) } returns "Running"
+        every { mockSportTypeDatabaseManager.getUIName(100L) } returns "Road Cycling"
+        every { mockSportTypeDatabaseManager.getUIName(101L) } returns "Radeln"
+        every { mockSportTypeDatabaseManager.getUIName(102L) } returns "Gravel"
         every { mockSportTypesRepository.getBSportType(any()) } answers { mockSportTypeDatabaseManager.getBSportType(firstArg()) }
         every { mockSportTypesRepository.getUIName(any()) } answers { mockSportTypeDatabaseManager.getUIName(firstArg()) }
         every { mockSportTypesRepository.getStravaName(any()) } answers { mockSportTypeDatabaseManager.getStravaName(firstArg()) }
@@ -501,6 +511,137 @@ class EditWorkoutClusteringTest {
             assertTrue(
                 "Corridor deviation must penalize the ~185 m detour cluster",
                 suggestions[1].second > suggestions[0].second + 0.08
+            )
+        }
+
+    @Test
+    @Tst("TST-SET-056")
+    fun updateSuggestedSportTypeNames_multiSportEquipment_showsOnlyLinkedSportsAndCurrentSport_TST_SET_056() =
+        runTest(testDispatcher) {
+            // Criterion 4: Bike linked to {Radeln, Einkaufen} with speed outside Einkaufen bracket
+            val workout = createBakeryCommuteWorkout(
+                bSportType = BSportType.BIKE,
+                sportName = "Radeln",
+                sportId = 101L,
+                avgSpeedMps = 7.5
+            )
+            every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns setOf(101L, 150L)
+            every {
+                mockDiscoveryManager.getSpeedBasedSportTypeNames(BSportType.BIKE, 7.5)
+            } returns setOf("Road Cycling", "Gravel", "Radeln")
+
+            val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
+            initialWorkoutLoadedLiveEvent.value = workout
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("Radeln", "Einkaufen", "+ all sports +"),
+                viewModel.sportTypeNames.value
+            )
+
+            // When current sport is not in the bike's linked set, it stays visible alongside linked sports only
+            val nonLinkedCurrent = workout.copy(sportName = "Road Cycling", sportId = 100L)
+            initialWorkoutLoadedLiveEvent.value = nonLinkedCurrent
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Road Cycling", "Radeln", "Einkaufen", "+ all sports +"),
+                viewModel.sportTypeNames.value
+            )
+        }
+
+    @Test
+    @Tst("TST-SET-056")
+    fun updateSuggestedSportTypeNames_singleAndZeroLinkedSports_unionsClusterAndSpeedSuggestions_TST_SET_056() =
+        runTest(testDispatcher) {
+            // Criterion 5a: 1 linked sport (Road Cycling) + assigned cluster (Einkaufen) + speed (Gravel)
+            every { mockClusterEngine.getClusterById(10L) } returns clusterEinkaufen
+            every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns setOf(100L)
+            every {
+                mockDiscoveryManager.getSpeedBasedSportTypeNames(BSportType.BIKE, 7.5)
+            } returns setOf("Gravel")
+
+            val singleLinkedWorkout = createBakeryCommuteWorkout(
+                bSportType = BSportType.BIKE,
+                sportName = "Road Cycling",
+                sportId = 100L,
+                avgSpeedMps = 7.5
+            ).copy(clusterId = 10L, clusterName = clusterEinkaufen.name)
+
+            val vmSingle = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
+            initialWorkoutLoadedLiveEvent.value = singleLinkedWorkout
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Road Cycling", "Einkaufen", "Gravel", "+ all sports +"),
+                vmSingle.sportTypeNames.value
+            )
+
+            // Criterion 5b: 0 linked sports (sensorless) + assigned cluster (Einkaufen) + speed (Running)
+            every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns emptySet()
+            every { mockDiscoveryManager.getLinkedSportTypeNames(42L) } returns emptySet()
+            every {
+                mockDiscoveryManager.getCandidateBSportTypes(BSportType.UNKNOWN, 2.78)
+            } returns setOf(BSportType.RUN, BSportType.BIKE)
+            every {
+                mockDiscoveryManager.getSpeedBasedSportTypeNames(BSportType.UNKNOWN, 2.78)
+            } returns setOf("Running")
+
+            val sensorlessWorkout = createBakeryCommuteWorkout(
+                bSportType = BSportType.UNKNOWN,
+                sportName = "Other",
+                sportId = 1L,
+                avgSpeedMps = 2.78
+            ).copy(clusterId = 10L, clusterName = clusterEinkaufen.name)
+
+            val vmSensorless = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
+            initialWorkoutLoadedLiveEvent.value = sensorlessWorkout
+            advanceUntilIdle()
+            assertEquals(
+                listOf("Other", "Running", "Einkaufen", "+ all sports +"),
+                vmSensorless.sportTypeNames.value
+            )
+        }
+
+    @Test
+    @Tst("TST-SET-056")
+    fun updateSuggestedSportTypeNames_refreshesOnPostProcessingAndClusterSelection_TST_SET_056() =
+        runTest(testDispatcher) {
+            val allWorkoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkoutData>>(emptyList())
+            every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+            every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns setOf(100L)
+            every {
+                mockDiscoveryManager.getSpeedBasedSportTypeNames(BSportType.BIKE, 6.0)
+            } returns setOf("Road Cycling")
+
+            val initial = createBakeryCommuteWorkout(
+                bSportType = BSportType.BIKE,
+                sportName = "Road Cycling",
+                sportId = 100L,
+                avgSpeedMps = 6.0
+            ).copy(clusterId = -1L, equipmentName = null, equipmentId = -1L)
+
+            val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
+            initialWorkoutLoadedLiveEvent.value = initial
+            advanceUntilIdle()
+            assertEquals(listOf("Road Cycling", "+ all sports +"), viewModel.sportTypeNames.value)
+
+            // Post-processing updates clusterId & equipmentName -> _sportTypeNames refreshes to include cluster sport
+            every { mockClusterEngine.getClusterById(10L) } returns clusterEinkaufen
+            allWorkoutsFlow.value = listOf(
+                initial.copy(clusterId = 10L, clusterName = clusterEinkaufen.name, equipmentName = "CityBike", equipmentId = 77L)
+            )
+            advanceUntilIdle()
+            assertTrue(
+                "Post-processing cluster/equipment refresh must add Einkaufen",
+                viewModel.sportTypeNames.value?.contains("Einkaufen") == true
+            )
+
+            // Reassigning cluster in editor via applyClusterIdentity refreshes _sportTypeNames directly
+            val gravelCluster = clusterEinkaufen.copy(id = 30L, name = "Gravel Tour", probableSportId = 102L)
+            viewModel.applyClusterIdentity(gravelCluster)
+            advanceUntilIdle()
+            assertTrue(
+                "applyClusterIdentity must refresh _sportTypeNames with cluster sport",
+                viewModel.sportTypeNames.value?.contains("Gravel") == true
             )
         }
 }

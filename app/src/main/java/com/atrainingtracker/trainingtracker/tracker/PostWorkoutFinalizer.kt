@@ -25,6 +25,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.canRefineWithCluster
+import com.atrainingtracker.trainingtracker.database.refineIdentityWithCluster
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
@@ -470,7 +472,7 @@ object PostWorkoutFinalizer {
         val endPosRaw = liveSession.lastLatLng
         val maxDispPos = repository.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
 
-        if (startPosRaw != null && endPosRaw != null && maxDispPos != null) {
+        return if (startPosRaw != null && endPosRaw != null && maxDispPos != null) {
             val engine = WorkoutClusterEngine.getInstance(context)
             val candidateSports = resolveCandidateSportsForCluster(
                 discoveryManager, userSelectedSport, resolvedIdentity, banalSportType, identitySpeed
@@ -481,12 +483,13 @@ object PostWorkoutFinalizer {
                 resolveWorkoutPolyline(liveSession, repository, workoutId)
             )
             applyLiveClusterOrAutoName(
-                input, engine, resolvedIdentity, banalSportType, suggestion, startPosRaw, endPosRaw
+                input, discoveryManager, engine, resolvedIdentity, explicitUserSportId,
+                banalSportType, suggestion, startPosRaw, endPosRaw
             )
         } else {
             repository.applyInferredIdentity(workoutId, resolvedIdentity)
+            resolvedIdentity
         }
-        return resolvedIdentity
     }
 
     private fun resolveExplicitUserSportId(
@@ -536,20 +539,25 @@ object PostWorkoutFinalizer {
     @Suppress("LongParameterList")
     private fun applyLiveClusterOrAutoName(
         input: FinalizationInput,
+        discoveryManager: EquipmentAndSportTypeDiscoveryManager,
         engine: WorkoutClusterEngine,
         resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
+        explicitUserSportId: Long,
         banalSportType: BSportType,
         suggestion: com.atrainingtracker.trainingtracker.database.WorkoutCluster?,
         startPosRaw: LatLng,
         endPosRaw: LatLng
-    ) {
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity {
         val context = input.context
         val repository = input.repository
         val workoutId = input.workoutId
         val workoutMethod = repository.getWorkoutMethod(workoutId)
         val isGuidedHrvTest = "GUIDED_STEP" == workoutMethod || "GUIDED_RAMP" == workoutMethod
         if (suggestion != null) {
-            applyLiveClusterMatch(context, repository, engine, workoutId, resolvedIdentity, suggestion, isGuidedHrvTest)
+            return applyLiveClusterMatch(
+                context, repository, discoveryManager, engine, workoutId,
+                resolvedIdentity, explicitUserSportId, suggestion, isGuidedHrvTest
+            )
         } else {
             repository.applyInferredIdentity(workoutId, resolvedIdentity)
             if (!isGuidedHrvTest) {
@@ -559,6 +567,7 @@ object PostWorkoutFinalizer {
                     workoutId, resolvedSport, startPosRaw, endPosRaw, input.effectiveDistanceTotalM
                 )
             }
+            return resolvedIdentity
         }
     }
 
@@ -566,13 +575,20 @@ object PostWorkoutFinalizer {
     private fun applyLiveClusterMatch(
         context: Context,
         repository: WorkoutRepository,
+        discoveryManager: EquipmentAndSportTypeDiscoveryManager,
         engine: WorkoutClusterEngine,
         workoutId: Long,
         resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
+        explicitUserSportId: Long,
         suggestion: com.atrainingtracker.trainingtracker.database.WorkoutCluster,
         isGuidedHrvTest: Boolean
-    ) {
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity {
         if (resolvedIdentity.isHighConfidence) {
+            val effectiveIdentity = if (resolvedIdentity.canRefineWithCluster(suggestion, explicitUserSportId)) {
+                discoveryManager.refineIdentityWithCluster(resolvedIdentity, suggestion, explicitUserSportId)
+            } else {
+                resolvedIdentity
+            }
             if (!isGuidedHrvTest) {
                 val autoName = WorkoutClusterEngine.formatClusterWorkoutName(
                     context, suggestion.name, suggestion.hitCount + 1, suggestion.hasCounter
@@ -580,9 +596,11 @@ object PostWorkoutFinalizer {
                 repository.updateWorkoutName(workoutId, autoName)
             }
             repository.updateWorkoutClusterId(workoutId, suggestion.id)
-            repository.applyInferredIdentity(workoutId, resolvedIdentity)
+            repository.applyInferredIdentity(workoutId, effectiveIdentity)
+            return effectiveIdentity
         } else {
             engine.assignClusterToWorkout(context, workoutId, suggestion.id)
+            return resolvedIdentity
         }
     }
 

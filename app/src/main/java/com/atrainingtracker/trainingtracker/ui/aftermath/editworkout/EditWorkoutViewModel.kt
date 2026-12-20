@@ -410,6 +410,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
         var previousSportName: String? = null
         var previousBSportType: BSportType? = null
         var previousEquipmentName: String? = null
+        var previousClusterId: Long? = null
         var previousAvgSpeed: Double? = null
         var mergedResult: WorkoutData? = null
         _workoutData.update { current ->
@@ -417,6 +418,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
                 previousSportName = current.sportName
                 previousBSportType = current.bSportType
                 previousEquipmentName = current.equipmentName
+                previousClusterId = current.clusterId
                 previousAvgSpeed = current.avgSpeedMps
                 mergeTelemetryPreservingUserEdits(
                     current = current,
@@ -438,6 +440,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
         val updated = mergedResult ?: return
         val sportChanged = updated.sportName != previousSportName || updated.bSportType != previousBSportType
         val equipmentChanged = updated.equipmentName != previousEquipmentName
+        val clusterChanged = updated.clusterId != previousClusterId
         val speedChanged = updated.avgSpeedMps != previousAvgSpeed
         if (sportChanged) {
             suggestedSportTypeName = updated.sportName
@@ -448,7 +451,8 @@ class EditWorkoutViewModel @JvmOverloads constructor(
             suggestedEquipmentName = updated.equipmentName
             updateSuggestedEquipmentNames(updated.sportName)
         }
-        if ((sportChanged || speedChanged) && !showingAllSportTypes) {
+        val shouldRefreshSportNames = sportChanged || equipmentChanged || clusterChanged || speedChanged
+        if (shouldRefreshSportNames && !showingAllSportTypes) {
             updateSuggestedSportTypeNames(updated)
         }
     }
@@ -608,29 +612,25 @@ class EditWorkoutViewModel @JvmOverloads constructor(
 
     // --- Smart handlers for suggestions (SCRUM-200) ---
 
-    private suspend fun updateSuggestedSportTypeNames(data: WorkoutData) {
+    private suspend fun updateSuggestedSportTypeNames(
+        data: WorkoutData,
+        explicitClusterProbableSportId: Long? = null
+    ) {
         showingAllSportTypes = false
         val manualSport = userManuallyChangedSport
         val suggestedSports = withContext(ioDispatcher) {
-            val useMultiSport = !manualSport && (
-                data.bSportType == BSportType.UNKNOWN || (
-                    discoveryManager.getLinkedSportTypeIds(data.id).isEmpty() &&
-                        data.avgSpeedMps > 0.0 &&
-                        discoveryManager.getCandidateBSportTypes(BSportType.UNKNOWN, data.avgSpeedMps)
-                            .contains(data.bSportType)
-                    )
-                )
-            val targetSport = if (useMultiSport) BSportType.UNKNOWN else data.bSportType
-            discoveryManager.getSpeedBasedSportTypeNames(targetSport, data.avgSpeedMps).toMutableList()
+            EditWorkoutSportProposalHelper.buildSuggestedSportTypeNames(
+                application = getApplication(),
+                data = data,
+                allSportTypesLabel = allSportTypes,
+                manualSport = manualSport,
+                discoveryManager = discoveryManager,
+                sportTypesRepository = sportTypesRepository,
+                sportTypesById = sportTypesById,
+                clusterSuggestions = _clusterSuggestions.value,
+                explicitClusterProbableSportId = explicitClusterProbableSportId
+            )
         }
-
-        // Ensure current sport is in the list
-        if (!suggestedSports.contains(data.sportName)) {
-            suggestedSports.add(0, data.sportName)
-        }
-
-        // Add "All sports" option to allow expanding the list
-        suggestedSports.add(allSportTypes)
         _sportTypeNames.value = suggestedSports
     }
 
@@ -999,13 +999,27 @@ class EditWorkoutViewModel @JvmOverloads constructor(
         val cachedName = sportTypesById[cluster.probableSportId]?.name
         if (cachedName != null) {
             suggestedSportTypeName = cachedName
-        } else {
-            viewModelScope.launch {
-                val resolvedName = withContext(ioDispatcher) {
+        }
+        viewModelScope.launch {
+            ensureSnapshotsLoaded()
+            val resolvedName = sportTypesById[cluster.probableSportId]?.name
+                ?: withContext(ioDispatcher) {
                     sportTypesRepository.getUIName(cluster.probableSportId)
                 }
-                if (_workoutData.value?.clusterId == cluster.id) {
-                    suggestedSportTypeName = resolvedName
+            if (_workoutData.value?.clusterId == cluster.id && resolvedName.isNotBlank()) {
+                suggestedSportTypeName = resolvedName
+            }
+            if (!showingAllSportTypes) {
+                _workoutData.value?.let { current ->
+                    val effectiveData = if (resolvedName.isNotBlank() && current.clusterId == cluster.id) {
+                        current.copy(sportName = resolvedName)
+                    } else {
+                        current
+                    }
+                    updateSuggestedSportTypeNames(
+                        effectiveData,
+                        explicitClusterProbableSportId = cluster.probableSportId
+                    )
                 }
             }
         }

@@ -2602,4 +2602,238 @@ class ExtendedRtsOdometrySmootherTest {
             midTransSmoothed[12].speedMps > 0.8
         )
     }
+
+    @Test
+    @Tst("TST-FIL-095.2")
+    fun testExternalHardwareDistanceConservation_conservesDualWheelAndLateFootPodWithoutSpikeLeak_tstFil095_2() {
+        val baseLat = 48.66
+        val baseLon = 9.05
+        val baseTs = 500_000_000L
+
+        // 1. Steady BLE wheel speed hold (+1.5% speed bias vs exact hardware wheel distance) -> conserved within <= 0.2%
+        val wheelSamples = (0 until 120).map { t ->
+            val trueDist = t * 5.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(trueDist, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 5.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                wheelSpeedMps = 5.075, // +1.5% BLE zero-order hold overshoot
+                wheelDistanceM = trueDist,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val wheelSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(wheelSamples)
+        val wheelTotal = wheelSmoothed.sumOf { it.deltaDistanceMeters }
+        val wheelExpected = 119.0 * 5.0
+        assertTrue(
+            "Wheel conservation must match hardware delta 595.0 m within <= 0.2% (was $wheelTotal m)",
+            abs(wheelTotal - wheelExpected) / wheelExpected <= 0.002
+        )
+
+        // 2. Late-connecting Run Pod at t = 21 s over 1,200 s run (+1.0% speed hold bias) + masked burst spike at t=400..405
+        val runSamples = mutableListOf<RawOdometrySample>()
+        var podDist = 0.0
+        var eastM = 0.0
+        for (t in 0 until 600) {
+            val isSpike = t in 300..304
+            val trueStep = 3.0
+            if (t > 0) eastM += trueStep
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            val hasPod = t >= 21
+            if (hasPod && t > 21) {
+                podDist += if (isSpike) 22.0 else trueStep // Corrupt burst jump during spike!
+            }
+            runSamples += RawOdometrySample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 3.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                footPodSpeedMps = when {
+                    !hasPod -> null
+                    isSpike -> null // Masked by FootPodSpeedFreshnessTracker (REQ-FIL-088.1)
+                    else -> 3.045 // +1.5% speed hold bias
+                },
+                footPodDistanceM = if (hasPod) podDist else null,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val runSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(runSamples)
+        // Post-connect clean runs [22..299] and [306..599] must be conserved without leaking the +110 m spike jump!
+        val runTotal = runSmoothed.sumOf { it.deltaDistanceMeters }
+        val trueRunTotal = 599.0 * 3.0
+        assertTrue(
+            "Late-connecting Run Pod with masked burst spike must conserve clean runs without spike leak (was $runTotal vs $trueRunTotal m)",
+            abs(runTotal - trueRunTotal) / trueRunTotal <= 0.005
+        )
+        // Step right after masked spike (t=305) must NOT leak burst distance
+        assertTrue(
+            "Post-spike step t=305 must split cleanly without burst leak (was ${runSmoothed[305].deltaDistanceMeters} m)",
+            runSmoothed[305].deltaDistanceMeters < 4.5
+        )
+
+        // 3. Isolated 1-tick wheel-slip spike (TST-FIL-076.2) splits conservation so slip delta is never re-injected
+        val slipSamples = (0 until 30).map { t ->
+            val east = t * 5.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, 0.0, baseLat, baseLon)
+            val wSpd = if (t == 15) 14.0 else 5.0
+            val wDist = if (t < 15) t * 5.0 else t * 5.0 + 9.0 // 1-tick wheel slip jump (+14 m at t=15)
+            RawOdometrySample(
+                timestampMs = baseTs + 900_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 5.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                wheelSpeedMps = wSpd,
+                wheelDistanceM = wDist,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val slipSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(slipSamples)
+        assertTrue(
+            "Isolated 1-tick wheel-slip spike must split conservation and stay damped (t=15 speed=${slipSmoothed[15].speedMps})",
+            slipSmoothed[15].speedMps < 7.0
+        )
+
+        // 4. Out-of-range corrupt hardware distance (2.0x > 1.25x ratio cap) is safely rejected (no-op)
+        val corruptSamples = (0 until 40).map { t ->
+            val east = t * 4.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 1_200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 4.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                wheelSpeedMps = 4.0,
+                wheelDistanceM = t * 8.0, // 2.0x corrupt distance column
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val corruptSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(corruptSamples)
+        val corruptTotal = corruptSmoothed.sumOf { it.deltaDistanceMeters }
+        assertTrue(
+            "Corrupt 2.0x distance column (> 1.25x bound) must be rejected (was $corruptTotal vs 156 m)",
+            abs(corruptTotal - 156.0) < 5.0
+        )
+    }
+
+    @Test
+    @Tst("TST-FIL-095.4")
+    fun testColdStartDopplerBurstAndDismountChordGate_clampsZeroDisplacementWhilePreservingRealWalk_tstFil095_4() {
+        val baseLat = 48.66
+        val baseLon = 9.05
+        val baseTs = 600_000_000L
+
+        // 1. Short pre-pause cold-start Doppler burst (2026-12-20_095929 pattern: 11 s, < 4 m spread, ~1.5 m/s Doppler, wheel d=0.0)
+        val burstSamples = (0 until 11).map { t ->
+            val jitterE = if (t % 2 == 0) 0.5 else -0.5
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(jitterE, 0.4, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 1.5,
+                bearingDeg = 90.0,
+                accuracyMeters = 6.0,
+                wheelSpeedMps = null,
+                wheelDistanceM = if (t >= 6) 0.0 else null,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val burstSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(burstSamples)
+        val burstDist = burstSmoothed.sumOf { it.deltaDistanceMeters }
+        assertEquals("Stationary cold-start Doppler burst (< 4 m spread) must clamp to 0.00 m", 0.0, burstDist, 1e-6)
+
+        // 2. Long GNSS-only workout standing still for 8 s with Doppler burst then running away at 3.5 m/s
+        val gnssOnlySamples = (0 until 40).map { t ->
+            val eastM = if (t < 8) (if (t % 2 == 0) 0.4 else -0.4) else (t - 7) * 3.5
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 100_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (t < 8) 1.5 else 3.5,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val gnssOnlySmoothed = ExtendedRtsOdometrySmoother.smoothSamples(gnssOnlySamples)
+        val clampedPrefixDist = (0..7).sumOf { gnssOnlySmoothed[it].deltaDistanceMeters }
+        val movingTailDist = (8 until 40).sumOf { gnssOnlySmoothed[it].deltaDistanceMeters }
+        assertEquals("Longest <= 30 s stationary cold-start prefix [0..7] must clamp to 0.00 m", 0.0, clampedPrefixDist, 1e-6)
+        assertTrue("Moving portion [8..39] must stay preserved (was $movingTailDist m)", movingTailDist > 100.0)
+
+        // 3. Genuine moving start from t=0 (TST-FIL-071.3 parity) must remain untouched
+        val movingStartSamples = (0 until 25).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 3.0, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 3.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val movingStartSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(movingStartSamples)
+        assertTrue("Genuine moving start must preserve speed at t=1", movingStartSmoothed[1].speedMps > 2.5)
+        assertTrue("Genuine moving start total distance ~72 m", movingStartSmoothed.sumOf { it.deltaDistanceMeters } > 68.0)
+
+        // 4. Wheel-stopped dismount chord gate: zero-chord Doppler burst blocked; STATIONARY blocked; real 1.2 m/s walk preserved
+        val stationaryGlitchSamples = (0 until 15).map { t ->
+            val eastM = if (t < 8) t * 5.0 else 35.0 + (if (t % 2 == 0) 0.5 else -0.5)
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 300_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (t < 8) 5.0 else 1.4,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                wheelSpeedMps = if (t < 8) 5.0 else 0.0,
+                wheelDistanceM = if (t < 8) t * 5.0 else 35.0,
+                wheelStoppedConfirmed = t >= 8,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val glitchSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(stationaryGlitchSamples)
+        assertEquals(
+            "Wheel-stopped >= 4 s Doppler glitch without >= 3.5 m GNSS chord must pin to 0.0 m",
+            0.0,
+            (8 until 15).sumOf { glitchSmoothed[it].deltaDistanceMeters },
+            1e-6
+        )
+
+        val realWalkSamples = (0 until 16).map { t ->
+            val eastM = if (t < 8) t * 5.0 else 35.0 + (t - 7) * 1.2
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 400_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (t < 8) 5.0 else 1.2,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                wheelSpeedMps = if (t < 8) 5.0 else 0.0,
+                wheelDistanceM = if (t < 8) t * 5.0 else 35.0,
+                wheelStoppedConfirmed = t >= 8,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val walkSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(realWalkSamples)
+        assertTrue(
+            "Corroborated 1.2 m/s dismount walk (chord >= 7 m) must remain preserved",
+            (8 until 16).sumOf { walkSmoothed[it].deltaDistanceMeters } > 7.0
+        )
+    }
 }

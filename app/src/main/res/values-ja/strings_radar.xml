@@ -50,6 +50,7 @@
     <string name="radar_overlay_edge_side">画面端の位置</string>
     <string name="radar_overlay_edge_left">左端</string>
     <string name="radar_overlay_edge_right">右端</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">1Dレーダー（ANT+/V1）は選択した端に車両を表示しバッジを反対側の隅に配置します（2D V2レーダーは全幅車線）</string>
     <string name="radar_overlay_threats_format">%1$d 件の脅威</string>
     <string name="radar_overlay_threats_fast_format">%1$d 件の脅威（高速接近）</string>
 

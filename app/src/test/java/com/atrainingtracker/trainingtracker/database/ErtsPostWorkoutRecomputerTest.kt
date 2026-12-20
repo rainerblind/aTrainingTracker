@@ -31,6 +31,8 @@ import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseType
+import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
@@ -4503,5 +4505,302 @@ class ErtsPostWorkoutRecomputerTest {
         } finally {
             ElevationCacheDatabaseManager.resetForTesting(null)
         }
+    }
+
+    @Test
+    @Tst("TST-FIL-095.1")
+    fun testPostErtsPauseSync_updatesMidWorkoutAndEndPausesAcrossRunPass2AndDualWheelBike_tstFil095_1() = runBlocking {
+        val pauseStore = WorkoutPauseStore { summariesDbManager }
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val samplesDb = samplesDbManager.database
+        val summariesDb = summariesDbManager.database
+        val baseLat = 48.66
+        val baseLon = 9.05
+
+        // Part A: Anchored multi-pause bike ride with pre-fix NULL coord pause, 3-s short pause (wall-clock drift test),
+        // mid-ride pause, and workout-end pause at stale pre-ERTS ATT_Fused values
+        val bikeBase = "att10624_pause_sync_bike"
+        val bikeId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE, null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, bikeBase)
+                put(WorkoutSummaries.TIME_START, "2026-12-20 09:59:29")
+                put(WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+            }
+        )
+        val bikeTable = WorkoutSamplesDatabaseManager.getTableName(bikeBase)
+        samplesDbManager.createNewTable(
+            bikeBase,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP,
+                SensorType.BEARING, SensorType.ACCURACY, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $bikeTable ADD COLUMN \"SPEED_mps (Wheel Front)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $bikeTable ADD COLUMN \"DISTANCE_m (Wheel Front)\" REAL")
+
+        val t0Ms = 1_797_760_769_000L // 2026-12-20 09:59:29 UTC
+        // Rows 0..3: pre-fix (NULL lat/lon), wheel stopped; Rows 4..23: ride 5 m/s;
+        // 3-s short wall pause between row 12 and row 13 (ignored by PAUSE_GAP_THRESHOLD_MS = 5s!);
+        // 20-s pause between row 23 and row 24; Rows 24..43: ride 5 m/s.
+        val rowWallMs = LongArray(44)
+        var eastM = 0.0
+        var wheelDist = 0.0
+        samplesDb.beginTransaction()
+        try {
+            var wallMs = t0Ms
+            for (i in 0 until 44) {
+                if (i == 13) wallMs += 4_000L // 3-s short wall pause (+1 s normal = +4 s)
+                else if (i == 24) wallMs += 21_000L // 20-s pause
+                else if (i > 0) wallMs += 1_000L
+                rowWallMs[i] = wallMs
+                val moving = i >= 4 && i != 24
+                if (moving && i > 4) {
+                    eastM += 5.0
+                    wheelDist += 5.0
+                }
+                val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+                samplesDb.insertOrThrow(
+                    bikeTable, null,
+                    ContentValues().apply {
+                        put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(wallMs)))
+                        put(SensorType.TIME_TOTAL.name, (wallMs - t0Ms) / 1_000L)
+                        put(SensorType.TIME_ACTIVE.name, i.toLong())
+                        if (i >= 4) {
+                            put(SensorType.LATITUDE.name, lat)
+                            put(SensorType.LONGITUDE.name, lon)
+                        }
+                        put(SensorType.SPEED_mps.name, if (moving) 5.0 else 0.0)
+                        put(SensorType.PACE_spm.name, if (moving) 0.2 else 0.0)
+                        put(SensorType.DISTANCE_m.name, wheelDist + 40.0) // Stale pre-ERTS ATT_Fused overshoot
+                        put(SensorType.BEARING.name, 90.0)
+                        put(SensorType.ACCURACY.name, 5.0)
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                        put("\"SPEED_mps (Wheel Front)\"", if (moving) 5.0 else 0.0)
+                        put("\"DISTANCE_m (Wheel Front)\"", wheelDist)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        // Seed 4 pauses: pre-first-sample, pre-fix NULL-coord, post-short-pause mid-ride (row 23), and end-of-workout (after last row)
+        val pPreStart = pauseStore.insertOpenPause(bikeId, WorkoutPauseType.MANUAL, t0Ms - 5_000L, null, null, 77.7)
+        pauseStore.closePause(pPreStart, t0Ms - 2_000L)
+        val pPreFix = pauseStore.insertOpenPause(bikeId, WorkoutPauseType.AUTO, rowWallMs[2], null, null, 40.0)
+        pauseStore.closePause(pPreFix, rowWallMs[2] + 1_000L)
+        val pMid = pauseStore.insertOpenPause(bikeId, WorkoutPauseType.AUTO, rowWallMs[23] + 500L, 48.0, 9.0, 145.0)
+        pauseStore.closePause(pMid, rowWallMs[23] + 15_000L)
+        val pEnd = pauseStore.insertOpenPause(bikeId, WorkoutPauseType.MANUAL, rowWallMs[43] + 2_000L, 48.0, 9.0, 9_299.28)
+        pauseStore.closePause(pEnd, rowWallMs[43] + 10_000L)
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, bikeId))
+
+        // Read updated canonical DISTANCE_m per row and summary total
+        val ertsDist = DoubleArray(44)
+        samplesDb.query(bikeTable, arrayOf(SensorType.DISTANCE_m.name, "\"DISTANCE_m (Wheel Front)\""), null, null, null, null, "_id ASC").use { c ->
+            var idx = 0
+            while (c.moveToNext()) {
+                ertsDist[idx] = c.getDouble(0)
+                idx++
+            }
+        }
+        val summaryTotal = summariesDbManager.getDouble(bikeId, WorkoutSummaries.DISTANCE_TOTAL_m)!!
+        val pauses = pauseStore.getClosedPausesForWorkout(bikeId)
+        assertEquals(4, pauses.size)
+        assertEquals("Pre-first-sample pause must sync to 0.0 m", 0.0, pauses[0].distanceM!!, 1e-6)
+        assertEquals("Pre-fix pause distance must sync to 0.0 m", 0.0, pauses[1].distanceM!!, 1e-6)
+        assertEquals("Pre-fix pause must preserve NULL latitude (REQ-FIL-019.3)", null, pauses[1].latitude)
+        assertEquals("Pre-fix pause must preserve NULL longitude (REQ-FIL-019.3)", null, pauses[1].longitude)
+        assertTrue(
+            "Mid-ride pause after 3-s short wall pause must align to wall-clock row 23 (${ertsDist[23]} m, was ${pauses[2].distanceM})",
+            abs(pauses[2].distanceM!! - ertsDist[23]) <= 1.0
+        )
+        assertEquals(
+            "End-of-workout pause must match WorkoutSummaries.distanceTotal_m to 0.000 m",
+            summaryTotal,
+            pauses[3].distanceM!!,
+            1e-6
+        )
+
+        // Part B: Unanchored workout (all TIME == NULL) MUST skip pause sync without zeroing persisted workout_pauses
+        val unanchoredBase = "att10624_unanchored_null_time"
+        val unanchoredId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE, null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, unanchoredBase)
+                put(WorkoutSummaries.TIME_START, "2026-12-20 10:15:00")
+                put(WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+            }
+        )
+        val unanchoredTable = WorkoutSamplesDatabaseManager.getTableName(unanchoredBase)
+        samplesDbManager.createNewTable(
+            unanchoredBase,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.beginTransaction()
+        try {
+            for (i in 0 until 20) {
+                val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(i * 4.0, 0.0, baseLat, baseLon)
+                samplesDb.insertOrThrow(
+                    unanchoredTable, null,
+                    ContentValues().apply {
+                        putNull(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
+                        put(SensorType.TIME_TOTAL.name, i.toLong())
+                        put(SensorType.TIME_ACTIVE.name, i.toLong())
+                        put(SensorType.LATITUDE.name, lat)
+                        put(SensorType.LONGITUDE.name, lon)
+                        put(SensorType.SPEED_mps.name, 4.0)
+                        put(SensorType.PACE_spm.name, 0.25)
+                        put(SensorType.DISTANCE_m.name, i * 4.0)
+                        put(SensorType.BEARING.name, 90.0)
+                        put(SensorType.ACCURACY.name, 5.0)
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+        val pUnanchored = pauseStore.insertOpenPause(unanchoredId, WorkoutPauseType.MANUAL, 1_700_000_050_000L, 48.66, 9.05, 512.75)
+        pauseStore.closePause(pUnanchored, 1_700_000_070_000L)
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, unanchoredId))
+        val unanchoredPauses = pauseStore.getClosedPausesForWorkout(unanchoredId)
+        assertEquals(1, unanchoredPauses.size)
+        assertEquals(
+            "Unanchored null-TIME workout must skip pause sync and preserve original 512.75 m",
+            512.75,
+            unanchoredPauses[0].distanceM!!,
+            1e-6
+        )
+    }
+
+    @Test
+    @Tst("TST-FIL-095.2")
+    fun testAtt10630AndModeled20261220BikeReplay_eliminatesPreWheelDopplerAndDriftingOvershoot_tstFil095_2() = runBlocking {
+        // 1. Real Pixel 10 dual-wheel fixture att10630_2026-12-16_060629_compact.csv.gz with pauses seeded
+        val fixtureStream = javaClass.getResourceAsStream("/fixtures/att10630_2026-12-16_060629_compact.csv.gz")
+        assertNotNull("Fixture att10630_2026-12-16_060629_compact.csv.gz must exist", fixtureStream)
+        val lines = java.io.BufferedReader(
+            java.io.InputStreamReader(java.util.zip.GZIPInputStream(fixtureStream!!))
+        ).use { it.readLines() }.drop(1)
+
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        val devDb = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context).database
+        for (devName in listOf("endurance front", "endurance rear")) {
+            devDb.insert(
+                com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICES, null,
+                ContentValues().apply {
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.NAME, devName)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, 2.136)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+                }
+            )
+        }
+
+        val baseFileName = "att10624_replay_20261216"
+        val summariesDb = summariesDbManager.database
+        val workoutId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE, null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+                put(WorkoutSummaries.TIME_START, "2026-12-16 06:06:29")
+                put(WorkoutSummaries.TIME_TOTAL_s, 568.0)
+                put(WorkoutSummaries.TIME_ACTIVE_s, 341.0)
+                put(WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+            }
+        )
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP,
+                SensorType.BEARING, SensorType.ACCURACY, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        for (c in listOf(
+            "LATITUDE (GPS)", "LONGITUDE (GPS)", "SPEED_mps (GPS)", "BEARING (GPS)", "ACCURACY (GPS)", "DISTANCE_m (GPS)",
+            "SPEED_mps (endurance front)", "DISTANCE_m (endurance front)",
+            "SPEED_mps (endurance rear)", "DISTANCE_m (endurance rear)"
+        )) samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$c\" REAL")
+
+        val baseTimeMs = 1_797_401_189_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        var lastFrontDist = 0.0
+        var lastRearDist = 0.0
+        var lastRowTsMs = baseTimeMs
+        samplesDb.beginTransaction()
+        try {
+            lines.forEach { line ->
+                val p = line.split(',')
+                val ttSec = p[0].toDouble()
+                val taSec = p[1].toDouble()
+                val tsMs = baseTimeMs + (ttSec * 1_000.0).toLong()
+                lastRowTsMs = tsMs
+                val wfDist = p[9].toDoubleOrNull()
+                val wrDist = p[11].toDoubleOrNull()
+                if (wfDist != null) lastFrontDist = wfDist
+                if (wrDist != null) lastRearDist = wrDist
+                samplesDb.insertOrThrow(
+                    tableName, null,
+                    ContentValues().apply {
+                        put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(tsMs)))
+                        put(SensorType.TIME_TOTAL.name, ttSec)
+                        put(SensorType.TIME_ACTIVE.name, taSec)
+                        put(SensorType.LATITUDE.name, p[2].toDouble())
+                        put(SensorType.LONGITUDE.name, p[3].toDouble())
+                        put(SensorType.ACCURACY.name, p[4].toDouble())
+                        put(SensorType.SPEED_mps.name, p[5].toDouble())
+                        put(SensorType.BEARING.name, p[6].toDouble())
+                        put(SensorType.DISTANCE_m.name, p[7].toDouble())
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                        put("\"LATITUDE (GPS)\"", p[2].toDouble())
+                        put("\"LONGITUDE (GPS)\"", p[3].toDouble())
+                        put("\"SPEED_mps (GPS)\"", p[5].toDouble())
+                        put("\"BEARING (GPS)\"", p[6].toDouble())
+                        put("\"ACCURACY (GPS)\"", p[4].toDouble())
+                        put("\"DISTANCE_m (GPS)\"", p[7].toDouble())
+                        p[8].toDoubleOrNull()?.let { put("\"SPEED_mps (endurance front)\"", it) }
+                        wfDist?.let { put("\"DISTANCE_m (endurance front)\"", it) }
+                        p[10].toDoubleOrNull()?.let { put("\"SPEED_mps (endurance rear)\"", it) }
+                        wrDist?.let { put("\"DISTANCE_m (endurance rear)\"", it) }
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val pauseStore = WorkoutPauseStore { summariesDbManager }
+        val pEndId = pauseStore.insertOpenPause(workoutId, WorkoutPauseType.MANUAL, lastRowTsMs + 1_000L, 48.66, 9.05, 1_949.98)
+        pauseStore.closePause(pEndId, lastRowTsMs + 15_000L)
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+        val ertsTotal = summariesDbManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m)!!
+        val meanWheelDist = 0.5 * (lastFrontDist + lastRearDist)
+        val relErr = abs(ertsTotal - meanWheelDist) / meanWheelDist
+        assertTrue(
+            "Pixel 10 att10630 replay ERTS total ($ertsTotal m) must agree with mean wheel distance ($meanWheelDist m) within <= 0.5% (err=${relErr * 100}%)",
+            relErr <= 0.005
+        )
+        val syncedPauses = pauseStore.getClosedPausesForWorkout(workoutId)
+        assertEquals(1, syncedPauses.size)
+        assertEquals("Synced end pause must match ERTS total exactly", ertsTotal, syncedPauses[0].distanceM!!, 1e-6)
     }
 }

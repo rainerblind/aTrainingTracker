@@ -296,7 +296,12 @@ internal class WorkoutPauseRecorder internal constructor(
             val rawLat = extractNumericSensor(banalService, SensorType.LATITUDE)
             val rawLng = extractNumericSensor(banalService, SensorType.LONGITUDE)
             val (safeLat, safeLng) = WorkoutPauseGeoSanitizer.sanitizeOrNull(rawLat, rawLng)
-            val safeDist = distanceTotalM.takeIf { it.isFinite() && it >= 0.0 }
+            val liveBestDist = extractNumericSensor(banalService, SensorType.DISTANCE_m)?.takeIf { it >= 0.0 }
+            val fallbackDist = distanceTotalM.takeIf { it.isFinite() && it >= 0.0 }
+            val safeDist = when {
+                liveBestDist != null && fallbackDist != null -> maxOf(liveBestDist, fallbackDist)
+                else -> liveBestDist ?: fallbackDist
+            }
             return TickSnapshot(
                 latitude = safeLat,
                 longitude = safeLng,

@@ -183,6 +183,26 @@ open class EquipmentRepository internal constructor(
     open fun isRunShoeEquipment(equipmentId: Long): Boolean =
         equipmentId > 0L && equipmentDbHelper.getEquipmentItems(BSportType.RUN).any { it.id == equipmentId }
 
+    /** Returns true if [equipmentId] identifies a cycling bike equipment row (`REQ-SEN-049.2`). */
+    open fun isBikeEquipment(equipmentId: Long): Boolean =
+        equipmentId > 0L && equipmentDbHelper.getEquipmentItems(BSportType.BIKE).any { it.id == equipmentId }
+
+    /** Resolves unique active (non-retired) `BIKE` linked to [deviceId], or `null` (`REQ-SEN-049.2`). */
+    open fun resolveUniqueActiveBikeIdForDevice(deviceId: Long): Long? {
+        val linkedIds = if (deviceId > 0L) {
+            equipmentDbHelper.getLinkedEquipmentIdsFromDeviceId(deviceId).toSet()
+        } else {
+            emptySet()
+        }
+        return if (linkedIds.isEmpty()) {
+            null
+        } else {
+            equipmentDbHelper.getEquipmentItems(BSportType.BIKE)
+                .filter { !it.isRetired && it.id in linkedIds }
+                .singleOrNull()?.id
+        }
+    }
+
     /**
      * Returns chronologically sorted wheel circumference history across all bikes linked to [deviceId],
      * scoped to this sensor's assigned [WheelPosition] per bike (REQ-SEN-033.2, ATT-8422).

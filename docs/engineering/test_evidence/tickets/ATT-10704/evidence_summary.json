@@ -1,0 +1,167 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 15,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 15,
+    "details": "250 Android unit tests passed (18 JUnit XML, 1 batch(es), 15 reused (15 from ticket/SHA cache)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 250,
+    "reused_xml_count": 15,
+    "stale_reasons": {
+      "com.atrainingtracker.trainingtracker.tracker.TrackerServiceRadarCyclingTest": "missing JUnit XML",
+      "com.atrainingtracker.trainingtracker.ui.navigation.LegacyPackageDecommissioningTest": "missing JUnit XML",
+      "com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarDisplayDropoutHoldTest": "missing JUnit XML"
+    },
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 250 Android unit tests passed (18 JUnit XML, 1 batch(es), 15 reused (15 from ticket/SHA cache)). | Python: 15 Python tests passed. | Deferred wall-clock NFR benchmark(s): com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (2 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13329 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "0 governed PNG(s) in diff.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "766309e37f2046712c7a09b2bff33840bea068de",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+  ],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 1,
+  "deferred_wall_clock_benchmarks": [
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+  ],
+  "deferred_wall_clock_suites": [
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+  ],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 4 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/radar/RadarV2PacketDecoder.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/BTLERadarDeviceTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/radar/RadarV2PacketDecoderTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/radar/RadarWindowAggregatorTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 10,
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "e0a64989929f8cb61871a8be108e3e4ac368b46b",
+  "integrated_source_tree_sha": "5320133aa45fab45d556c7c80d39826e72637ad3af9fc962e273a21686f0277c",
+  "integrated_sprint": "sprint/2026-12-20_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 18,
+    "suites": 18,
+    "tests": 250,
+    "time_seconds": 154.409
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "766309e37f2046712c7a09b2bff33840bea068de",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 15,
+    "ran": 15,
+    "skipped": 0,
+    "time_seconds": 60.555544
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 60.546875
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-20T18:22:58.762923+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [],
+  "suites_capped": false,
+  "ticket_key": "ATT-10704",
+  "tier0_count": 7,
+  "tier1_count": 1,
+  "tier2_selected_count": 10,
+  "transitive_only_candidates_count": 8,
+  "transitive_suites_capped": false,
+  "ui_touching": false,
+  "verdict": "PASS"
+}

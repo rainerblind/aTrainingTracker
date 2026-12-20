@@ -50,6 +50,7 @@
     <string name="radar_overlay_edge_side">Krawędź ekranu</string>
     <string name="radar_overlay_edge_left">Lewa krawędź</string>
     <string name="radar_overlay_edge_right">Prawa krawędź</string>
+    <string name="radar_overlay_edge_smart_overlay_desc">Wyrównuje radary 1D (ANT+/V1) przy tej krawędzi z plakietką w przeciwległym rogu; radary 2D V2 używają pełnej szerokości pasów</string>
     <string name="radar_overlay_threats_format">%1$d zagrożeń</string>
     <string name="radar_overlay_threats_fast_format">%1$d zagrożeń (wysoka prędkość)</string>
 

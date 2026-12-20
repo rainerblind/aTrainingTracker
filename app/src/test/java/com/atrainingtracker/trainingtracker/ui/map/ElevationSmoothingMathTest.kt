@@ -23,7 +23,7 @@ import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.system.measureTimeMillis
+import java.util.Locale
 
 /**
  * Pure mathematical unit tests for [ElevationSmoothingMath] verifying quantization staircase
@@ -173,26 +173,70 @@ class ElevationSmoothingMathTest {
         assertEquals(100.0, duplicateResult[0], 0.001)
     }
 
+    private fun isBytecodeInstrumentationActive(): Boolean {
+        val hasCoverageAgent = try {
+            // Android compile SDK jar omits java.lang.management; query RuntimeMXBean reflectively.
+            val mgmtClass = Class.forName("java.lang.management.ManagementFactory")
+            val runtimeBean = mgmtClass.getMethod("getRuntimeMXBean").invoke(null)
+            val runtimeMxClass = Class.forName("java.lang.management.RuntimeMXBean")
+            val inputArgs = runtimeMxClass.getMethod("getInputArguments").invoke(runtimeBean) as? List<*>
+            inputArgs?.any { rawArg ->
+                val arg = rawArg?.toString().orEmpty()
+                arg.contains("-javaagent", ignoreCase = true) &&
+                    (arg.contains("kover", ignoreCase = true) ||
+                        arg.contains("coverage", ignoreCase = true) ||
+                        arg.contains("jacoco", ignoreCase = true))
+            } == true
+        } catch (_: Throwable) {
+            false
+        }
+        val hasInstrumentedFields = ElevationSmoothingMath::class.java.declaredFields.any { field ->
+            field.isSynthetic &&
+                (field.name.contains("hits", ignoreCase = true) ||
+                    field.name.contains("jacoco", ignoreCase = true))
+        }
+        return hasCoverageAgent || hasInstrumentedFields
+    }
+
     @Test
     fun testHighDensityBenchmark_10000Points() {
-        val points = mutableListOf<PathPoint>()
-        for (i in 0 until 10_000) {
+        val points = List(10_000) { i ->
             val d = i * 2.5 // 25 km total
             val alt = 200.0 + 50.0 * kotlin.math.sin(d / 1000.0)
-            points.add(createDummyPoint(d, alt))
+            createDummyPoint(d, alt)
         }
 
-        // Warm up JIT
-        ElevationSmoothingMath.smoothAltitudes(points.take(5000))
+        // Warm up JIT across the full dense input so C1 compilation completes before timing.
+        repeat(3) {
+            val warmup = ElevationSmoothingMath.smoothAltitudes(points)
+            assertEquals(10_000, warmup.size)
+        }
 
-        val elapsedMs = measureTimeMillis {
+        // Measure multiple iterations and evaluate the median so isolated GC/scheduler pauses
+        // under parallel Gradle test workers do not cause false flakes while O(N^2) regressions still fail.
+        val sampleDurationsMs = DoubleArray(5) {
+            val startNs = System.nanoTime()
             val result = ElevationSmoothingMath.smoothAltitudes(points)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
             assertEquals(10_000, result.size)
+            elapsedMs
         }
+        val medianMs = sampleDurationsMs.sorted()[sampleDurationsMs.size / 2]
+
+        val instrumented = isBytecodeInstrumentationActive()
+        val budgetMs = if (instrumented) 250.0 else 50.0
+        val samplesFormatted = sampleDurationsMs.joinToString(prefix = "[", postfix = "]") {
+            "%.2f".format(Locale.US, it)
+        }
+        println(
+            "ElevationSmoothingMathTest benchmark: median=%.2f ms, samples=%s, instrumented=%s, budget=%.0f ms"
+                .format(Locale.US, medianMs, samplesFormatted, instrumented, budgetMs)
+        )
 
         assertTrue(
-            "Smoothing 10,000 dense points took $elapsedMs ms, expected < 50 ms",
-            elapsedMs < 50
+            "Smoothing 10,000 dense points took median %.2f ms (samples=%s, instrumented=%s), expected < %.0f ms"
+                .format(Locale.US, medianMs, samplesFormatted, instrumented, budgetMs),
+            medianMs < budgetMs
         )
     }
 
