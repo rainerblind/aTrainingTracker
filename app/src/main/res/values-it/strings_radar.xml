@@ -55,10 +55,6 @@
     <string name="radar_fullscreen_marker_style_badge_desc">Grandi capsule di distanza ad alto contrasto con icone dei veicoli</string>
     <string name="radar_fullscreen_marker_style_top_down_desc">Sagome di auto e camion viste dall\'alto allineate al senso di marcia</string>
     <string name="radar_overlay_edge_right">Bordo destro</string>
-    <string name="radar_overlay_clear_mode">Visualizzazione strada libera</string>
-    <string name="radar_overlay_clear_mode_slim">Barra sottile</string>
-    <string name="radar_overlay_clear_mode_badge">Solo badge</string>
-    <string name="radar_overlay_clear_mode_autohide">Nascondi autom. (3s)</string>
     <string name="radar_overlay_threats_format">%1$d pericoli</string>
     <string name="radar_overlay_threats_fast_format">%1$d pericoli (alta velocità)</string>
 

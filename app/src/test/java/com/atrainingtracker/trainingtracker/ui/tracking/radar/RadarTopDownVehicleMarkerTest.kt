@@ -68,7 +68,6 @@ import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
@@ -321,7 +320,6 @@ class RadarTopDownVehicleMarkerTest {
                     RadarEdgeOverlay(
                         radarState = activeState,
                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL,
                         fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }

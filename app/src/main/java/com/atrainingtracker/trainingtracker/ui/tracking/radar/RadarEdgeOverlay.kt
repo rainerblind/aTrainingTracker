@@ -28,6 +28,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -104,7 +105,6 @@ import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
@@ -166,7 +166,6 @@ fun RadarSmartOverlayVehicleLayer(
 fun RadarEdgeOverlay(
     radarState: RadarState,
     edgeSide: RadarEdgeSide = RadarEdgeSide.RIGHT,
-    clearMode: RadarClearMode = RadarClearMode.SLIM_RAIL,
     trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
     fullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier,
@@ -205,7 +204,6 @@ fun RadarEdgeOverlay(
             hasActiveThreats = resolvedSession.hasActiveThreats,
             isClear = resolvedSession.isClear,
             edgeSide = edgeSide,
-            clearMode = clearMode,
             trafficOrientation = trafficOrientation,
             onBadgeClick = onBadgeClick,
             longitudinalCoastSession = resolvedSession.longitudinalCoastSession,
@@ -283,20 +281,23 @@ private fun SmartRadarEdgeOverlayContent(
     }
 }
 
+private const val AUTO_HIDE_CLEAR_DELAY_MS = 3000L
+private const val AUTO_HIDE_FADE_DURATION_MS = 300
+
 @Composable
-private fun rememberAutoHideRailAlpha(isClear: Boolean, clearMode: RadarClearMode): Float {
+private fun rememberAutoHideRailAlpha(isClear: Boolean): Float {
     var isAutoHideActive by remember { mutableStateOf(false) }
-    LaunchedEffect(isClear, clearMode) {
-        if (clearMode == RadarClearMode.AUTO_HIDE_3S && isClear) {
-            delay(3000L)
+    LaunchedEffect(isClear) {
+        isAutoHideActive = false
+        if (isClear) {
+            delay(AUTO_HIDE_CLEAR_DELAY_MS)
             isAutoHideActive = true
-        } else {
-            isAutoHideActive = false
         }
     }
+    val shouldHide = isClear && isAutoHideActive
     val railAlpha by animateFloatAsState(
-        targetValue = if (isAutoHideActive) 0f else 1f,
-        animationSpec = tween(durationMillis = 300),
+        targetValue = if (shouldHide) 0f else 1f,
+        animationSpec = if (shouldHide) tween(durationMillis = AUTO_HIDE_FADE_DURATION_MS) else snap(),
         label = "radarRailAlpha"
     )
     return railAlpha
@@ -309,21 +310,19 @@ private fun CompactStripRadarEdgeOverlayContent(
     hasActiveThreats: Boolean,
     isClear: Boolean,
     edgeSide: RadarEdgeSide,
-    clearMode: RadarClearMode,
     trafficOrientation: RadarTrafficOrientation,
     onBadgeClick: () -> Unit,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
-    val railAlpha = rememberAutoHideRailAlpha(isClear, clearMode)
+    val railAlpha = rememberAutoHideRailAlpha(isClear)
     val pulseAlphaState: State<Float> = rememberFastThreatPulseAlpha(radarState.overallThreatLevel)
     val has2DData = radarState.targets.any {
         it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
     val containerWidth = if (has2DData) 30.dp else 24.dp
     val edgeHorizontalAlignment = if (edgeSide == RadarEdgeSide.LEFT) Alignment.Start else Alignment.End
-    val showRail = hasActiveThreats || clearMode != RadarClearMode.BADGE_ONLY
 
     Column(
         modifier = modifier
@@ -345,13 +344,12 @@ private fun CompactStripRadarEdgeOverlayContent(
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
-        if (showRail && railAlpha > 0f) {
+        if (railAlpha > 0f) {
             RadarVerticalRail(
                 radarState = radarState,
                 maxRangeMeters = maxRangeMeters,
                 hasActiveThreats = hasActiveThreats,
                 isClear = isClear,
-                clearMode = clearMode,
                 pulseAlpha = pulseAlphaState.value,
                 edgeSide = edgeSide,
                 trafficOrientation = trafficOrientation,
@@ -944,7 +942,6 @@ private fun RadarVerticalRail(
     maxRangeMeters: Float,
     hasActiveThreats: Boolean,
     isClear: Boolean,
-    clearMode: RadarClearMode,
     pulseAlpha: Float,
     edgeSide: RadarEdgeSide = RadarEdgeSide.RIGHT,
     trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
@@ -952,15 +949,10 @@ private fun RadarVerticalRail(
     coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
-    val isSlimRail = isClear && clearMode == RadarClearMode.SLIM_RAIL
     val has2DData = radarState.targets.any {
         it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
-    val trackWidth = when {
-        isSlimRail -> 4.dp
-        has2DData -> 28.dp
-        else -> 22.dp
-    }
+    val trackWidth = if (has2DData) 28.dp else 22.dp
     val trackColor = when {
         isClear -> TTColor.RadarClearGreen.copy(alpha = 0.25f)
         radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING -> {
@@ -973,7 +965,7 @@ private fun RadarVerticalRail(
     } else {
         RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
     }
-    val borderColor = if (isSlimRail) Color.Transparent else TTColor.RadarRailTrackBorder
+    val borderColor = TTColor.RadarRailTrackBorder
 
     Box(modifier = modifier.testTag("RadarVerticalRail"), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -1084,7 +1076,6 @@ private fun PreviewRadarEdgeOverlayClearLight() {
                     targets = emptyList()
                 ),
                 edgeSide = RadarEdgeSide.RIGHT,
-                clearMode = RadarClearMode.SLIM_RAIL,
                 modifier = Modifier.height(400.dp)
             )
         }
@@ -1120,7 +1111,6 @@ private fun PreviewRadarEdgeOverlayApproachingDark() {
                     )
                 ),
                 edgeSide = RadarEdgeSide.RIGHT,
-                clearMode = RadarClearMode.SLIM_RAIL,
                 modifier = Modifier.height(400.dp)
             )
         }
@@ -1150,7 +1140,6 @@ private fun PreviewRadarEdgeOverlayFastThreatAmoled() {
                     )
                 ),
                 edgeSide = RadarEdgeSide.RIGHT,
-                clearMode = RadarClearMode.SLIM_RAIL,
                 modifier = Modifier.height(400.dp)
             )
         }

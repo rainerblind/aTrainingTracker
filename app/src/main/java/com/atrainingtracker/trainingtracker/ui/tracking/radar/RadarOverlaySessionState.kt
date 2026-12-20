@@ -332,7 +332,6 @@ internal fun BoxScope.RadarBelowHeaderOverlayHost(
     RadarEdgeOverlay(
         radarState = radarState,
         edgeSide = preferredEdgeSide,
-        clearMode = tuningConfig.radarClearMode,
         trafficOrientation = tuningConfig.radarTrafficOrientation,
         fullScreenMarkerStyle = tuningConfig.radarFullScreenMarkerStyle,
         overlayMode = if (isSmartOverlay) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,

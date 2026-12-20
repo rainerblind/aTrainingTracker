@@ -46,7 +46,6 @@ import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
 import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
@@ -154,7 +153,7 @@ fun RadarSettingsSection(
             }
         )
 
-        // Smart Overlay Vehicle Marker Style Selection (REQ-TRK-098.1, ATT-8959) vs Clear State Mode (REQ-TRK-062.5b)
+        // Smart Overlay Vehicle Marker Style (REQ-TRK-098.1; Compact Strip auto-hides after 3s per ATT-10655)
         if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
             TuningSegmentedButtonRow(
                 title = stringResource(R.string.radar_fullscreen_marker_style_title),
@@ -176,24 +175,6 @@ fun RadarSettingsSection(
                     when (style) {
                         RadarFullScreenMarkerStyle.COMPACT_BADGE -> stringResource(R.string.radar_fullscreen_marker_style_badge)
                         RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> stringResource(R.string.radar_fullscreen_marker_style_top_down)
-                    }
-                }
-            )
-        } else {
-            TuningSegmentedButtonRow(
-                title = stringResource(R.string.radar_overlay_clear_mode),
-                options = listOf(RadarClearMode.SLIM_RAIL, RadarClearMode.BADGE_ONLY, RadarClearMode.AUTO_HIDE_3S),
-                selectedOption = tuningConfig.radarClearMode,
-                onOptionSelected = { mode ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarClearMode(mode)
-                    }
-                },
-                labelProvider = { mode ->
-                    when (mode) {
-                        RadarClearMode.SLIM_RAIL -> stringResource(R.string.radar_overlay_clear_mode_slim)
-                        RadarClearMode.BADGE_ONLY -> stringResource(R.string.radar_overlay_clear_mode_badge)
-                        RadarClearMode.AUTO_HIDE_3S -> stringResource(R.string.radar_overlay_clear_mode_autohide)
                     }
                 }
             )

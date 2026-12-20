@@ -74,7 +74,6 @@ import com.atrainingtracker.trainingtracker.routes.ReturnNavigationState
 import com.atrainingtracker.trainingtracker.routes.TurnByTurnNavigationRepository
 import com.atrainingtracker.trainingtracker.routes.TurnNavigationState
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
@@ -147,7 +146,6 @@ class TrackingTabsRadarSmartOverlayUiTest {
             TuningConfig(
                 radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
                 radarEdgeSide = RadarEdgeSide.RIGHT,
-                radarClearMode = RadarClearMode.SLIM_RAIL,
                 radarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
                 radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
             )

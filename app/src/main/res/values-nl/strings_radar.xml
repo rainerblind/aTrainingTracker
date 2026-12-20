@@ -55,10 +55,6 @@
     <string name="radar_fullscreen_marker_style_badge_desc">Grote contrastrijke afstandscapsules met voertuigiconen</string>
     <string name="radar_fullscreen_marker_style_top_down_desc">Auto- en vrachtwagensilhouetten in bovenaanzicht in de rijrichting</string>
     <string name="radar_overlay_edge_right">Rechterrand</string>
-    <string name="radar_overlay_clear_mode">Weergave bij vrije weg</string>
-    <string name="radar_overlay_clear_mode_slim">Smalle balk</string>
-    <string name="radar_overlay_clear_mode_badge">Alleen badge</string>
-    <string name="radar_overlay_clear_mode_autohide">Autom. verbergen (3s)</string>
     <string name="radar_overlay_threats_format">%1$d gevaren</string>
     <string name="radar_overlay_threats_fast_format">%1$d gevaren (hoge snelheid)</string>
 

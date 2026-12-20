@@ -79,7 +79,6 @@ import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
@@ -198,9 +197,9 @@ class RadarEdgeOverlayTest {
 
     @Test
     fun defaultPreferences_conformToSpecification() {
-        // REQ-TRK-062.5 / TST-TRK-062.4: Default side is RIGHT, clear mode is SLIM_RAIL
+        // REQ-TRK-062.5 / TST-TRK-062.4 (ATT-10655): Default overlay mode is COMPACT_STRIP, default side is RIGHT
+        assertEquals(RadarOverlayMode.COMPACT_STRIP, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
         assertEquals(RadarEdgeSide.RIGHT, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
-        assertEquals(RadarClearMode.SLIM_RAIL, TuningPreferencesDefaults.RADAR_CLEAR_MODE)
     }
 
     @Test
@@ -514,8 +513,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(120.dp).height(300.dp)) {
                     RadarEdgeOverlay(
                         radarState = clearState,
-                        edgeSide = edgeSide,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = edgeSide
                     )
                 }
             }
@@ -554,8 +552,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(300.dp)) {
                     RadarEdgeOverlay(
                         radarState = clearState,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -588,8 +585,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(300.dp)) {
                     RadarEdgeOverlay(
                         radarState = snoozedClearState,
-                        edgeSide = edgeSide,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = edgeSide
                     )
                 }
             }
@@ -603,9 +599,9 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-062.4 / REQ-TRK-062.3: Both Start tab (page 0) and Live Tracking tabs (page > 0)
+     * TST-TRK-062.4 / REQ-TRK-062.3 (ATT-10655): Both Start tab (page 0) and Live Tracking tabs (page > 0)
      * run under ScreenMode.TRACKING; verify clear CONNECTED overlay suppresses green circle on both,
-     * and AUTO_HIDE_3S fades out rail after 3s with zero clear badge.
+     * and built-in 3s auto-hide fades out the 22dp clear rail after 3s with zero clear badge.
      */
     @Test
     fun startAndLiveTrackingTabs_clearOverlayHasZeroBadge_andAutoHideFadesRail() {
@@ -631,8 +627,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(120.dp).height(300.dp)) {
                     RadarEdgeOverlay(
                         radarState = clearState,
-                        edgeSide = RadarEdgeSide.RIGHT,
-                        clearMode = RadarClearMode.AUTO_HIDE_3S
+                        edgeSide = RadarEdgeSide.RIGHT
                     )
                 }
             }
@@ -671,7 +666,6 @@ class RadarEdgeOverlayTest {
                         radarState = currentState,
                         edgeSide = edgeSide,
                         overlayMode = overlayMode,
-                        clearMode = RadarClearMode.SLIM_RAIL,
                         onBadgeClick = { badgeCalls++ }
                     )
                 }
@@ -839,7 +833,7 @@ class RadarEdgeOverlayTest {
                         ) {
                             Text("Clear Light", fontSize = 10.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                RadarEdgeOverlay(radarState = clearState, edgeSide = RadarEdgeSide.RIGHT, clearMode = RadarClearMode.SLIM_RAIL)
+                                RadarEdgeOverlay(radarState = clearState, edgeSide = RadarEdgeSide.RIGHT)
                             }
                         }
                     }
@@ -852,7 +846,7 @@ class RadarEdgeOverlayTest {
                         ) {
                             Text("Approach Dark", fontSize = 10.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                RadarEdgeOverlay(radarState = approachState, edgeSide = RadarEdgeSide.RIGHT, clearMode = RadarClearMode.SLIM_RAIL)
+                                RadarEdgeOverlay(radarState = approachState, edgeSide = RadarEdgeSide.RIGHT)
                             }
                         }
                     }
@@ -865,7 +859,7 @@ class RadarEdgeOverlayTest {
                         ) {
                             Text("Fast AMOLED", color = Color.White, fontSize = 10.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                RadarEdgeOverlay(radarState = fastState, edgeSide = RadarEdgeSide.RIGHT, clearMode = RadarClearMode.SLIM_RAIL)
+                                RadarEdgeOverlay(radarState = fastState, edgeSide = RadarEdgeSide.RIGHT)
                             }
                         }
                     }
@@ -878,7 +872,7 @@ class RadarEdgeOverlayTest {
                         ) {
                             Text("Disconnected", fontSize = 10.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
-                                RadarEdgeOverlay(radarState = disconnectedState, edgeSide = RadarEdgeSide.RIGHT, clearMode = RadarClearMode.SLIM_RAIL)
+                                RadarEdgeOverlay(radarState = disconnectedState, edgeSide = RadarEdgeSide.RIGHT)
                             }
                         }
                     }
@@ -940,8 +934,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = state,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1026,8 +1019,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = state,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1181,8 +1173,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = activeState,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1296,8 +1287,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = threatState,
-                        edgeSide = edgeSide,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = edgeSide
                     )
                 }
             }
@@ -1352,8 +1342,7 @@ class RadarEdgeOverlayTest {
                                 )
                             )
                         ),
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1435,8 +1424,7 @@ class RadarEdgeOverlayTest {
                                 )
                             )
                         ),
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1512,8 +1500,7 @@ class RadarEdgeOverlayTest {
                 ) {
                     RadarEdgeOverlay(
                         radarState = activeState,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
@@ -1991,7 +1978,6 @@ class RadarEdgeOverlayTest {
                     RadarEdgeOverlay(
                         radarState = currentState,
                         edgeSide = currentSide,
-                        clearMode = RadarClearMode.SLIM_RAIL,
                         fullScreenMarkerStyle = currentStyle
                     )
                 }
@@ -2090,8 +2076,7 @@ class RadarEdgeOverlayTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = currentState,
-                        edgeSide = RadarEdgeSide.RIGHT,
-                        clearMode = RadarClearMode.SLIM_RAIL
+                        edgeSide = RadarEdgeSide.RIGHT
                     )
                 }
             }
@@ -2314,7 +2299,6 @@ class RadarEdgeOverlayTest {
                                 audioSnoozeState = activeSnooze
                             ),
                             edgeSide = edgeSide,
-                            clearMode = RadarClearMode.SLIM_RAIL,
                             onBadgeClick = { badgeClicks++ },
                             modifier = Modifier.align(
                                 if (edgeSide == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
@@ -2494,8 +2478,7 @@ class RadarEdgeOverlayTest {
                                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
                                     RadarEdgeOverlay(
                                         radarState = pelotonFullScreenState,
-                                        edgeSide = RadarEdgeSide.RIGHT,
-                                        clearMode = RadarClearMode.SLIM_RAIL
+                                        edgeSide = RadarEdgeSide.RIGHT
                                     )
                                 }
                             }
@@ -2511,8 +2494,7 @@ class RadarEdgeOverlayTest {
                                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterEnd) {
                                         RadarEdgeOverlay(
                                             radarState = fastSnooze15mState.copy(overallThreatLevel = ThreatLevel.APPROACHING),
-                                            edgeSide = RadarEdgeSide.RIGHT,
-                                            clearMode = RadarClearMode.SLIM_RAIL
+                                            edgeSide = RadarEdgeSide.RIGHT
                                         )
                                     }
                                 }
@@ -2526,8 +2508,7 @@ class RadarEdgeOverlayTest {
                                 Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
                                     RadarEdgeOverlay(
                                         radarState = fastSnooze15mState,
-                                        edgeSide = RadarEdgeSide.LEFT,
-                                        clearMode = RadarClearMode.SLIM_RAIL
+                                        edgeSide = RadarEdgeSide.LEFT
                                     )
                                 }
                             }
@@ -4105,8 +4086,7 @@ class RadarEdgeOverlayTest {
                                     RadarEdgeOverlay(
                                         radarState = blipState,
                                         edgeSide = RadarEdgeSide.RIGHT,
-                                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
-                                        clearMode = RadarClearMode.SLIM_RAIL
+                                        overlayMode = RadarOverlayMode.COMPACT_STRIP
                                     )
                                 }
                             }
@@ -4435,8 +4415,7 @@ class RadarEdgeOverlayTest {
                                     RadarEdgeOverlay(
                                         radarState = coastState,
                                         edgeSide = RadarEdgeSide.RIGHT,
-                                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
-                                        clearMode = RadarClearMode.SLIM_RAIL
+                                        overlayMode = RadarOverlayMode.COMPACT_STRIP
                                     )
                                 }
                             }
@@ -4663,6 +4642,181 @@ class RadarEdgeOverlayTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-10652 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    /**
+     * TST-TRK-062.4 / REQ-TRK-062.3.4 (ATT-10655): Verifies Compact Strip always holds the translucent
+     * green 22dp clear rail visible for 3000 ms after threats pass, fades out smoothly over 300 ms to
+     * alpha = 0f (removing RadarVerticalRail), and immediately reappears on the next approaching threat.
+     */
+    @Test
+    @Tst("TST-TRK-062.4")
+    fun compactStripClearState_holds22dpGreenRailFor3sFadesOutAndReappearsImmediatelyOnThreat_tstTrk062_4() {
+        val threatState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 1.5f,
+                    approachSpeedMps = 12f,
+                    threatLevel = ThreatLevel.APPROACHING
+                )
+            )
+        )
+        val clearState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList()
+        )
+        var currentState by mutableStateOf(threatState)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(120.dp).height(300.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = RadarOverlayMode.COMPACT_STRIP
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).assertIsDisplayed()
+
+        // Road clears: green rail stays visible for 3000 ms with zero clear badge
+        composeTestRule.runOnIdle { currentState = clearState }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        val clearRail = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true)
+        clearRail.assertIsDisplayed()
+        val clearBounds = clearRail.getUnclippedBoundsInRoot()
+        assertEquals(
+            "Clear rail container must remain full 24dp Compact Strip width (22dp track, not 4dp slim rail)",
+            24f,
+            (clearBounds.right - clearBounds.left).value,
+            1.0f
+        )
+
+        // Still visible just before the 3000 ms hold elapses
+        composeTestRule.mainClock.advanceTimeBy(2800L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).assertIsDisplayed()
+
+        // After 3000 ms hold + 300 ms fade -> auto-hidden completely
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarVerticalRail").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+
+        // Next threat arrives -> rail and status badge reappear immediately
+        composeTestRule.runOnIdle { currentState = threatState }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10655): Captures composite visual verification PNG of Compact Strip
+     * clear-state 22dp translucent green rail (0–3s hold), auto-hidden (> 3.3s), and immediate threat reappear.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w720dp-h420dp-mdpi")
+    fun compactStripClearAutoHide_capturesCompositeVerificationPng_rule85_tstTrk062_9() {
+        val clearState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList()
+        )
+        val threatState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 35f,
+                    approachSpeedMps = 14f,
+                    threatLevel = ThreatLevel.APPROACHING
+                )
+            )
+        )
+        var panel2State by mutableStateOf(clearState)
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(360.dp)
+                    .testTag("Att10655CompactStripClearComposite")
+            ) {
+                // Panel 1: Light — Clear Road (0–3s hold): 22dp translucent green rail visible, zero badge
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Clear 0-3s (22dp)", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = clearState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark — Active Threat (reappeared): Amber rail + dot + threat badge
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Threat Reappeared", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = threatState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED — Clear Road Left Edge (0–3s hold): 22dp green rail on left edge
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Clear Left (AMOLED)", color = Color.White, fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panel2State,
+                                    edgeSide = RadarEdgeSide.LEFT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10655CompactStripClearComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_compact_strip_clear_overlay.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10655 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

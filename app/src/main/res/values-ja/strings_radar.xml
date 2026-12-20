@@ -55,10 +55,6 @@
     <string name="radar_fullscreen_marker_style_badge_desc">車両アイコン付きの高コントラスト大型距離カプセル</string>
     <string name="radar_fullscreen_marker_style_top_down_desc">進行方向に沿った上空視点の乗用車・トラックシルエット</string>
     <string name="radar_overlay_edge_right">右端</string>
-    <string name="radar_overlay_clear_mode">クリア時の表示</string>
-    <string name="radar_overlay_clear_mode_slim">スリムレール</string>
-    <string name="radar_overlay_clear_mode_badge">バッジのみ</string>
-    <string name="radar_overlay_clear_mode_autohide">自動非表示（3秒）</string>
     <string name="radar_overlay_threats_format">%1$d 件の脅威</string>
     <string name="radar_overlay_threats_fast_format">%1$d 件の脅威（高速接近）</string>
 

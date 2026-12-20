@@ -55,10 +55,6 @@
     <string name="radar_fullscreen_marker_style_badge_desc">Duże kontrastowe kapsułki odległości z ikonami pojazdów</string>
     <string name="radar_fullscreen_marker_style_top_down_desc">Sylwetki samochodów i ciężarówek widziane z góry zgodnie z kierunkiem jazdy</string>
     <string name="radar_overlay_edge_right">Prawa krawędź</string>
-    <string name="radar_overlay_clear_mode">Wyświetlanie czystej drogi</string>
-    <string name="radar_overlay_clear_mode_slim">Wąski pasek</string>
-    <string name="radar_overlay_clear_mode_badge">Tylko plakietka</string>
-    <string name="radar_overlay_clear_mode_autohide">Autoukrywanie (3s)</string>
     <string name="radar_overlay_threats_format">%1$d zagrożeń</string>
     <string name="radar_overlay_threats_fast_format">%1$d zagrożeń (wysoka prędkość)</string>
 
