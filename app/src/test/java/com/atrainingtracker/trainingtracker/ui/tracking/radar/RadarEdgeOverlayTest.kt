@@ -4819,6 +4819,207 @@ class RadarEdgeOverlayTest {
         assertTrue("ATT-10655 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
+    /**
+     * TST-CON-083.3 / REQ-CON-082.3 (ATT-10691):
+     * COMPACT_STRIP routes through RadarThreatHysteresisSession across LEFT and RIGHT edges:
+     * suppresses 1-2 frame FAST_APPROACHING spikes and 1-3 frame APPROACHING dips without bar/badge
+     * flicker, promotes after 3 consecutive FAST frames, demotes after 4 consecutive APPROACHING
+     * frames, adopts Frame-1 FAST immediately, resets cleanly on clear/disconnect, preserves
+     * ATT-10655's 3,000 ms clear-road green-rail hold + 300 ms fade + instant threat reappear,
+     * and exports a composite Light/Dark/AMOLED Rule 8.5 verification PNG.
+     */
+    @Test
+    @Tst("TST-CON-083.3")
+    fun testCompactStripEdgeBar_stabilizesJitteringThreatFramesAndPreserves3sAutoHide_tstCon083_3() {
+        fun makeState(level: ThreatLevel, rangeM: Float, speedMps: Float, conn: RadarConnectionState = RadarConnectionState.CONNECTED): RadarState =
+            if (level == ThreatLevel.NONE || conn != RadarConnectionState.CONNECTED) {
+                RadarState(connectionState = conn, overallThreatLevel = ThreatLevel.NONE, targets = emptyList())
+            } else {
+                RadarState(
+                    connectionState = conn,
+                    overallThreatLevel = level,
+                    targets = listOf(RadarTarget(targetId = 1, rangeMeters = rangeM, approachSpeedMps = speedMps, threatLevel = level))
+                )
+            }
+
+        fun badgeDescription(): String =
+            composeTestRule.onNodeWithTag("RadarStatusBadge")
+                .fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription]
+                .joinToString()
+
+        var edgeSide by mutableStateOf(RadarEdgeSide.RIGHT)
+        var currentState by mutableStateOf(makeState(ThreatLevel.APPROACHING, 60f, 13f))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Box(modifier = Modifier.width(120.dp).height(300.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = edgeSide,
+                        overlayMode = RadarOverlayMode.COMPACT_STRIP
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertFalse("Initial APPROACHING must not show high speed", badgeDescription().contains("high speed"))
+
+        // Alternating 1-frame and 2-frame FAST spikes on RIGHT edge stay stabilized APPROACHING (zero flicker)
+        val jitterFrames = listOf(
+            makeState(ThreatLevel.FAST_APPROACHING, 56f, 16f),
+            makeState(ThreatLevel.APPROACHING, 53f, 12f),
+            makeState(ThreatLevel.FAST_APPROACHING, 49f, 16f),
+            makeState(ThreatLevel.FAST_APPROACHING, 45f, 16f),
+            makeState(ThreatLevel.APPROACHING, 42f, 12f)
+        )
+        for (frame in jitterFrames) {
+            composeTestRule.runOnIdle { currentState = frame }
+            composeTestRule.waitForIdle()
+            assertFalse("1-2 frame FAST jitter on COMPACT_STRIP must stay stabilized APPROACHING", badgeDescription().contains("high speed"))
+        }
+
+        // 3 consecutive FAST frames promote cleanly to FAST_APPROACHING
+        repeat(3) { idx ->
+            composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.FAST_APPROACHING, 38f - idx * 4f, 18f) }
+            composeTestRule.waitForIdle()
+        }
+        assertTrue("3 consecutive FAST frames must promote COMPACT_STRIP to high speed", badgeDescription().contains("high speed"))
+
+        // Up to 3 consecutive APPROACHING dips hold FAST_APPROACHING (zero red <-> orange flicker)
+        repeat(3) { idx ->
+            composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.APPROACHING, 26f - idx * 3f, 12f) }
+            composeTestRule.waitForIdle()
+            assertTrue("1-3 frame APPROACHING dips must hold FAST_APPROACHING", badgeDescription().contains("high speed"))
+        }
+
+        // 4th consecutive APPROACHING frame (vehicle passing <= 5 m) demotes cleanly
+        composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.APPROACHING, 2f, 11f) }
+        composeTestRule.waitForIdle()
+        assertFalse("4th consecutive APPROACHING frame must demote COMPACT_STRIP", badgeDescription().contains("high speed"))
+
+        // Clear road resets hysteresis AND preserves ATT-10655 3,000 ms clear-road green-rail hold + fade
+        composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.NONE, 0f, 0f) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.mainClock.advanceTimeBy(3_400L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarVerticalRail").assertDoesNotExist()
+
+        // Frame-1 FAST_APPROACHING on LEFT edge adopts immediately after clear reset (instant reappear)
+        composeTestRule.runOnIdle {
+            edgeSide = RadarEdgeSide.LEFT
+            currentState = makeState(ThreatLevel.FAST_APPROACHING, 40f, 22f)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        assertTrue("Frame-1 FAST_APPROACHING after clear must adopt immediately on LEFT edge", badgeDescription().contains("high speed"))
+
+        // Disconnect resets hysteresis cleanly
+        composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.NONE, 0f, 0f, RadarConnectionState.DISCONNECTED) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+
+        // Reconnect with APPROACHING starts clean (no stale FAST latch)
+        composeTestRule.runOnIdle { currentState = makeState(ThreatLevel.APPROACHING, 55f, 11f) }
+        composeTestRule.waitForIdle()
+        assertFalse("Reconnect after disconnect must start clean at APPROACHING", badgeDescription().contains("high speed"))
+    }
+
+    /**
+     * Rule 8.5 / TST-CON-083.3 (ATT-10691): Captures composite Light/Dark/AMOLED visual
+     * verification PNG of stabilized Compact Strip (Amber, Sustained Fast, Clear 3s Left).
+     */
+    @Test
+    @Tst("TST-CON-083.3")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w720dp-h420dp-mdpi")
+    fun testCompactStripStabilized_capturesCompositeVerificationPng_rule85_tstCon083_3() {
+        val stabilizedAmber = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(RadarTarget(targetId = 1, rangeMeters = 42f, approachSpeedMps = 14f, threatLevel = ThreatLevel.APPROACHING))
+        )
+        val stabilizedFast = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(RadarTarget(targetId = 1, rangeMeters = 28f, approachSpeedMps = 21f, threatLevel = ThreatLevel.FAST_APPROACHING))
+        )
+        val clearRoad = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList()
+        )
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(360.dp)
+                    .testTag("Att10691CompactStripStabilizedComposite")
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Light: Stabilized Amber", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = stabilizedAmber,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Dark: Sustained Fast", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = stabilizedFast,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(240.dp).height(360.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("AMOLED: Clear Left (3s)", color = Color.White, fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = clearRoad,
+                                    edgeSide = RadarEdgeSide.LEFT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val bmp = composeTestRule.onNodeWithTag("Att10691CompactStripStabilizedComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10691/screenshots/att10691_compact_strip_stabilized.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10691 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {

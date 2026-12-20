@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.81  
+**Version**: 1.0.84  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 24
+**Total Tests**: 25
 
 ---
 
@@ -480,6 +480,24 @@
 
 ---
 
+### TST-CON-083: **BLE V1 Anti-Oscillation Closing Speed, AUTO Tail-Light Stage 2 Hysteresis & Compact Strip Threat Stabilization Suite (`ATT-10691`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10691` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-CON-082` (`REQ-CON-082.1`–`REQ-CON-082.3`)
+- **Component**: `RadarV1SpeedEstimator.kt`, `BTLERadarDevice.java`, `SmartRadarLightEngine.kt`, `RadarOverlaySessionState.kt`, `RadarEdgeOverlay.kt`
+- **Test Methods (`@Tst("TST-CON-083.*")`)**:
+  - `BTLERadarDeviceTest#testV1SlidingWindowAndSchmittTrigger_eliminates4HzQuantizationAndJitterOscillation_tstCon083_1`
+  - `BTLERadarDeviceTest#testV1ClosingSpeed_preservesImmediateFastEscalationDecelerationStallRecedingAndStaleReset_tstCon083_1`
+  - `SmartRadarLightEngineTest#testStage2DeescalationHysteresis_preventsSolidFlappingAndPreservesCooldownRecovery_tstCon083_2`
+  - `SmartRadarLightEngineTest#testV1QuantizedApproachEndToEnd_nightAndDayAutoLightZeroOscillationAndSafetyInvariants_tstCon083_2`
+  - `RadarEdgeOverlayTest#testCompactStripEdgeBar_stabilizesJitteringThreatFramesAndPreserves3sAutoHide_tstCon083_3`
+  - `RadarEdgeOverlayTest#testCompactStripStabilized_capturesCompositeVerificationPng_rule85_tstCon083_3`
+- **Test Description**:
+  1. *Windowed BLE V1 Speed & Schmitt-Trigger Anti-Oscillation (`TST-CON-083.1` — `BTLERadarDeviceTest`)*: Stream `4 Hz` quantized `14.0`, `15.0`, and `16.0 m/s` V1 approaches (`dr` alternating `3 m` / `4 m`, plus deterministic `±50 ms` BLE notification jitter) over `10+ s` and assert at most one monotonic `APPROACHING -> FAST_APPROACHING` transition with `0` oscillations (`10–13 m/s` with `±50 ms` jitter stays `APPROACHING` with `0` false Frame-1 or `< 800 ms` warm-up spikes under `FAST_MIN_BASELINE_MS = 800L` and `(chordDr - 1.0f) / (max(chordDtMs, 250L) / 1000f) >= 16.0f`); verify genuinely fast `>= 20 m/s` vehicles (`dr >= 5 m / 250 ms` at 4 Hz, `<= 250 ms` at 8 Hz) escalate immediately on Frame 1, genuine deceleration (`20 -> 8 m/s < 12.5 m/s`) de-escalates cleanly, `1 Hz` chords (`5.0`, `8.0`, `20.0 m/s`) and `8 Hz` `3.0 m/s` overtakes remain accurate, `dr == 0` `< 1,000 ms` carry / `>= 1,000 ms` decay, live-track `dr == 0` for `> 2,000 ms` followed by `dr > 0` resets expired anchors cleanly to `0.0 m/s` (`APPROACHING`, `hasRangeTransition = true`), `dr < 0` immediate zeroing, and `> 2,000 ms` stale-track reset remain intact.
+  2. *AUTO Tail-Light Stage 2 Hysteresis, End-to-End V1 Night/Day Stability & Safety Invariants (`TST-CON-083.2` — `SmartRadarLightEngineTest`)*: Verify in both Night/Tunnel (`PELOTON -> SOLID -> NIGHT_FLASH`, never `DAY_FLASH`) and Daytime (`OFF -> SOLID -> DAY_FLASH`) profiles: (a) Stage 2 holds steadily across `1–2` frame dips to `APPROACHING` (`< 3,500 ms`), steps down to Stage 1 (`SOLID`) after `>= 3,500 ms` of sustained `APPROACHING`, holds Stage 2 across a brief `NONE` gap (`< 3,500 ms`) before a second `FAST_APPROACHING` car with `0` `SOLID` toggles, and cleanly returns to baseline (`PELOTON` / `OFF`) once `NONE` persists past `3,500 ms` (while Stage 1 -> `NONE` continues holding Stage 1 during `3,500 ms` cooldown); (b) end-to-end 10+ s quantized `14–16 m/s` V1 stream with `±50 ms` jitter dispatches at most one monotonic escalation with `0` `SOLID <-> NIGHT_FLASH`/`DAY_FLASH` toggles; (c) StVZO clamping (`SOLID`), manual override suspension, brake-light preemption, `previewTargetMode()` side-effect freedom, and `stop()`/`reset()` cooldown clearing remain intact.
+  3. *Compact Strip Threat Hysteresis & 3 s Clear Auto-Hide Parity (`TST-CON-083.3` — `RadarEdgeOverlayTest`)*: Render `RadarEdgeOverlay` in `COMPACT_STRIP` mode (`LEFT` and `RIGHT` edge bars) under alternating `FAST_APPROACHING` / `APPROACHING` raw frames; verify rail color and active-threat badge pill hold stabilized threat state (`3` consecutive escalate / `4` consecutive de-escalate, `0`-frame initial detection lag) without red ↔ orange flicker, reset immediately on disconnect/clear, and preserve `ATT-10655` `3,000 ms` clear-road green-rail hold + `300 ms` fade-out + immediate reappear on next threat; verify `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest` (`my_btle_device.md` synced), `BTLERadarDevice.java <= 1,500` LoC, `:app:detekt` (`0`), and `:app:pmdMain` (`0` new) (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -566,3 +584,6 @@
 | `1.0.79` | 2026-12-19 | Lane 3 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Stage 6 Bounce 1/5 heal on `TST-FIL-094` (`.2`, `.4`, symmetric with `REQ-FIL-094` `v1.0.64`): added speed-disabled (`pref_att_fused_alt_use_speed = false`, `+10 m` baro -> `>= 8.0 m` ascent) and `0.2 m/s` slow steep climb (`+10 m` baro -> `>= 8.0 m` ascent) tests in `AttFusedDeviceTest`, rewrote `OfflineTelemetryReplayHarness.replayVerticalFixture()` to exercise the real production `AttFusedVerticalController` (`95/95` targeted PASS; authentic `2026-12-16_182445` real-controller metrics: `start=438.00 m`, `end=437.30 m`, `bias=-0.77 m`, `r=0.9954`, `asc=143.1 m`, `desc=141.8 m`, `asym=1.33 m`, `stopAsc=0.00 m`), and refreshed `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10623/`; `N/A - 0 string changes`). |
 | `1.0.80` | 2026-12-20 | Lane 1 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Added `[Planned]` `TST-SEN-048` (`.1`–`.3`, symmetric with `REQ-SEN-048` `v1.0.65`, `4` planned `@Tst("TST-SEN-048.*")` test methods across `CscRevolutionTrackerTest` & `BTLEMeasurementParsingTest`) covering smooth braking decay (`3.8 m/s` -> `<= 2.1` @ `1 s`, `<= 1.1` @ `2 s`, `0.0` @ `2.5 s`), steady `1.5 m/s` climbing preservation, `UINT16` rollover, circumference changes, stalled-notification timer teardown, and crank isolation (`N/A - 0 string changes`). |
 | `1.0.81` | 2026-12-20 | Lane 2 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Promoted `TST-SEN-048` (`.1`–`.3`, symmetric with `REQ-SEN-048` `v1.0.66`) to `[Verified]` with `4/4` passing `@Tst("TST-SEN-048.*")` methods (`49/49 PASS` across `CscRevolutionTrackerTest 19/19`, `BTLEMeasurementParsingTest 26/26`, `BTLEBikePowerDeviceWatchdogTest 4/4`; `check_static_analysis_baselines.py --require-pmd` PASS; `N/A - 0 string changes`). |
+| `1.0.82` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Added `[Planned]` `TST-CON-083` (`.1`–`.3`, symmetric with `REQ-CON-082` `v1.0.67`, `5` planned `@Tst("TST-CON-083.*")` test methods across `BTLERadarDeviceTest`, `SmartRadarLightEngineTest`, and `RadarEdgeOverlayTest` + contract/static suites) covering 4 Hz quantized V1 approaches + `±50 ms` jitter, Stage 2 de-escalation hysteresis & safety invariants, and Compact Strip threat hysteresis + `ATT-10655` 3 s clear auto-hide parity (`N/A - 0 string changes`). |
+| `1.0.83` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Gate 3 (`ATT-10774`) Rev 1 alignment on `[Planned]` `TST-CON-083.1` (symmetric with `REQ-CON-082` `v1.0.68`): aligned `10–13 m/s` `±50 ms` jitter zero-spike assertions to `FAST_MIN_BASELINE_MS = 800L` & `(chordDr - 1.0f) / (max(chordDtMs, 250L) / 1000f) >= 16.0f` and added live-track `dr == 0` `> 2,000 ms` -> `dr > 0` expired-anchor reset boundary test (`N/A - 0 string changes`). |
+| `1.0.84` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Promoted `TST-CON-083` (`.1`–`.3`, symmetric with `REQ-CON-082` `v1.0.69`, grounded `RadarV1SpeedEstimator.kt`) to `[Verified]` with `6/6` passing `@Tst("TST-CON-083.*")` methods (`285/285 PASS` across `9` targeted suites: `BTLERadarDeviceTest 88/88`, `SmartRadarLightEngineTest 13/13`, `RadarLightControllerTest 50/50`, `RadarAlertManagerTest 39/39`, `RadarEdgeOverlayTest 67/67`, `RadarDisplayDropoutHoldTest 4/4`, `TrackingTabsRadarSmartOverlayUiTest 5/5`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`), `check_static_analysis_baselines.py --require-pmd` PASS, `Rule 8.5` composite PNG (`att10691_compact_strip_stabilized.png`, `10 KB`, `720x360`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10691/`; `N/A - 0 string changes`). |

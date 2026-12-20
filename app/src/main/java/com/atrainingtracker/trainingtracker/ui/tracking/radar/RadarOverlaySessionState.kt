@@ -101,8 +101,7 @@ fun rememberRadarOverlaySessionState(
     val (maxRangeMeters, effectiveRadarState) = rememberLatchedAndHysteresisState(
         heldRadarState = holdResult.radarState,
         isActive = isActive,
-        isConnectedAndActive = isConnectedAndActive,
-        isSmartOverlay = isSmartOverlay
+        isConnectedAndActive = isConnectedAndActive
     )
     val hasActiveThreats = isConnectedAndActive &&
         (effectiveRadarState.targets.isNotEmpty() || effectiveRadarState.overallThreatLevel != ThreatLevel.NONE)
@@ -152,8 +151,7 @@ fun rememberRadarOverlaySessionState(
 private fun rememberLatchedAndHysteresisState(
     heldRadarState: RadarState,
     isActive: Boolean,
-    isConnectedAndActive: Boolean,
-    isSmartOverlay: Boolean
+    isConnectedAndActive: Boolean
 ): Pair<Float, RadarState> {
     val rangeLatchSession = remember { RadarRangeLatchSession() }
     val maxRangeMeters = remember(heldRadarState, isActive) {
@@ -165,8 +163,8 @@ private fun rememberLatchedAndHysteresisState(
         }
     }
     val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
-    val effectiveRadarState = remember(heldRadarState, isConnectedAndActive, isSmartOverlay) {
-        if (isConnectedAndActive && isSmartOverlay) {
+    val effectiveRadarState = remember(heldRadarState, isConnectedAndActive) {
+        if (isConnectedAndActive) {
             threatHysteresisSession.stabilize(heldRadarState)
         } else {
             threatHysteresisSession.reset()

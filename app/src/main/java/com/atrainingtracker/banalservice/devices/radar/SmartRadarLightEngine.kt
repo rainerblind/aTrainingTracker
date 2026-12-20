@@ -65,6 +65,7 @@ object SmartRadarLightEngine : SensorEventListener {
 
     const val RATE_LIMIT_INTERVAL_MS = 1500L
     const val COOLDOWN_HYSTERESIS_MS = 3500L
+    const val STAGE2_HOLD_HYSTERESIS_MS = COOLDOWN_HYSTERESIS_MS
     const val TUNNEL_ENTRY_DARK_THRESHOLD_LX = 50.0f
     const val TUNNEL_ENTRY_HYSTERESIS_MS = 1500L
     const val TUNNEL_EXIT_BRIGHT_THRESHOLD_LX = 300.0f
@@ -128,6 +129,7 @@ object SmartRadarLightEngine : SensorEventListener {
 
     private var lastDispatchRealtimeMs: Long = 0L
     private var threatCooldownUntilRealtimeMs: Long = 0L
+    private var stage2HoldUntilRealtimeMs: Long = 0L
     private var tunnelDarkSinceRealtimeMs: Long = 0L
     private var tunnelBrightSinceRealtimeMs: Long = 0L
     private var pendingModeToDispatch: RadarLightMode? = null
@@ -291,14 +293,27 @@ object SmartRadarLightEngine : SensorEventListener {
         }
 
         return synchronized(engineLock) {
-            val resolved = if (rawStage > 0) {
-                if (mutate) {
-                    threatCooldownUntilRealtimeMs = nowMs + COOLDOWN_HYSTERESIS_MS
+            val resolved = when (rawStage) {
+                2 -> {
+                    if (mutate) {
+                        threatCooldownUntilRealtimeMs = nowMs + COOLDOWN_HYSTERESIS_MS
+                        stage2HoldUntilRealtimeMs = nowMs + STAGE2_HOLD_HYSTERESIS_MS
+                    }
+                    2
                 }
-                rawStage
-            } else {
-                // Hold previous elevated state until cooldown expires
-                if (nowMs < threatCooldownUntilRealtimeMs) 1 else 0
+                1 -> {
+                    if (mutate) {
+                        threatCooldownUntilRealtimeMs = nowMs + COOLDOWN_HYSTERESIS_MS
+                    }
+                    if (nowMs < stage2HoldUntilRealtimeMs) 2 else 1
+                }
+                else -> {
+                    when {
+                        nowMs < stage2HoldUntilRealtimeMs -> 2
+                        nowMs < threatCooldownUntilRealtimeMs -> 1
+                        else -> 0
+                    }
+                }
             }
             if (mutate) {
                 currentThreatStage = resolved
@@ -647,6 +662,8 @@ object SmartRadarLightEngine : SensorEventListener {
             isAutomationEnabledField = false
             lastDispatchedMode = null
             pendingModeToDispatch = null
+            threatCooldownUntilRealtimeMs = 0L
+            stage2HoldUntilRealtimeMs = 0L
             scopeToCancel = observationScope
             observationScope = null
             appContext = null
@@ -692,6 +709,7 @@ object SmartRadarLightEngine : SensorEventListener {
             lastDispatchedMode = null
             lastDispatchRealtimeMs = 0L
             threatCooldownUntilRealtimeMs = 0L
+            stage2HoldUntilRealtimeMs = 0L
             tunnelDarkSinceRealtimeMs = 0L
             tunnelBrightSinceRealtimeMs = 0L
             pendingModeToDispatch = null

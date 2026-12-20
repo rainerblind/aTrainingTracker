@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.66  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 22
+**Total Requirements**: 23
 
 ---
 
@@ -535,6 +535,32 @@
 
 ---
 
+### REQ-CON-082: Anti-Oscillation BLE V1 Closing-Speed Smoothing, AUTO Tail-Light Stage 2 De-Escalation Hysteresis & Compact Strip Threat Stabilization (`ATT-10691`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-083`
+- **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-006` — Eliminates simultaneous `AUTO` tail-light (`NIGHT_FLASH`/`DAY_FLASH` ↔ `SOLID`) and Compact Strip edge-bar (`FAST_APPROACHING` red ↔ `APPROACHING` orange) oscillation on quantized BLE V1 vehicle approaches while preserving immediate fast-threat escalation, night anti-glare caps, StVZO compliance, manual override, brake-light preemption, and 3-second clear-road auto-hide with zero external RF, HAL, string, or DB changes (`REQ-CON-028.4.6`, `REQ-CON-034.5`, `REQ-TRK-062.2`, `REQ-TRK-089.2`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RadarV1SpeedEstimator.kt`, `BTLERadarDevice.java`, `SmartRadarLightEngine.kt`, `RadarOverlaySessionState.kt`, `RadarEdgeOverlay.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Live Pixel 10 field testing (`2026-12-17`, `pixel10_radar_rail_oscillation.mp4`, `pixel10_light_switching.png`) exposed ~1.5–2 s oscillation between `NIGHT_FLASH` and `SOLID` in `AUTO` mode alongside Compact Strip red ↔ orange flickering caused by three interacting gaps: unsmoothed single-frame integer-meter BLE V1 speed derivation across `15.0 m/s`, absent Stage 2 de-escalation hysteresis in automatic light stage resolution, and threat hysteresis being restricted exclusively to Smart Overlay (`ATT-10691`, Epic `ATT-1286`).
+- **Description**:
+  1. *Windowed BLE V1 Closing-Speed Estimation & Schmitt-Trigger Fast-Threat Classification (`REQ-CON-082.1`)*: The BLE V1 radar decoder SHALL derive per-track closing speed across a bounded monotonic sliding range-transition window (`900 ms` target baseline with growing `2..899 ms` warm-up after the initial quantization-edge guard, resetting cleanly to `0.0 m/s` when all carried range anchors exceed the `2,000 ms` stale-track expiry) rather than a single integer-meter frame delta and classify fast-approaching threats using a Schmitt trigger entering at `>= 15.0 m/s` once baseline age reaches `>= 800 ms` (allowing immediate sub-`800 ms` escalation strictly when quantization-adjusted closing speed `(dr - 1.0 m) / max(dt, 0.25 s)` reaches `>= 16.0 m/s`, i.e., genuinely fast `>= 20 m/s` vehicles, while rejecting `10–13 m/s` `±50 ms` BLE jitter spikes) and exiting strictly below `12.5 m/s`, while preserving exact `1 Hz` chord calculations, `1,000 ms` identical-range speed hold and decay to `0.0 m/s`, immediate `0.0 m/s` reset on receding targets, and `2,000 ms` stale-track reset.
+  2. *Automatic Tail-Light Stage 2 De-Escalation Hysteresis & Cooldown Recovery (`REQ-CON-082.2`)*: Automatic tail-light stage resolution SHALL enforce a `3,500 ms` Stage 2 de-escalation hold window whenever a high-speed threat (`Stage 2`) is observed so transient dips to standard approach (`Stage 1`) or brief clear gaps before a subsequent fast vehicle within the cooldown window hold `Stage 2` (`NIGHT_FLASH` at night/dusk/tunnel or `DAY_FLASH` in daytime) steadily without oscillating to `SOLID`, while stepping down cleanly to `Stage 1` after `>= 3,500 ms` of sustained standard approach or to baseline `Stage 0` (`PELOTON` at night/tunnel, `OFF` in daytime) once the road stays clear past the `3,500 ms` cooldown, preserving immediate `Stage 0/1 -> Stage 2` escalation, `1,500 ms` command rate-limiting, night anti-glare caps, StVZO steady clamping, manual override suspension, and brake-light preemption.
+  3. *Compact Strip Display Threat Hysteresis & Clear Auto-Hide Parity (`REQ-CON-082.3`)*: Whenever the radar overlay session is connected and active, per-target display threat hysteresis (`3` consecutive frames to escalate, `4` consecutive frames to de-escalate, `0`-frame initial detection lag, immediate reset on clear road or disconnect) SHALL apply identically to both Compact Strip (`LEFT` / `RIGHT` vertical rail, target dots, pulse animation, and active-threat badge pill) and Smart Overlay modes without altering the `3,000 ms` clear-road green-rail hold and `300 ms` auto-hide fade-out.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-CON-082`, refining `REQ-CON-028.4.6` (`ATT-7543`), `REQ-CON-034.5.2` (`ATT-5104`), `REQ-TRK-062.2` (`ATT-5085`/`ATT-10655`), and `REQ-TRK-089.2` (`ATT-8958`).
+  - **Historical Origin & Commit Trace**: `ATT-7543` (BLE V1 `dr/dt` speed derivation), `88ed2667` (`ATT-5104` `3.5 s` clear-road cooldown), `1515bd59` (`ATT-8673`), `ATT-8958` (Smart Overlay threat hysteresis), `23f44fc5` (`ATT-10608`), `8e293bbf` (`ATT-10655`).
+  - **Root Reason for Existing Formulation**: `ATT-7543` used single-step `dr/dt` with a `15.0 m/s` cutoff; `ATT-5104` only applied `3.5 s` cooldown on `NONE` (dropping Stage 2 to Stage 1); `ATT-8958` scoped display threat hysteresis to Smart Overlay to avoid altering legacy rail behavior.
+  - **Preservation of Core Invariants**: Retains `15.0 m/s` fast-threat threshold, immediate escalation for genuinely fast (`>= 20 m/s`) vehicles, `1,000 ms` stalled decay, immediate receding zeroing, `2,000 ms` stale reset, night anti-glare cap (never `DAY_FLASH` at night/tunnel), StVZO clamping, manual override, brake-light preemption, `1.5 s` rate limit, `ATT-10655` `3,000 ms` Compact Strip clear auto-hide, and `0` string/DB changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* automatic tail-light mode is active (Night/Tunnel or Daytime) and a BLE V1 vehicle approaches steadily at `14–16 m/s` at `4 Hz` (`dr` alternating `3 m` / `4 m`, or with `±50 ms` BLE frame jitter), *When* packets stream over `10+ s`, *Then* the tail light performs at most one monotonic escalation and never oscillates between `SOLID` and `NIGHT_FLASH` (or `SOLID` and `DAY_FLASH`).
+  - *Given* the radar overlay is in Compact Strip mode (`LEFT` or `RIGHT`) and incoming raw threat frames jitter between `FAST_APPROACHING` and `APPROACHING`, *When* rendered, *Then* the vertical edge bar and badge pill hold stabilized threat hysteresis without red ↔ orange flicker while preserving `3,000 ms` clear-road auto-hide.
+  - *Given* automatic tail-light automation is in `Stage 2` (`NIGHT_FLASH` / `DAY_FLASH`), *When* a brief `1–2` frame dip to `APPROACHING` or a brief clear gap before a second `FAST_APPROACHING` car occurs within `3,500 ms`, and then the road stays clear past `3,500 ms`, *Then* the light holds `Stage 2` steadily without premature `SOLID` toggling and returns cleanly to baseline (`PELOTON` / `OFF`) once clear, preserving StVZO, manual override, and brake-light preemption invariants.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -606,3 +632,6 @@
 | `1.0.64` | 2026-12-19 | Lane 3 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Stage 6 Bounce 1/5 heal on `REQ-FIL-094` (`.1`, `.2`, `.4`, symmetric with `TST-FIL-094` `v1.0.79`): removed blanket standstill `(currentAlt - lastAltitude)` anchor shift in `AttFusedVerticalController.publishAltitudeAndMetrics()`, moved standstill DEM/GPS jitter absorption strictly to reference-only `absorbReferenceAnchorShift(dhRef, isStandstill)` gated on `isConfirmedStandstill` (`forceStationaryPinning || (isEffectiveSpeed && speed < 0.1 m/s)`), added `SPEEDLESS_Q_ALTITUDE = 0.25` when `!allowStandstillClamping` in `KinematicAltitudeSlopeEkf.predict()` (`890/895` LoC) so speed-disabled and `0.2 m/s` slow steep climbs accumulate baro ascent faithfully, conserved pre-calibration partial hysteresis (`ascentDescentAnchorAltitude += deltaOffset`) in `calibrate()` (`605/610` LoC), and rewrote `OfflineTelemetryReplayHarness.replayVerticalFixture()` (`1,490/1,490` LoC) to drive the real production `AttFusedVerticalController` (`bias=-0.77 m`, `r=0.9954`, `asc=143.1 m`, `desc=141.8 m`, `asym=1.33 m`, `stopAsc=0.00 m`; `N/A - 0 string changes`). |
 | `1.0.65` | 2026-12-20 | Lane 1 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Added `[Planned]` `REQ-SEN-048` (`.1`–`.3`, linked to `TST-SEN-048` and `SYSREQ-TRK-002`, refining `REQ-SET-124.4`) for smooth BLE CSC/CPS wheel speed braking decay (`<= 2.1 m/s` @ `1 s`, `<= 1.1 m/s` @ `2 s`, `0.0 m/s` @ `2.5 s`), steady low-speed climbing preservation, and stalled-notification timer teardown safety (`N/A - 0 string changes`). |
 | `1.0.66` | 2026-12-20 | Lane 2 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Promoted `REQ-SEN-048` (`.1`–`.3`, symmetric with `TST-SEN-048` `v1.0.81`) to `[Verified]` after Stage 5 verification (`CscRevolutionTrackerTest 19/19`, `BTLEMeasurementParsingTest 26/26`, `BTLEBikePowerDeviceWatchdogTest 4/4` PASS; `check_static_analysis_baselines.py --require-pmd` PASS; SWE.3 `my_btle_device.md` `v1.0.53` synced; `N/A - 0 string changes`). |
+| `1.0.67` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Added `[Planned]` `REQ-CON-082` (`.1`–`.3`, linked to `TST-CON-083` `v1.0.82` and `SYSREQ-TRK-002`, `SYSREQ-TRK-006`, refining `REQ-CON-028.4.6`, `REQ-CON-034.5`, `REQ-TRK-062.2`, `REQ-TRK-089.2`) for windowed BLE V1 closing-speed + Schmitt-trigger classification, `3,500 ms` `AUTO` tail-light Stage 2 de-escalation hysteresis, and Compact Strip threat hysteresis parity (`Rule 8.7`: net-new pure-JVM V1 speed-estimator helper filename deferred until Stage 4; `N/A - 0 string changes`). |
+| `1.0.68` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Gate 3 (`ATT-10774`) Rev 1 hardening on `[Planned]` `REQ-CON-082.1`: raised fast-threat baseline window to `800 ms` with tightened sub-baseline guard `(dr - 1.0 m) / max(dt, 0.25 s) >= 16.0 m/s` (`0/500` jitter spikes on `10–13 m/s` under `±50 ms` BLE jitter, preserving immediate `>= 20 m/s` Frame-1 escalation), clarified `2..899 ms` growing warm-up anchor selection, and codified `> 2,000 ms` expired-anchor stall-resume reset to `0.0 m/s` (`N/A - 0 string changes`). |
+| `1.0.69` | 2026-12-20 | Lane 3 Author (`ATT-10691`, `--as agent1`) | `ATT-10691` | Promoted `REQ-CON-082` (`.1`–`.3`, symmetric with `TST-CON-083` `v1.0.84`) to `[Verified]` with grounded `RadarV1SpeedEstimator.kt` (`159/160` LoC), `BTLERadarDevice.java` (`1,474/1,500`), `SmartRadarLightEngine.kt` (`720/725`), and `RadarOverlaySessionState.kt` (`598/600`) after Gate 3 (`ATT-10774`) PASS, `285/285` targeted unit/UI/contract PASS across `9` suites (`6` `@Tst("TST-CON-083.*")` methods), `Rule 8.5` Light/Dark/AMOLED Compact Strip PNG verification (`10 KB`, `720x360`), `check_static_analysis_baselines.py --require-pmd` PASS, SWE.3 `my_btle_device.md` (`v1.0.54`) sync, and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10691_walkthrough.md`; `N/A - 0 string changes`). |
