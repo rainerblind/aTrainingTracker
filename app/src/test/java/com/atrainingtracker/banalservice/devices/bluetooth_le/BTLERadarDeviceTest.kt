@@ -3837,4 +3837,184 @@ class BTLERadarDeviceTest {
             tempDir.deleteRecursively()
         }
     }
+
+    /**
+     * TST-CON-083.1 / REQ-CON-082.1 (ATT-10691):
+     * 4 Hz integer-meter BLE V1 closing approaches (14.0 / 15.0 / 16.0 m/s) and 500-seed
+     * ±50 ms BLE arrival jitter Monte Carlo sweeps (10..13 m/s and 14..16 m/s) produce
+     * zero FAST_APPROACHING <-> APPROACHING oscillation, 0/500 false spikes for 10..13 m/s,
+     * and 500/500 monotonic escalation for 15..16 m/s.
+     */
+    @Test
+    @Tst("TST-CON-083.1")
+    fun testV1SlidingWindowAndSchmittTrigger_eliminates4HzQuantizationAndJitterOscillation_tstCon083_1() {
+        fun v1Packet(seqNibble: Int, trackId: Int, distMeters: Int): ByteArray = byteArrayOf(
+            ((seqNibble shl 4) or 0x02).toByte(),
+            (0x80 or (trackId and 0x7F)).toByte(),
+            (distMeters and 0xFF).toByte(),
+            0x01
+        )
+
+        // 1. Nominal 4 Hz (250 ms) steady approaches at 14.0, 15.0, and 16.0 m/s over >= 10 s
+        for (speedMps in doubleArrayOf(14.0, 15.0, 16.0)) {
+            val history = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+            var trueRange = 200.0
+            var prevLevel: ThreatLevel? = null
+            var transitions = 0
+            var deescalations = 0
+            var escalated = false
+            for (frame in 0 until 44) { // 44 * 250 ms = 11.0 s
+                val tMs = 1_000L + frame * 250L
+                val intRange = kotlin.math.floor(trueRange).toInt().coerceAtLeast(1)
+                val targets = BTLERadarDevice.parseV1ThreatPacket(v1Packet(frame and 0x0F, 1, intRange), history, tMs)!!
+                val level = targets[0].threatLevel
+                if (level == ThreatLevel.FAST_APPROACHING) escalated = true
+                if (prevLevel != null && level != prevLevel) {
+                    transitions++
+                    if (prevLevel == ThreatLevel.FAST_APPROACHING && level == ThreatLevel.APPROACHING) {
+                        deescalations++
+                    }
+                }
+                prevLevel = level
+                trueRange -= speedMps * 0.25
+            }
+            assertEquals("Nominal 4 Hz $speedMps m/s must have 0 de-escalations (oscillations)", 0, deescalations)
+            assertTrue("Nominal 4 Hz $speedMps m/s must have <= 1 monotonic transition (was $transitions)", transitions <= 1)
+            if (speedMps >= 15.0) {
+                assertTrue("Nominal 4 Hz $speedMps m/s must escalate to FAST_APPROACHING", escalated)
+            }
+        }
+
+        // 2. Deterministic 500-seed Monte Carlo with ±50 ms BLE delivery jitter at 4 Hz
+        val rng = java.util.Random(10691L)
+        for (speedMps in doubleArrayOf(10.0, 11.0, 12.0, 13.0)) {
+            var falseSpikes = 0
+            repeat(500) {
+                val history = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+                var trueRange = 190.0 + rng.nextDouble()
+                var lastTs = 0L
+                var sawFast = false
+                for (frame in 0 until 44) {
+                    val jitterMs = rng.nextInt(101) - 50 // [-50, +50] ms
+                    val ts = (1_000L + frame * 250L + jitterMs).coerceAtLeast(lastTs + 20L)
+                    lastTs = ts
+                    val intRange = kotlin.math.floor(trueRange).toInt().coerceAtLeast(1)
+                    val targets = BTLERadarDevice.parseV1ThreatPacket(v1Packet(frame and 0x0F, 1, intRange), history, ts)!!
+                    if (targets[0].threatLevel == ThreatLevel.FAST_APPROACHING) sawFast = true
+                    trueRange -= speedMps * 0.25
+                }
+                if (sawFast) falseSpikes++
+            }
+            assertEquals("4 Hz $speedMps m/s under ±50 ms jitter must produce 0/500 false FAST spikes", 0, falseSpikes)
+        }
+
+        for (speedMps in doubleArrayOf(14.0, 15.0, 16.0)) {
+            var oscillatingRuns = 0
+            var escalatedRuns = 0
+            repeat(500) {
+                val history = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+                var trueRange = 200.0 + rng.nextDouble()
+                var lastTs = 0L
+                var prevLevel: ThreatLevel? = null
+                var deescalated = false
+                var sawFast = false
+                for (frame in 0 until 44) {
+                    val jitterMs = rng.nextInt(101) - 50
+                    val ts = (1_000L + frame * 250L + jitterMs).coerceAtLeast(lastTs + 20L)
+                    lastTs = ts
+                    val intRange = kotlin.math.floor(trueRange).toInt().coerceAtLeast(1)
+                    val targets = BTLERadarDevice.parseV1ThreatPacket(v1Packet(frame and 0x0F, 1, intRange), history, ts)!!
+                    val level = targets[0].threatLevel
+                    if (level == ThreatLevel.FAST_APPROACHING) sawFast = true
+                    if (prevLevel == ThreatLevel.FAST_APPROACHING && level == ThreatLevel.APPROACHING) {
+                        deescalated = true
+                    }
+                    prevLevel = level
+                    trueRange -= speedMps * 0.25
+                }
+                if (deescalated) oscillatingRuns++
+                if (sawFast) escalatedRuns++
+            }
+            assertEquals("4 Hz $speedMps m/s under ±50 ms jitter must produce 0/500 oscillations", 0, oscillatingRuns)
+            if (speedMps >= 15.0) {
+                assertEquals("4 Hz $speedMps m/s under ±50 ms jitter must escalate in 500/500 runs", 500, escalatedRuns)
+            }
+        }
+    }
+
+    /**
+     * TST-CON-083.1 / REQ-CON-082.1 (ATT-10691):
+     * Verifies immediate Frame-1 escalation for >= 20 m/s at 4 Hz (<= 250 ms at 8 Hz), genuine
+     * deceleration 20 -> 8 m/s de-escalation, 1 Hz chord parity, dr == 0 carry/decay, live-track
+     * > 2,000 ms stalled-anchor expiration reset, receding dr < 0 zeroing, stale-track reset,
+     * and legacy 4-arg TrackState constructor compatibility.
+     */
+    @Test
+    @Tst("TST-CON-083.1")
+    fun testV1ClosingSpeed_preservesImmediateFastEscalationDecelerationStallRecedingAndStaleReset_tstCon083_1() {
+        fun v1Packet(seqNibble: Int, trackId: Int, distMeters: Int): ByteArray = byteArrayOf(
+            ((seqNibble shl 4) or 0x02).toByte(),
+            (0x80 or (trackId and 0x7F)).toByte(),
+            (distMeters and 0xFF).toByte(),
+            0x01
+        )
+
+        // 1. Immediate Frame-1 fast escalation at 4 Hz (20 m/s: dr = 5 m in 250 ms -> (5-1)/0.25 = 16.0 >= 16.0)
+        val fast4Hz = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+        BTLERadarDevice.parseV1ThreatPacket(v1Packet(0, 1, 100), fast4Hz, 1_000L)
+        val f1 = BTLERadarDevice.parseV1ThreatPacket(v1Packet(1, 1, 95), fast4Hz, 1_250L)!![0]
+        assertEquals(20.0f, f1.approachSpeedMps, 0.01f)
+        assertEquals("20 m/s at 4 Hz must escalate immediately on Frame 1", ThreatLevel.FAST_APPROACHING, f1.threatLevel)
+
+        // 2. <= 250 ms fast escalation at 8 Hz (20 m/s: 100 -> 98 -> 95 m in 250 ms)
+        val fast8Hz = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+        BTLERadarDevice.parseV1ThreatPacket(v1Packet(0, 2, 100), fast8Hz, 1_000L)
+        BTLERadarDevice.parseV1ThreatPacket(v1Packet(1, 2, 98), fast8Hz, 1_125L)
+        val f2 = BTLERadarDevice.parseV1ThreatPacket(v1Packet(2, 2, 95), fast8Hz, 1_250L)!![0]
+        assertEquals(20.0f, f2.approachSpeedMps, 0.01f)
+        assertEquals("20 m/s at 8 Hz must escalate within 250 ms", ThreatLevel.FAST_APPROACHING, f2.threatLevel)
+
+        // 3. Genuine deceleration 20 m/s -> 8 m/s cleanly de-escalates below 12.5 m/s exit threshold
+        var ts = 1_500L
+        var dist = 90
+        repeat(4) { i ->
+            BTLERadarDevice.parseV1ThreatPacket(v1Packet(i + 3, 2, dist), fast8Hz, ts)
+            dist -= 5
+            ts += 250L
+        }
+        assertEquals(ThreatLevel.FAST_APPROACHING, fast8Hz[2]!!.threatLevel)
+        var lastDecelLevel = ThreatLevel.FAST_APPROACHING
+        repeat(6) { i ->
+            dist -= 2 // 8 m/s at 4 Hz
+            val res = BTLERadarDevice.parseV1ThreatPacket(v1Packet(i + 7, 2, dist), fast8Hz, ts)!![0]
+            lastDecelLevel = res.threatLevel
+            ts += 250L
+        }
+        assertEquals("Sustained 8 m/s deceleration must de-escalate to APPROACHING", ThreatLevel.APPROACHING, lastDecelLevel)
+
+        // 4. Live track stalled at constant range (dr == 0) for > 2,000 ms while frames keep arriving
+        //    (nowMs - prev.timestampMs <= 2,000 ms), followed by dr > 0 -> expired anchors reset cleanly
+        val stallHistory = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+        BTLERadarDevice.parseV1ThreatPacket(v1Packet(0, 4, 60), stallHistory, 1_000L)
+        // 10 frames at constant 60 m spaced 250 ms apart (total 2,500 ms > STALE_TRACK_TIMEOUT_MS = 2,000 ms)
+        for (i in 1..10) {
+            val res = BTLERadarDevice.parseV1ThreatPacket(v1Packet(i, 4, 60), stallHistory, 1_000L + i * 250L)!![0]
+            if (i * 250L >= 1_000L) {
+                assertEquals(0.0f, res.approachSpeedMps, 0.001f)
+                assertEquals(ThreatLevel.APPROACHING, res.threatLevel)
+            }
+        }
+        // Now range drops from 60 -> 58 at t = 3,750 ms (anchor at t = 1,000 ms is 2,750 ms old > 2,000 ms)
+        val postStall = BTLERadarDevice.parseV1ThreatPacket(v1Packet(11, 4, 58), stallHistory, 3_750L)!![0]
+        assertEquals("Expired anchor on live stalled track must reset speed to 0.0 m/s", 0.0f, postStall.approachSpeedMps, 0.001f)
+        assertEquals(ThreatLevel.APPROACHING, postStall.threatLevel)
+        assertTrue("Post-stall reset must preserve hasRangeTransition=true", stallHistory[4]!!.hasRangeTransition)
+
+        // 5. Legacy 4-arg TrackState constructor compatibility (null rangeAnchors)
+        val legacyHistory = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+        legacyHistory[5] = BTLERadarDevice.TrackState(80.0f, 0.0f, ThreatLevel.APPROACHING, 1_000L)
+        val legacyStep = BTLERadarDevice.parseV1ThreatPacket(v1Packet(1, 5, 60), legacyHistory, 2_000L)!![0]
+        assertEquals(20.0f, legacyStep.approachSpeedMps, 0.01f)
+        assertEquals(ThreatLevel.FAST_APPROACHING, legacyStep.threatLevel)
+    }
 }

@@ -19,6 +19,8 @@
 package com.atrainingtracker.banalservice.devices.radar
 
 import android.util.Log
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDevice
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -230,8 +232,8 @@ class SmartRadarLightEngineTest {
         now += 500L
         val clearState = RadarState(overallThreatLevel = ThreatLevel.NONE, targets = emptyList())
         SmartRadarLightEngine.onRadarStateChanged(clearState, now)
-        // Cooldown holds Stage 1 (SOLID) before stepping down to OFF
-        assertEquals(1, SmartRadarLightEngine.currentThreatStage)
+        // ATT-10691 / REQ-CON-082.2: Stage 2 hold hysteresis keeps Stage 2 during 3.5s cooldown window
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
 
         // After 3.5s cooldown expires
         now += 4000L
@@ -414,5 +416,215 @@ class SmartRadarLightEngineTest {
                 match<String> { it.contains("postDelayed returned false") && it.contains("rate-limit flush") }
             )
         }
+    }
+
+    /**
+     * TST-CON-083.2 / REQ-CON-082.2 (ATT-10691):
+     * Stage 2 hold hysteresis (3,500 ms) prevents Stage 2 <-> Stage 1 (SOLID) flapping on brief
+     * APPROACHING dips or inter-car NONE gaps, preserves sustained de-escalation, preserves Stage 1
+     * cooldown to baseline, keeps previewTargetMode() side-effect-free, and resets timers in stop()/reset().
+     */
+    @Test
+    @Tst("TST-CON-083.2")
+    fun testStage2DeescalationHysteresis_preventsSolidFlappingAndPreservesCooldownRecovery_tstCon083_2() {
+        // Configure DUSK_NIGHT solar profile (baseline = PELOTON, Stage 1 = SOLID, Stage 2 = NIGHT_FLASH)
+        SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782083160000L, nowMs = 1_000L)
+        val fast = RadarState(
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(RadarTarget(1, 50f, 18f, ThreatLevel.FAST_APPROACHING))
+        )
+        val approaching = RadarState(
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(RadarTarget(1, 40f, 11f, ThreatLevel.APPROACHING))
+        )
+        val clear = RadarState(overallThreatLevel = ThreatLevel.NONE, targets = emptyList())
+
+        // 1. Enter Stage 2 (NIGHT_FLASH) at t = 10,000 ms
+        var now = 10_000L
+        SmartRadarLightEngine.onRadarStateChanged(fast, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.NIGHT_FLASH, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 2. Brief APPROACHING dips (< 3,500 ms) must hold Stage 2 (NIGHT_FLASH) without dropping to SOLID
+        now += 500L
+        SmartRadarLightEngine.onRadarStateChanged(approaching, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        now += 2_000L // 2,500 ms elapsed since last FAST (< 3,500 ms)
+        SmartRadarLightEngine.onRadarStateChanged(approaching, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.NIGHT_FLASH, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 3. Sustained APPROACHING >= 3,500 ms after last FAST cleanly steps down to Stage 1 (SOLID)
+        now += 1_100L // 3,600 ms elapsed since last FAST
+        SmartRadarLightEngine.onRadarStateChanged(approaching, now)
+        assertEquals(1, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.SOLID, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 4. Re-enter Stage 2, brief NONE gap (1,000 ms), then second FAST_APPROACHING car -> 0 SOLID toggles
+        now += 2_000L
+        SmartRadarLightEngine.onRadarStateChanged(fast, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.NIGHT_FLASH, SmartRadarLightEngine.lastDispatchedMode)
+
+        now += 1_000L
+        SmartRadarLightEngine.onRadarStateChanged(clear, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.NIGHT_FLASH, SmartRadarLightEngine.lastDispatchedMode)
+
+        now += 1_000L
+        SmartRadarLightEngine.onRadarStateChanged(fast, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.NIGHT_FLASH, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 5. Sustained NONE >= 3,500 ms returns cleanly to night baseline PELOTON
+        now += 4_000L
+        SmartRadarLightEngine.onRadarStateChanged(clear, now)
+        assertEquals(0, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.PELOTON, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 6. Stage 1 -> NONE still holds Stage 1 during 3,500 ms cooldown, then steps down to PELOTON
+        now += 2_000L
+        SmartRadarLightEngine.onRadarStateChanged(approaching, now)
+        assertEquals(1, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.SOLID, SmartRadarLightEngine.lastDispatchedMode)
+
+        now += 1_000L
+        SmartRadarLightEngine.onRadarStateChanged(clear, now)
+        assertEquals("Stage 1 -> NONE must still hold Stage 1 inside cooldown", 1, SmartRadarLightEngine.currentThreatStage)
+        // previewTargetMode(now) must remain pure / side-effect-free
+        assertEquals(RadarLightMode.SOLID, SmartRadarLightEngine.previewTargetMode(now))
+        assertEquals(1, SmartRadarLightEngine.currentThreatStage)
+
+        now += 3_600L
+        SmartRadarLightEngine.onRadarStateChanged(clear, now)
+        assertEquals(0, SmartRadarLightEngine.currentThreatStage)
+        assertEquals(RadarLightMode.PELOTON, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 7. stop() and reset() clear stage2HoldUntilRealtimeMs so fresh sessions start at Stage 0
+        now += 2_000L
+        SmartRadarLightEngine.onRadarStateChanged(fast, now)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        SmartRadarLightEngine.stop()
+        SmartRadarLightEngine.isAutomationEnabled = true
+        SmartRadarLightEngine.onRadarStateChanged(clear, now + 100L)
+        assertEquals("After stop(), Stage 2 hold timer must be cleared", 0, SmartRadarLightEngine.currentThreatStage)
+
+        SmartRadarLightEngine.onRadarStateChanged(fast, now + 200L)
+        assertEquals(2, SmartRadarLightEngine.currentThreatStage)
+        SmartRadarLightEngine.reset()
+        assertEquals("After reset(), currentThreatStage must be 0", 0, SmartRadarLightEngine.currentThreatStage)
+        SmartRadarLightEngine.isAutomationEnabled = true
+        SmartRadarLightEngine.onRadarStateChanged(clear, now + 300L)
+        assertEquals("After reset(), Stage 2 hold timer must be cleared", 0, SmartRadarLightEngine.currentThreatStage)
+    }
+
+    /**
+     * TST-CON-083.2 / REQ-CON-082.1-.2 (ATT-10691):
+     * End-to-end 10+ s 4 Hz BLE V1 quantized approach stream (14/15/16 m/s + ±50 ms jitter) into
+     * SmartRadarLightEngine produces <= 1 monotonic escalation and 0 SOLID <-> NIGHT_FLASH/DAY_FLASH
+     * toggles in both Night and Day profiles while preserving night anti-glare, StVZO clamping,
+     * manual override suspension, and brake-light preemption.
+     */
+    @Test
+    @Tst("TST-CON-083.2")
+    fun testV1QuantizedApproachEndToEnd_nightAndDayAutoLightZeroOscillationAndSafetyInvariants_tstCon083_2() {
+        fun v1Packet(seqNibble: Int, trackId: Int, distMeters: Int): ByteArray = byteArrayOf(
+            ((seqNibble shl 4) or 0x02).toByte(),
+            (0x80 or (trackId and 0x7F)).toByte(),
+            (distMeters and 0xFF).toByte(),
+            0x01
+        )
+
+        val dispatchedModes = mutableListOf<RadarLightMode>()
+        every { mockClient.setLightMode(any()) } answers {
+            dispatchedModes.add(firstArg())
+            true
+        }
+
+        // 1. Night (DUSK_NIGHT) & Day end-to-end 4 Hz V1 approaches at 14, 15, 16 m/s with ±50 ms jitter
+        val rng = java.util.Random(42L)
+        for (isNight in booleanArrayOf(true, false)) {
+            for (speedMps in doubleArrayOf(14.0, 15.0, 16.0)) {
+                SmartRadarLightEngine.reset()
+                RadarLightController.reset()
+                RadarLightController.registerRadarDevice(mockClient, lightSupported = true, isStvzo = false)
+                SmartRadarLightEngine.isAutomationEnabled = true
+                if (isNight) {
+                    SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782083160000L, nowMs = 1_000L)
+                } else {
+                    SmartRadarLightEngine.onAmbientLightChanged(5000f, true, false, nowMs = 1_000L)
+                }
+                dispatchedModes.clear()
+
+                val history = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+                var trueRange = 200.0
+                var lastTs = 10_000L
+                for (frame in 0 until 44) { // 11 s
+                    val ts = (10_000L + frame * 250L + (rng.nextInt(101) - 50)).coerceAtLeast(lastTs + 20L)
+                    lastTs = ts
+                    every { android.os.SystemClock.elapsedRealtime() } returns ts
+                    val intRange = kotlin.math.floor(trueRange).toInt().coerceAtLeast(1)
+                    val targets = BTLERadarDevice.parseV1ThreatPacket(v1Packet(frame and 0x0F, 1, intRange), history, ts)!!
+                    val overall = BTLERadarDevice.computeOverallThreatLevel(targets)
+                    SmartRadarLightEngine.onRadarStateChanged(
+                        RadarState(overallThreatLevel = overall, targets = targets),
+                        nowMs = ts
+                    )
+                    SmartRadarLightEngine.flushPendingDispatch(nowMs = ts)
+                    trueRange -= speedMps * 0.25
+                }
+
+                // Count SOLID <-> FLASH oscillations
+                var solidFlashOscillations = 0
+                var sawFlash = false
+                for (mode in dispatchedModes) {
+                    if (isNight) {
+                        assertNotEquals("Night anti-glare cap: DAY_FLASH must NEVER be dispatched at night", RadarLightMode.DAY_FLASH, mode)
+                    }
+                    val isFlash = (mode == RadarLightMode.NIGHT_FLASH || mode == RadarLightMode.DAY_FLASH)
+                    if (isFlash) sawFlash = true
+                    if (sawFlash && mode == RadarLightMode.SOLID) solidFlashOscillations++
+                }
+                assertEquals(
+                    "End-to-end 4 Hz $speedMps m/s (isNight=$isNight) must have 0 FLASH->SOLID oscillations ($dispatchedModes)",
+                    0,
+                    solidFlashOscillations
+                )
+            }
+        }
+
+        // 2. StVZO clamp invariant: Stage 2 threat clamps strictly to SOLID
+        SmartRadarLightEngine.reset()
+        RadarLightController.reset()
+        RadarLightController.registerRadarDevice(mockClient, lightSupported = true, isStvzo = true)
+        SmartRadarLightEngine.isAutomationEnabled = true
+        SmartRadarLightEngine.onRadarStateChanged(
+            RadarState(overallThreatLevel = ThreatLevel.FAST_APPROACHING, targets = listOf(RadarTarget(1, 30f, 22f, ThreatLevel.FAST_APPROACHING))),
+            nowMs = 50_000L
+        )
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+
+        // 3. Manual override suspension invariant
+        SmartRadarLightEngine.onManualOverride(RadarLightMode.PELOTON)
+        SmartRadarLightEngine.onRadarStateChanged(
+            RadarState(overallThreatLevel = ThreatLevel.FAST_APPROACHING, targets = listOf(RadarTarget(1, 20f, 25f, ThreatLevel.FAST_APPROACHING))),
+            nowMs = 55_000L
+        )
+        assertTrue(SmartRadarLightEngine.isManualOverridden)
+        assertEquals(RadarLightMode.PELOTON, SmartRadarLightEngine.lastDispatchedMode)
+
+        // 4. Brake-light preemption invariant (REQ-CON-035.3)
+        SmartRadarLightEngine.reset()
+        RadarLightController.reset()
+        RadarLightController.registerRadarDevice(mockClient, lightSupported = true, isStvzo = false)
+        SmartRadarLightEngine.isAutomationEnabled = true
+        RadarLightController.triggerBrakeLight(active = true, nowMs = 60_000L)
+        assertTrue(RadarLightController.isBrakeActive)
+        dispatchedModes.clear()
+        SmartRadarLightEngine.onRadarStateChanged(
+            RadarState(overallThreatLevel = ThreatLevel.FAST_APPROACHING, targets = listOf(RadarTarget(1, 25f, 24f, ThreatLevel.FAST_APPROACHING))),
+            nowMs = 60_500L
+        )
+        assertTrue("Active brake light must preempt SmartRadarLightEngine automation dispatch", dispatchedModes.isEmpty())
     }
 }

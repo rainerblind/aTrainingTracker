@@ -52,7 +52,7 @@ object ItpmsLocationBridge {
 
     private val stateLock = Any()
     private val synchronizer = WheelDistanceSynchronizer()
-    private var pendingGnssFix: PendingGnssFix? = null
+    private val pendingGnssQueue = ArrayDeque<PendingGnssFix>()
     private var lastRawGnssFixTsMonoMs: Long = Long.MIN_VALUE
     private var lastRawBearingDeg: Double? = null
     private var lastRawAccuracyMeters: Double? = null
@@ -72,26 +72,36 @@ object ItpmsLocationBridge {
             ) = Unit
             override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) =
                 onWheelDistanceSample(sensorId, accumulatedDistanceMeters)
+            override fun onWheelDistance(
+                sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long, eventTimestampMonoMs: Long
+            ) = onWheelDistanceSample(sensorId, accumulatedDistanceMeters, eventTimestampMonoMs)
             override fun onWheelSensorRemoved(sensorId: Long) = onWheelSensorDisconnected(sensorId)
         }
-    @JvmStatic fun onWheelDistanceSample(sensorId: Long, accumulatedDistanceMeters: Double) {
+    @JvmStatic @JvmOverloads
+    fun onWheelDistanceSample(
+        sensorId: Long,
+        accumulatedDistanceMeters: Double,
+        eventTimestampMonoMs: Long = NO_EVENT_TIMESTAMP
+    ) {
         val nowMonoMs = safeCall { monotonicClockMsProvider() } ?: return
-        if (synchronizer.recordWheelDistance(sensorId, accumulatedDistanceMeters, nowMonoMs)) {
-            synchronized(stateLock) { pendingGnssFix = null }
+        val effectiveMonoMs = resolveWheelSampleTimestampMs(nowMonoMs, eventTimestampMonoMs)
+        if (synchronizer.recordWheelDistance(sensorId, accumulatedDistanceMeters, effectiveMonoMs)) {
+            synchronized(stateLock) { pendingGnssQueue.clear() }
             safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onWheelSensorDisconnected(sensorId) }
             return
         }
-        val ready = synchronized(stateLock) {
-            val p = pendingGnssFix ?: return@synchronized null
-            if (p.expectedWheelSensorIds.isNotEmpty() &&
-                p.expectedWheelSensorIds.all { synchronizer.hasSampleAtOrAfter(it, p.timestampMonoMs) }
-            ) { pendingGnssFix = null; p } else null
-        }
-        if (ready != null) dispatchPendingGnssFix(ready)
+        val ready = synchronized(stateLock) { drainReadyFixesLocked(nowMonoMs) }
+        ready.forEach(::dispatchPendingGnssFix)
     }
     @JvmStatic fun onWheelSensorDisconnected(sensorId: Long) {
         synchronizer.removeSensor(sensorId)
         safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onWheelSensorDisconnected(sensorId) }
+        val nowMonoMs = safeCall { monotonicClockMsProvider() } ?: Long.MIN_VALUE
+        val ready = synchronized(stateLock) {
+            pruneDisconnectedSensorLocked(sensorId)
+            drainReadyFixesLocked(nowMonoMs)
+        }
+        ready.forEach(::dispatchPendingGnssFix)
     }
     @JvmStatic fun onRawGnssLocation(context: Context?, location: Location?) {
         if (location != null) {
@@ -102,24 +112,30 @@ object ItpmsLocationBridge {
             buildPendingFix(context, location, activeWheelDevices)
         } else null
         if (incoming == null) return
-        val alreadyBracketed = incoming.expectedWheelSensorIds.isNotEmpty() &&
-            incoming.expectedWheelSensorIds.all { synchronizer.hasSampleAtOrAfter(it, incoming.timestampMonoMs) }
-        val previousPending: PendingGnssFix?
-        synchronized(stateLock) {
+        val nowMonoMs = safeCall { monotonicClockMsProvider() } ?: incoming.timestampMonoMs
+        val toDispatch = synchronized(stateLock) {
             if (incoming.timestampMonoMs <= lastRawGnssFixTsMonoMs) return
-            lastRawGnssFixTsMonoMs = incoming.timestampMonoMs; lastRawBearingDeg = incoming.bearingDeg
-            lastRawAccuracyMeters = incoming.accuracyMeters; lastRawBearingTsMonoMs = incoming.timestampMonoMs
-            previousPending = pendingGnssFix; pendingGnssFix = if (alreadyBracketed) null else incoming
+            lastRawGnssFixTsMonoMs = incoming.timestampMonoMs
+            lastRawBearingDeg = incoming.bearingDeg
+            lastRawAccuracyMeters = incoming.accuracyMeters
+            lastRawBearingTsMonoMs = incoming.timestampMonoMs
+            val drained = ArrayList<PendingGnssFix>()
+            pendingGnssQueue.addLast(incoming)
+            while (pendingGnssQueue.size > MAX_PENDING_GNSS_FIXES) {
+                drained.add(pendingGnssQueue.removeFirst())
+            }
+            drained.addAll(drainReadyFixesLocked(nowMonoMs))
+            drained
         }
-        if (previousPending != null) dispatchPendingGnssFix(previousPending)
-        if (alreadyBracketed) dispatchPendingGnssFix(incoming)
+        toDispatch.forEach(::dispatchPendingGnssFix)
     }
 
     @JvmStatic fun onClockTick(service: BANALService?, snapshot: ClockTickSnapshot?) {
         if (service == null || snapshot == null) return
         val mode = safeCall { TrainingApplication.getTrackingMode() } ?: TrackingMode.READY
         if (mode != TrackingMode.TRACKING) {
-            if (mode == TrackingMode.READY) resetSessionState() else synchronized(stateLock) { pendingGnssFix = null }
+            if (mode == TrackingMode.READY) resetSessionState()
+            else synchronized(stateLock) { pendingGnssQueue.clear() }
             safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsNonTrackingTick(mode) }
             safeCall { FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()?.onNonTrackingMode(mode) }
         } else {
@@ -130,18 +146,15 @@ object ItpmsLocationBridge {
     private fun dispatchTrackingClockTick(service: BANALService, snapshot: ClockTickSnapshot) {
         val wheelDevices = resolveActiveWheelDevices(BANALService.getDeviceManager())
         if (wheelDevices.isEmpty()) {
-            synchronized(stateLock) { pendingGnssFix = null }
+            synchronized(stateLock) { pendingGnssQueue.clear() }
             safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsNoActiveWheelDevices() }
         } else {
             val nowMonoMs = safeCall { monotonicClockMsProvider() } ?: snapshot.tickElapsedRealtimeMs
             val tickState = synchronized(stateLock) {
-                val p = pendingGnssFix
-                val flush = if (p != null && nowMonoMs - p.timestampMonoMs >= PENDING_FLUSH_AGE_MS) {
-                    pendingGnssFix = null; p
-                } else null
-                ClockTickState(flush, lastRawBearingDeg, lastRawAccuracyMeters, lastRawBearingTsMonoMs)
+                val ready = drainReadyFixesLocked(nowMonoMs)
+                ClockTickState(ready, lastRawBearingDeg, lastRawAccuracyMeters, lastRawBearingTsMonoMs)
             }
-            tickState.agedFix?.let { dispatchPendingGnssFix(it) }
+            tickState.readyFixes.forEach(::dispatchPendingGnssFix)
             val spd = wheelDevices.firstNotNullOfOrNull {
                 (it.getSensor(SensorType.SPEED_mps)?.value as? Number)?.toDouble()?.takeIf { s -> s.isFinite() }
             }
@@ -156,12 +169,52 @@ object ItpmsLocationBridge {
         }
     }
     private data class ClockTickState(
-        val agedFix: PendingGnssFix?, val bearingDeg: Double?, val accuracyM: Double?, val bearingTsMs: Long?
+        val readyFixes: List<PendingGnssFix>, val bearingDeg: Double?, val accuracyM: Double?, val bearingTsMs: Long?
     )
+    private fun resolveWheelSampleTimestampMs(nowMonoMs: Long, eventTimestampMonoMs: Long): Long =
+        if (eventTimestampMonoMs in 0L..nowMonoMs && (nowMonoMs - eventTimestampMonoMs) <= MAX_WHEEL_EVENT_LAG_MS) {
+            eventTimestampMonoMs
+        } else {
+            nowMonoMs
+        }
+    private fun isFixBracketed(fix: PendingGnssFix): Boolean =
+        fix.expectedWheelSensorIds.isNotEmpty() &&
+            fix.expectedWheelSensorIds.all { synchronizer.hasSampleAtOrAfter(it, fix.timestampMonoMs) }
+    private fun drainReadyFixesLocked(nowMonoMs: Long): List<PendingGnssFix> {
+        if (pendingGnssQueue.isEmpty()) return emptyList()
+        val ready = ArrayList<PendingGnssFix>()
+        while (pendingGnssQueue.isNotEmpty()) {
+            val head = pendingGnssQueue.first()
+            val expired = nowMonoMs != Long.MIN_VALUE && (nowMonoMs - head.timestampMonoMs) >= PENDING_FLUSH_AGE_MS
+            if (isFixBracketed(head) || expired) {
+                ready.add(pendingGnssQueue.removeFirst())
+            } else {
+                break
+            }
+        }
+        return ready
+    }
+    private fun pruneDisconnectedSensorLocked(sensorId: Long) {
+        if (pendingGnssQueue.isEmpty()) return
+        val remaining = ArrayList<PendingGnssFix>(pendingGnssQueue.size)
+        for (fix in pendingGnssQueue) {
+            val filtered = fix.expectedWheelSensorIds.filter { it != sensorId }
+            if (filtered.isNotEmpty()) {
+                val updated = if (filtered.size == fix.expectedWheelSensorIds.size) {
+                    fix
+                } else {
+                    fix.copy(expectedWheelSensorIds = filtered)
+                }
+                remaining.add(updated)
+            }
+        }
+        pendingGnssQueue.clear()
+        pendingGnssQueue.addAll(remaining)
+    }
     @JvmStatic fun resetSessionState() {
         synchronizer.reset()
         synchronized(stateLock) {
-            pendingGnssFix = null; lastRawGnssFixTsMonoMs = Long.MIN_VALUE
+            pendingGnssQueue.clear(); lastRawGnssFixTsMonoMs = Long.MIN_VALUE
             lastRawBearingDeg = null; lastRawAccuracyMeters = null; lastRawBearingTsMonoMs = null
         }
     }
@@ -262,5 +315,8 @@ object ItpmsLocationBridge {
     private inline fun <T> safeCall(block: () -> T): T? = try { block() } catch (_: Throwable) { null }
     private const val NANOS_PER_MS = 1_000_000L
     private const val MAX_LOCATION_CLOCK_SKEW_MS = 60_000L
-    private const val PENDING_FLUSH_AGE_MS = 1_000L
+    private const val MAX_WHEEL_EVENT_LAG_MS = 10_000L
+    private const val NO_EVENT_TIMESTAMP = -1L
+    private const val MAX_PENDING_GNSS_FIXES = 6
+    private const val PENDING_FLUSH_AGE_MS = 4_500L
 }

@@ -49,16 +49,7 @@
     <string name="radar_overlay_mode_smart_overlay_desc">Fahrzeuge am Rand bei 1D-Radar; volle 2D-Spurdarstellung bei V2-Radar</string>
     <string name="radar_overlay_edge_side">Bildschirmkante</string>
     <string name="radar_overlay_edge_left">Linke Kante</string>
-    <string name="radar_fullscreen_marker_style_title">Fahrzeug-Darstellung (Smart-Overlay)</string>
-    <string name="radar_fullscreen_marker_style_badge">Kompakt-Badge</string>
-    <string name="radar_fullscreen_marker_style_top_down">Vogelperspektive</string>
-    <string name="radar_fullscreen_marker_style_badge_desc">Große kontrastreiche Distanz-Kapseln mit Fahrzeugsymbolen</string>
-    <string name="radar_fullscreen_marker_style_top_down_desc">PKW- und LKW-Silhouetten aus der Vogelperspektive in Fahrtrichtung</string>
     <string name="radar_overlay_edge_right">Rechte Kante</string>
-    <string name="radar_overlay_clear_mode">Anzeige bei freier Straße</string>
-    <string name="radar_overlay_clear_mode_slim">Schmale Leiste</string>
-    <string name="radar_overlay_clear_mode_badge">Nur Status-Badge</string>
-    <string name="radar_overlay_clear_mode_autohide">Autom. Ausblenden (3s)</string>
     <string name="radar_overlay_threats_format">%1$d Gefahren</string>
     <string name="radar_overlay_threats_fast_format">%1$d Gefahren (hohes Tempo)</string>
 

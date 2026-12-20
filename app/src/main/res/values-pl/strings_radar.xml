@@ -49,16 +49,7 @@
     <string name="radar_overlay_mode_smart_overlay_desc">Pojazdy przy krawędzi dla radaru 1D; pełna szerokość pasów 2D dla radaru V2</string>
     <string name="radar_overlay_edge_side">Krawędź ekranu</string>
     <string name="radar_overlay_edge_left">Lewa krawędź</string>
-    <string name="radar_fullscreen_marker_style_title">Styl pojazdów (Smart Overlay)</string>
-    <string name="radar_fullscreen_marker_style_badge">Kompaktowa plakietka</string>
-    <string name="radar_fullscreen_marker_style_top_down">Widok z góry</string>
-    <string name="radar_fullscreen_marker_style_badge_desc">Duże kontrastowe kapsułki odległości z ikonami pojazdów</string>
-    <string name="radar_fullscreen_marker_style_top_down_desc">Sylwetki samochodów i ciężarówek widziane z góry zgodnie z kierunkiem jazdy</string>
     <string name="radar_overlay_edge_right">Prawa krawędź</string>
-    <string name="radar_overlay_clear_mode">Wyświetlanie czystej drogi</string>
-    <string name="radar_overlay_clear_mode_slim">Wąski pasek</string>
-    <string name="radar_overlay_clear_mode_badge">Tylko plakietka</string>
-    <string name="radar_overlay_clear_mode_autohide">Autoukrywanie (3s)</string>
     <string name="radar_overlay_threats_format">%1$d zagrożeń</string>
     <string name="radar_overlay_threats_fast_format">%1$d zagrożeń (wysoka prędkość)</string>
 

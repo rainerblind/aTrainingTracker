@@ -503,11 +503,13 @@ public class BTLEBikePowerDevice extends MyBTLEDevice {
                                     cumulativeWheelRevolutions,
                                     wheelEventTime,
                                     mCalibrationFactor,
+                                    mClockMs.getAsLong(),
                                     mSpeedSensor,
                                     mPaceSensor,
                                     mDistanceSensor,
                                     mLapDistanceSensor,
                                     null,
+                                    mMySensorManager,
                                     TAG,
                                     DEBUG);
                         }

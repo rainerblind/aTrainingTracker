@@ -196,12 +196,14 @@ class OfflineReplayCliTest {
         assertTrue("Expected dependsOn(...) block on replayRawTelemetry:\n$taskHeader", dependsMatch != null)
         val dependsBody = dependsMatch!!.groupValues[1]
         assertTrue(
-            "replayRawTelemetry must depend on bundleDebugClassesToRuntimeJar so AGP 9.0 runtime jar stays fresh:\n$dependsBody",
-            dependsBody.contains("\"bundleDebugClassesToRuntimeJar\"")
+            "replayRawTelemetry must depend on bundlePlayDebugClassesToRuntimeJar (or bundleDebugClassesToRuntimeJar) so AGP 9.0 runtime jar stays fresh:\n$dependsBody",
+            dependsBody.contains("\"bundlePlayDebugClassesToRuntimeJar\"") ||
+                dependsBody.contains("\"bundleDebugClassesToRuntimeJar\"")
         )
         assertFalse(
-            "replayRawTelemetry must NOT depend on testDebugUnitTest:\n$dependsBody",
-            dependsBody.contains("\"testDebugUnitTest\"")
+            "replayRawTelemetry must NOT depend on testDebugUnitTest or testPlayDebugUnitTest:\n$dependsBody",
+            dependsBody.contains("\"testDebugUnitTest\"") ||
+                dependsBody.contains("\"testPlayDebugUnitTest\"")
         )
     }
 }

@@ -23,6 +23,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -48,13 +49,16 @@ class IndirectTpmsEstimator(
     companion object {
         const val MAX_BEARING_RATE_DEG_PER_SEC = 3.0
         val MAX_YAW_RATE_RAD_PER_SEC = Math.toRadians(MAX_BEARING_RATE_DEG_PER_SEC)
+        const val SHARP_TURN_YAW_RATE_DEG_PER_SEC = 12.0
+        val SHARP_TURN_YAW_RATE_RAD_PER_SEC = Math.toRadians(SHARP_TURN_YAW_RATE_DEG_PER_SEC)
+        const val YAW_WINDOW_MS = 3_000L
         const val SHARP_TURN_RAW_BEARING_RATE_DEG_PER_SEC = 8.0
         const val BEARING_EMA_ALPHA = 0.4
         const val MAX_GNSS_ACCURACY_METERS = 10.0
         const val ACCURACY_WEIGHT_FLOOR_METERS = 3.0
         const val DEFAULT_STEP_ACCURACY_METERS = 5.0
         const val MIN_EFFECTIVE_CALIBRATION_BLOCKS = 6.0
-        const val MAX_STALL_TICKS = 3
+        const val MAX_STALL_TICKS = 5
         const val MIN_SPEED_MPS = 4.0 // 14.4 km/h
         const val GATED_DISTANCE_START_LOCK_METERS = 2000.0
         const val WINDOW_DISTANCE_SHORT_METERS = 2000.0
@@ -62,6 +66,15 @@ class IndirectTpmsEstimator(
         const val MIN_CALIBRATION_BLOCKS = 8
         const val MAX_CALIBRATION_BLOCKS = 32
         const val MAX_CALIBRATION_CI_HALF_WIDTH_RATIO = 0.002
+        const val MIN_HUBER_BLOCKS = 12
+        const val HUBER_K_SIGMA = 2.0
+        const val MIN_MATURE_CALIBRATION_BLOCKS = 20
+        const val MIN_MATURE_EFFECTIVE_BLOCKS = 15.0
+        const val MAX_MATURE_CALIBRATION_CI_HALF_WIDTH_RATIO = 0.0032
+        const val MAX_EARLY_TREND_DRIFT_RATIO = 0.0040
+        const val MAX_EARLY_HALF_DRIFT_RATIO = 0.0028
+        const val MAX_MATURE_TREND_DRIFT_RATIO = 0.0030
+        const val MAX_MATURE_HALF_DRIFT_RATIO = 0.0020
         const val MAX_PLAUSIBLE_SPEED_MPS = 45.0
         const val MIN_VALID_CIRCUMFERENCE_METERS = 0.5
         const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0
@@ -72,7 +85,14 @@ class IndirectTpmsEstimator(
         const val MIN_WINDOW_SAMPLES_DISTANCE_METERS = 500.0
 
         private const val MAX_DT_SEC = 5.0
-        private const val MAX_ANCHOR_SPAN_SEC = 5.0
+        private const val MAX_ANCHOR_SPAN_SEC = 7.0
+        private const val YAW_WINDOW_CAPACITY = 8
+        private const val HUBER_MAD_TO_SIGMA = 1.4826
+        private const val HUBER_IQR_TO_SIGMA = 1.349
+        private const val HUBER_SIGMA_FLOOR_RATIO = 0.002
+        private const val QUARTILE_DENOM = 4
+        private const val UPPER_QUARTILE_NUM = 3
+        private const val MEDIAN_HALF_SCALE = 0.5
         private const val MIN_GNSS_FRESH_MOVE_METERS = 0.25
         private const val WHEEL_EPSILON_METERS = 1e-6
         private const val WEIGHT_DENOM_EPSILON = 1e-12
@@ -150,6 +170,10 @@ class IndirectTpmsEstimator(
     private var smoothedBearingSin: Double = 0.0
     private var prevSmoothedBearingDeg: Double = 0.0
     private var prevRawBearingDeg: Double = 0.0
+    private val yawWindowTs = LongArray(YAW_WINDOW_CAPACITY)
+    private val yawWindowRadps = DoubleArray(YAW_WINDOW_CAPACITY)
+    private var yawWindowHead: Int = 0
+    private var yawWindowSize: Int = 0
 
     private var currentBlockDistanceMeters: Double = 0.0
     private var currentBlockRevolutions: Double = 0.0
@@ -178,6 +202,7 @@ class IndirectTpmsEstimator(
     fun breakSegment() {
         clearAnchorAndStalls()
         clearSmoothedBearing()
+        clearYawWindow()
         hasPrevTick = false
         prevTickLat = 0.0; prevTickLon = 0.0; prevTickElevationMeters = null
         prevTickTimestampMs = 0L; lastObservedWheelDistanceMeters = 0.0
@@ -296,12 +321,17 @@ class IndirectTpmsEstimator(
     ): TpmsAlertResult? {
         val timingOk = !hasPrevTick || dtPrevSec <= MAX_DT_SEC
         val wheelBackward = hasPrevTick && wheelDistanceMeters < lastObservedWheelDistanceMeters - WHEEL_EPSILON_METERS
-        val straightOk = evaluateStraightLineGate(hasGyroYaw, yawRateRadPerSec, bearingDeg, dtPrevSec, timingOk)
+        if (!timingOk || wheelBackward) clearYawWindow()
+        val straightOk = evaluateStraightLineGate(
+            hasGyroYaw, yawRateRadPerSec, bearingDeg, dtPrevSec, timingOk, timestampMs
+        )
         val qualityOk = timingOk && !wheelBackward && straightOk &&
             accuracyMeters <= MAX_GNSS_ACCURACY_METERS && speedMps >= MIN_SPEED_MPS
         return if (!qualityOk) {
             clearAnchorAndStalls()
-            if (!straightOk || !timingOk || wheelBackward) clearSmoothedBearing()
+            if (!straightOk || !timingOk || wheelBackward) {
+                clearSmoothedBearing()
+            }
             updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
             null
         } else {
@@ -428,9 +458,10 @@ class IndirectTpmsEstimator(
 
     private fun evaluateCalibrationConfidence(allowLock: Boolean = true): TpmsAlertResult? {
         val n = calibrationBlockCount
+        val weights = computeEffectiveBlockWeights(n)
         var sumW = 0.0; var sumW2 = 0.0; var sumWC = 0.0
         for (i in 0 until n) {
-            val w = calibrationBlockWeights[i]
+            val w = weights[i]
             sumW += w; sumW2 += w * w; sumWC += w * calibrationBlocks[i]
         }
         val denom = sumW * sumW - sumW2
@@ -438,25 +469,73 @@ class IndirectTpmsEstimator(
         var alert: TpmsAlertResult? = null
         if (isValidCircumference(mean)) {
             var weightedSumSq = 0.0
-            for (i in 0 until n) {
-                val diff = calibrationBlocks[i] - mean
-                weightedSumSq += calibrationBlockWeights[i] * diff * diff
-            }
+            for (i in 0 until n) { val diff = calibrationBlocks[i] - mean; weightedSumSq += weights[i] * diff * diff }
             val nEff = (sumW * sumW) / sumW2
             val df = (floor(nEff + DF_EPSILON).toInt() - 1).coerceAtLeast(1)
             val halfWidth = studentTCrit95(df) * sqrt((sumW2 / (sumW * denom)) * weightedSumSq)
             val relHalfWidth = halfWidth / mean
-            calibrationCiHalfWidthMeters = halfWidth
-            calibrationCiRelativeHalfWidth = relHalfWidth
+            calibrationCiHalfWidthMeters = halfWidth; calibrationCiRelativeHalfWidth = relHalfWidth
+            val isMature = n >= MIN_MATURE_CALIBRATION_BLOCKS && nEff >= MIN_MATURE_EFFECTIVE_BLOCKS
+            val maxCiRatio = if (isMature) {
+                MAX_MATURE_CALIBRATION_CI_HALF_WIDTH_RATIO
+            } else MAX_CALIBRATION_CI_HALF_WIDTH_RATIO
             val ciConverged = n >= MIN_CALIBRATION_BLOCKS && nEff >= MIN_EFFECTIVE_CALIBRATION_BLOCKS &&
-                relHalfWidth.isFinite() && relHalfWidth <= MAX_CALIBRATION_CI_HALF_WIDTH_RATIO
-            if (allowLock && ciConverged) {
-                startCircumferenceMeters = mean
-                isStartLocked = true
+                relHalfWidth.isFinite() && relHalfWidth <= maxCiRatio
+            if (allowLock && ciConverged && isCalibrationWindowStationary(n, weights, sumW, mean, isMature)) {
+                startCircumferenceMeters = mean; isStartLocked = true
                 alert = evaluateLowPressureAlert()
             }
         }
         return alert
+    }
+    private fun isCalibrationWindowStationary(
+        n: Int, weights: DoubleArray, sumW: Double, mean: Double, isMature: Boolean
+    ): Boolean {
+        val oldestIdx = if (n < MAX_CALIBRATION_BLOCKS) 0 else calibrationRingWriteIndex
+        val half = n / 2
+        var sumWk = 0.0; var sumW1 = 0.0; var sumWC1 = 0.0; var sumW2 = 0.0; var sumWC2 = 0.0
+        for (k in 0 until n) {
+            val idx = (oldestIdx + k) % MAX_CALIBRATION_BLOCKS
+            val w = weights[idx]; val c = calibrationBlocks[idx]
+            sumWk += w * k
+            if (k < half) { sumW1 += w; sumWC1 += w * c } else { sumW2 += w; sumWC2 += w * c }
+        }
+        val kBar = sumWk / sumW
+        var cov = 0.0; var varK = 0.0
+        for (k in 0 until n) {
+            val idx = (oldestIdx + k) % MAX_CALIBRATION_BLOCKS
+            val dk = k - kBar; val w = weights[idx]
+            cov += w * dk * (calibrationBlocks[idx] - mean); varK += w * dk * dk
+        }
+        val olsDrift = if (varK > WEIGHT_DENOM_EPSILON) abs((cov / varK) * (n - 1)) / mean else 0.0
+        val halfDrift = if (sumW1 > WEIGHT_DENOM_EPSILON && sumW2 > WEIGHT_DENOM_EPSILON) {
+            abs((sumWC2 / sumW2) - (sumWC1 / sumW1)) / mean
+        } else 0.0
+        val maxOls = if (isMature) MAX_MATURE_TREND_DRIFT_RATIO else MAX_EARLY_TREND_DRIFT_RATIO
+        val maxHalf = if (isMature) MAX_MATURE_HALF_DRIFT_RATIO else MAX_EARLY_HALF_DRIFT_RATIO
+        return olsDrift <= maxOls && halfDrift <= maxHalf
+    }
+    private fun computeEffectiveBlockWeights(n: Int): DoubleArray {
+        val weights = DoubleArray(n) { calibrationBlockWeights[it] }
+        if (n >= MIN_HUBER_BLOCKS) {
+            val sortedBlocks = DoubleArray(n) { calibrationBlocks[it] }.apply { sort() }
+            val median = computeSortedMedian(sortedBlocks)
+            val absDevs = DoubleArray(n) { abs(calibrationBlocks[it] - median) }.apply { sort() }
+            val mad = computeSortedMedian(absDevs)
+            val iqr = sortedBlocks[(UPPER_QUARTILE_NUM * n) / QUARTILE_DENOM] - sortedBlocks[n / QUARTILE_DENOM]
+            val sigmaRob = maxOf(HUBER_MAD_TO_SIGMA * mad, iqr / HUBER_IQR_TO_SIGMA, HUBER_SIGMA_FLOOR_RATIO * median)
+            val k = HUBER_K_SIGMA * sigmaRob
+            for (i in 0 until n) {
+                val residual = abs(calibrationBlocks[i] - median)
+                if (residual > k) { val ratio = k / residual; weights[i] *= ratio * ratio }
+            }
+        }
+        return weights
+    }
+
+    private fun computeSortedMedian(sorted: DoubleArray): Double {
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) * MEDIAN_HALF_SCALE
     }
 
     private fun evaluateLowPressureAlert(): TpmsAlertResult? {
@@ -501,14 +580,17 @@ class IndirectTpmsEstimator(
         return alert
     }
 
+    @Suppress("LongParameterList")
     private fun evaluateStraightLineGate(
-        hasGyroYaw: Boolean, yawRateRadPerSec: Double?, bearingDeg: Double, dtPrevSec: Double, timingOk: Boolean
+        hasGyroYaw: Boolean, yawRateRadPerSec: Double?, bearingDeg: Double,
+        dtPrevSec: Double, timingOk: Boolean, timestampMs: Long
     ): Boolean {
         val straight: Boolean
         if (hasGyroYaw && yawRateRadPerSec != null) {
             clearSmoothedBearing()
-            straight = abs(yawRateRadPerSec) < MAX_YAW_RATE_RAD_PER_SEC
+            straight = evaluateSignedGyroYawWindow(yawRateRadPerSec, timestampMs)
         } else {
+            clearYawWindow()
             val rad = Math.toRadians(bearingDeg)
             val cRaw = cos(rad); val sRaw = sin(rad)
             val canAdvance = hasSmoothedBearing && timingOk && isPositiveFinite(dtPrevSec)
@@ -532,6 +614,28 @@ class IndirectTpmsEstimator(
         }
         return straight
     }
+
+    private fun evaluateSignedGyroYawWindow(yawRateRadPerSec: Double, timestampMs: Long): Boolean {
+        if (abs(yawRateRadPerSec) >= SHARP_TURN_YAW_RATE_RAD_PER_SEC) {
+            clearYawWindow()
+            return false
+        }
+        if (yawWindowSize == YAW_WINDOW_CAPACITY) {
+            yawWindowHead = (yawWindowHead + 1) % YAW_WINDOW_CAPACITY
+            yawWindowSize--
+        }
+        val tail = (yawWindowHead + yawWindowSize) % YAW_WINDOW_CAPACITY
+        yawWindowTs[tail] = timestampMs
+        yawWindowRadps[tail] = yawRateRadPerSec
+        yawWindowSize++
+        while (yawWindowSize > 1 && timestampMs - yawWindowTs[yawWindowHead] > YAW_WINDOW_MS) {
+            yawWindowHead = (yawWindowHead + 1) % YAW_WINDOW_CAPACITY; yawWindowSize--
+        }
+        var sum = 0.0
+        for (i in 0 until yawWindowSize) sum += yawWindowRadps[(yawWindowHead + i) % YAW_WINDOW_CAPACITY]
+        return abs(sum / yawWindowSize) < MAX_YAW_RATE_RAD_PER_SEC
+    }
+    private fun clearYawWindow() { yawWindowHead = 0; yawWindowSize = 0 }
 
     private fun setAnchor(lat: Double, lon: Double, elev: Double?, ts: Long, wheelDist: Double) {
         hasAnchor = true; anchorLat = lat; anchorLon = lon; anchorElevationMeters = elev

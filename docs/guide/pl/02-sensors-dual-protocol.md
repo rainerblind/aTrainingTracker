@@ -92,7 +92,7 @@ Od wersji 5.0.0 **aTrainingTracker** oferuje pełną obsługę tylnych radarów 
 - **Łączność dwuprotokołowa**: Łączy radary zarówno przez **Bluetooth LE** (telemetria V1 oraz 2D **V2** z wielkością pojazdu i bocznym odstępem wyprzedzania, w tym z bezpośrednią podpowiedzią parowania Bluetooth, gdy radar V2 działa w trybie V1), jak i natywnie przez **ANT+** (profil Bike Radar `0x28` oraz profil światła `0x23`).
 - **Wizualna nakładka radaru (`RadarEdgeOverlay`)**:
   - **Kompaktowy pasek**: Wąski pasek przy lewej lub prawej krawędzi ekranu z kolorowymi punktami pojazdów i poziomami zagrożenia.
-  - **Smart Overlay**: Pokazuje pojazdy przy krawędzi dla radarów 1D i pełne pasy 2D dla radarów V2 — do wyboru jako **Kompaktowa plakietka** lub **Widok z góry** z sylwetkami (lekki pojazd, samochód, ciężarówka/autobus), odległością i prędkością zbliżania.
+  - **Smart Overlay**: Pokazuje sylwetki pojazdów w widoku z góry przy krawędzi dla radarów 1D i na pełnych pasach 2D dla radarów V2 (lekki pojazd, samochód, ciężarówka/autobus) z kodowaniem kolorami zagrożenia i logarytmicznym skalowaniem odległości.
   - **Wyświetlanie czystej drogi**: Do wyboru *Wąski pasek*, *Tylko plakietka* lub *Autoukrywanie (3s)*.
 - **Alerty dźwiękowe, haptyczne i szybkie wyciszanie**:
   - Konfigurowalne tryby alertów (*Wszystkie*, *Zbliżanie*, *Tylko szybkie ≥ 30 km/h*, *Wyciszony*), opcjonalny **Dźwięk przestrzenny stereo 3D** w słuchawkach (ruch prawo-/lewostronny, kliknięcie zmiany pasa, ton adaptacyjny do prędkości), wzmocnienie głośnika i wibracje.

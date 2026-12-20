@@ -69,8 +69,6 @@ class TuningConfigTest {
         assertEquals(RadarOverlayMode.COMPACT_STRIP, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
         assertEquals(RadarEdgeSide.RIGHT, config.radarEdgeSide)
         assertEquals(RadarEdgeSide.RIGHT, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
-        assertEquals(RadarClearMode.SLIM_RAIL, config.radarClearMode)
-        assertEquals(RadarClearMode.SLIM_RAIL, TuningPreferencesDefaults.RADAR_CLEAR_MODE)
         assertEquals(RadarAudioAlertMode.ALL_ALERTS, config.radarAudioAlertMode)
         assertEquals(RadarAudioAlertMode.ALL_ALERTS, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)
         assertEquals(90, config.radarAlertVolume)

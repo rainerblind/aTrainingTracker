@@ -13,6 +13,7 @@ package com.atrainingtracker.trainingtracker.ui.settings.radar
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -40,7 +41,6 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -105,9 +105,6 @@ class RadarSettingsSectionTest {
         }
         coEvery { mockDataStore.updateRadarEdgeSide(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarEdgeSide = firstArg())
-        }
-        coEvery { mockDataStore.updateRadarFullScreenMarkerStyle(any()) } coAnswers {
-            configFlow.value = configFlow.value.copy(radarFullScreenMarkerStyle = firstArg())
         }
         coEvery { mockDataStore.updateRadarSpatialAudioEnabled(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarSpatialAudioEnabled = firstArg())
@@ -182,11 +179,13 @@ class RadarSettingsSectionTest {
     }
 
     /**
-     * TST-PRO-132.4 / TST-TRK-062.5 (ATT-9815): Verifies Compact Strip vs. Smart Overlay mode selector,
-     * persistent Left/Right Screen Edge preference in both modes, and conditional Clear State visibility.
+     * TST-PRO-132.4 / TST-TRK-062.5 (ATT-9815, ATT-10655): Verifies Compact Strip vs. Smart Overlay
+     * mode selector, persistent Left/Right Screen Edge preference in both modes, and complete absence
+     * of the retired Clear State Display selector in both Compact Strip and Smart Overlay modes.
      */
     @Test
-    fun testRadarClearMode_conditionalVisibility_andEdgeSideClickUpdatesDataStore() {
+    @Tst("TST-TRK-062.5")
+    fun testOverlayModeAndEdgeSide_noClearStateSelector_andEdgeSideClickUpdatesDataStore() {
         renderSection(
             TuningConfig(
                 radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
@@ -194,7 +193,6 @@ class RadarSettingsSectionTest {
             )
         )
 
-        val clearModeTitle = context.getString(R.string.radar_overlay_clear_mode)
         val compactStripLabel = context.getString(R.string.radar_overlay_mode_compact_strip)
         val smartOverlayLabel = context.getString(R.string.radar_overlay_mode_fullscreen)
         assertEquals("Compact Strip", compactStripLabel)
@@ -202,14 +200,17 @@ class RadarSettingsSectionTest {
 
         composeTestRule.onNodeWithText(compactStripLabel).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(smartOverlayLabel).performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText(clearModeTitle).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Slim Rail").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Badge Only").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Auto-Hide (3s)").assertDoesNotExist()
 
-        // Switch to Smart Overlay -> Clear Mode hides while Left/Right Screen Edge stays interactive
+        // Switch to Smart Overlay -> Left/Right Screen Edge stays interactive and Clear State stays absent
         composeTestRule.onNodeWithText(smartOverlayLabel).performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         coVerify { mockDataStore.updateRadarOverlayMode(RadarOverlayMode.SMART_OVERLAY) }
-        composeTestRule.onNodeWithText(clearModeTitle).assertDoesNotExist()
+        composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
         composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_left))
             .performScrollTo()
             .assertIsDisplayed()
@@ -411,43 +412,34 @@ class RadarSettingsSectionTest {
     }
 
     /**
-     * TST-TRK-098.1 / REQ-TRK-098.1 (ATT-8959): Full-Screen Vehicle Style segmented control is
-     * hidden on LEFT/RIGHT edge modes, visible in FULL_SCREEN mode, and persists TOP_DOWN_VEHICLES.
+     * TST-TRK-098.1 / REQ-TRK-062.5.2 (ATT-10654): Smart Overlay Vehicle Style selector is retired
+     * and never rendered in either Compact Strip or Smart Overlay mode.
      */
     @Test
-    fun fullScreenMarkerStyleSelector_visibleOnlyInFullScreenAndUpdatesDataStore() {
+    @Tst("TST-TRK-098.1")
+    fun smartOverlayVehicleStyleSelector_retiredAcrossCompactStripAndSmartOverlay_tstTrk098_1() {
         renderSection(
             initialConfig = TuningConfig(
-                radarEdgeSide = RadarEdgeSide.RIGHT,
-                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+                radarEdgeSide = RadarEdgeSide.RIGHT
             )
         )
 
-        val styleTitle = context.getString(R.string.radar_fullscreen_marker_style_title)
-        val badgeLabel = context.getString(R.string.radar_fullscreen_marker_style_badge)
-        val topDownLabel = context.getString(R.string.radar_fullscreen_marker_style_top_down)
-        val topDownDesc = context.getString(R.string.radar_fullscreen_marker_style_top_down_desc)
+        composeTestRule.onNodeWithText("Smart Overlay Vehicle Style").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Top-Down Vehicles").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
 
-        composeTestRule.onNodeWithText(styleTitle).assertDoesNotExist()
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_clear_mode)).assertIsDisplayed()
-
-        // Switch to Full Screen -> Clear Mode hides and Vehicle Marker Style appears
+        // Switch to Smart Overlay -> Vehicle Marker Style and Clear State Display both remain absent
         composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_fullscreen)).performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_clear_mode)).assertDoesNotExist()
-        composeTestRule.onNodeWithText(styleTitle).assertIsDisplayed()
-        composeTestRule.onNodeWithText(badgeLabel).assertIsDisplayed()
-        composeTestRule.onNodeWithText(topDownLabel).assertIsDisplayed()
-
-        // Select Top-Down Vehicles -> persists via DataStore and updates helper description
-        composeTestRule.onNodeWithText(topDownLabel).performClick()
-        composeTestRule.waitForIdle()
-
-        coVerify(exactly = 1) {
-            mockDataStore.updateRadarFullScreenMarkerStyle(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES)
-        }
-        composeTestRule.onNodeWithText(topDownDesc).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_smart_overlay_desc)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_side)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Smart Overlay Vehicle Style").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Top-Down Vehicles").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
     }
 
     /**
@@ -467,14 +459,29 @@ class RadarSettingsSectionTest {
             val file = File("src/main/res/$loc/strings_radar.xml")
             val compact = getXmlString(file, "radar_overlay_mode_compact_strip")
             val smart = getXmlString(file, "radar_overlay_mode_fullscreen")
-            val styleTitle = getXmlString(file, "radar_fullscreen_marker_style_title")
             assertNotNull("radar_overlay_mode_compact_strip missing in $loc", compact)
             assertNotNull("radar_overlay_mode_fullscreen missing in $loc", smart)
-            assertNotNull("radar_fullscreen_marker_style_title missing in $loc", styleTitle)
             assertTrue("Compact Strip label '$compact' in $loc must fit <= 18 chars", compact!!.length <= 18)
             assertTrue("Smart Overlay label '$smart' in $loc must fit <= 18 chars", smart!!.length <= 18)
             assertTrue("Legacy 'Vollbild' must not remain in $loc", !smart.contains("Vollbild", ignoreCase = true))
             assertTrue("Legacy 'Full Screen' must not remain in $loc", !smart.contains("Full Screen", ignoreCase = true))
+            for (retiredKey in listOf(
+                "radar_overlay_clear_mode",
+                "radar_overlay_clear_mode_slim",
+                "radar_overlay_clear_mode_badge",
+                "radar_overlay_clear_mode_autohide",
+                "radar_fullscreen_marker_style_title",
+                "radar_fullscreen_marker_style_badge",
+                "radar_fullscreen_marker_style_top_down",
+                "radar_fullscreen_marker_style_badge_desc",
+                "radar_fullscreen_marker_style_top_down_desc"
+            )) {
+                assertEquals(
+                    "Retired radar overlay string '$retiredKey' must be removed from $loc/strings_radar.xml",
+                    null,
+                    getXmlString(file, retiredKey)
+                )
+            }
         }
     }
 
@@ -553,5 +560,215 @@ class RadarSettingsSectionTest {
             }
         }
         assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10655): Captures EN 360dp visual verification PNG of
+     * RadarSettingsSection with Compact Strip selected, proving Clear State Display selector is gone.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h900dp-xhdpi")
+    fun compactStripSettings_en360dpHasNoClearStateSelector_capturesPng_rule85_tstTrk062_9() {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+            radarEdgeSide = RadarEdgeSide.RIGHT
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag("Att10655RadarSettingsEnRoot")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_settings_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_compact_strip)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_right)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10655RadarSettingsEnRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_en.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured EN PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10655): Captures German stress-locale 360dp visual verification PNG
+     * of RadarSettingsSection with Compact Strip selected, confirming single-line labels & zero Clear State selector.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xhdpi")
+    fun compactStripSettings_de360dpHasNoClearStateSelector_capturesPng_rule85_tstTrk062_9() {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
+            radarEdgeSide = RadarEdgeSide.RIGHT
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag("Att10655RadarSettingsDeRoot")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_settings_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_compact_strip)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_right)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Anzeige bei freier Straße").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10655RadarSettingsDeRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_de.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured DE PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-098.3 (ATT-10654): Captures EN 360dp visual verification PNG of
+     * RadarSettingsSection with Smart Overlay selected, proving Vehicle Style selector is gone.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h900dp-xhdpi")
+    fun smartOverlaySettings_en360dpHasNoVehicleStyleSelector_capturesPng_rule85_tstTrk098_3() {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
+            radarEdgeSide = RadarEdgeSide.RIGHT
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag("Att10654RadarSettingsEnRoot")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_settings_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_fullscreen)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_right)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Smart Overlay Vehicle Style").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10654RadarSettingsEnRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_en.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured EN PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-098.3 (ATT-10654): Captures German stress-locale 360dp visual verification PNG
+     * of RadarSettingsSection with Smart Overlay selected, confirming single-line labels & zero Vehicle Style selector.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xhdpi")
+    fun smartOverlaySettings_de360dpHasNoVehicleStyleSelector_capturesPng_rule85_tstTrk098_3() {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
+            radarEdgeSide = RadarEdgeSide.RIGHT
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag("Att10654RadarSettingsDeRoot")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_settings_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_fullscreen)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_right)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fahrzeug-Darstellung (Smart-Overlay)").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Kompakt-Badge").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10654RadarSettingsDeRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_de.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured DE PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 }

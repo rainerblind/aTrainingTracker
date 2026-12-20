@@ -54,7 +54,6 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -625,7 +624,6 @@ private fun PreviewRadarTopDownVehiclesLight() {
                     source = RadarSource.BLE
                 ),
                 edgeSide = RadarEdgeSide.FULL_SCREEN,
-                fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -686,7 +684,6 @@ private fun PreviewRadarTopDownVehiclesDark() {
                     source = RadarSource.BLE
                 ),
                 edgeSide = RadarEdgeSide.FULL_SCREEN,
-                fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                 modifier = Modifier.fillMaxSize()
             )
         }

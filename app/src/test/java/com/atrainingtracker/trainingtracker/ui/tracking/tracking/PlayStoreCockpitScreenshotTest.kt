@@ -64,7 +64,6 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.settings.RadarClearMode
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
@@ -493,7 +492,6 @@ class PlayStoreCockpitScreenshotTest {
                     RadarEdgeOverlay(
                         radarState = radarState,
                         edgeSide = RadarEdgeSide.RIGHT,
-                        clearMode = RadarClearMode.SLIM_RAIL,
                         overlayMode = RadarOverlayMode.COMPACT_STRIP,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)

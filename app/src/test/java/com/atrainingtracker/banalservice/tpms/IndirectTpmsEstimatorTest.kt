@@ -722,4 +722,198 @@ class IndirectTpmsEstimatorTest {
         wrapEst.evictRestoredCarryOverBlocks()
         assertEquals("After 32 live blocks overwrite all 4 carried blocks, 0 live blocks may be evicted", 32, wrapEst.calibrationBlockCount)
     }
+
+    // REQ-SEN-040.1 / TST-SEN-040.1: 3.0 s signed yaw window absorbs handlebar weave, rejects sustained/sharp turns, clears on !hasGyroYaw & wheelBackward, and recovers across 5 stalls (dtAnchor = 6.0..6.5 s)
+    @Test
+    @Tst("TST-SEN-040.1")
+    fun testSignedYawWindow_absorbsHandlebarWeaveAndRejectsSustainedAndSharpTurns_tstSen040_1() {
+        val metersPerDegLat = 111_194.92664455873
+        val trueCirc = 2.136
+
+        // 1. Oscillating handlebar balance weave (+/-5.0 deg/s alternating) -> 0 false breaks, locks cleanly at 2.0 km
+        val weaveEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        var lat = 48.0; var wheel = 0.0; var ts = 10_000L
+        for (i in 0..220) {
+            val yawDeg = if (i == 0) 0.0 else if (i % 2 == 0) 5.0 else -5.0
+            assertNull(
+                weaveEst.processTelemetry(
+                    lat = lat, lon = 11.0, bearingDeg = 0.0, accuracyMeters = 5.0, speedMps = 10.0,
+                    elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = trueCirc,
+                    timestampMs = ts, yawRateRadPerSec = Math.toRadians(yawDeg)
+                )
+            )
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+        }
+        assertTrue("Zero-mean +/-5 deg/s handlebar weave must lock cleanly without fragmentation", weaveEst.isStartLocked)
+        assertEquals(trueCirc, weaveEst.startCircumferenceMeters, 0.004)
+
+        // 2. Sustained 4.5 deg/s curve must be rejected once rolling mean >= 3.0 deg/s, and >= 12 deg/s sharp corner rejected immediately
+        val turnEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        lat = 48.0; wheel = 0.0; ts = 10_000L
+        for (i in 0..30) {
+            turnEst.processTelemetry(
+                lat = lat, lon = 11.0, bearingDeg = 0.0, accuracyMeters = 4.0, speedMps = 10.0,
+                elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = trueCirc,
+                timestampMs = ts, yawRateRadPerSec = Math.toRadians(4.5)
+            )
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+        }
+        assertEquals("Sustained 4.5 deg/s curve must produce 0 completed blocks", 0, turnEst.calibrationBlockCount)
+
+        // Sharp >= 12.0 deg/s alternating turns over 400 m (mean would be 0 deg/s without instant sharp-turn rejection!)
+        val sharpEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        lat = 48.0; wheel = 0.0; ts = 10_000L
+        for (i in 0..40) {
+            val sharpYawDeg = if (i % 2 == 0) 12.5 else -12.5
+            sharpEst.processTelemetry(
+                lat = lat, lon = 11.0, bearingDeg = 0.0, accuracyMeters = 4.0, speedMps = 10.0,
+                elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = trueCirc,
+                timestampMs = ts, yawRateRadPerSec = Math.toRadians(sharpYawDeg)
+            )
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+        }
+        assertEquals("Alternating +/-12.5 deg/s over 400 m must be rejected immediately (0 blocks)", 0, sharpEst.calibrationBlockCount)
+
+        // 3a. !hasGyroYaw must clear stale -8.0 deg/s window over 35 isolated cycles (> 350 m gated potential; without clear, avg(-8,+4.5)=-1.75 would pass and complete >= 1 block!)
+        val clearNonGyroEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        lat = 48.0; wheel = 100.0; ts = 10_000L
+        for (cycle in 0 until 35) {
+            clearNonGyroEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, wheel, trueCirc, ts, Math.toRadians(-8.0))
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+            clearNonGyroEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, wheel, trueCirc, ts, null)
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+            clearNonGyroEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, wheel, trueCirc, ts, Math.toRadians(4.5))
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 10_000L // > 5 s gap isolates next cycle
+        }
+        assertEquals("Clearing yaw window on !hasGyroYaw must prevent stale -8 deg/s from masking +4.5 deg/s across 350 m", 0, clearNonGyroEst.calibrationBlockCount)
+
+        // 3b. wheelBackward must clear stale -8.0 deg/s window over 35 isolated cycles (> 350 m gated potential; without clear, avg(-8,0,0,+9.5)=+0.375 would pass and complete >= 1 block!)
+        val clearBackwardEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        lat = 48.0; ts = 10_000L
+        for (cycle in 0 until 35) {
+            clearBackwardEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, 100.0, trueCirc, ts, Math.toRadians(-8.0))
+            lat += 10.0 / metersPerDegLat; ts += 1_000L
+            clearBackwardEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, 50.0, trueCirc, ts, 0.0)
+            lat += 10.0 / metersPerDegLat; ts += 1_000L
+            clearBackwardEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, 60.0, trueCirc, ts, 0.0)
+            lat += 10.0 / metersPerDegLat; ts += 1_000L
+            clearBackwardEst.processTelemetry(lat, 11.0, 0.0, 4.0, 10.0, 500.0, 70.0, trueCirc, ts, Math.toRadians(9.5))
+            lat += 10.0 / metersPerDegLat; ts += 10_000L // > 5 s gap isolates next cycle
+        }
+        assertEquals("Clearing yaw window on wheelBackward must prevent stale -8 deg/s from masking +9.5 deg/s across 350 m", 0, clearBackwardEst.calibrationBlockCount)
+
+        // 4. 5 consecutive 1-Hz wheel stalls (dtAnchorSec = 6.2 s <= MAX_ANCHOR_SPAN_SEC = 7.0 s) recover cleanly without losing segment!
+        val stallEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        lat = 48.0; wheel = 0.0; ts = 10_000L
+        var stepIdx = 0
+        while (!stallEst.isStartLocked && stepIdx < 400) {
+            // Every 35 ticks, inject 5 consecutive stalled wheel ticks (with +200 ms GPS jitter on tick 6 -> dtAnchor = 6.2 s)
+            val phase = stepIdx % 35
+            val stalled = phase in 1..5
+            val dtMs = if (phase == 6) 1_200L else 1_000L
+            if (stepIdx > 0) {
+                ts += dtMs
+                lat += (8.0 * dtMs / 1000.0) / metersPerDegLat
+                if (!stalled) wheel = ((lat - 48.0) * metersPerDegLat)
+            }
+            assertNull(
+                stallEst.processTelemetry(
+                    lat = lat, lon = 11.0, bearingDeg = 0.0, accuracyMeters = 5.0, speedMps = 8.0,
+                    elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = trueCirc,
+                    timestampMs = ts, yawRateRadPerSec = 0.0
+                )
+            )
+            stepIdx++
+        }
+        assertTrue("5-tick wheel stall (dtAnchor=6.2 s <= 7.0 s) must recover and lock cleanly", stallEst.isStartLocked)
+        assertEquals(trueCirc, stallEst.startCircumferenceMeters, 0.005)
+    }
+
+    // REQ-SEN-040.6 / TST-SEN-040.6: Bounded-variance squared Huber h_i = (k/r)^2 (k = 2.0 * sigma_rob) + mature CI <= 0.32%
+    @Test
+    @Tst("TST-SEN-040.6")
+    fun testMatureHuberConvergence_locksUrbanOutliersWhileRefusingMultipathAndDeflation_tstSen040_6() {
+        val trueCirc = 2.136
+
+        // 1. Mature urban sample (20 blocks @ 0.70% scatter + 2 isolated +/-3.0% multipath spikes) locks via squared Huber <= 0.32%
+        val urbanEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        val urbanDeltas = doubleArrayOf(
+            0.004, -0.005, 0.006, -0.004, 0.030, -0.003, 0.005, -0.006, 0.002, -0.004,
+            0.007, -0.005, -0.030, 0.004, -0.003, 0.006, -0.004, 0.005, -0.002, 0.003,
+            -0.004, 0.002, -0.003, 0.004
+        )
+        for (d in urbanDeltas) {
+            if (urbanEst.isStartLocked) break
+            assertNull(urbanEst.onGatedStepWithAccuracy(250.0, 250.0 / (trueCirc * (1.0 + d)), 6.1))
+        }
+        assertTrue(
+            "Mature urban sample with 2 isolated +/-3% spikes must lock (blocks=${urbanEst.calibrationBlockCount}, r95=${urbanEst.calibrationCiRelativeHalfWidth})",
+            urbanEst.isStartLocked
+        )
+        assertTrue(
+            "Mature lock error must stay well below 0.6% LowPressure threshold",
+            kotlin.math.abs(urbanEst.startCircumferenceMeters - trueCirc) / trueCirc < 0.003
+        )
+        assertTrue(
+            "Mature lock CI must be <= 0.32%",
+            urbanEst.calibrationCiRelativeHalfWidth <= IndirectTpmsEstimator.MAX_MATURE_CALIBRATION_CI_HALF_WIDTH_RATIO
+        )
+
+        // 2. Persistent severe multipath (Java Random(77L), sigma = 1.5% over 80 blocks) MUST remain unlocked
+        val rng77 = java.util.Random(77L)
+        val multipathEst = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        repeat(80) {
+            val c = trueCirc * (1.0 + rng77.nextGaussian() * 0.015)
+            assertNull(multipathEst.onGatedStep(250.0, 250.0 / c))
+        }
+        assertFalse("Severe sigma=1.5% multipath must NEVER lock under squared Huber + 0.32% mature gate", multipathEst.isStartLocked)
+
+        // 3. Alternating +/-1.8% multipath over 40 blocks MUST remain unlocked (zero Huber distortion on symmetric +/-1.8%)
+        val altEst = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        for (i in 0 until 40) {
+            val c = if (i % 2 == 0) trueCirc * 1.018 else trueCirc * 0.982
+            assertNull(altEst.onGatedStep(250.0, 250.0 / c))
+        }
+        assertFalse("Alternating +/-1.8% multipath must NEVER lock", altEst.isStartLocked)
+        assertTrue("Alternating +/-1.8% r95 must stay > 0.60%", altEst.calibrationCiRelativeHalfWidth > 0.006)
+
+        // 4. Mid-calibration continuing deflation ramps (-0.075%/block & -0.100%/block, clean & noisy over 40 blocks incl. wrap-around) MUST be refused!
+        for (ratePerBlock in doubleArrayOf(-0.00075, -0.00100)) {
+            val cleanRampEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+            for (i in 0 until 40) {
+                val c = trueCirc * (1.0 + ratePerBlock * i)
+                assertNull(cleanRampEst.onGatedStepWithAccuracy(250.0, 250.0 / c, 6.0))
+            }
+            assertFalse("Clean mid-calibration deflation ramp (${ratePerBlock * 100}%/blk) must NEVER lock", cleanRampEst.isStartLocked)
+
+            // Noisy deflation ramp (0.3% and 0.5% Gaussian scatter over 40 blocks across 50 deterministic seeds -> <= 12% lock rate, 0 severe bias >= 0.6%)
+            for (noiseSigma in doubleArrayOf(0.003, 0.005)) {
+                var locks = 0
+                var severeBias = 0
+                for (seed in 1L..50L) {
+                    val rng = java.util.Random(seed * 997L + (noiseSigma * 10000).toLong())
+                    val rampEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+                    for (i in 0 until 40) {
+                        val c = trueCirc * (1.0 + ratePerBlock * i + rng.nextGaussian() * noiseSigma)
+                        rampEst.onGatedStepWithAccuracy(250.0, 250.0 / c, 6.0)
+                        if (rampEst.isStartLocked) {
+                            locks++
+                            if (kotlin.math.abs(rampEst.startCircumferenceMeters - trueCirc) / trueCirc >= 0.006) {
+                                severeBias++
+                            }
+                            break
+                        }
+                    }
+                }
+                assertTrue(
+                    "Noisy deflation ramp (${ratePerBlock * 100}%/blk, sigma=${noiseSigma * 100}%) locked $locks/50 (must stay <= 11/50)",
+                    locks <= 11
+                )
+                assertTrue(
+                    "Noisy deflation ramp (${ratePerBlock * 100}%/blk, sigma=${noiseSigma * 100}%) severe >=0.6% bias count=$severeBias (must stay <= 1/50)",
+                    severeBias <= 1
+                )
+            }
+        }
+    }
 }

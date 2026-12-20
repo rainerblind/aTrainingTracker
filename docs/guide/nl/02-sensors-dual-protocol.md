@@ -92,7 +92,7 @@ Vanaf versie 5.0.0 biedt **aTrainingTracker** volledige ondersteuning voor achte
 - **Dual-protocol verbinding**: Verbindt radars zowel via **Bluetooth LE** (V1- en 2D **V2**-telemetrie met voertuiggrootte en zijdelingse inhaalafstand, inclusief directe Bluetooth-koppelingshint als een V2-radar in V1-modus draait) als native via **ANT+** (Bike Radar-profiel `0x28` en bijbehorend lichtprofiel `0x23`).
 - **Visuele radar-overlay (`RadarEdgeOverlay`)**:
   - **Compacte balk**: Smalle zijbalk links of rechts langs de schermrand met gekleurde voertuigstippen per dreigingsniveau.
-  - **Smart Overlay**: Toont voertuigen langs de rand bij 1D-radars en over de volledige 2D-rijstrookbreedte bij V2-radars – naar keuze als **Compacte badge** of in **Bovenaanzicht** met silhouetten (licht voertuig, auto, vrachtwagen/bus), afstand en naderingssnelheid.
+  - **Smart Overlay**: Toont voertuigsilhouetten in bovenaanzicht langs de rand bij 1D-radars en over de volledige 2D-rijstrookbreedte bij V2-radars (licht voertuig, auto, vrachtwagen/bus) met dreigingskleur en logaritmische afstandsschaling.
   - **Weergave bij vrije weg**: Instelbaar als *Smalle balk*, *Alleen badge* of *Autom. verbergen (3s)*.
 - **Audio-, trilwaarschuwingen & snel snoozen**:
   - Instelbare waarschuwingsmodi (*Alle*, *Nadering*, *Alleen snel ≥ 30 km/u*, *Gedempt*), optionele **3D-stereogeluidspil** in hoofdtelefoons (rechts/links rijden, rijstrookwissel-klik, snelheidsafhankelijke toonhoogte), luidsprekerversterking en haptische trilling.

@@ -49,6 +49,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource;
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository;
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
+import com.atrainingtracker.banalservice.devices.radar.RadarV1SpeedEstimator;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2DecodedFrame;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2FilteredScan;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
@@ -61,6 +62,7 @@ import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettings;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsSession;
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel;
+import com.atrainingtracker.banalservice.devices.radar.V1RangeAnchorHistory;
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory;
 import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder;
 import com.atrainingtracker.banalservice.sensor.MySensor;
@@ -105,16 +107,24 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         public final long timestampMs;
         public final long lastRangeChangeMs;
         public final boolean hasRangeTransition;
+        @Nullable public final V1RangeAnchorHistory rangeAnchors;
 
         public TrackState(float rangeMeters, float approachSpeedMps, ThreatLevel threatLevel, long timestampMs) {
-            this(rangeMeters, approachSpeedMps, threatLevel, timestampMs, timestampMs, false);
+            this(rangeMeters, approachSpeedMps, threatLevel, timestampMs, timestampMs, false, null);
         }
 
         public TrackState(float rangeMeters, float approachSpeedMps, ThreatLevel threatLevel,
                 long timestampMs, long lastRangeChangeMs, boolean hasRangeTransition) {
+            this(rangeMeters, approachSpeedMps, threatLevel, timestampMs, lastRangeChangeMs, hasRangeTransition, null);
+        }
+
+        public TrackState(float rangeMeters, float approachSpeedMps, ThreatLevel threatLevel,
+                long timestampMs, long lastRangeChangeMs, boolean hasRangeTransition,
+                @Nullable V1RangeAnchorHistory rangeAnchors) {
             this.rangeMeters = rangeMeters; this.approachSpeedMps = approachSpeedMps;
             this.threatLevel = threatLevel; this.timestampMs = timestampMs;
             this.lastRangeChangeMs = lastRangeChangeMs; this.hasRangeTransition = hasRangeTransition;
+            this.rangeAnchors = rangeAnchors;
         }
     }
 
@@ -1292,30 +1302,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
             if (trackHistory != null) {
                 synchronized (trackHistory) {
-                    TrackState prev = trackHistory.get(trackId);
-                    long nextRangeChangeMs = nowMs;
-                    boolean nextHasRangeTransition = false;
-                    if (prev != null && nowMs > prev.timestampMs && nowMs - prev.timestampMs <= STALE_TRACK_TIMEOUT_MS) {
-                        long dtRangeMs = nowMs - prev.lastRangeChangeMs;
-                        float dr = prev.rangeMeters - rangeMeters;
-                        if (dr > 0.0f) {
-                            if (dtRangeMs > 1L && dtRangeMs <= STALE_TRACK_TIMEOUT_MS
-                                    && (prev.hasRangeTransition || dr >= 2.0f || dtRangeMs >= 250L)) {
-                                approachSpeedMps = dr / (dtRangeMs / 1000.0f);
-                            }
-                            nextHasRangeTransition = true;
-                        } else if (dr == 0.0f) {
-                            // Carry closing speed across identical-integer sub-second frames (< 1,000 ms), decaying at >= 1,000 ms.
-                            nextRangeChangeMs = prev.lastRangeChangeMs;
-                            nextHasRangeTransition = prev.hasRangeTransition;
-                            approachSpeedMps = (dtRangeMs > 0 && dtRangeMs < V1_SPEED_HOLD_MS) ? prev.approachSpeedMps : 0.0f;
-                        } else {
-                            nextHasRangeTransition = true;
-                        }
-                    }
-                    if (approachSpeedMps >= 15.0f) threatLevel = ThreatLevel.FAST_APPROACHING;
-                    trackHistory.put(trackId, new TrackState(
-                            rangeMeters, approachSpeedMps, threatLevel, nowMs, nextRangeChangeMs, nextHasRangeTransition));
+                    TrackState next = RadarV1SpeedEstimator.stepTrack(trackHistory.get(trackId), rangeMeters, nowMs);
+                    approachSpeedMps = next.approachSpeedMps;
+                    threatLevel = next.threatLevel;
+                    trackHistory.put(trackId, next);
                 }
             }
             targets.add(new RadarTarget(trackId, rangeMeters, approachSpeedMps, threatLevel));

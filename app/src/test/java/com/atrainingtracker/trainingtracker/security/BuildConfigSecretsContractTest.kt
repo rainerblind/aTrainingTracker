@@ -44,8 +44,11 @@ class BuildConfigSecretsContractTest {
             "DEBUG",
             "APPLICATION_ID",
             "BUILD_TYPE",
+            "FLAVOR",
             "VERSION_CODE",
             "VERSION_NAME",
+            // Distribution flavor flag (ATT-10384)
+            "IS_OPEN_SOURCE_BUILD",
             // Legitimate external service credentials
             "MAPS_API_KEY",
             "STRAVA_CLIENT_ID",
