@@ -54,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,7 +69,6 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import java.util.Locale
 
 /**
  * Returns a localized, title-cased display label for [bSportType] (e.g. `"Bike"`, `"Run"`,
@@ -77,8 +78,11 @@ import java.util.Locale
 @Composable
 fun bSportDisplayLabel(bSportType: BSportType): String {
     val raw = stringResource(bSportType.stringResId)
+    val configuration = LocalConfiguration.current
+    val fallbackLocale = LocalLocale.current.platformLocale
+    val currentLocale = configuration.locales.let { if (it.isEmpty) fallbackLocale else it[0] }
     return raw.replaceFirstChar { ch ->
-        if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
+        if (ch.isLowerCase()) ch.titlecase(currentLocale) else ch.toString()
     }
 }
 

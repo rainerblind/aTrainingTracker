@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -106,7 +107,8 @@ fun GroundContactBalanceBar(
     val leftShort = stringResource(R.string.gct_balance_left_short)
     val rightShort = stringResource(R.string.gct_balance_right_short)
     val configuration = LocalConfiguration.current
-    val currentLocale = configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
+    val fallbackLocale = LocalLocale.current.platformLocale
+    val currentLocale = configuration.locales.let { if (it.isEmpty) fallbackLocale else it[0] }
     val semanticDesc = GroundContactBalanceMath.formatDirectionalBalance(
         state = state,
         locale = currentLocale,

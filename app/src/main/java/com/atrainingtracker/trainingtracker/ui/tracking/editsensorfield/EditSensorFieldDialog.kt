@@ -45,7 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +74,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
-import java.util.Locale
 import com.atrainingtracker.trainingtracker.ui.tracking.DEFAULT_PREVIEW_SPARKLINE_SAMPLES
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorSparklineView
 import com.atrainingtracker.trainingtracker.ui.tracking.getDisplayName
@@ -593,7 +594,10 @@ fun EditSensorFieldDialog(
                 )
                 val weightStr = if (athleteWeight > 0f) {
                     val displayWeight = if (isImperial) athleteWeight * SettingsDataStore.LBS_PER_KG else athleteWeight
-                    String.format(Locale.getDefault(), "%.1f %s", displayWeight, weightUnitStr)
+                    val configuration = LocalConfiguration.current
+                    val fallbackLocale = LocalLocale.current.platformLocale
+                    val currentLocale = configuration.locales.let { if (it.isEmpty) fallbackLocale else it[0] }
+                    String.format(currentLocale, "%.1f %s", displayWeight, weightUnitStr)
                 } else {
                     stringResource(R.string.athlete_weight_unconfigured)
                 }
