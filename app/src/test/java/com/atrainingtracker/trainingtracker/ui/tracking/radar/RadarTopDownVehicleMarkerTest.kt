@@ -50,6 +50,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -69,14 +70,11 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
-import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.util.safeEnumValueOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -102,19 +100,20 @@ class RadarTopDownVehicleMarkerTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun markerStyleEnum_defaultsToCompactBadgeAndDeserializesSafely() {
-        assertEquals(
-            RadarFullScreenMarkerStyle.COMPACT_BADGE,
-            TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE
-        )
-        assertEquals(
-            RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
-            safeEnumValueOf("TOP_DOWN_VEHICLES", TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
-        )
-        assertEquals(
-            RadarFullScreenMarkerStyle.COMPACT_BADGE,
-            safeEnumValueOf("UNKNOWN_LEGACY_STYLE", TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
-        )
+    @Tst("TST-TRK-098.1")
+    fun retiredCompactBadgeTypes_removedFromClasspath_tstTrk098_1() {
+        for (retiredClassName in listOf(
+            "com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle",
+            "com.atrainingtracker.trainingtracker.ui.tracking.radar.FullScreenVehicleVisualSpec"
+        )) {
+            val found = try {
+                Class.forName(retiredClassName)
+                true
+            } catch (_: ClassNotFoundException) {
+                false
+            }
+            assertFalse("Retired class $retiredClassName must be absent from classpath", found)
+        }
     }
 
     @Test
@@ -188,7 +187,6 @@ class RadarTopDownVehicleMarkerTest {
                             source = RadarSource.BLE
                         ),
                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -235,8 +233,8 @@ class RadarTopDownVehicleMarkerTest {
     }
 
     @Test
-    fun fullScreenStyleSwitch_togglesBetweenCompactBadgeAndTopDown_andRespectsV1LaneGuideGate() {
-        var style by mutableStateOf(RadarFullScreenMarkerStyle.COMPACT_BADGE)
+    @Tst("TST-TRK-098.2")
+    fun smartOverlay_alwaysRendersTopDownVehicles_andRespectsV1LaneGuideGate() {
         val v1State = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
             overallThreatLevel = ThreatLevel.APPROACHING,
@@ -251,18 +249,11 @@ class RadarTopDownVehicleMarkerTest {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = v1State,
-                        edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        fullScreenMarkerStyle = style
+                        edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
         }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
-
-        composeTestRule.runOnIdle { style = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertIsDisplayed()
@@ -320,7 +311,6 @@ class RadarTopDownVehicleMarkerTest {
                     RadarEdgeOverlay(
                         radarState = activeState,
                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -454,7 +444,6 @@ class RadarTopDownVehicleMarkerTest {
                                 RadarEdgeOverlay(
                                     radarState = v2LightState,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -468,7 +457,6 @@ class RadarTopDownVehicleMarkerTest {
                                 RadarEdgeOverlay(
                                     radarState = v1DarkState,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -501,7 +489,6 @@ class RadarTopDownVehicleMarkerTest {
                                 RadarEdgeOverlay(
                                     radarState = mapState,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -577,7 +564,6 @@ class RadarTopDownVehicleMarkerTest {
                     RadarEdgeOverlay(
                         radarState = nonFiniteState,
                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -620,7 +606,6 @@ class RadarTopDownVehicleMarkerTest {
                         ),
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -687,7 +672,6 @@ class RadarTopDownVehicleMarkerTest {
                         radarState = currentState,
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -782,7 +766,6 @@ class RadarTopDownVehicleMarkerTest {
                                     radarState = mixedCategoriesState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -802,7 +785,6 @@ class RadarTopDownVehicleMarkerTest {
                                         radarState = close20mState,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -823,7 +805,6 @@ class RadarTopDownVehicleMarkerTest {
                                         radarState = mixedCategoriesState,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -890,29 +871,27 @@ class RadarTopDownVehicleMarkerTest {
                                     radarState = sameCategoryPerspectiveState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
                     }
                 }
-                // Panel 2: Tightened COMPACT_BADGE Light (15m Light, 40m Car, 150m Truck)
+                // Panel 2: Mixed Convoy Top-Down Light (15m Light, 40m Car, 150m Truck)
                 ATrainingTrackerTheme(darkTheme = false) {
                     Surface(modifier = Modifier.width(264.dp).height(520.dp)) {
                         Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                            Text("Compact Badge Light: 15m/40m/150m", fontSize = 10.sp)
+                            Text("Top-Down Light: 15m/40m/150m", fontSize = 10.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                 RadarEdgeOverlay(
                                     radarState = compactBadgeMixedState,
                                     edgeSide = RadarEdgeSide.RIGHT,
-                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
                                 )
                             }
                         }
                     }
                 }
-                // Panel 3: Tightened COMPACT_BADGE AMOLED (DE)
+                // Panel 3: Mixed Convoy Top-Down AMOLED (DE)
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalConfiguration provides deCfg,
                     androidx.compose.ui.platform.LocalContext provides deCtx
@@ -920,13 +899,12 @@ class RadarTopDownVehicleMarkerTest {
                     ATrainingTrackerTheme(darkTheme = true) {
                         Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(520.dp)) {
                             Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                Text("Kompakt AMOLED (DE): 15m/40m/150m", color = Color.White, fontSize = 10.sp)
+                                Text("Vogelperspektive AMOLED (DE): 15/40/150m", color = Color.White, fontSize = 10.sp)
                                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                     RadarEdgeOverlay(
                                         radarState = compactBadgeMixedState,
                                         edgeSide = RadarEdgeSide.RIGHT,
-                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY
                                     )
                                 }
                             }
@@ -993,7 +971,6 @@ class RadarTopDownVehicleMarkerTest {
         )
 
         var activeState by mutableStateOf(multiRangeCarsState)
-        var activeStyle by mutableStateOf(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES)
 
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -1001,8 +978,7 @@ class RadarTopDownVehicleMarkerTest {
                     RadarEdgeOverlay(
                         radarState = activeState,
                         edgeSide = RadarEdgeSide.RIGHT,
-                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = activeStyle
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY
                     )
                 }
             }
@@ -1069,28 +1045,6 @@ class RadarTopDownVehicleMarkerTest {
             assertTrue("CAR ($carH) must exceed UNKNOWN_OR_LIGHT ($lightH)", carH > lightH)
             assertTrue("TRUCK_OR_BUS ($truckH) must exceed CAR ($carH)", truckH > carH)
         }
-
-        // 4. COMPACT_BADGE mode STILL shows its distance pills, stays >= 0.72x legible, and grows monotonically
-        composeTestRule.runOnIdle {
-            activeStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
-            activeState = multiRangeCarsState
-        }
-        composeTestRule.waitForIdle()
-        for (label in listOf("5m", "20m", "60m", "150m")) {
-            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
-        }
-        val compact5 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val compact20 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val compact60 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val compact150 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_4", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(
-            "COMPACT_BADGE must grow monotonically as distance closes (5m=${compact5.height} > 20m=${compact20.height} > 60m=${compact60.height} > 150m=${compact150.height})",
-            compact5.height > compact20.height && compact20.height > compact60.height && compact60.height > compact150.height
-        )
-        assertTrue(
-            "COMPACT_BADGE at 150m must stay >= 0.70x legible vs 5m (150m=${compact150.height}, 5m=${compact5.height})",
-            compact150.height.value >= compact5.height.value * 0.68f
-        )
     }
 
     @Test
@@ -1144,7 +1098,6 @@ class RadarTopDownVehicleMarkerTest {
                                         radarState = multiRangeCarDepthState,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -1163,7 +1116,6 @@ class RadarTopDownVehicleMarkerTest {
                                             radarState = multiRangeCarDepthState,
                                             edgeSide = RadarEdgeSide.RIGHT,
                                             overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                            fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                         )
                                     }
                                 }
@@ -1183,53 +1135,6 @@ class RadarTopDownVehicleMarkerTest {
                                             radarState = mixedConvoyState,
                                             edgeSide = RadarEdgeSide.RIGHT,
                                             overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                            fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Composite 2: COMPACT_BADGE Multi-Range (retains distance badge 0.72x..1.05x) Light + AMOLED (DE)
-                Row(
-                    modifier = Modifier
-                        .width(564.dp)
-                        .background(TTColor.RadarRailTrack)
-                        .padding(12.dp)
-                        .testTag("Att10649CompactBadgeComposite"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ATrainingTrackerTheme(darkTheme = false) {
-                        Surface(modifier = Modifier.width(264.dp).height(540.dp)) {
-                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                Text("Compact Badge Light: 0/20/60/150m", fontSize = 10.sp)
-                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                                    RadarEdgeOverlay(
-                                        radarState = mixedConvoyState,
-                                        edgeSide = RadarEdgeSide.RIGHT,
-                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        androidx.compose.ui.platform.LocalConfiguration provides deCfg,
-                        androidx.compose.ui.platform.LocalContext provides deCtx
-                    ) {
-                        ATrainingTrackerTheme(darkTheme = true) {
-                            Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(540.dp)) {
-                                Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                    Text("Kompakt AMOLED (DE): 0/20/60/150m", color = Color.White, fontSize = 10.sp)
-                                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                                        RadarEdgeOverlay(
-                                            radarState = mixedConvoyState,
-                                            edgeSide = RadarEdgeSide.RIGHT,
-                                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                            fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                                         )
                                     }
                                 }
@@ -1248,14 +1153,105 @@ class RadarTopDownVehicleMarkerTest {
             trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10649/screenshots/att10649_topdown_multirange_light_dark_de.png"
         )
         assertTrue("ATT-10649 top-down multi-range PNG must exist", topDownFile.exists() && topDownFile.length() > 0L)
+    }
 
-        val compactBmp = composeTestRule.onNodeWithTag("Att10649CompactBadgeComposite")
-            .captureToImage().asAndroidBitmap()
-        val compactFile = GoldenScreenshotOutput.saveBitmapPng(
-            bitmap = compactBmp,
-            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10649/screenshots/att10649_compact_badge_multirange_light_dark_de.png"
+    /**
+     * Rule 8.5 / TST-TRK-098.3 (ATT-10654): Captures 3-panel Smart Overlay Top-Down rendering PNG
+     * (1D Right Edge Light, 2D Multi-Range Dark, 2D Mixed Convoy AMOLED) proving unconditional
+     * `RadarTopDownVehicleMarker` rendering without any marker-style parameter.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    fun captureAtt10654SmartOverlayTopDownCompositePng_rule85_tstTrk098_3() {
+        val oneDRightState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 18f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING),
+                RadarTarget(targetId = 2, rangeMeters = 85f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
+            ),
+            source = RadarSource.BLE
         )
-        assertTrue("ATT-10649 compact-badge multi-range PNG must exist", compactFile.exists() && compactFile.length() > 0L)
+        val twoDMultiRangeState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 8f, approachSpeedMps = 24f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 2, rangeMeters = 32f, approachSpeedMps = 16f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -0.8f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
+                RadarTarget(targetId = 3, rangeMeters = 120f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(10.dp)
+                    .testTag("Att10654SmartOverlayTopDownComposite"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(226.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("1D Edge Light (Top-Down)", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = oneDRightState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(226.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("2D Lanes Dark (Top-Down)", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = twoDMultiRangeState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(226.dp).height(460.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("2D Lanes AMOLED (Top-Down)", color = Color.White, fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = twoDMultiRangeState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onAllNodesWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).fetchSemanticsNodes().let {
+            assertTrue("Expected 3 unconditional Top-Down canvases for target 1", it.size == 3)
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("Att10654SmartOverlayTopDownComposite")
+            .captureToImage().asAndroidBitmap()
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_smart_overlay_top_down.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("ATT-10654 Smart Overlay Top-Down PNG must exist", outFile.exists() && outFile.length() > 1000L)
     }
 
     private fun measureRenderedContentWidthPx(bmp: Bitmap): Int {

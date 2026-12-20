@@ -47,7 +47,6 @@ import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
 import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -152,33 +151,6 @@ fun RadarSettingsSection(
                 }
             }
         )
-
-        // Smart Overlay Vehicle Marker Style (REQ-TRK-098.1; Compact Strip auto-hides after 3s per ATT-10655)
-        if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
-            TuningSegmentedButtonRow(
-                title = stringResource(R.string.radar_fullscreen_marker_style_title),
-                options = listOf(
-                    RadarFullScreenMarkerStyle.COMPACT_BADGE,
-                    RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
-                ),
-                selectedOption = tuningConfig.radarFullScreenMarkerStyle,
-                onOptionSelected = { style ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarFullScreenMarkerStyle(style)
-                    }
-                },
-                helperText = when (tuningConfig.radarFullScreenMarkerStyle) {
-                    RadarFullScreenMarkerStyle.COMPACT_BADGE -> stringResource(R.string.radar_fullscreen_marker_style_badge_desc)
-                    RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> stringResource(R.string.radar_fullscreen_marker_style_top_down_desc)
-                },
-                labelProvider = { style ->
-                    when (style) {
-                        RadarFullScreenMarkerStyle.COMPACT_BADGE -> stringResource(R.string.radar_fullscreen_marker_style_badge)
-                        RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> stringResource(R.string.radar_fullscreen_marker_style_top_down)
-                    }
-                }
-            )
-        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

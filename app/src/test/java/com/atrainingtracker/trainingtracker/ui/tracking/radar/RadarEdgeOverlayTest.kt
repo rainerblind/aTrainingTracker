@@ -31,10 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,7 +76,6 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
@@ -949,17 +944,9 @@ class RadarEdgeOverlayTest {
             val markerNode = composeTestRule.onNodeWithTag("RadarFullScreenMarker_$id", useUnmergedTree = true)
             markerNode.assertIsDisplayed()
             val markerBounds = markerNode.getUnclippedBoundsInRoot()
-            val markerRenderedBounds = markerNode.fetchSemanticsNode().boundsInRoot
+            composeTestRule.onNodeWithTag("RadarTopDownCanvas_$id", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription(label, substring = true).assertIsDisplayed()
 
-            val textNode = composeTestRule.onNodeWithText(label, useUnmergedTree = true)
-            textNode.assertIsDisplayed()
-            // boundsInRoot applies placeWithLayer's perspective scale to all 4 corners (whereas
-            // getUnclippedBoundsInRoot reports unscaled child size against a scaled outer marker).
-            val textRenderedBounds = textNode.fetchSemanticsNode().boundsInRoot
-
-            assertTrue("Text '$label' must fit inside marker width", textRenderedBounds.width < markerRenderedBounds.width)
-            assertTrue("Text '$label' left must stay inside marker", textRenderedBounds.left >= markerRenderedBounds.left - 1.0f)
-            assertTrue("Text '$label' right must stay inside marker", textRenderedBounds.right <= markerRenderedBounds.right + 1.0f)
             assertTrue("Marker $id left must stay inside overlay", markerBounds.left.value >= overlayBounds.left.value - 0.5f)
             assertTrue("Marker $id right must stay inside overlay", markerBounds.right.value <= overlayBounds.right.value + 0.5f)
             assertTrue("Marker $id must intersect overlay vertically", markerBounds.bottom.value > overlayBounds.top.value && markerBounds.top.value < overlayBounds.bottom.value)
@@ -1035,46 +1022,37 @@ class RadarEdgeOverlayTest {
         val carBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val truckBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-        assertTrue("UNKNOWN_OR_LIGHT marker must meet compact handlebar-legible min width (>= 56.dp scaled at 80m), got ${lightBounds.width}", lightBounds.width >= 56.dp)
-        assertTrue("UNKNOWN_OR_LIGHT marker must meet compact handlebar-legible min height (>= 26.dp scaled at 80m), got ${lightBounds.height}", lightBounds.height >= 26.dp)
+        assertTrue("UNKNOWN_OR_LIGHT top-down silhouette must meet scaled min width (>= 18.dp at 80m), got ${lightBounds.width}", lightBounds.width >= 18.dp)
+        assertTrue("UNKNOWN_OR_LIGHT top-down silhouette must meet scaled min height (>= 28.dp at 80m), got ${lightBounds.height}", lightBounds.height >= 28.dp)
         assertTrue("CAR marker must exceed UNKNOWN_OR_LIGHT width", carBounds.width > lightBounds.width)
         assertTrue("TRUCK_OR_BUS marker must exceed CAR width", truckBounds.width > carBounds.width)
         assertTrue("TRUCK_OR_BUS marker must exceed CAR height", truckBounds.height > carBounds.height)
     }
 
     /**
-     * TST-TRK-089.2 / REQ-TRK-089.2 (ATT-8958, ATT-10550): UNKNOWN_OR_LIGHT (V1 / ANT+ / simulator)
-     * must render DirectionsCar (never TwoWheeler motorcycle), TRUCK_OR_BUS renders LocalShipping,
-     * and all categories enforce compact ~15-20% tightened dimensions and 15-17.sp typography.
+     * TST-TRK-089.2 / REQ-TRK-089.2 (ATT-8958, ATT-10550, ATT-10654): UNKNOWN_OR_LIGHT (V1 / ANT+)
+     * maps to COMPACT_VEHICLE top-down silhouette (never motorcycle), CAR to SEDAN, TRUCK_OR_BUS to
+     * TRUCK_OR_BUS with strictly increasing dimensions, and retired FullScreenVehicleVisualSpec is absent.
      */
     @Test
-    fun resolveFullScreenVehicleVisualSpec_neverUsesMotorcycleForUnknownOrLight_andEnforcesLargeSizing() {
-        val unknownSpec = resolveFullScreenVehicleVisualSpec(VehicleSizeCategory.UNKNOWN_OR_LIGHT)
-        val carSpec = resolveFullScreenVehicleVisualSpec(VehicleSizeCategory.CAR)
-        val truckSpec = resolveFullScreenVehicleVisualSpec(VehicleSizeCategory.TRUCK_OR_BUS)
+    fun resolveTopDownVehicleVisualSpec_neverUsesMotorcycleForUnknownOrLight_andEnforcesHierarchy() {
+        val unknownSpec = resolveTopDownVehicleVisualSpec(VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+        val carSpec = resolveTopDownVehicleVisualSpec(VehicleSizeCategory.CAR)
+        val truckSpec = resolveTopDownVehicleVisualSpec(VehicleSizeCategory.TRUCK_OR_BUS)
 
-        assertNotEquals(
-            "UNKNOWN_OR_LIGHT (V1/ANT+/simulator) must NEVER render motorcycle TwoWheeler icon",
-            Icons.Filled.TwoWheeler,
-            unknownSpec.icon
-        )
-        assertEquals(Icons.Filled.DirectionsCar, unknownSpec.icon)
-        assertEquals(Icons.Filled.DirectionsCar, carSpec.icon)
-        assertEquals(Icons.Filled.LocalShipping, truckSpec.icon)
+        assertEquals(TopDownSilhouetteKind.COMPACT_VEHICLE, unknownSpec.silhouette)
+        assertEquals(TopDownSilhouetteKind.SEDAN, carSpec.silhouette)
+        assertEquals(TopDownSilhouetteKind.TRUCK_OR_BUS, truckSpec.silhouette)
 
-        assertEquals(76.dp, unknownSpec.minWidth)
-        assertEquals(34.dp, unknownSpec.minHeight)
-        assertEquals(15.sp, unknownSpec.fontSize)
-        assertEquals(20.dp, unknownSpec.iconSize)
-        assertEquals(82.dp, carSpec.minWidth)
-        assertEquals(38.dp, carSpec.minHeight)
-        assertEquals(16.sp, carSpec.fontSize)
-        assertEquals(94.dp, truckSpec.minWidth)
-        assertEquals(42.dp, truckSpec.minHeight)
-        assertEquals(17.sp, truckSpec.fontSize)
+        assertEquals(34.dp, unknownSpec.canvasWidth)
+        assertEquals(54.dp, unknownSpec.canvasHeight)
+        assertEquals(38.dp, carSpec.canvasWidth)
+        assertEquals(62.dp, carSpec.canvasHeight)
+        assertEquals(44.dp, truckSpec.canvasWidth)
+        assertEquals(84.dp, truckSpec.canvasHeight)
 
-        assertTrue("CAR dimensions must exceed UNKNOWN_OR_LIGHT", carSpec.minWidth > unknownSpec.minWidth && carSpec.minHeight > unknownSpec.minHeight)
-        assertTrue("TRUCK_OR_BUS dimensions must exceed CAR", truckSpec.minWidth > carSpec.minWidth && truckSpec.minHeight > carSpec.minHeight)
+        assertTrue("CAR dimensions must exceed UNKNOWN_OR_LIGHT", carSpec.canvasWidth > unknownSpec.canvasWidth && carSpec.canvasHeight > unknownSpec.canvasHeight)
+        assertTrue("TRUCK_OR_BUS dimensions must exceed CAR", truckSpec.canvasWidth > carSpec.canvasWidth && truckSpec.canvasHeight > carSpec.canvasHeight)
     }
 
     /**
@@ -1369,7 +1347,7 @@ class RadarEdgeOverlayTest {
         composeTestRule.waitForIdle()
 
         val marker1Grown = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        composeTestRule.onNodeWithText("100m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("100m", substring = true).assertIsDisplayed()
         assertTrue("99m -> 100m grown marker must remain clamped inside right edge", marker1Grown.right.value <= overlayBounds.right.value + 0.5f)
     }
 
@@ -1970,31 +1948,27 @@ class RadarEdgeOverlayTest {
 
         var currentState by mutableStateOf(v1State(null))
         var currentSide by mutableStateOf(RadarEdgeSide.RIGHT)
-        var currentStyle by mutableStateOf(RadarFullScreenMarkerStyle.COMPACT_BADGE)
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
                         radarState = currentState,
-                        edgeSide = currentSide,
-                        fullScreenMarkerStyle = currentStyle
+                        edgeSide = currentSide
                     )
                 }
             }
         }
 
         val modes = listOf(
-            Triple(RadarEdgeSide.RIGHT, RadarFullScreenMarkerStyle.COMPACT_BADGE, "RadarRailTarget_1"),
-            Triple(RadarEdgeSide.LEFT, RadarFullScreenMarkerStyle.COMPACT_BADGE, "RadarRailTarget_1"),
-            Triple(RadarEdgeSide.FULL_SCREEN, RadarFullScreenMarkerStyle.COMPACT_BADGE, "RadarFullScreenMarker_1"),
-            Triple(RadarEdgeSide.FULL_SCREEN, RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES, "RadarFullScreenMarker_1")
+            Pair(RadarEdgeSide.RIGHT, "RadarRailTarget_1"),
+            Pair(RadarEdgeSide.LEFT, "RadarRailTarget_1"),
+            Pair(RadarEdgeSide.FULL_SCREEN, "RadarFullScreenMarker_1")
         )
 
-        for ((side, style, targetTag) in modes) {
+        for ((side, targetTag) in modes) {
             composeTestRule.runOnIdle {
                 currentSide = side
-                currentStyle = style
                 currentState = v1State(null) // Ensure clean 140m baseline before mode scenario
             }
             composeTestRule.waitForIdle()
@@ -2019,13 +1993,13 @@ class RadarEdgeOverlayTest {
             val top135 = topsByRange.getValue(135.0f)
             val top100 = topsByRange.getValue(100.0f)
 
-            assertTrue("$side/$style: 141m ($top141) must be above 160m ($top160)", top141 < top160)
+            assertTrue("$side: 141m ($top141) must be above 160m ($top160)", top141 < top160)
             assertTrue(
-                "$side/$style: crossing 140m ($top140) must NOT jump downward below 141m ($top141)",
+                "$side: crossing 140m ($top140) must NOT jump downward below 141m ($top141)",
                 top140 <= top141
             )
-            assertTrue("$side/$style: 135m ($top135) must be above 140m ($top140)", top135 < top140)
-            assertTrue("$side/$style: 100m ($top100) must be above 135m ($top135)", top100 < top135)
+            assertTrue("$side: 135m ($top135) must be above 140m ($top140)", top135 < top140)
+            assertTrue("$side: 100m ($top100) must be above 135m ($top135)", top100 < top135)
 
             // All Clear resets latch to 140m after the 500 ms display dropout-hold expires (REQ-TRK-107):
             // fresh V1 target at 140m renders at bottom (fraction = 1.0),
@@ -2044,7 +2018,7 @@ class RadarEdgeOverlayTest {
                 .top
                 .value
             assertTrue(
-                "$side/$style: after All Clear, fresh 140m ($fresh140Top) must reset to 140m bottom below latched 140m ($top140)",
+                "$side: after All Clear, fresh 140m ($fresh140Top) must reset to 140m bottom below latched 140m ($top140)",
                 fresh140Top > top140 + 25f
             )
         }
@@ -2434,7 +2408,6 @@ class RadarEdgeOverlayTest {
                                     RadarEdgeOverlay(
                                         radarState = pelotonFullScreenState,
                                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -2448,7 +2421,6 @@ class RadarEdgeOverlayTest {
                                     RadarEdgeOverlay(
                                         radarState = fastSnooze15mState,
                                         edgeSide = RadarEdgeSide.FULL_SCREEN,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -2622,11 +2594,9 @@ class RadarEdgeOverlayTest {
         assertTrue("Mid pass-out must sit between start ($y20mV2) and end ($yPassOutEnd)", yPassOutMid < y20mV2 && yPassOutMid > yPassOutEnd)
         assertTrue("Completed pass-out exit must sit completely past top edge including perspective overhang", yPassOutEnd + markerH <= 0)
 
-        // Derivative-proportional scaling (ATT-10607, ATT-10649): top-down silhouette 0.45x..1.30x, compact badge 0.72x..1.05x
+        // Derivative-proportional scaling (ATT-10607, ATT-10649, ATT-10654): top-down silhouette 0.45x..1.30x
         assertEquals(0.45f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, 175.0f), 0.001f)
         assertEquals(1.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, 175.0f), 0.001f)
-        assertEquals(0.72f, RadarOverlayMath.calculateCompactBadgeScale(175.0f, 175.0f), 0.001f)
-        assertEquals(1.05f, RadarOverlayMath.calculateCompactBadgeScale(0.0f, 175.0f), 0.001f)
         assertTrue(
             "Closer target silhouette must scale substantially larger than distant target",
             RadarOverlayMath.calculateTopDownSilhouetteScale(20.0f, 175.0f) >
@@ -2676,7 +2646,6 @@ class RadarEdgeOverlayTest {
             )
         )
         var preferredSide by mutableStateOf(RadarEdgeSide.RIGHT)
-        var markerStyle by mutableStateOf(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES)
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -2684,8 +2653,7 @@ class RadarEdgeOverlayTest {
                     RadarEdgeOverlay(
                         radarState = activeState,
                         edgeSide = preferredSide,
-                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = markerStyle
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY
                     )
                 }
             }
@@ -2746,11 +2714,10 @@ class RadarEdgeOverlayTest {
         val v2CenterX = (v2CenterBounds.left.value + v2CenterBounds.right.value) / 2f
         assertEquals("2D V2 changing-lane vehicle must center near 0.50f (200dp)", centerX, v2CenterX, 12f)
 
-        // 5. Full-height bottom-entry (140m) -> top-exit (0m) travel across BOTH TOP_DOWN and COMPACT_BADGE
+        // 5. Full-height bottom-entry (140m) -> top-exit (0m) travel (unconditional Top-Down, ATT-10654)
         // Emit All Clear first to reset the monotonic 175m V2 latch back to 140m V1 scale (REQ-TRK-073.1)
-        for (style in listOf(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES, RadarFullScreenMarkerStyle.COMPACT_BADGE)) {
+        run {
             composeTestRule.runOnIdle {
-                markerStyle = style
                 preferredSide = RadarEdgeSide.RIGHT
                 activeState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,
@@ -2775,7 +2742,7 @@ class RadarEdgeOverlayTest {
             val entryBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "$style @ 140m must peek in from very bottom edge (top=${entryBounds.top}, bottom=${entryBounds.bottom}, containerBottom=${overlayBounds.bottom})",
+                "Smart Overlay @ 140m must peek in from very bottom edge (top=${entryBounds.top}, bottom=${entryBounds.bottom}, containerBottom=${overlayBounds.bottom})",
                 entryBounds.top.value < overlayBounds.bottom.value && entryBounds.bottom.value > overlayBounds.bottom.value
             )
 
@@ -2791,7 +2758,7 @@ class RadarEdgeOverlayTest {
             val topAnchorBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "$style @ 0m must anchor front bumper near top edge y=0 (top=${topAnchorBounds.top}, containerTop=${overlayBounds.top}, height=${topAnchorBounds.height})",
+                "Smart Overlay @ 0m must anchor front bumper near top edge y=0 (top=${topAnchorBounds.top}, containerTop=${overlayBounds.top}, height=${topAnchorBounds.height})",
                 topAnchorBounds.top.value <= overlayBounds.top.value + 2f &&
                     topAnchorBounds.top.value >= overlayBounds.top.value - topAnchorBounds.height.value * 0.15f
             )
@@ -2891,7 +2858,6 @@ class RadarEdgeOverlayTest {
                                     radarState = v1EntryMidExitState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -2916,7 +2882,6 @@ class RadarEdgeOverlayTest {
                                     radarState = v1EntryMidExitState,
                                     edgeSide = RadarEdgeSide.LEFT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -2932,7 +2897,6 @@ class RadarEdgeOverlayTest {
                                     radarState = v2FullWidthState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -2994,7 +2958,6 @@ class RadarEdgeOverlayTest {
                         radarState = activeState,
                         edgeSide = preferredSide,
                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -3151,7 +3114,6 @@ class RadarEdgeOverlayTest {
                             radarState = nonFiniteState,
                             edgeSide = RadarEdgeSide.RIGHT,
                             overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                            fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -3205,7 +3167,6 @@ class RadarEdgeOverlayTest {
                         ),
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = mode,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                     )
                 }
             }
@@ -3350,7 +3311,6 @@ class RadarEdgeOverlayTest {
                                         radarState = stabilizedV2State,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -3369,7 +3329,6 @@ class RadarEdgeOverlayTest {
                                         radarState = stabilizedV2State,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                                     )
                                 }
                             }
@@ -3388,7 +3347,6 @@ class RadarEdgeOverlayTest {
                                         radarState = if (isDark) v1PreservedState else stabilizedV2State,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = if (isDark) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -3464,15 +3422,15 @@ class RadarEdgeOverlayTest {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     listOf(
-                        Pair(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES, if (isDark) "ATT-10715 Top-Down (DE/AMOLED)" else "ATT-10715 Top-Down (EN/Light)"),
-                        Pair(RadarFullScreenMarkerStyle.COMPACT_BADGE, if (isDark) "ATT-10715 Kompakt (DE/AMOLED)" else "ATT-10715 Compact (EN/Light)")
-                    ).forEach { (style, title) ->
+                        Pair(RadarOverlayMode.SMART_OVERLAY, if (isDark) "ATT-10715 Top-Down (DE/AMOLED)" else "ATT-10715 Top-Down (EN/Light)"),
+                        Pair(RadarOverlayMode.COMPACT_STRIP, if (isDark) "ATT-10715 Leiste (DE/AMOLED)" else "ATT-10715 Strip (EN/Light)")
+                    ).forEach { (overlayMode, title) ->
                         ATrainingTrackerTheme(darkTheme = isDark) {
                             Surface(color = bg, modifier = Modifier.width(320.dp).height(460.dp)) {
                                 Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                                     Text(title, color = fg, fontSize = 11.sp)
                                     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                                        RadarEdgeOverlay(state, RadarEdgeSide.RIGHT, overlayMode = RadarOverlayMode.SMART_OVERLAY, fullScreenMarkerStyle = style)
+                                        RadarEdgeOverlay(state, RadarEdgeSide.RIGHT, overlayMode = overlayMode)
                                     }
                                 }
                             }
@@ -3618,7 +3576,6 @@ class RadarEdgeOverlayTest {
                         radarState = activeState,
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -3741,15 +3698,10 @@ class RadarEdgeOverlayTest {
         assertEquals(1.022f, RadarOverlayMath.calculateTopDownSilhouetteScale(10.0f, maxV2), 0.005f)
         assertEquals(1.300f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, maxV2), 0.002f)
 
-        // COMPACT_BADGE scale (0.72x -> 1.05x, unchanged)
-        assertEquals(0.720f, RadarOverlayMath.calculateCompactBadgeScale(175.0f, maxV2), 0.002f)
-        assertEquals(1.050f, RadarOverlayMath.calculateCompactBadgeScale(0.0f, maxV2), 0.002f)
-
         // Strict monotonicity & fraction-inverse identity across 0..140m (V1) and 0..175m (V2)
         for (maxRange in listOf(RadarOverlayMath.MAX_RADAR_RANGE_METERS, maxV2)) {
             var prevU = Float.POSITIVE_INFINITY
             var prevSilhouette = Float.POSITIVE_INFINITY
-            var prevCompact = Float.POSITIVE_INFINITY
             for (d in 0..maxRange.toInt()) {
                 val dist = d.toFloat()
                 val u = RadarOverlayMath.calculateLogMagnificationFactor(dist, maxRange)
@@ -3760,12 +3712,9 @@ class RadarEdgeOverlayTest {
                 assertTrue("u must strictly decrease with distance at ${d}m/$maxRange", u < prevU)
 
                 val sil = RadarOverlayMath.calculateTopDownSilhouetteScale(dist, maxRange)
-                val compact = RadarOverlayMath.calculateCompactBadgeScale(dist, maxRange)
                 assertTrue("silhouetteScale must strictly decrease at ${d}m", sil < prevSilhouette)
-                assertTrue("compactBadgeScale must strictly decrease at ${d}m", compact < prevCompact && compact >= 0.72f)
                 prevU = u
                 prevSilhouette = sil
-                prevCompact = compact
             }
         }
 
@@ -3784,26 +3733,21 @@ class RadarEdgeOverlayTest {
         for ((d, m) in edgePairs) {
             val u = RadarOverlayMath.calculateLogMagnificationFactor(d, m)
             val sil = RadarOverlayMath.calculateTopDownSilhouetteScale(d, m)
-            val compact = RadarOverlayMath.calculateCompactBadgeScale(d, m)
             assertTrue("u($d, $m) must be finite in [0,1], got $u", u.isFinite() && u in 0.0f..1.0f)
             assertTrue("sil($d, $m) must be finite in [0.45,1.30], got $sil", sil.isFinite() && sil in 0.45f..1.30f)
-            assertTrue("compact($d, $m) must be finite in [0.72,1.05], got $compact", compact.isFinite() && compact in 0.72f..1.05f)
         }
         // Negative clamps to 0m (max scale); over-range clamps to maxRange (min scale); double-NaN pass-out safe
         assertEquals(1.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(-15.0f, maxV2), 0.001f)
         assertEquals(0.45f, RadarOverlayMath.calculateTopDownSilhouetteScale(250.0f, maxV2), 0.001f)
         assertEquals(1.00f, RadarOverlayMath.calculatePassOutScale(Float.NaN, Float.NaN, 0.5f), 0.001f)
 
-        // Smooth pass-out exit glide (d = 12m <= 18m) -> silhouette 1.30x, compact 1.05x
+        // Smooth pass-out exit glide (d = 12m <= 18m) -> silhouette 1.30x
         val frac12m = RadarOverlayMath.normalizeRadarRange(12.0f, maxV2)
         val silExit0 = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 0.0f)
         val silExitMid = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 0.5f)
         val silExitEnd = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 1.0f)
         assertTrue("Silhouette must grow smoothly during pass-out ($silExit0 < $silExitMid < $silExitEnd)", silExit0 < silExitMid && silExitMid < silExitEnd)
         assertEquals(1.30f, silExitEnd, 0.001f)
-
-        val compactExitEnd = RadarOverlayMath.resolveCompactBadgeScale(frac12m, frac12m, maxV2, 1.0f)
-        assertEquals(1.05f, compactExitEnd, 0.001f)
 
         // Overhang clearance for 1.30x silhouette past y = 0
         assertTrue(
@@ -3868,7 +3812,6 @@ class RadarEdgeOverlayTest {
                         radarState = currentState,
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = mode,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                     )
                 }
             }
@@ -4051,7 +3994,6 @@ class RadarEdgeOverlayTest {
                                     radarState = blipState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -4071,7 +4013,6 @@ class RadarEdgeOverlayTest {
                                         radarState = expiredState,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -4161,7 +4102,6 @@ class RadarEdgeOverlayTest {
             )
         )
         var overlayMode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
-        var markerStyle by mutableStateOf(RadarFullScreenMarkerStyle.COMPACT_BADGE)
         var coastFrameTicks = 0
 
         composeTestRule.mainClock.autoAdvance = false
@@ -4178,7 +4118,6 @@ class RadarEdgeOverlayTest {
                         radarState = currentState,
                         edgeSide = RadarEdgeSide.RIGHT,
                         overlayMode = overlayMode,
-                        fullScreenMarkerStyle = markerStyle,
                         sessionState = session
                     )
                 }
@@ -4206,7 +4145,7 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).assertIsDisplayed()
 
-        // 1. Approaching vehicle (30 m @ 8 m/s) in Smart Overlay COMPACT_BADGE: smooth glide + crisp "30m" badge
+        // 1. Approaching vehicle (30 m @ 8 m/s) in Smart Overlay (Top-Down): smooth glide + measured "30m" accessibility
         composeTestRule.runOnIdle {
             currentState = currentState.copy(
                 overallThreatLevel = ThreatLevel.APPROACHING,
@@ -4219,14 +4158,14 @@ class RadarEdgeOverlayTest {
         composeTestRule.waitForIdle()
         val topAt0 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
             .getUnclippedBoundsInRoot().top.value
-        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("30m", substring = true).assertIsDisplayed()
 
         composeTestRule.mainClock.advanceTimeBy(200L)
         composeTestRule.waitForIdle()
         val topAt200 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
             .getUnclippedBoundsInRoot().top.value
         assertTrue("Vehicle must glide smoothly upward at +200 ms ($topAt200 < $topAt0)", topAt200 < topAt0 - 2.0f)
-        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("30m", substring = true).assertIsDisplayed()
 
         composeTestRule.mainClock.advanceTimeBy(280L) // +480 ms (past 450 ms cap)
         composeTestRule.waitForIdle()
@@ -4243,7 +4182,7 @@ class RadarEdgeOverlayTest {
             .getUnclippedBoundsInRoot().top.value
         assertEquals("Coasting must freeze cleanly at 450 ms cap", topAt460, topAt660, 0.5f)
         assertEquals("withFrameNanos loop MUST terminate after 450 ms cap", ticksAtCap, coastFrameTicks)
-        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("30m", substring = true).assertIsDisplayed()
 
         // 2. Braking catch-up packet (28.0 m @ 4.0 m/s after coasting to 26.4 m): no instantaneous backward snap
         composeTestRule.runOnIdle {
@@ -4263,7 +4202,7 @@ class RadarEdgeOverlayTest {
             topOnBrakeArrival,
             1.5f
         )
-        composeTestRule.onNodeWithText("28m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("28m", substring = true).assertIsDisplayed()
         composeTestRule.mainClock.advanceTimeBy(120L)
         composeTestRule.waitForIdle()
         val topAfterBlend = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
@@ -4380,7 +4319,6 @@ class RadarEdgeOverlayTest {
                                     radarState = coastState,
                                     edgeSide = RadarEdgeSide.RIGHT,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                                 )
                             }
                         }
@@ -4400,7 +4338,6 @@ class RadarEdgeOverlayTest {
                                         radarState = coastState,
                                         edgeSide = RadarEdgeSide.RIGHT,
                                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                     )
                                 }
                             }
@@ -4427,9 +4364,11 @@ class RadarEdgeOverlayTest {
         composeTestRule.mainClock.advanceTimeBy(350L)
         composeTestRule.waitForIdle()
 
-        // Verify measured integer badges stay crisp on "30m" and "18m" during coasting
-        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("18m", useUnmergedTree = true).assertIsDisplayed()
+        // Verify measured integer distances stay anchored on "30m" and "18m" in accessibility semantics during coasting
+        composeTestRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("30m", substring = true))
+            .fetchSemanticsNodes().let { assertTrue("Expected coasting markers anchored at 30m", it.isNotEmpty()) }
+        composeTestRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("18m", substring = true))
+            .fetchSemanticsNodes().let { assertTrue("Expected coasting markers anchored at 18m", it.isNotEmpty()) }
 
         val bmp = composeTestRule.onNodeWithTag("Att10631CoastingComposite")
             .captureToImage()
@@ -4483,7 +4422,6 @@ class RadarEdgeOverlayTest {
                         radarState = liveState,
                         edgeSide = RadarEdgeSide.FULL_SCREEN,
                         overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                     )
                 }
             }
@@ -4522,7 +4460,7 @@ class RadarEdgeOverlayTest {
         )
         assertTrue(
             "Sharp-turn departure tid=167 must swipe laterally rightward off-edge (start=${initial167.left}, mid=${mid167.left})",
-            mid167.left > initial167.left + 12.dp
+            mid167.left > initial167.left + 8.dp
         )
 
         // Complete 250 ms exit animations -> both markers removed cleanly
@@ -4587,7 +4525,6 @@ class RadarEdgeOverlayTest {
                                     radarState = turnState167,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                                 )
                             }
                         }
@@ -4603,7 +4540,6 @@ class RadarEdgeOverlayTest {
                                     radarState = turnState167,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
                                 )
                             }
                         }
@@ -4619,7 +4555,6 @@ class RadarEdgeOverlayTest {
                                     radarState = overtakeState169,
                                     edgeSide = RadarEdgeSide.FULL_SCREEN,
                                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
                                 )
                             }
                         }
@@ -4628,8 +4563,9 @@ class RadarEdgeOverlayTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("28m", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithText("2m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onAllNodes(androidx.compose.ui.test.hasContentDescription("28m", substring = true))
+            .fetchSemanticsNodes().let { assertTrue("Expected sharp-turn markers anchored at 28m", it.isNotEmpty()) }
+        composeTestRule.onNodeWithContentDescription("2m", substring = true).assertIsDisplayed()
 
         val bmp = composeTestRule.onNodeWithTag("Att10652SharpTurnComposite")
             .captureToImage()

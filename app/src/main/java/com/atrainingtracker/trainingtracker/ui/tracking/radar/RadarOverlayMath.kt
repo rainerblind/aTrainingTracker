@@ -170,8 +170,6 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_PASS_OUT_EXIT_DURATION_MS = 250
     const val SMART_OVERLAY_MIN_SILHOUETTE_SCALE = 0.45f
     const val SMART_OVERLAY_MAX_SILHOUETTE_SCALE = 1.30f
-    const val SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE = 0.72f
-    const val SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE = 1.05f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
     const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.32f
     const val HORIZONTAL_ANIMATION_DURATION_MS = 380
@@ -387,19 +385,6 @@ object RadarOverlayMath {
         magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
-    )
-
-    /**
-     * Computes `COMPACT_BADGE` (pill-only) perspective scale (`0.72x` at `maxRangeMeters` ->
-     * `1.05x` at `0 m`) proportional to `u(d)` (`ATT-10607`, `REQ-TRK-089.1`).
-     */
-    fun calculateCompactBadgeScale(
-        rangeMeters: Float,
-        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
-    ): Float = scaleFromMagnification(
-        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
-        minScale = SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE,
-        maxScale = SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE
     )
 
     /**
@@ -646,22 +631,6 @@ object RadarOverlayMath {
         exitStyle = exitStyle,
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
-    )
-
-    internal fun resolveCompactBadgeScale(
-        animatedFraction: Float,
-        normalizedY: Float,
-        maxRangeMeters: Float,
-        exitProgress: Float?,
-        exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP
-    ): Float = resolveCurveScale(
-        animatedFraction = animatedFraction,
-        normalizedY = normalizedY,
-        maxRangeMeters = maxRangeMeters,
-        exitProgress = exitProgress,
-        exitStyle = exitStyle,
-        minScale = SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE,
-        maxScale = SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE
     )
 
     @Suppress("LongParameterList")

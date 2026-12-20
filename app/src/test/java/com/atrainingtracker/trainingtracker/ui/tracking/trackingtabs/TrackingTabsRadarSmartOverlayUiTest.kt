@@ -75,7 +75,6 @@ import com.atrainingtracker.trainingtracker.routes.TurnByTurnNavigationRepositor
 import com.atrainingtracker.trainingtracker.routes.TurnNavigationState
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
@@ -146,8 +145,7 @@ class TrackingTabsRadarSmartOverlayUiTest {
             TuningConfig(
                 radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
                 radarEdgeSide = RadarEdgeSide.RIGHT,
-                radarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
-                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                radarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND
             )
         )
         radarStateFlow = MutableStateFlow(create2DThreatState(closeRangeMeters = 4f, farRangeMeters = 175f))
@@ -406,24 +404,8 @@ class TrackingTabsRadarSmartOverlayUiTest {
         composeTestRule.waitForIdle()
         assertTrue("Tapping TabRow tab while radar vehicle overlaps header must select page 1", selectedPages.contains(1))
 
-        // Criterion 1 (COMPACT_BADGE style): close-range badge marker also overlaps header
-        composeTestRule.runOnIdle {
-            tuningConfigFlow.value = tuningConfigFlow.value.copy(
-                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
-            )
-        }
-        composeTestRule.waitForIdle()
-        val compactBadgeCloseBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(
-            "Close-range compact badge marker (4m) must overlap above pager top (top=${compactBadgeCloseBounds.top} < pagerTop=${pagerBounds.top})",
-            compactBadgeCloseBounds.top.value < pagerBounds.top.value
-        )
-
         // Criterion 1 (1D mode + 0m top anchor + smooth pass-out exit): 1D vehicle overlaps header, guides absent
         composeTestRule.runOnIdle {
-            tuningConfigFlow.value = tuningConfigFlow.value.copy(
-                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
-            )
             radarStateFlow.value = create1DThreatState(closeRangeMeters = 4f, farRangeMeters = 140f)
         }
         composeTestRule.waitForIdle()

@@ -36,7 +36,6 @@ object TuningPreferencesDefaults {
     val SENSOR_FIELD_VARIANT = SensorFieldVariant.CLASSIC_SEAMLESS
     val RADAR_OVERLAY_MODE = RadarOverlayMode.COMPACT_STRIP
     val RADAR_EDGE_SIDE = RadarEdgeSide.RIGHT
-    val RADAR_FULL_SCREEN_MARKER_STYLE = RadarFullScreenMarkerStyle.COMPACT_BADGE
     val RADAR_AUDIO_ALERT_MODE = RadarAudioAlertMode.ALL_ALERTS
     const val RADAR_ALERT_VOLUME = 90
     const val RADAR_SPEAKER_BOOST = true

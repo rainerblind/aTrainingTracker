@@ -92,7 +92,7 @@ Lorsque plusieurs capteurs fournissent la même mesure (par exemple puissance en
 - **Connectivité double protocole** : Connecte les radars en **Bluetooth LE** (télémétrie V1 et 2D **V2** avec gabarit du véhicule et écart latéral de dépassement, avec invite d'appairage Bluetooth directe si un radar V2 fonctionne en mode V1) ainsi qu'en **ANT+** natif (profil Bike Radar `0x28` et feu Bike Light `0x23`).
 - **Superposition visuelle radar (`RadarEdgeOverlay`)** :
   - **Bande compacte** : Fine bande latérale à gauche ou à droite avec points colorés selon la menace.
-  - **Smart Overlay** : Affiche les véhicules en bordure pour les radars 1D et sur toute la largeur de voie en 2D pour les radars V2 — au choix en **Badge compact** ou **Vue de dessus** avec silhouettes (véhicule léger, voiture, poids lourd), distance et vitesse d'approche.
+  - **Smart Overlay** : Affiche des silhouettes de véhicules vues du dessus en bordure pour les radars 1D et sur toute la largeur de voie en 2D pour les radars V2 (véhicule léger, voiture, poids lourd) avec couleur d'alerte et mise à l'échelle logarithmique de la distance.
   - **Affichage voie libre** : Réglable sur *Bande fine*, *Badge seul* ou *Masquage auto (3s)*.
 - **Alertes audio, haptiques et rappel rapide** :
   - Modes d'alerte configurables (*Toutes*, *Approche*, *Rapides seuls ≥ 30 km/h*, *Muet*), **Spatialisation audio stéréo 3D** optionnelle au casque (circulation à droite/gauche, clic discret de changement de voie, hauteur sonore adaptative), amplification haut-parleur et vibration.

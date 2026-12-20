@@ -83,14 +83,6 @@ enum class RadarEdgeSide {
 }
 
 /**
- * Full-screen radar vehicle marker rendering style (REQ-TRK-098.1, ATT-8959).
- */
-enum class RadarFullScreenMarkerStyle {
-    COMPACT_BADGE,
-    TOP_DOWN_VEHICLES
-}
-
-/**
  * Radar audio alert mode filtering threat level transitions (REQ-TRK-063.6).
  */
 enum class RadarAudioAlertMode {
@@ -219,7 +211,6 @@ data class TuningConfig(
     val hrvArtifactGateThresholdPercent: Float = TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
     val radarOverlayMode: RadarOverlayMode = TuningPreferencesDefaults.RADAR_OVERLAY_MODE,
     val radarEdgeSide: RadarEdgeSide = TuningPreferencesDefaults.RADAR_EDGE_SIDE,
-    val radarFullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     val radarAudioAlertMode: RadarAudioAlertMode = TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE,
     val radarAlertVolume: Int = TuningPreferencesDefaults.RADAR_ALERT_VOLUME,
     val radarSpeakerBoost: Boolean = TuningPreferencesDefaults.RADAR_SPEAKER_BOOST,
@@ -463,7 +454,10 @@ class TuningPreferencesDataStore private constructor(
         val KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT: Preferences.Key<Float> = floatPreferencesKey("tuning_hrv_artifact_gate_threshold_percent")
         val KEY_RADAR_OVERLAY_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_overlay_mode")
         val KEY_RADAR_EDGE_SIDE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_edge_side")
-        val KEY_RADAR_FULL_SCREEN_MARKER_STYLE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_full_screen_marker_style")
+
+        /** Legacy retired Smart Overlay marker-style key purged on migration, save & factory reset (ATT-10654). */
+        internal val LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE: Preferences.Key<String> =
+            stringPreferencesKey("tuning_radar_full_screen_marker_style")
 
         /** Legacy retired Compact Strip clear-state key purged on migration & factory reset (ATT-10655). */
         internal val LEGACY_KEY_RADAR_CLEAR_MODE: Preferences.Key<String> =
@@ -685,7 +679,6 @@ class TuningPreferencesDataStore private constructor(
             KEY_DFA_A1_THRESHOLD_T2,
             KEY_RADAR_OVERLAY_MODE,
             KEY_RADAR_EDGE_SIDE,
-            KEY_RADAR_FULL_SCREEN_MARKER_STYLE,
             KEY_RADAR_AUDIO_ALERT_MODE,
             KEY_RADAR_ALERT_VOLUME,
             KEY_RADAR_SPEAKER_BOOST,
@@ -827,6 +820,7 @@ class TuningPreferencesDataStore private constructor(
                     if (LEGACY_RADAR_LIGHT_KEYS.any { currentData.contains(it) }) return true
                     if (LEGACY_MAP_CAMERA_KEYS.any { currentData.contains(it) }) return true
                     if (currentData.contains(LEGACY_KEY_RADAR_CLEAR_MODE)) return true
+                    if (currentData.contains(LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE)) return true
                     val sp = resolveSp() ?: return false
                     return LEGACY_CLUSTER_SP_KEYS.any { sp.contains(it) }
                 }
@@ -836,6 +830,7 @@ class TuningPreferencesDataStore private constructor(
                     migrateLegacyRadarLightPreferences(mutable)
                     purgeLegacyMapCameraKeys(mutable)
                     mutable.remove(LEGACY_KEY_RADAR_CLEAR_MODE)
+                    mutable.remove(LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE)
                     val sp = resolveSp()
                     if (sp != null) {
                         if (!mutable.contains(KEY_CLUSTER_TOL_ENDPOINTS) && sp.contains(TrainingApplication.SP_CLUSTER_TOL_ENDPOINTS)) {
@@ -1110,9 +1105,6 @@ data class AutoPausePreferences(
         val radarOverlayMode = resolveRadarOverlayMode(prefs)
         val radarEdgeSide = resolveRadarEdgeSide(prefs)
 
-        val rawRadarMarkerStyleStr = prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE]
-        val radarFullScreenMarkerStyle = safeEnumValueOf(rawRadarMarkerStyleStr, TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
-
         val rawAudioAlertModeStr = prefs[KEY_RADAR_AUDIO_ALERT_MODE]
         val radarAudioAlertMode = safeEnumValueOf(rawAudioAlertModeStr, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)
 
@@ -1264,7 +1256,6 @@ data class AutoPausePreferences(
             hrvArtifactGateThresholdPercent = prefs[KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT] ?: TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
             radarOverlayMode = radarOverlayMode,
             radarEdgeSide = radarEdgeSide,
-            radarFullScreenMarkerStyle = radarFullScreenMarkerStyle,
             radarAudioAlertMode = radarAudioAlertMode,
             radarAlertVolume = radarAlertVolume,
             radarSpeakerBoost = radarSpeakerBoost,
@@ -1566,7 +1557,7 @@ data class AutoPausePreferences(
             val effectiveEdgeSide = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else config.radarEdgeSide
             prefs[KEY_RADAR_OVERLAY_MODE] = effectiveOverlayMode.name
             prefs[KEY_RADAR_EDGE_SIDE] = effectiveEdgeSide.name
-            prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE] = config.radarFullScreenMarkerStyle.name
+            prefs.remove(LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE)
             prefs.remove(LEGACY_KEY_RADAR_CLEAR_MODE)
             prefs[KEY_RADAR_AUDIO_ALERT_MODE] = config.radarAudioAlertMode.name
             PREF_RADAR_ALERT_VOLUME.write(prefs, config.radarAlertVolume)
@@ -1810,10 +1801,6 @@ data class AutoPausePreferences(
 
     val radarEdgeSideFlow: Flow<RadarEdgeSide> = dataStore.data.map { resolveRadarEdgeSide(it) }
 
-    val radarFullScreenMarkerStyleFlow: Flow<RadarFullScreenMarkerStyle> = dataStore.data.map { prefs ->
-        safeEnumValueOf(prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE], TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)
-    }
-
     suspend fun updateRadarOverlayMode(mode: RadarOverlayMode) {
         editAndSync { prefs ->
             prefs[KEY_RADAR_OVERLAY_MODE] = mode.name
@@ -1836,12 +1823,6 @@ data class AutoPausePreferences(
                 }
                 prefs[KEY_RADAR_EDGE_SIDE] = side.name
             }
-        }
-    }
-
-    suspend fun updateRadarFullScreenMarkerStyle(style: RadarFullScreenMarkerStyle) {
-        dataStore.edit { prefs ->
-            prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE] = style.name
         }
     }
 
@@ -2303,6 +2284,7 @@ data class AutoPausePreferences(
                 prefs.remove(legacyKey)
             }
             prefs.remove(LEGACY_KEY_RADAR_CLEAR_MODE)
+            prefs.remove(LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE)
             purgeLegacyMapCameraKeys(prefs)
         }
     }

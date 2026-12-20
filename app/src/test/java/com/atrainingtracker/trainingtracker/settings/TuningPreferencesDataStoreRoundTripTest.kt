@@ -152,7 +152,6 @@ class TuningPreferencesDataStoreRoundTripTest {
                 hrvArtifactGateThresholdPercent = 4.0f,
                 radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
                 radarEdgeSide = RadarEdgeSide.LEFT,
-                radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                 radarAudioAlertMode = RadarAudioAlertMode.FAST_ONLY,
                 radarAlertVolume = 55,
                 radarSpeakerBoost = false,
@@ -195,7 +194,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 116 TuningConfig backing fields to be inspected", 116, fields.size)
+            assertEquals("Expected all 115 TuningConfig backing fields to be inspected", 115, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {
@@ -454,5 +453,82 @@ class TuningPreferencesDataStoreRoundTripTest {
                 false
             }
             assertFalse("Retired RadarClearMode enum must be completely removed", classFound)
+        }
+
+    /**
+     * TST-TRK-098.1 / REQ-TRK-062.5.1 / REQ-TRK-098.1 (ATT-10654): Verifies legacy persisted
+     * `tuning_radar_full_screen_marker_style` values (`"COMPACT_BADGE"`, `"TOP_DOWN_VEHICLES"`)
+     * from upgraded devices or restored `.attbackup` archives load cleanly without exception, are
+     * purged by `createPreferencesMigration()`, `saveTuningConfig()`, and `resetToDefaults()`, and
+     * the retired `RadarFullScreenMarkerStyle` enum is completely absent from the classpath.
+     */
+    @Test
+    @Tst("TST-TRK-098.1")
+    fun legacyRadarFullScreenMarkerStyleKey_ignoredOnReadPurgedByMigrationSaveAndReset_tstTrk098_1() =
+        runTest(UnconfinedTestDispatcher()) {
+            val legacyStyleKey = TuningPreferencesDataStore.LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE
+            val migration = TuningPreferencesDataStore.createPreferencesMigration(
+                context = null,
+                sharedPreferencesProvider = { null }
+            )
+
+            for (legacyValue in listOf("COMPACT_BADGE", "TOP_DOWN_VEHICLES", "UNKNOWN_LEGACY_STYLE")) {
+                val legacyPrefs = preferencesOf(
+                    TuningPreferencesDataStore.KEY_RADAR_OVERLAY_MODE to RadarOverlayMode.SMART_OVERLAY.name,
+                    TuningPreferencesDataStore.KEY_RADAR_EDGE_SIDE to RadarEdgeSide.LEFT.name,
+                    legacyStyleKey to legacyValue
+                )
+                val backing = InMemoryPreferencesDataStore(legacyPrefs)
+                val (store, _) = createStore(backing)
+
+                // 1. Direct read ignores legacy key without throwing and preserves sibling radar preferences
+                val loaded = store.tuningConfigFlow.first()
+                assertEquals(RadarOverlayMode.SMART_OVERLAY, loaded.radarOverlayMode)
+                assertEquals(RadarEdgeSide.LEFT, loaded.radarEdgeSide)
+
+                // 2. One-time DataMigration detects and purges legacy key while preserving sibling radar prefs
+                assertTrue(
+                    "Migration must trigger when legacy $legacyValue is persisted",
+                    migration.shouldMigrate(legacyPrefs)
+                )
+                val migrated = migration.migrate(legacyPrefs)
+                assertFalse(
+                    "Migrated preferences must not retain legacy tuning_radar_full_screen_marker_style ($legacyValue)",
+                    migrated.contains(legacyStyleKey)
+                )
+                assertEquals(RadarOverlayMode.SMART_OVERLAY.name, migrated[TuningPreferencesDataStore.KEY_RADAR_OVERLAY_MODE])
+                assertEquals(RadarEdgeSide.LEFT.name, migrated[TuningPreferencesDataStore.KEY_RADAR_EDGE_SIDE])
+                assertFalse(
+                    "Migration must not re-trigger once legacy key is purged",
+                    migration.shouldMigrate(migrated)
+                )
+
+                // 3. saveTuningConfig() purges legacy key even if migration had not yet run
+                store.saveTuningConfig(loaded)
+                val afterSave = backing.data.first()
+                assertFalse(
+                    "saveTuningConfig() must purge legacy tuning_radar_full_screen_marker_style ($legacyValue)",
+                    afterSave.contains(legacyStyleKey)
+                )
+
+                // 4. Factory reset explicitly removes legacy key even when re-seeded directly (e.g. .attbackup restore)
+                val backingForReset = InMemoryPreferencesDataStore(legacyPrefs)
+                val (storeForReset, _) = createStore(backingForReset)
+                storeForReset.resetToDefaults()
+                val afterReset = backingForReset.data.first()
+                assertFalse(
+                    "resetToDefaults() must purge legacy tuning_radar_full_screen_marker_style ($legacyValue)",
+                    afterReset.contains(legacyStyleKey)
+                )
+            }
+
+            // 5. Retired RadarFullScreenMarkerStyle enum must no longer exist on the classpath
+            val classFound = try {
+                Class.forName("com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle")
+                true
+            } catch (_: ClassNotFoundException) {
+                false
+            }
+            assertFalse("Retired RadarFullScreenMarkerStyle enum must be completely removed", classFound)
         }
 }

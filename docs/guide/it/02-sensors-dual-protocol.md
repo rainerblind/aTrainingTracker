@@ -92,7 +92,7 @@ Dalla versione 5.0.0, **aTrainingTracker** integra il supporto completo per rada
 - **Connettività a doppio protocollo**: Collega i radar sia via **Bluetooth LE** (telemetria V1 e 2D **V2** con dimensione del veicolo e distanza laterale di sorpasso, incluso avviso diretto di associazione Bluetooth se un radar V2 opera in modalità V1) sia nativamente via **ANT+** (profilo Bike Radar `0x28` e profilo luce `0x23`).
 - **Sovrapposizione visiva radar (`RadarEdgeOverlay`)**:
   - **Barra compatta**: Striscia laterale sottile lungo il bordo sinistro o destro con indicatori colorati per livello di pericolo.
-  - **Smart Overlay**: Mostra i veicoli sul bordo per radar 1D e sull'intera larghezza 2D della corsia per radar V2 — selezionabile come **Badge compatto** o **Vista dall'alto** con sagome (veicolo leggero, auto, camion/autobus), distanza e velocità di avvicinamento.
+  - **Smart Overlay**: Mostra sagome di veicoli viste dall'alto sul bordo per radar 1D e sull'intera larghezza 2D della corsia per radar V2 (veicolo leggero, auto, camion/autobus) con codice colore di pericolo e scala logaritmica della distanza.
   - **Visualizzazione strada libera**: Configurabile su *Barra sottile*, *Solo badge* o *Nascondi autom. (3s)*.
 - **Avvisi sonori, aptici e sospensione rapida**:
   - Modalità di avviso configurabili (*Tutti*, *Avvicinamento*, *Solo veloci ≥ 30 km/h*, *Muto*), **Panning audio stereo 3D** opzionale in cuffia (circolazione a destra/sinistra, segnale discreto di cambio corsia, tonalità adattiva alla velocità), amplificazione altoparlante e vibrazione aptica.

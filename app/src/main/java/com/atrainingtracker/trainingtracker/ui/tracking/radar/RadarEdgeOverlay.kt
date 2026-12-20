@@ -33,16 +33,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -51,13 +48,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -72,29 +64,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.radar.LaneState
@@ -106,10 +89,8 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
-import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlinx.coroutines.delay
@@ -124,7 +105,6 @@ fun RadarSmartOverlayVehicleLayer(
     sessionState: RadarOverlaySessionState,
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    fullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier
 ) {
     if (!sessionState.isConnected || (!sessionState.hasActiveThreats && sessionState.passingExitTargets.isEmpty())) {
@@ -136,7 +116,6 @@ fun RadarSmartOverlayVehicleLayer(
         has2DLateralData = sessionState.has2DLateralData,
         preferredEdgeSide = preferredEdgeSide,
         trafficOrientation = trafficOrientation,
-        markerStyle = fullScreenMarkerStyle,
         showLaneGuides = false,
         passingExitTargets = sessionState.passingExitTargets,
         onPassingExitFinished = sessionState.onPassingExitFinished,
@@ -167,7 +146,6 @@ fun RadarEdgeOverlay(
     radarState: RadarState,
     edgeSide: RadarEdgeSide = RadarEdgeSide.RIGHT,
     trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
-    fullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier,
     onBadgeClick: () -> Unit = {},
     overlayMode: RadarOverlayMode = if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
@@ -192,7 +170,6 @@ fun RadarEdgeOverlay(
             sessionState = resolvedSession,
             preferredEdgeSide = preferredEdgeSide,
             trafficOrientation = trafficOrientation,
-            fullScreenMarkerStyle = fullScreenMarkerStyle,
             renderVehicles = renderSmartOverlayVehicles,
             onBadgeClick = onBadgeClick,
             modifier = modifier
@@ -218,7 +195,6 @@ private fun SmartRadarEdgeOverlayContent(
     sessionState: RadarOverlaySessionState,
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    fullScreenMarkerStyle: RadarFullScreenMarkerStyle,
     renderVehicles: Boolean,
     onBadgeClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -250,7 +226,6 @@ private fun SmartRadarEdgeOverlayContent(
                 has2DLateralData = has2DLateralData,
                 preferredEdgeSide = preferredEdgeSide,
                 trafficOrientation = trafficOrientation,
-                markerStyle = fullScreenMarkerStyle,
                 showLaneGuides = false,
                 passingExitTargets = sessionState.passingExitTargets,
                 onPassingExitFinished = sessionState.onPassingExitFinished,
@@ -381,44 +356,6 @@ private fun rememberFastThreatPulseAlpha(threatLevel: ThreatLevel): State<Float>
     }
 }
 
-internal data class FullScreenVehicleVisualSpec(
-    val icon: ImageVector,
-    val iconSize: Dp,
-    val minWidth: Dp,
-    val minHeight: Dp,
-    val fontSize: TextUnit,
-    val descriptionRes: Int
-)
-
-internal fun resolveFullScreenVehicleVisualSpec(
-    category: VehicleSizeCategory
-): FullScreenVehicleVisualSpec = when (category) {
-    VehicleSizeCategory.UNKNOWN_OR_LIGHT -> FullScreenVehicleVisualSpec(
-        icon = Icons.Filled.DirectionsCar,
-        iconSize = 20.dp,
-        minWidth = 76.dp,
-        minHeight = 34.dp,
-        fontSize = 15.sp,
-        descriptionRes = R.string.radar_vehicle_size_light
-    )
-    VehicleSizeCategory.CAR -> FullScreenVehicleVisualSpec(
-        icon = Icons.Filled.DirectionsCar,
-        iconSize = 22.dp,
-        minWidth = 82.dp,
-        minHeight = 38.dp,
-        fontSize = 16.sp,
-        descriptionRes = R.string.radar_vehicle_size_car
-    )
-    VehicleSizeCategory.TRUCK_OR_BUS -> FullScreenVehicleVisualSpec(
-        icon = Icons.Filled.LocalShipping,
-        iconSize = 24.dp,
-        minWidth = 94.dp,
-        minHeight = 42.dp,
-        fontSize = 17.sp,
-        descriptionRes = R.string.radar_vehicle_size_truck
-    )
-}
-
 /**
  * Subtle non-interactive road-lane framing guides rendered strictly when genuine 2D lateral
  * data is present alongside active threats in FULL_SCREEN mode (REQ-TRK-089.1/.3).
@@ -459,7 +396,6 @@ private fun RadarFullScreenThreatOverlay(
     has2DLateralData: Boolean,
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    markerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     showLaneGuides: Boolean = true,
     passingExitTargets: List<RadarPassingExitTarget> = emptyList(),
     onPassingExitFinished: (Long) -> Unit = {},
@@ -486,13 +422,13 @@ private fun RadarFullScreenThreatOverlay(
             RadarFullScreenLaneGuides(guideColor = guideColor)
         }
 
-        // Draw farthest targets first so closer (higher-urgency) vehicles and distance badges always render on top
+        // Draw farthest targets first so closer (higher-urgency) vehicles always render on top
         val orderedTargets = remember(radarState.targets) {
             radarState.targets.sortedByDescending { it.rangeMeters }
         }
         orderedTargets.forEach { target ->
             key("active_${target.targetId}") {
-                RadarSmartOverlayMarkerByStyle(
+                RadarTopDownVehicleMarker(
                     target = target,
                     maxRangeMeters = maxRangeMeters,
                     has2DLateralData = has2DLateralData,
@@ -500,7 +436,6 @@ private fun RadarFullScreenThreatOverlay(
                     trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     usableHeightPx = usableHeightPx,
-                    markerStyle = markerStyle,
                     longitudinalCoastSession = longitudinalCoastSession,
                     coastFrameClockMsState = coastFrameClockMsState
                 )
@@ -514,7 +449,6 @@ private fun RadarFullScreenThreatOverlay(
                     trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     usableHeightPx = usableHeightPx,
-                    markerStyle = markerStyle,
                     onPassingExitFinished = onPassingExitFinished
                 )
             }
@@ -529,7 +463,6 @@ private fun RadarPassingExitMarkerItem(
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float,
-    markerStyle: RadarFullScreenMarkerStyle,
     onPassingExitFinished: (Long) -> Unit
 ) {
     val exitAnimatable = remember { Animatable(0f) }
@@ -543,7 +476,7 @@ private fun RadarPassingExitMarkerItem(
         )
         onPassingExitFinished(exit.exitId)
     }
-    RadarSmartOverlayMarkerByStyle(
+    RadarTopDownVehicleMarker(
         target = exit.target,
         maxRangeMeters = exit.maxRangeMeters,
         has2DLateralData = exit.has2DLateralData,
@@ -551,59 +484,10 @@ private fun RadarPassingExitMarkerItem(
         trafficOrientation = trafficOrientation,
         usableWidthPx = usableWidthPx,
         usableHeightPx = usableHeightPx,
-        markerStyle = markerStyle,
         exitProgressState = exitAnimatable.asState(),
         exitStyle = exit.exitStyle,
         overrideStartRangeMeters = exit.startRangeMeters
     )
-}
-
-@Composable
-private fun RadarSmartOverlayMarkerByStyle(
-    target: RadarTarget,
-    maxRangeMeters: Float,
-    has2DLateralData: Boolean,
-    preferredEdgeSide: RadarEdgeSide,
-    trafficOrientation: RadarTrafficOrientation,
-    usableWidthPx: Float,
-    usableHeightPx: Float,
-    markerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
-    exitProgressState: State<Float>? = null,
-    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
-    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
-    coastFrameClockMsState: State<Long>? = null,
-    overrideStartRangeMeters: Float? = null
-) {
-    when (markerStyle) {
-        RadarFullScreenMarkerStyle.COMPACT_BADGE -> RadarFullScreenVehicleMarker(
-            target = target,
-            maxRangeMeters = maxRangeMeters,
-            has2DLateralData = has2DLateralData,
-            preferredEdgeSide = preferredEdgeSide,
-            trafficOrientation = trafficOrientation,
-            usableWidthPx = usableWidthPx,
-            usableHeightPx = usableHeightPx,
-            exitProgressState = exitProgressState,
-            exitStyle = exitStyle,
-            longitudinalCoastSession = longitudinalCoastSession,
-            coastFrameClockMsState = coastFrameClockMsState,
-            overrideStartRangeMeters = overrideStartRangeMeters
-        )
-        RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> RadarTopDownVehicleMarker(
-            target = target,
-            maxRangeMeters = maxRangeMeters,
-            has2DLateralData = has2DLateralData,
-            preferredEdgeSide = preferredEdgeSide,
-            trafficOrientation = trafficOrientation,
-            usableWidthPx = usableWidthPx,
-            usableHeightPx = usableHeightPx,
-            exitProgressState = exitProgressState,
-            exitStyle = exitStyle,
-            longitudinalCoastSession = longitudinalCoastSession,
-            coastFrameClockMsState = coastFrameClockMsState,
-            overrideStartRangeMeters = overrideStartRangeMeters
-        )
-    }
 }
 
 /**
@@ -798,137 +682,6 @@ internal fun rememberSmartOverlayMarkerPlacementModifier(
             } else {
                 placeable.placeRelative(xOffsetPx, yOffsetPx)
             }
-        }
-    }
-}
-
-/**
- * Touch-transparent, elevated, handlebar-legible stadium capsule marker for a single approaching
- * radar vehicle in Smart Overlay mode with neutral V1/V2 iconography, tabular distance readout,
- * 100% solid opaque threat fill, dual-rim framing, 1D Left/Right edge alignment vs. 2D lateral
- * positioning, logarithmic vertical mapping, derivative-proportional scaling (`0.72x..1.05x`),
- * `0 m` top anchor, and smooth pass-out exit (`REQ-TRK-089`, `ATT-9815`, `ATT-10550`, `ATT-10607`).
- */
-@Composable
-private fun RadarFullScreenVehicleMarker(
-    target: RadarTarget,
-    maxRangeMeters: Float,
-    has2DLateralData: Boolean,
-    preferredEdgeSide: RadarEdgeSide,
-    trafficOrientation: RadarTrafficOrientation,
-    usableWidthPx: Float,
-    usableHeightPx: Float,
-    exitProgressState: State<Float>? = null,
-    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
-    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
-    coastFrameClockMsState: State<Long>? = null,
-    overrideStartRangeMeters: Float? = null
-) {
-    val spec = resolveFullScreenVehicleVisualSpec(target.vehicleSizeCategory)
-    val vehicleDesc = stringResource(spec.descriptionRes)
-    val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
-    val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
-    val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
-    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
-        TTColor.RadarFullScreenApproachingContent
-    } else {
-        TTColor.RadarFullScreenFastContent
-    }
-    val capsuleShape = RoundedCornerShape(percent = 50)
-    val motionState = rememberSmartOverlayMarkerMotionState(
-        target = target,
-        maxRangeMeters = maxRangeMeters,
-        trafficOrientation = trafficOrientation,
-        labelPrefix = "fullScreenTarget",
-        exitProgressState = exitProgressState,
-        exitStyle = exitStyle,
-        longitudinalCoastSession = longitudinalCoastSession,
-        coastFrameClockMsState = coastFrameClockMsState,
-        overrideStartRangeMeters = overrideStartRangeMeters
-    )
-    val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
-        motionState = motionState,
-        has2DLateralData = has2DLateralData,
-        preferredEdgeSide = preferredEdgeSide,
-        usableWidthPx = usableWidthPx,
-        usableHeightPx = usableHeightPx
-    )
-
-    Box(
-        modifier = placementModifier
-            .semantics(mergeDescendants = true) {
-                contentDescription = "$vehicleDesc, $distanceLabel"
-            }
-            .testTag("RadarFullScreenMarker_${target.targetId}")
-            .scaledGraphicsLayout {
-                RadarOverlayMath.resolveCompactBadgeScale(
-                    animatedFraction = motionState.animatedFractionState.value,
-                    normalizedY = motionState.normalizedY,
-                    maxRangeMeters = motionState.maxRangeMeters,
-                    exitProgress = motionState.exitProgressState?.value,
-                    exitStyle = motionState.exitStyle
-                )
-            }
-            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
-            .padding(2.dp)
-    ) {
-        RadarCompactBadgePill(
-            spec = spec,
-            distanceLabel = distanceLabel,
-            baseThreatColor = baseThreatColor,
-            contentColor = contentColor,
-            capsuleShape = capsuleShape
-        )
-    }
-}
-
-@Composable
-private fun RadarCompactBadgePill(
-    spec: FullScreenVehicleVisualSpec,
-    distanceLabel: String,
-    baseThreatColor: Color,
-    contentColor: Color,
-    capsuleShape: RoundedCornerShape
-) {
-    Box(
-        modifier = Modifier
-            .widthIn(min = spec.minWidth)
-            .heightIn(min = spec.minHeight)
-            .shadow(elevation = 6.dp, shape = capsuleShape, clip = false)
-            .drawBehind {
-                val radiusPx = size.height / 2f
-                drawRoundRect(
-                    color = baseThreatColor,
-                    cornerRadius = CornerRadius(radiusPx, radiusPx)
-                )
-            }
-            .border(
-                width = 1.5.dp,
-                color = TTColor.RadarFullScreenMarkerInnerBorder,
-                shape = capsuleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
-        ) {
-            Icon(
-                imageVector = spec.icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(spec.iconSize)
-            )
-            Text(
-                text = distanceLabel,
-                color = contentColor,
-                fontSize = spec.fontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
         }
     }
 }

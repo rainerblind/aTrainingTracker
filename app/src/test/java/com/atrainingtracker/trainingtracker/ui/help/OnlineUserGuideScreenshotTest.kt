@@ -67,7 +67,6 @@ import com.atrainingtracker.banalservice.ui.devices.editdevice.AttFusedUnifiedCo
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummary
@@ -352,7 +351,6 @@ class OnlineUserGuideScreenshotTest {
                     radarState = radarState,
                     edgeSide = RadarEdgeSide.RIGHT,
                     overlayMode = RadarOverlayMode.SMART_OVERLAY,
-                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
                     trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
                     modifier = Modifier.fillMaxSize()
                 )
