@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.79  
+**Version**: 1.0.81  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 23
+**Total Tests**: 24
 
 ---
 
@@ -464,6 +464,22 @@
 
 ---
 
+### TST-SEN-048: **Smooth BLE CSC/CPS Wheel Speed Braking Decay & Standstill Zeroing Verification Suite (`ATT-10718`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10718` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Requirement(s)**: `REQ-SEN-048` (`REQ-SEN-048.1`–`REQ-SEN-048.3`)
+- **Component**: `CscRevolutionTracker.kt`, `BTLEBikeDevice.java`, `BTLEBikePowerDevice.java`
+- **Test Methods (`@Tst("TST-SEN-048.*")`)**:
+  - `CscRevolutionTrackerTest#testWheel_brakingDecayFrom3_8MpsWith2_136mWheel_decaysSmoothlyAndZeroesBy2_5s_tstSen048_1`
+  - `CscRevolutionTrackerTest#testWheel_steadyLowSpeedClimbing1_5Mps_noSawtoothNoPrematureZeroAndDistanceIntact_tstSen048_2`
+  - `CscRevolutionTrackerTest#testWheel_decayEdgeCases_uint16RolloverCircumferenceChangeAndCrankIsolation_tstSen048_3`
+  - `BTLEMeasurementParsingTest#testBleCscWheelDecay_brakingNotificationsAndStalledTimeout_decaysToZeroWithoutDistanceDrift_tstSen048_3`
+- **Test Description**:
+  1. *Braking Decay From `3.8 m/s` (`2.136 m` Circumference) Without 4 s Stale Hold (`TST-SEN-048.1` — `CscRevolutionTrackerTest`)*: Feed moving `3.8 m/s` revolutions followed by `deltaRevs == 0` notifications at `+1.0 s`, `+2.0 s`, `+2.5 s`, and `+3.5 s`; verify `DECAYED` `<= 2.1 m/s` at `1.0 s`, `<= 1.1 m/s` at `2.0 s`, `IDENTICAL_TICK_ZEROED` `0.0 m/s` (`paceSpm == null`) by `2.5 s`, continued explicit `0.0 m/s` on subsequent arriving `deltaRevs == 0` notifications at `+3.5 s`, `deltaDistanceMeters == 0.0`, and immediate recovery upon wheel restart.
+  2. *Steady Low-Speed Climbing (`1.5 m/s`, `~1.42 s`/rev) & High-Rate Notification Immunity (`TST-SEN-048.2` — `CscRevolutionTrackerTest`)*: Simulate steady `1.5 m/s` climbing with both `1 Hz` and `4 Hz` (`250 ms`) interleaved `deltaRevs == 0` packets; verify exact `1.5 m/s` reporting with zero premature decay/zeroing, zero sawtooth artifacts, and untouched cumulative distance.
+  3. *Edge Cases, Stalled-Notification Timer & Driver Teardown Safety (`TST-SEN-048.3` — `CscRevolutionTrackerTest`, `BTLEMeasurementParsingTest`)*: Verify `UINT16` `1/1024 s` event-time rollover (`65000 -> 500`) right before braking decay, dynamic wheel circumference changes (`2.136 -> 2.30 m` and `2.136 -> 1.90 m`) with strictly monotonic decay, crank cadence (`processCrank`) no-regression, and `BTLEBikeSpeedAndCadenceDevice` / `BTLEBikeSpeedDevice` / `BTLEBikePowerDevice` end-to-end braking decay on both arriving `deltaRevs == 0` notifications and stalled-notification timer wakeups (`mHandler`), plus timer cancellation on `unregisterSensors()`, `pauseGattOperations()`, and `shutDown()` and `0` regression across existing `CscRevolutionTrackerTest`, `BTLEMeasurementParsingTest`, and `BTLEBikePowerDeviceWatchdogTest` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -548,3 +564,5 @@
 | `1.0.77` | 2026-12-19 | Lane 1 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Gate 3 (`ATT-10749`) Rev 1 alignment on `[Planned]` `TST-FIL-094` (`.1`–`.4`, symmetric with `REQ-FIL-094` `v1.0.62`): added elevated pre-calibration `anchorBaroVarM2` & Ref-before-Baro `p22` tests, simultaneous standstill + opposing `-2.0 m` DEM pull non-double-shift & `handleReferenceAltitude()` coverage, `.hgt` coastal `0.0 m` / lazy DB open / `getCacheCount() == 0L` fast-path / post-cursor-close assertions, and committed in-repo `att10623_2026-12-16_182445_compact.csv.gz` CI-safe replay contract (`N/A - 0 string changes`). |
 | `1.0.78` | 2026-12-19 | Lane 1 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Promoted `TST-FIL-094` (`.1`–`.4`, symmetric with `REQ-FIL-094` `v1.0.63`, grounded `ErtsDemReferenceResolver.kt`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-094.*")` methods (`168/168 PASS` across 11 targeted suites: `KinematicAltitudeSlopeEkfTest 24/24`, `AttFusedDeviceTest 33/33`, `ErtsDemReferenceResolverTest 1/1`, `ErtsPostWorkoutRecomputerTest 36/36`, `OfflineTelemetryReplayHarnessTest 2/2` [`TST-FIL-094.4` + `TST-FIL-093.4`; `bias=-0.79 m`, `r=0.9956`, `asym=2.45 m`, `stopAsc=0.00 m`], `TrackingTabsViewModelLocationTest 16/16`, `ExtendedRtsAltitudeSlopeSmootherTest 32/32`, `TrackerServiceErtsFinalizationTest 2/2`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10623/`; `N/A - 0 string changes`). |
 | `1.0.79` | 2026-12-19 | Lane 3 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Stage 6 Bounce 1/5 heal on `TST-FIL-094` (`.2`, `.4`, symmetric with `REQ-FIL-094` `v1.0.64`): added speed-disabled (`pref_att_fused_alt_use_speed = false`, `+10 m` baro -> `>= 8.0 m` ascent) and `0.2 m/s` slow steep climb (`+10 m` baro -> `>= 8.0 m` ascent) tests in `AttFusedDeviceTest`, rewrote `OfflineTelemetryReplayHarness.replayVerticalFixture()` to exercise the real production `AttFusedVerticalController` (`95/95` targeted PASS; authentic `2026-12-16_182445` real-controller metrics: `start=438.00 m`, `end=437.30 m`, `bias=-0.77 m`, `r=0.9954`, `asc=143.1 m`, `desc=141.8 m`, `asym=1.33 m`, `stopAsc=0.00 m`), and refreshed `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10623/`; `N/A - 0 string changes`). |
+| `1.0.80` | 2026-12-20 | Lane 1 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Added `[Planned]` `TST-SEN-048` (`.1`–`.3`, symmetric with `REQ-SEN-048` `v1.0.65`, `4` planned `@Tst("TST-SEN-048.*")` test methods across `CscRevolutionTrackerTest` & `BTLEMeasurementParsingTest`) covering smooth braking decay (`3.8 m/s` -> `<= 2.1` @ `1 s`, `<= 1.1` @ `2 s`, `0.0` @ `2.5 s`), steady `1.5 m/s` climbing preservation, `UINT16` rollover, circumference changes, stalled-notification timer teardown, and crank isolation (`N/A - 0 string changes`). |
+| `1.0.81` | 2026-12-20 | Lane 2 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Promoted `TST-SEN-048` (`.1`–`.3`, symmetric with `REQ-SEN-048` `v1.0.66`) to `[Verified]` with `4/4` passing `@Tst("TST-SEN-048.*")` methods (`49/49 PASS` across `CscRevolutionTrackerTest 19/19`, `BTLEMeasurementParsingTest 26/26`, `BTLEBikePowerDeviceWatchdogTest 4/4`; `check_static_analysis_baselines.py --require-pmd` PASS; `N/A - 0 string changes`). |

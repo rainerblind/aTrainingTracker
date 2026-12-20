@@ -23,12 +23,19 @@ import android.bluetooth.BluetoothGattCharacteristic;
 import android.content.Context;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
+
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 abstract public class BTLEBikeDevice extends MyBTLEDevice {
     private static final int CSC_TIME_RESOLUTION_HZ = 1024;
@@ -41,6 +48,8 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
     protected MyDoubleAccumulatorSensor mDistanceSensor;
     protected MyDoubleAccumulatorSensor mLapDistanceSensor;
     private final String TAG = "BTLEBikeDevice";
+    private final AtomicReference<Runnable> mWheelDecayRunnable = new AtomicReference<>(null);
+    private volatile LongSupplier mClockMs = BlePowerStreamWatchdog::defaultMonotonicClockMs;
 
 
     /**
@@ -80,8 +89,87 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
 
     @Override
     protected void unregisterSensors() {
+        cancelWheelDecayTimer();
         super.unregisterSensors();
         mCscRevolutionTracker.reset();
+    }
+
+    @Override
+    protected void onGattTeardownCleanup() {
+        cancelWheelDecayTimer();
+        super.onGattTeardownCleanup();
+    }
+
+    @Override
+    public void pauseGattOperations() {
+        super.pauseGattOperations();
+        cancelWheelDecayTimer();
+    }
+
+    @Override
+    public void shutDown() {
+        super.shutDown();
+        cancelWheelDecayTimer();
+    }
+
+    @VisibleForTesting
+    public void setClockMsForTesting(@NonNull LongSupplier clockMs) {
+        mClockMs = clockMs;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public Runnable getWheelDecayRunnableForTesting() {
+        return mWheelDecayRunnable.get();
+    }
+
+    private void cancelWheelDecayTimer() {
+        Runnable previous = mWheelDecayRunnable.getAndSet(null);
+        if (previous != null && mHandler != null) {
+            mHandler.removeCallbacks(previous);
+        }
+    }
+
+    private void scheduleWheelDecayTimerIfNeeded(long nowMs) {
+        if (mHandler == null || mIsShutDown || isGattPaused() || mSpeedSensor == null) {
+            cancelWheelDecayTimer();
+            return;
+        }
+        long delayMs = mCscRevolutionTracker.nextWheelDecayDelayMs(nowMs);
+        if (delayMs == CscRevolutionTracker.NO_DECAY_TIMER_MS) {
+            cancelWheelDecayTimer();
+            return;
+        }
+        Runnable next = new Runnable() {
+            @Override
+            public void run() {
+                onWheelDecayTimerFired(this);
+            }
+        };
+        Runnable previous = mWheelDecayRunnable.getAndSet(next);
+        if (previous != null) {
+            mHandler.removeCallbacks(previous);
+        }
+        mHandler.postDelayed(next, delayMs);
+        if (mIsShutDown || isGattPaused()) {
+            mWheelDecayRunnable.compareAndSet(next, null);
+            mHandler.removeCallbacks(next);
+        }
+    }
+
+    private void onWheelDecayTimerFired(Runnable self) {
+        if (mWheelDecayRunnable.get() != self) {
+            return;
+        }
+        mWheelDecayRunnable.compareAndSet(self, null);
+        if (mIsShutDown || isGattPaused() || mSpeedSensor == null) {
+            return;
+        }
+        long nowMs = mClockMs.getAsLong();
+        CscRevolutionTracker.WheelUpdate update =
+                mCscRevolutionTracker.evaluateWheelDecay(mCalibrationFactor, nowMs);
+        applyWheelDecayUpdate(update, mSpeedSensor, mPaceSensor, TAG, DEBUG);
+        scheduleWheelDecayTimerIfNeeded(nowMs);
     }
 
     @Override
@@ -122,11 +210,13 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                             Log.i(TAG, "revolutions: " + cumulativeWheelRevolutions + ", time: " + wheelEventTime);
 
                         if (mSpeedSensor != null) {  // necessary because there was a crash with this case in production.
+                            long nowMs = mClockMs.getAsLong();
                             applyWheelSample(
                                     mCscRevolutionTracker,
                                     cumulativeWheelRevolutions,
                                     wheelEventTime,
                                     mCalibrationFactor,
+                                    nowMs,
                                     mSpeedSensor,
                                     mPaceSensor,
                                     mDistanceSensor,
@@ -134,6 +224,7 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                                     mMySensorManager,
                                     TAG,
                                     DEBUG);
+                            scheduleWheelDecayTimerIfNeeded(nowMs);
                         }
                     }
                 } else {
@@ -187,11 +278,39 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
             MySensorManager wheelNotificationTarget,
             String tag,
             boolean debug) {
+        applyWheelSample(
+                tracker,
+                cumulativeWheelRevolutions,
+                wheelEventTime,
+                calibrationFactor,
+                BlePowerStreamWatchdog.defaultMonotonicClockMs(),
+                speedSensor,
+                paceSensor,
+                distanceSensor,
+                lapDistanceSensor,
+                wheelNotificationTarget,
+                tag,
+                debug);
+    }
+
+    static void applyWheelSample(
+            CscRevolutionTracker tracker,
+            long cumulativeWheelRevolutions,
+            long wheelEventTime,
+            double calibrationFactor,
+            long nowMs,
+            MySensor<Double> speedSensor,
+            MySensor<Double> paceSensor,
+            MyDoubleAccumulatorSensor distanceSensor,
+            MyDoubleAccumulatorSensor lapDistanceSensor,
+            MySensorManager wheelNotificationTarget,
+            String tag,
+            boolean debug) {
         if (speedSensor == null) {
             return;
         }
         CscRevolutionTracker.WheelUpdate update = tracker.processWheel(
-                cumulativeWheelRevolutions, wheelEventTime, calibrationFactor);
+                cumulativeWheelRevolutions, wheelEventTime, calibrationFactor, nowMs);
         switch (update.getStatus()) {
             case COMPUTED:
                 if (debug) Log.i(tag, "got new speed: " + update.getSpeedMps());
@@ -216,12 +335,9 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                             sensorId, update.getRevDiff(), cumulativeWheelRevolutions, System.currentTimeMillis());
                 }
                 break;
+            case DECAYED:
             case IDENTICAL_TICK_ZEROED:
-                if (debug) Log.i(tag, "identical wheel times => reset speed to zero");
-                speedSensor.newValue(0.0);
-                if (paceSensor != null) {
-                    paceSensor.newValue(null);
-                }
+                applyWheelDecayUpdate(update, speedSensor, paceSensor, tag, debug);
                 break;
             case IGNORED_OUT_OF_RANGE:
                 Log.w(tag, "Discarded unplausible wheel sample: speed=" + update.getSpeedMps()
@@ -230,6 +346,28 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
             case INITIAL_BASELINE:
             case NO_UPDATE:
                 break;
+        }
+    }
+
+    private static void applyWheelDecayUpdate(
+            CscRevolutionTracker.WheelUpdate update,
+            MySensor<Double> speedSensor,
+            MySensor<Double> paceSensor,
+            String tag,
+            boolean debug) {
+        if (update.getStatus() == CscRevolutionTracker.WheelStatus.DECAYED) {
+            if (debug) Log.i(tag, "decayed wheel speed: " + update.getSpeedMps());
+            speedSensor.newValue(update.getSpeedMps());
+            Double paceSpm = update.getPaceSpm();
+            if (paceSpm != null && paceSensor != null) {
+                paceSensor.newValue(paceSpm);
+            }
+        } else if (update.getStatus() == CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED) {
+            if (debug) Log.i(tag, "identical/stalled wheel times => reset speed to zero");
+            speedSensor.newValue(0.0);
+            if (paceSensor != null) {
+                paceSensor.newValue(null);
+            }
         }
     }
 

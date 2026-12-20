@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.64  
+**Version**: 1.0.66  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 21
+**Total Requirements**: 22
 
 ---
 
@@ -511,6 +511,30 @@
 
 ---
 
+### REQ-SEN-048: Smooth BLE CSC/CPS Wheel Speed Braking Decay & Standstill Zeroing (`ATT-10718`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-048`
+- **System Requirement(s)**: `SYSREQ-TRK-002` — Refines BLE CSC (`0x2A5B`) and CPS (`0x2A63`) wheel revolution processing in `CscRevolutionTracker` / `BTLEBikeDevice` / `BTLEBikePowerDevice` without introducing external HAL, RF, or DB interfaces (`REQ-SET-124`, `REQ-SEN-042`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `CscRevolutionTracker.kt`, `BTLEBikeDevice.java`, `BTLEBikePowerDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In Pixel 10 field testing (`2026-12-18_060947`, *Zum Bäcker #42*), CYCPLUS BLE CSC (`0x2A5B`) front and rear wheel sensors held stale pre-stop speeds (`1.4–3.8 m/s`) flat for `3–4 s` after stopping because `CscRevolutionTracker.handleIdenticalWheelTime()` returned `NO_UPDATE` until `identicalWheelTime >= 4`, causing an abrupt cliff to `0.0 m/s` (`ATT-10718`, Epic `ATT-5910`).
+- **Description**:
+  1. *Elapsed-Time Smooth Wheel Braking Decay & `2.5 s` Standstill Zero (`REQ-SEN-048.1`)*: `CscRevolutionTracker` (pure JVM, `0` `android.*` dependencies) SHALL track per-revolution period `prevPeriod = (timeDiff / wheelTimeResolution) / revDiff`, last moving speed, last published speed, and monotonic motion timestamp on every moving `COMPUTED` wheel sample, such that when subsequent zero-revolution (`timeDiff == 0L`) packets arrive or `evaluateWheelDecay(calibrationFactor, nowMs)` runs: (a) once `dtElapsed >= 2.5 s`, speed snaps cleanly to `0.0 m/s` (`IDENTICAL_TICK_ZEROED`, `paceSpm = null`) while subsequent arriving zero-revolution packets continue reporting explicit `0.0 m/s` for `WheelSpeedFreshnessTracker`; and (b) when `prevPeriod * 1.25 < dtElapsed < 2.5 s`, speed emits monotonically non-increasing `WheelStatus.DECAYED` values `min(lastPublishedSpeed, min(lastSpeed, calibrationFactor / dtElapsed) * (1 - u^2))` where `u = (dtElapsed - prevPeriod * 1.25) / (2.5 - prevPeriod * 1.25)`, snapping to `0.0 m/s` (`IDENTICAL_TICK_ZEROED`) below `0.5 m/s`.
+  2. *Steady Low-Speed Climbing & Cumulative Distance Preservation (`REQ-SEN-048.2`)*: While `0 < dtElapsed <= prevPeriod * 1.25` (such as steady slow climbing at `1.5 m/s` with `2.136 m` circumference, `prevPeriod ~= 1.424 s`, `decayStart ~= 1.78 s`), zero-revolution packets SHALL preserve the steady speed without entering decay, prematurely zeroing on `>= 4` high-rate packets, incrementing cumulative or lap wheel distance, or invoking `notifyWheelRevolutions` on `DECAYED` or `IDENTICAL_TICK_ZEROED` updates.
+  3. *Stalled-Notification Timer, Teardown Safety & Edge-Case Parity (`REQ-SEN-048.3`)*: `BTLEBikeDevice` SHALL schedule a single cancellable Main-Looper decay timer while wheel speed is moving or decaying so speed still decays smoothly to `0.0 m/s` by `2.5 s` when notifications cease altogether, cancelling the timer cleanly on sensor unregistration, GATT teardown, pause, and shutdown (stopping after zeroing without fabricating parked `0.0` ticks) while preserving `UINT16` event-time rollover (`65000 -> 500`), dynamic wheel circumference changes, `0`-ms 4-packet fallback, `BTLEBikePowerDevice` `2048 Hz` wheel processing, and crank cadence (`processCrank`) behavior without regression.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-SEN-048`, refining `REQ-SET-124.4` (`ATT-6042`) alongside `REQ-SEN-042` (`ATT-10322`).
+  - **Historical Origin & Commit Trace**: `ATT-6042` extracted `CscRevolutionTracker` keeping legacy `maxIdenticalTicks = 4` coasting zero; `ATT-9955` added `WheelSpeedFreshnessTracker` (`REQ-FIL-070.1`) relying on repeated explicit `0.0 m/s` wheel notifications to maintain `isWheelConfirmedStationary` across red lights (`<= 5 s` slot window).
+  - **Preservation of Core Invariants**: Preserves `0` `android.*` dependencies in `CscRevolutionTracker`, `UINT16`/`UINT32` wrap arithmetic, `REQ-SEN-042` `increment(deltaDistanceMeters)` reconnect continuity and `70 m/s` plausibility guard, continued explicit `0.0 m/s` emission on arriving post-stop packets, and untouched crank cadence (`processCrank`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a BLE CSC wheel sensor (`2.136 m` circumference) reporting `3.8 m/s` followed by `deltaRevs == 0` notifications (or stalled notifications), *When* `1.0 s`, `2.0 s`, and `2.5 s` elapse without a new wheel revolution, *Then* reported speed decays smoothly (`<= 2.1 m/s` at `1.0 s`, `<= 1.1 m/s` at `2.0 s`, `0.0 m/s` by `2.5 s`) instead of holding `3.8 m/s` flat.
+  - *Given* steady slow cycling at `1.5 m/s` (`~1.42 s` per revolution), *When* revolutions arrive on schedule (at `1 Hz` or higher notification rates), *Then* reported speed remains accurate without premature zeroing or sawtooth artifacts, and cumulative `DISTANCE_m` is unchanged.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -580,3 +604,5 @@
 | `1.0.62` | 2026-12-19 | Lane 1 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Gate 3 (`ATT-10749`) Rev 1 alignment on `[Planned]` `REQ-FIL-094` (`.1`–`.3`, symmetric with `TST-FIL-094` `v1.0.77`): captured `anchorBaroVarM2` before `lastBaroVarM2 = rBaro` + tightened Ref-before-Baro `p22`; advanced `lastAltitude += reverted` inside `absorbOpposingCalibrationRevert()` & wired `handleReferenceAltitude()`; placed offline DEM resolution post-cursor/post-`rawGnssCapture.applyToRows()` with Pass-1 coastal `0.0 m` preservation, lazy `ElevationCache` open, and `getCacheCount() > 0L` empty-cache fast path (`N/A - 0 string changes`). |
 | `1.0.63` | 2026-12-19 | Lane 1 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Promoted `REQ-FIL-094` (`.1`–`.4`, symmetric with `TST-FIL-094` `v1.0.78`) to `[Verified]` with grounded `ErtsDemReferenceResolver.kt` (`124/125` LoC), `KinematicAltitudeSlopeEkf.kt` (`887/895`), `AttFusedVerticalController.kt` (`607/610`), `ErtsPostWorkoutRecomputer.kt` (`1,485/1,490`), and `OfflineTelemetryReplayHarness.kt` (`1,490/1,490`) after Gate 3 (`ATT-10749`) PASS, `168/168` targeted PASS across 11 unit/replay/contract suites (`5` `@Tst("TST-FIL-094.*")` methods; `2026-12-16_182445` compact fixture: `bias=-0.79 m`, `r=0.9956`, `asc=137.9 m`, `desc=135.4 m`, `asym=2.45 m`, `stopAsc=0.00 m`; ERTS offline DEM `mean=437.99 m` over `-13 m` canopy GPS), `:app:detekt` (`0`), SWE.2 (`docs/architecture.md` `v1.0.122`), SWE.3 (`fusion_ekf.md` `v1.0.58`), SYSREQ (`v2.0.68`/`v2.0.76`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10623_walkthrough.md`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10623/`; `N/A - 0 string changes`). |
 | `1.0.64` | 2026-12-19 | Lane 3 Author (`ATT-10623`, `--as agent1`) | `ATT-10623` | Stage 6 Bounce 1/5 heal on `REQ-FIL-094` (`.1`, `.2`, `.4`, symmetric with `TST-FIL-094` `v1.0.79`): removed blanket standstill `(currentAlt - lastAltitude)` anchor shift in `AttFusedVerticalController.publishAltitudeAndMetrics()`, moved standstill DEM/GPS jitter absorption strictly to reference-only `absorbReferenceAnchorShift(dhRef, isStandstill)` gated on `isConfirmedStandstill` (`forceStationaryPinning || (isEffectiveSpeed && speed < 0.1 m/s)`), added `SPEEDLESS_Q_ALTITUDE = 0.25` when `!allowStandstillClamping` in `KinematicAltitudeSlopeEkf.predict()` (`890/895` LoC) so speed-disabled and `0.2 m/s` slow steep climbs accumulate baro ascent faithfully, conserved pre-calibration partial hysteresis (`ascentDescentAnchorAltitude += deltaOffset`) in `calibrate()` (`605/610` LoC), and rewrote `OfflineTelemetryReplayHarness.replayVerticalFixture()` (`1,490/1,490` LoC) to drive the real production `AttFusedVerticalController` (`bias=-0.77 m`, `r=0.9954`, `asc=143.1 m`, `desc=141.8 m`, `asym=1.33 m`, `stopAsc=0.00 m`; `N/A - 0 string changes`). |
+| `1.0.65` | 2026-12-20 | Lane 1 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Added `[Planned]` `REQ-SEN-048` (`.1`–`.3`, linked to `TST-SEN-048` and `SYSREQ-TRK-002`, refining `REQ-SET-124.4`) for smooth BLE CSC/CPS wheel speed braking decay (`<= 2.1 m/s` @ `1 s`, `<= 1.1 m/s` @ `2 s`, `0.0 m/s` @ `2.5 s`), steady low-speed climbing preservation, and stalled-notification timer teardown safety (`N/A - 0 string changes`). |
+| `1.0.66` | 2026-12-20 | Lane 2 Author (`ATT-10718`, `--as agent1`) | `ATT-10718` | Promoted `REQ-SEN-048` (`.1`–`.3`, symmetric with `TST-SEN-048` `v1.0.81`) to `[Verified]` after Stage 5 verification (`CscRevolutionTrackerTest 19/19`, `BTLEMeasurementParsingTest 26/26`, `BTLEBikePowerDeviceWatchdogTest 4/4` PASS; `check_static_analysis_baselines.py --require-pmd` PASS; SWE.3 `my_btle_device.md` `v1.0.53` synced; `N/A - 0 string changes`). |

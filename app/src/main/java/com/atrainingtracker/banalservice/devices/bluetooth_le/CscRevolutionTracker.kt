@@ -18,13 +18,17 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le
 
+import kotlin.math.max
+import kotlin.math.min
+
 /**
  * Pure-JVM stateful tracker for BLE Cycling Speed and Cadence (0x2A5B) and Cycling Power (0x2A63)
- * wheel and crank revolution notifications (`REQ-SET-124`, `REQ-SEN-042`).
+ * wheel and crank revolution notifications (`REQ-SET-124`, `REQ-SEN-042`, `REQ-SEN-048`).
  *
  * Encapsulates unsigned counter deltas (`UINT32` wheel revolutions, `UINT16` crank revolutions),
  * unsigned `UINT16` event-time rollover arithmetic `(eventTime - lastEventTime) and 0xFFFFL`,
- * identical-timestamp coasting zeroing after [maxIdenticalTicks] packets, per-packet incremental
+ * elapsed-time smooth wheel braking decay (`DECAYED`) with `2.5 s` standstill zeroing alongside
+ * identical-timestamp coasting fallback after [maxIdenticalTicks] packets, per-packet incremental
  * wheel distance deltas with physical plausibility filtering (`0.0..70.0` m/s, `revDiff <= 10_000`),
  * and crank cadence plausibility filtering (`0.0..250.0` rpm). Public state transitions are
  * serialized under a leaf-only monitor (`@Synchronized`) so Binder-thread `unregisterSensors()`
@@ -45,6 +49,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
     enum class WheelStatus {
         INITIAL_BASELINE,
         COMPUTED,
+        DECAYED,
         IDENTICAL_TICK_ZEROED,
         IGNORED_OUT_OF_RANGE,
         NO_UPDATE
@@ -84,15 +89,21 @@ class CscRevolutionTracker @JvmOverloads constructor(
     private var lastCrankEventTime = 0L
     private var identicalWheelTime = 0
     private var identicalCrankTime = 0
+    private var lastWheelSpeedMps = 0.0
+    private var lastWheelRevPeriodSec = 0.0
+    private var lastPublishedWheelSpeedMps = 0.0
+    private var lastWheelMotionTimestampMs = NO_TIMESTAMP
 
     /**
      * Evaluates a wheel revolution notification sample and updates baseline state unconditionally.
      */
     @Synchronized
+    @JvmOverloads
     fun processWheel(
         cumulativeWheelRevolutions: Long,
         wheelEventTime: Long,
-        calibrationFactor: Double
+        calibrationFactor: Double,
+        nowMs: Long = defaultClockMs()
     ): WheelUpdate {
         val maskedRevs = cumulativeWheelRevolutions and UINT32_MASK
         val maskedTime = wheelEventTime and UINT16_MASK
@@ -100,15 +111,17 @@ class CscRevolutionTracker @JvmOverloads constructor(
         val result = if (!lastWheelRevolutionsValid) {
             initWheelRevolutions = maskedRevs
             identicalWheelTime = 0
+            clearWheelDecayState()
             WheelUpdate(status = WheelStatus.INITIAL_BASELINE)
         } else {
             // UINT16 modular subtraction preserves the sample across 32s (2048 Hz) / 64s (1024 Hz) timer rollovers.
             val timeDiff = (maskedTime - lastWheelEventTime) and UINT16_MASK
             if (timeDiff > 0L) {
                 identicalWheelTime = 0
-                computeWheelDelta(maskedRevs, timeDiff, calibrationFactor)
+                computeWheelDelta(maskedRevs, timeDiff, calibrationFactor, nowMs)
             } else {
-                handleIdenticalWheelTime()
+                val revDiff = (maskedRevs - lastWheelRevolutions) and UINT32_MASK
+                handleIdenticalWheelTime(revDiff, calibrationFactor, nowMs)
             }
         }
 
@@ -118,16 +131,64 @@ class CscRevolutionTracker @JvmOverloads constructor(
         return result
     }
 
+    /**
+     * Evaluates elapsed-time wheel braking decay without consuming a BLE packet, allowing drivers
+     * to decay and zero speed cleanly if notifications stop arriving (`REQ-SEN-048.3`).
+     */
+    @Synchronized
+    @JvmOverloads
+    fun evaluateWheelDecay(
+        calibrationFactor: Double,
+        nowMs: Long = defaultClockMs()
+    ): WheelUpdate {
+        val dtElapsedMs = if (lastWheelRevolutionsValid && hasActiveWheelMotionState()) {
+            nowMs - lastWheelMotionTimestampMs
+        } else {
+            -1L
+        }
+        return if (dtElapsedMs < MIN_ELAPSED_CLOCK_ADVANCE_MS) {
+            WheelUpdate(status = WheelStatus.NO_UPDATE)
+        } else {
+            evaluateActiveWheelDecayLocked(calibrationFactor, dtElapsedMs)
+        }
+    }
+
+    /**
+     * Returns the recommended delay in milliseconds until the next wheel decay evaluation,
+     * or [NO_DECAY_TIMER_MS] when the wheel is stationary or uninitialized.
+     */
+    @Synchronized
+    @JvmOverloads
+    fun nextWheelDecayDelayMs(nowMs: Long = defaultClockMs()): Long =
+        if (!lastWheelRevolutionsValid || !hasActiveWheelMotionState()) {
+            NO_DECAY_TIMER_MS
+        } else {
+            val dtElapsedMs = nowMs - lastWheelMotionTimestampMs
+            val decayStartMs = (lastWheelRevPeriodSec * DECAY_START_PERIOD_MULTIPLIER * MILLIS_PER_SECOND).toLong()
+            val zeroTimeoutMs = (ZERO_TIMEOUT_SEC * MILLIS_PER_SECOND).toLong()
+            when {
+                dtElapsedMs < 0L -> DECAY_TICK_INTERVAL_MS
+                dtElapsedMs >= zeroTimeoutMs -> 0L
+                dtElapsedMs < decayStartMs -> min(
+                    zeroTimeoutMs - dtElapsedMs,
+                    max(decayStartMs - dtElapsedMs + 1L, DECAY_TICK_INTERVAL_MS)
+                )
+                else -> min(DECAY_TICK_INTERVAL_MS, zeroTimeoutMs - dtElapsedMs)
+            }
+        }
+
     private fun computeWheelDelta(
         maskedRevs: Long,
         timeDiff: Long,
-        calibrationFactor: Double
+        calibrationFactor: Double,
+        nowMs: Long
     ): WheelUpdate {
         val revDiff = (maskedRevs - lastWheelRevolutions) and UINT32_MASK
         val deltaDistanceMeters = if (revDiff == 0L) 0.0 else calibrationFactor * revDiff
         val speedMps = deltaDistanceMeters * wheelTimeResolution / timeDiff
         if (!isWheelSamplePlausible(calibrationFactor, revDiff, deltaDistanceMeters, speedMps)) {
             initWheelRevolutions = maskedRevs
+            clearWheelDecayState()
             return WheelUpdate(
                 status = WheelStatus.IGNORED_OUT_OF_RANGE,
                 speedMps = speedMps,
@@ -135,6 +196,14 @@ class CscRevolutionTracker @JvmOverloads constructor(
                 revDiff = revDiff,
                 timeDiff = timeDiff
             )
+        }
+        if (revDiff > 0L && speedMps > 0.0) {
+            lastWheelSpeedMps = speedMps
+            lastPublishedWheelSpeedMps = speedMps
+            lastWheelRevPeriodSec = (timeDiff.toDouble() / wheelTimeResolution) / revDiff.toDouble()
+            lastWheelMotionTimestampMs = nowMs
+        } else {
+            clearWheelDecayState()
         }
         val paceSpm = if (revDiff != 0L && speedMps > 0.0) 1.0 / speedMps else null
         val totalRevs = (maskedRevs - initWheelRevolutions) and UINT32_MASK
@@ -150,13 +219,83 @@ class CscRevolutionTracker @JvmOverloads constructor(
         )
     }
 
-    private fun handleIdenticalWheelTime(): WheelUpdate {
+    private fun handleIdenticalWheelTime(
+        revDiff: Long,
+        calibrationFactor: Double,
+        nowMs: Long
+    ): WheelUpdate {
         identicalWheelTime++
-        return if (identicalWheelTime >= maxIdenticalTicks) {
-            WheelUpdate(status = WheelStatus.IDENTICAL_TICK_ZEROED, speedMps = 0.0, paceSpm = null)
+        val dtElapsedMs = if (revDiff == 0L && hasActiveWheelMotionState()) {
+            nowMs - lastWheelMotionTimestampMs
         } else {
-            WheelUpdate(status = WheelStatus.NO_UPDATE)
+            -1L
         }
+        return when {
+            revDiff > 0L -> WheelUpdate(status = WheelStatus.NO_UPDATE)
+            dtElapsedMs >= MIN_ELAPSED_CLOCK_ADVANCE_MS ->
+                evaluateActiveWheelDecayLocked(calibrationFactor, dtElapsedMs)
+            identicalWheelTime >= maxIdenticalTicks -> {
+                clearWheelDecayState()
+                WheelUpdate(status = WheelStatus.IDENTICAL_TICK_ZEROED, speedMps = 0.0, paceSpm = null)
+            }
+            else -> WheelUpdate(status = WheelStatus.NO_UPDATE)
+        }
+    }
+
+    private fun evaluateActiveWheelDecayLocked(
+        calibrationFactor: Double,
+        dtElapsedMs: Long
+    ): WheelUpdate {
+        val dtElapsedSec = dtElapsedMs / MILLIS_PER_SECOND
+        val decayStartSec = lastWheelRevPeriodSec * DECAY_START_PERIOD_MULTIPLIER
+        return when {
+            dtElapsedSec >= ZERO_TIMEOUT_SEC -> snapWheelSpeedToZeroLocked()
+            dtElapsedSec <= decayStartSec || !calibrationFactor.isFinite() || calibrationFactor <= 0.0 ->
+                WheelUpdate(status = WheelStatus.NO_UPDATE)
+            else -> computeTaperedDecayUpdateLocked(calibrationFactor, dtElapsedSec, decayStartSec)
+        }
+    }
+
+    private fun computeTaperedDecayUpdateLocked(
+        calibrationFactor: Double,
+        dtElapsedSec: Double,
+        decayStartSec: Double
+    ): WheelUpdate {
+        val rawUpper = min(lastWheelSpeedMps, calibrationFactor / dtElapsedSec)
+        val decayWindowSec = ZERO_TIMEOUT_SEC - decayStartSec
+        val progress = if (decayWindowSec > 0.0) {
+            ((dtElapsedSec - decayStartSec) / decayWindowSec).coerceIn(0.0, 1.0)
+        } else {
+            1.0
+        }
+        val taper = 1.0 - progress * progress
+        val decayedSpeed = min(lastPublishedWheelSpeedMps, rawUpper * taper)
+        return if (decayedSpeed < MIN_DECAYED_SPEED_MPS) {
+            snapWheelSpeedToZeroLocked()
+        } else {
+            lastPublishedWheelSpeedMps = decayedSpeed
+            WheelUpdate(
+                status = WheelStatus.DECAYED,
+                speedMps = decayedSpeed,
+                paceSpm = 1.0 / decayedSpeed
+            )
+        }
+    }
+
+    private fun snapWheelSpeedToZeroLocked(): WheelUpdate {
+        clearWheelDecayState()
+        identicalWheelTime = maxIdenticalTicks
+        return WheelUpdate(status = WheelStatus.IDENTICAL_TICK_ZEROED, speedMps = 0.0, paceSpm = null)
+    }
+
+    private fun hasActiveWheelMotionState(): Boolean =
+        lastWheelMotionTimestampMs != NO_TIMESTAMP && lastWheelSpeedMps > 0.0 && lastWheelRevPeriodSec > 0.0
+
+    private fun clearWheelDecayState() {
+        lastWheelSpeedMps = 0.0
+        lastWheelRevPeriodSec = 0.0
+        lastPublishedWheelSpeedMps = 0.0
+        lastWheelMotionTimestampMs = NO_TIMESTAMP
     }
 
     private fun isWheelSamplePlausible(
@@ -237,6 +376,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         lastCrankEventTime = 0L
         identicalWheelTime = 0
         identicalCrankTime = 0
+        clearWheelDecayState()
     }
 
     companion object {
@@ -245,7 +385,18 @@ class CscRevolutionTracker @JvmOverloads constructor(
         const val MAX_PLAUSIBLE_CADENCE_RPM = 250.0
         const val MAX_PLAUSIBLE_WHEEL_SPEED_MPS = 70.0
         const val MAX_PLAUSIBLE_WHEEL_REV_DIFF = 10_000L
+        const val DECAY_START_PERIOD_MULTIPLIER = 1.25
+        const val ZERO_TIMEOUT_SEC = 2.5
+        const val MIN_DECAYED_SPEED_MPS = 0.5
+        const val DECAY_TICK_INTERVAL_MS = 500L
+        const val MIN_ELAPSED_CLOCK_ADVANCE_MS = 50L
+        const val NO_DECAY_TIMER_MS = -1L
+        private const val MILLIS_PER_SECOND = 1000.0
+        private const val NANOS_PER_MILLI = 1_000_000L
+        private const val NO_TIMESTAMP = Long.MIN_VALUE
         private const val UINT16_MASK = 0xFFFFL
         private const val UINT32_MASK = 0xFFFFFFFFL
+
+        private fun defaultClockMs(): Long = System.nanoTime() / NANOS_PER_MILLI
     }
 }

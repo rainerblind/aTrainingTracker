@@ -1264,5 +1264,113 @@ class BTLEMeasurementParsingTest {
         assertEquals(2.0 * cal, device.getLapDistanceSensor().value, 1e-6)
         verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
     }
+
+    @Tst("TST-SEN-048.3")
+    @Test
+    fun testBleCscWheelDecay_brakingNotificationsAndStalledTimeout_decaysToZeroWithoutDistanceDrift_tstSen048_3() {
+        mockActiveTracking()
+        val cal = 2.136
+        var nowMs = 10_000L
+
+        val scDevice = TestBikeSpeedAndCadenceDevice(mockContext, mockSensorManager, 301L, "AA:BB:CC:DD:FE:31").apply {
+            setCalibrationFactorForTest(cal)
+            setClockMsForTesting { nowMs }
+        }
+        val speedDevice = TestBikeSpeedDevice(mockContext, mockSensorManager, 302L, "AA:BB:CC:DD:FE:32").apply {
+            setCalibrationFactorForTest(cal)
+            setClockMsForTesting { nowMs }
+        }
+        val powerDevice = TestBikePowerDevice(mockContext, mockSensorManager, 303L, "AA:BB:CC:DD:FE:33").apply {
+            setCalibrationFactorForTest(cal)
+            setClockMsForTesting { nowMs }
+        }
+
+        // 1. Baseline + moving at ~3.80 m/s (+2 revs in 1151 CSC ticks / 2302 CPS ticks)
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(100L, 1000, 50, 1000)))
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(100L, 1000)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 100L, 1000, 50, 1000)))
+
+        nowMs += 1_124L
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 52, 2024)))
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(102L, 2151)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 102L, 3302, 52, 2024)))
+
+        val expectedDist = 2.0 * cal
+        assertEquals(3.80, scDevice.getSpeedSensor().value, 0.02)
+        assertEquals(3.80, speedDevice.getSpeedSensor().value, 0.02)
+        assertEquals(3.80, powerDevice.getSpeedSensor().value, 0.02)
+        assertEquals(120.0, scDevice.getCadenceSensor().value, 0.01)
+        assertEquals(expectedDist, scDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, speedDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, powerDevice.getDistanceSensor().value, 1e-6)
+        assertNotNull("Moving CSC speed device must arm stalled-notification decay timer", speedDevice.wheelDecayRunnableForTesting)
+
+        // 2. Path A: Arriving deltaRevs == 0 notifications on scDevice & powerDevice while crank keeps spinning on scDevice
+        nowMs += 1_000L
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 54, 3048)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 102L, 3302, 54, 3048)))
+        assertTrue("CSC speed at 1.0 s (${scDevice.getSpeedSensor().value}) must be <= 2.1 m/s", scDevice.getSpeedSensor().value <= 2.1)
+        assertTrue("CPS speed at 1.0 s (${powerDevice.getSpeedSensor().value}) must be <= 2.1 m/s", powerDevice.getSpeedSensor().value <= 2.1)
+        assertEquals("Crank cadence must stay unaffected during wheel decay", 120.0, scDevice.getCadenceSensor().value, 0.01)
+
+        // Path B: Stalled notifications (ZERO incoming packets) on speedDevice -> timer wakeup decays smoothly
+        speedDevice.wheelDecayRunnableForTesting!!.run()
+        assertTrue("Stalled CSC timer at 1.0 s must decay <= 2.1 m/s", speedDevice.getSpeedSensor().value <= 2.1)
+        assertNotNull("Stalled CSC timer must re-arm while decayed speed > 0", speedDevice.wheelDecayRunnableForTesting)
+
+        // +2.0 s elapsed since last moving packet
+        nowMs += 1_000L
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 56, 4072)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 102L, 3302, 56, 4072)))
+        speedDevice.wheelDecayRunnableForTesting!!.run()
+        assertTrue("CSC speed at 2.0 s must be <= 1.1 m/s", scDevice.getSpeedSensor().value <= 1.1)
+        assertTrue("CPS speed at 2.0 s must be <= 1.1 m/s", powerDevice.getSpeedSensor().value <= 1.1)
+        assertTrue("Stalled CSC timer at 2.0 s must be <= 1.1 m/s", speedDevice.getSpeedSensor().value <= 1.1)
+
+        // +2.5 s elapsed since last moving packet -> snaps to 0.0 m/s and nulls pace
+        nowMs += 500L
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 56, 4072)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 102L, 3302, 56, 4072)))
+        speedDevice.wheelDecayRunnableForTesting!!.run()
+        assertEquals(0.0, scDevice.getSpeedSensor().value, 0.0)
+        assertNull(scDevice.getPaceSensor().value)
+        assertEquals(0.0, powerDevice.getSpeedSensor().value, 0.0)
+        assertNull(powerDevice.getPaceSensor().value)
+        assertEquals(0.0, speedDevice.getSpeedSensor().value, 0.0)
+        assertNull(speedDevice.getPaceSensor().value)
+        assertNull("Stalled timer must disarm cleanly after reaching 0.0 m/s", speedDevice.wheelDecayRunnableForTesting)
+        assertNull("Decay timer on scDevice must disarm cleanly after reaching 0.0 m/s", scDevice.wheelDecayRunnableForTesting)
+
+        // Cumulative & lap distances and notifyWheelRevolutions strictly unchanged across decay/zero
+        assertEquals(expectedDist, scDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, scDevice.getLapDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, speedDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, speedDevice.getLapDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, powerDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedDist, powerDevice.getLapDistanceSensor().value, 1e-6)
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(301L, any(), any(), any()) }
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(302L, any(), any(), any()) }
+
+        // 3. Teardown safety: unregisterSensors, pauseGattOperations, and shutDown cancel active decay timers
+        nowMs += 1_000L
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(104L, 3302)))
+        assertNotNull(speedDevice.wheelDecayRunnableForTesting)
+        speedDevice.unregisterSensors()
+        assertNull("unregisterSensors must cancel wheel decay timer", speedDevice.wheelDecayRunnableForTesting)
+
+        speedDevice.registerSensors()
+        nowMs += 1_000L
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(104L, 3302)))
+        nowMs += 1_000L
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(106L, 4453)))
+        assertNotNull(speedDevice.wheelDecayRunnableForTesting)
+        speedDevice.pauseGattOperations()
+        assertNull("pauseGattOperations must cancel wheel decay timer", speedDevice.wheelDecayRunnableForTesting)
+
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(104L, 3302, 58, 5096)))
+        assertNotNull(scDevice.wheelDecayRunnableForTesting)
+        scDevice.shutDown()
+        assertNull("shutDown must cancel wheel decay timer", scDevice.wheelDecayRunnableForTesting)
+    }
 }
 

@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -340,5 +341,233 @@ class CscRevolutionTrackerTest {
         assertEquals(1L, next.revDiff)
         assertEquals(2.136, next.deltaDistanceMeters, 1e-6)
         assertEquals(2.136, next.speedMps, 1e-6)
+    }
+
+    @Tst("TST-SEN-048.1")
+    @Test
+    fun testWheel_brakingDecayFrom3_8MpsWith2_136mWheel_decaysSmoothlyAndZeroesBy2_5s_tstSen048_1() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        val cal = 2.136
+        var nowMs = 10_000L
+
+        // Baseline + moving packet at ~3.80 m/s (+2 revs in 1151 ticks = 1.1240 s -> 3.8006 m/s, prevPeriod = 0.562 s)
+        tracker.processWheel(cumulativeWheelRevolutions = 100L, wheelEventTime = 1000L, calibrationFactor = cal, nowMs = nowMs)
+        nowMs += 1_124L
+        val moving = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, moving.status)
+        assertEquals(3.8006, moving.speedMps, 0.01)
+        assertEquals(2.0 * cal, moving.deltaDistanceMeters, 1e-6)
+        assertTrue("Active motion must schedule a positive decay delay", tracker.nextWheelDecayDelayMs(nowMs) > 0L)
+
+        // +500 ms (<= prevPeriod * 1.25 = 702.5 ms): still inside normal period -> NO_UPDATE
+        val beforeDecay = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 500L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.NO_UPDATE, beforeDecay.status)
+        assertEquals(0.0, beforeDecay.deltaDistanceMeters, 0.0)
+
+        // +1.0 s without new rev: decays smoothly to <= 2.1 m/s (Criterion 1)
+        val at1s = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 1_000L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, at1s.status)
+        assertTrue("Speed at 1.0 s (${at1s.speedMps}) must be <= 2.1 m/s", at1s.speedMps <= 2.1)
+        assertTrue("Speed at 1.0 s (${at1s.speedMps}) must decay smoothly > 1.5 m/s", at1s.speedMps > 1.5)
+        assertEquals(1.0 / at1s.speedMps, at1s.paceSpm!!, 1e-6)
+        assertEquals(0.0, at1s.deltaDistanceMeters, 0.0)
+        assertEquals(0L, at1s.revDiff)
+
+        // +2.0 s without new rev: decays smoothly to <= 1.1 m/s (Criterion 1)
+        val at2s = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 2_000L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, at2s.status)
+        assertTrue("Speed at 2.0 s (${at2s.speedMps}) must be <= 1.1 m/s", at2s.speedMps <= 1.1)
+        assertTrue("Speed at 2.0 s must be strictly less than at 1.0 s", at2s.speedMps < at1s.speedMps)
+        assertTrue("Speed at 2.0 s must remain >= 0.5 m/s before cutoff", at2s.speedMps >= 0.5)
+        assertEquals(1.0 / at2s.speedMps, at2s.paceSpm!!, 1e-6)
+        assertEquals(0.0, at2s.deltaDistanceMeters, 0.0)
+
+        // +2.5 s without new rev: snaps cleanly to 0.0 m/s (Criterion 1)
+        val at2_5s = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 2_500L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, at2_5s.status)
+        assertEquals(0.0, at2_5s.speedMps, 0.0)
+        assertNull(at2_5s.paceSpm)
+        assertEquals(0.0, at2_5s.deltaDistanceMeters, 0.0)
+        assertEquals(CscRevolutionTracker.NO_DECAY_TIMER_MS, tracker.nextWheelDecayDelayMs(nowMs + 2_500L))
+
+        // Subsequent arriving deltaRevs == 0 packets while parked continue reporting explicit 0.0 m/s
+        val parked = tracker.processWheel(
+            cumulativeWheelRevolutions = 102L,
+            wheelEventTime = 2151L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 3_500L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, parked.status)
+        assertEquals(0.0, parked.speedMps, 0.0)
+        assertNull(parked.paceSpm)
+
+        // Restarting wheel recovers immediately with exact speed and distance
+        val restarted = tracker.processWheel(
+            cumulativeWheelRevolutions = 103L,
+            wheelEventTime = 3175L,
+            calibrationFactor = cal,
+            nowMs = nowMs + 4_500L
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, restarted.status)
+        assertEquals(cal, restarted.speedMps, 1e-6)
+        assertEquals(cal, restarted.deltaDistanceMeters, 1e-6)
+    }
+
+    @Tst("TST-SEN-048.2")
+    @Test
+    fun testWheel_steadyLowSpeedClimbing1_5Mps_noSawtoothNoPrematureZeroAndDistanceIntact_tstSen048_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        val cal = 2.136
+        val revTicks = 1458L // 1458 / 1024 = 1.4238 s => 2.136 / 1.4238 = 1.5002 m/s
+        val revMs = 1_424L
+        var eventTime = 1_000L
+        var revs = 50L
+        var nowMs = 20_000L
+        var accumulatedDistance = 0.0
+
+        // Initial baseline + first moving rev at 1.50 m/s
+        tracker.processWheel(revs, eventTime, cal, nowMs)
+        revs++
+        eventTime = (eventTime + revTicks) and 0xFFFFL
+        nowMs += revMs
+        val first = tracker.processWheel(revs, eventTime, cal, nowMs)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, first.status)
+        assertEquals(1.50, first.speedMps, 0.01)
+        accumulatedDistance += first.deltaDistanceMeters
+
+        // Case A: 1 Hz interleaved deltaRevs == 0 notifications over 6 steady climbing revolutions
+        repeat(6) {
+            // Interleaved deltaRevs == 0 packet at +1.0 s (well below 1.25 * 1.424 = 1.780 s)
+            val midPacket = tracker.processWheel(revs, eventTime, cal, nowMs + 1_000L)
+            assertEquals("Steady 1.5 m/s climb must not decay or zero at +1.0 s", CscRevolutionTracker.WheelStatus.NO_UPDATE, midPacket.status)
+            assertEquals(0.0, midPacket.deltaDistanceMeters, 0.0)
+
+            // Next on-schedule revolution at +1.424 s
+            revs++
+            eventTime = (eventTime + revTicks) and 0xFFFFL
+            nowMs += revMs
+            val revPacket = tracker.processWheel(revs, eventTime, cal, nowMs)
+            assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, revPacket.status)
+            assertEquals(1.50, revPacket.speedMps, 0.01)
+            assertEquals(cal, revPacket.deltaDistanceMeters, 1e-6)
+            accumulatedDistance += revPacket.deltaDistanceMeters
+        }
+
+        // Case B: High-rate 4 Hz sensor sending 5 consecutive deltaRevs == 0 packets within 1.25 s
+        for (step in 1..5) {
+            val highRateIdle = tracker.processWheel(revs, eventTime, cal, nowMs + step * 250L)
+            assertEquals(
+                "4 Hz steady 1.5 m/s climb must NOT prematurely zero on packet #$step at ${step * 250} ms",
+                CscRevolutionTracker.WheelStatus.NO_UPDATE,
+                highRateIdle.status
+            )
+            assertEquals(0.0, highRateIdle.deltaDistanceMeters, 0.0)
+        }
+        revs++
+        eventTime = (eventTime + revTicks) and 0xFFFFL
+        nowMs += revMs
+        val postHighRate = tracker.processWheel(revs, eventTime, cal, nowMs)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, postHighRate.status)
+        assertEquals(1.50, postHighRate.speedMps, 0.01)
+        accumulatedDistance += postHighRate.deltaDistanceMeters
+
+        // Total distance must match exact 8 revolutions with zero drift
+        assertEquals(8.0 * cal, accumulatedDistance, 1e-6)
+        assertEquals(8.0 * cal, postHighRate.distanceMeters, 1e-6)
+    }
+
+    @Tst("TST-SEN-048.3")
+    @Test
+    fun testWheel_decayEdgeCases_uint16RolloverCircumferenceChangeAndCrankIsolation_tstSen048_3() {
+        val cscTracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        var nowMs = 50_000L
+
+        // 1. UINT16 event-time rollover (65000 -> 500, timeDiff = 1036 ticks = 1.0117 s, +2 revs = 4.222 m/s) into braking decay
+        cscTracker.processWheel(100L, 65000L, 2.136, nowMs)
+        nowMs += 1_012L
+        val wrapped = cscTracker.processWheel(102L, 500L, 2.136, nowMs)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, wrapped.status)
+        assertEquals(4.2225, wrapped.speedMps, 0.01)
+
+        val decayAt1s = cscTracker.processWheel(102L, 500L, 2.136, nowMs + 1_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, decayAt1s.status)
+        assertTrue(decayAt1s.speedMps <= 2.1)
+
+        // 2. Dynamic circumference increase mid-stop (2.136 -> 2.35 m) MUST remain monotonically non-increasing
+        val afterLargerCal = cscTracker.processWheel(102L, 500L, 2.35, nowMs + 1_100L)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, afterLargerCal.status)
+        assertTrue(
+            "Larger circumference mid-stop must never raise decayed speed (${afterLargerCal.speedMps} vs ${decayAt1s.speedMps})",
+            afterLargerCal.speedMps <= decayAt1s.speedMps
+        )
+
+        // Dynamic circumference decrease mid-stop (2.35 -> 1.80 m) and invalid circumference (0.0 / NaN)
+        val afterSmallerCal = cscTracker.processWheel(102L, 500L, 1.80, nowMs + 1_500L)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, afterSmallerCal.status)
+        assertTrue(afterSmallerCal.speedMps < afterLargerCal.speedMps)
+
+        assertEquals(
+            CscRevolutionTracker.WheelStatus.NO_UPDATE,
+            cscTracker.processWheel(102L, 500L, 0.0, nowMs + 1_800L).status
+        )
+        assertEquals(
+            CscRevolutionTracker.WheelStatus.NO_UPDATE,
+            cscTracker.processWheel(102L, 500L, Double.NaN, nowMs + 1_900L).status
+        )
+        // At >= 2.5 s, zeroing still triggers cleanly even with invalid calibrationFactor
+        val zeroedAt2_5s = cscTracker.processWheel(102L, 500L, 0.0, nowMs + 2_500L)
+        assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, zeroedAt2_5s.status)
+        assertEquals(0.0, zeroedAt2_5s.speedMps, 0.0)
+
+        // 3. Crank channel (processCrank) remains completely unaffected by wheel decay
+        cscTracker.processCrank(10L, 1000L)
+        val crankMoving = cscTracker.processCrank(13L, 3048L) // 3 revs in 2 s = 90 rpm
+        assertEquals(CscRevolutionTracker.CrankStatus.COMPUTED, crankMoving.status)
+        assertEquals(90.0, crankMoving.cadenceRpm, 1e-6)
+        repeat(3) {
+            assertEquals(CscRevolutionTracker.CrankStatus.NO_UPDATE, cscTracker.processCrank(13L, 3048L).status)
+        }
+        val crankZero = cscTracker.processCrank(13L, 3048L)
+        assertEquals(CscRevolutionTracker.CrankStatus.IDENTICAL_TICK_ZEROED, crankZero.status)
+        assertEquals(0.0, crankZero.cadenceRpm, 0.0)
+
+        // 4. Stalled-notification evaluateWheelDecay on CPS 2048 Hz tracker decays cleanly without incoming packets
+        val cpsTracker = CscRevolutionTracker(wheelTimeResolution = 2048)
+        var cpsNowMs = 80_000L
+        cpsTracker.processWheel(20L, 1000L, 2.136, cpsNowMs)
+        cpsNowMs += 1_124L
+        cpsTracker.processWheel(22L, 3302L, 2.136, cpsNowMs) // 2 revs / (2302/2048 s) = 3.80 m/s
+        val stalled1s = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 1_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, stalled1s.status)
+        assertTrue(stalled1s.speedMps <= 2.1)
+        val stalled2_5s = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 2_500L)
+        assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, stalled2_5s.status)
+        assertEquals(0.0, stalled2_5s.speedMps, 0.0)
+        assertEquals(CscRevolutionTracker.NO_DECAY_TIMER_MS, cpsTracker.nextWheelDecayDelayMs(cpsNowMs + 2_500L))
     }
 }
