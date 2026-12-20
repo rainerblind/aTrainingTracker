@@ -14,9 +14,11 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
@@ -467,5 +469,99 @@ class WorkoutClusterEngineLearningTest {
         val updated = dbManager.getClusterById(clusterId)!!
         assertEquals(5, updated.previewPaths.size)
         assertEquals("p6_newest", updated.previewPaths.first())
+    }
+
+    @Test
+    @Tst("TST-SET-021")
+    fun assignClusterToWorkout_multiSportHardwareIntersectsClusterSportAndPreservesDisjointVeto_TST_SET_021() {
+        val radelnId = 1L
+        val einkaufenId = 3L
+        val mtbDisjointId = 4L
+        val bikeId = 77L
+
+        val mockSportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
+        val mockActiveDevices = mockk<ActiveDevicesDbHelper>(relaxed = true)
+        val mockEquipmentDb = mockk<EquipmentDbHelper>(relaxed = true)
+        val mockLinkMgr = mockk<SportTypeEquipmentLinkManager>(relaxed = true)
+        val mockSummaries = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockActiveDevices.getDatabaseIdsOfActiveDevices(any()) } returns listOf(10L)
+        every { mockEquipmentDb.getLinkedEquipmentIdsFromDeviceId(10L) } returns listOf(bikeId)
+        every { mockEquipmentDb.isEquipmentRetired(bikeId) } returns false
+        every { mockLinkMgr.getSportTypeIdsForEquipment(bikeId) } returns listOf(radelnId, einkaufenId)
+        every { mockSportDb.getSportTypesIdList(any(), any<Double>()) } returns listOf(radelnId)
+        every { mockSportDb.getBSportType(radelnId) } returns BSportType.BIKE
+        every { mockSportDb.getBSportType(einkaufenId) } returns BSportType.BIKE
+        every { mockSportDb.getStravaName(radelnId) } returns "Ride"
+        every { mockSportDb.getStravaName(einkaufenId) } returns "EBikeRide"
+        every { mockSportTypesRepo.getBSportType(einkaufenId) } returns BSportType.BIKE
+        every { mockSportTypesRepo.getBSportType(mtbDisjointId) } returns BSportType.BIKE
+
+        EquipmentAndSportTypeDiscoveryManager.resetForTesting(
+            EquipmentAndSportTypeDiscoveryManager(
+                context = context,
+                sportTypeManager = mockSportDb,
+                activeDevicesHelper = mockActiveDevices,
+                equipmentDbHelper = mockEquipmentDb,
+                sportTypeEquipmentLinkHelper = mockLinkMgr,
+                workoutSummariesManager = mockSummaries
+            )
+        )
+
+        val matchingClusterId = dbManager.insertCluster(
+            WorkoutCluster(
+                name = "Bakery Tour",
+                probableSportId = einkaufenId,
+                startLat = 48.1, startLng = 11.5, endLat = 48.1, endLng = 11.5,
+                maxDispLat = 48.12, maxDispLng = 11.52, refDistance = 2000.0,
+                hitCount = 2, bSportType = BSportType.BIKE
+            )
+        )
+        val disjointClusterId = dbManager.insertCluster(
+            WorkoutCluster(
+                name = "Trail Loop",
+                probableSportId = mtbDisjointId,
+                startLat = 48.2, startLng = 11.6, endLat = 48.2, endLng = 11.6,
+                maxDispLat = 48.22, maxDispLng = 11.62, refDistance = 5000.0,
+                hitCount = 2, bSportType = BSportType.BIKE
+            )
+        )
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val summariesDb = summariesMgr.database
+        val workoutId = summariesDb.insertOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            android.content.ContentValues().apply {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, "Morning Ride")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, "bike_1")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, radelnId)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, "2026-12-20 08:00:00")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED, 1)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, -1L)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps, 7.0)
+            }
+        )
+
+        engine.assignClusterToWorkout(context, workoutId, matchingClusterId, forceIdentity = false)
+        assertEquals(
+            einkaufenId,
+            summariesMgr.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
+        )
+        assertEquals(
+            bikeId,
+            summariesMgr.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
+        )
+
+        // Assigning disjoint cluster reverts sport back to hardware-sovereign Radeln while preserving bikeId
+        engine.assignClusterToWorkout(context, workoutId, disjointClusterId, forceIdentity = false)
+        assertEquals(
+            radelnId,
+            summariesMgr.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID)
+        )
+        assertEquals(
+            bikeId,
+            summariesMgr.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
+        )
     }
 }

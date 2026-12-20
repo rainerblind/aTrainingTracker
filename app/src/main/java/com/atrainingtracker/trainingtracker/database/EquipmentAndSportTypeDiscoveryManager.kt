@@ -36,13 +36,14 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
     val workoutSummariesManager: WorkoutSummariesDatabaseManager = WorkoutSummariesDatabaseManager.getInstance(context)
 ) {
 
-    data class InferredIdentity(
+    data class InferredIdentity @JvmOverloads constructor(
         val sportId: Long,
         val bSportType: BSportType,
         val equipmentId: Long,
         val stravaSportName: String?,
         val uploadToStrava: Int,
-        val isHighConfidence: Boolean
+        val isHighConfidence: Boolean,
+        val linkedSportIds: Set<Long> = emptySet()
     )
 
     companion object {
@@ -503,12 +504,14 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         var sportId: Long = -1
         var equipmentId: Long = -1
         var isHighConfidence = false
+        var resolvedLinkedSportIds: Set<Long> = emptySet()
 
         if (uniqueEquipmentId != null) {
             equipmentId = uniqueEquipmentId
             isHighConfidence = true
             val linkedSportIds = sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(equipmentId)
                 .filter { it > 0L && matchesBase(it) }
+            resolvedLinkedSportIds = linkedSportIds.toSet()
             sportId = when {
                 linkedSportIds.isEmpty() ->
                     resolveSportTypeInternal(deviceIds, bSportType, averageSpeed, requireMatchingBSportType)
@@ -538,7 +541,8 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             equipmentId = equipmentId,
             stravaSportName = stravaSportName,
             uploadToStrava = if (stravaSportName != null) 1 else 0,
-            isHighConfidence = isHighConfidence
+            isHighConfidence = isHighConfidence,
+            linkedSportIds = resolvedLinkedSportIds
         )
     }
 

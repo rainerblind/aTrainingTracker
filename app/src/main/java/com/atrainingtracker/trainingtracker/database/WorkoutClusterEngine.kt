@@ -830,6 +830,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
         return resolveUniqueClusterName(baseName, isTaken)
     }
 
+    internal fun getClusterById(clusterId: Long): WorkoutCluster? = dbManager.getClusterById(clusterId)
+
     @JvmOverloads
     fun assignClusterToWorkout(
         context: Context,
@@ -915,8 +917,14 @@ class WorkoutClusterEngine private constructor(context: Context) {
         val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
         val hardwareIdentity = discoveryManager.resolveIdentity(workoutId, currentBSport, avgSpeed)
         when {
-            !forceIdentity && hardwareIdentity.isHighConfidence ->
-                workoutRepo.applyInferredIdentity(workoutId, hardwareIdentity)
+            !forceIdentity && hardwareIdentity.isHighConfidence -> {
+                val effectiveIdentity = if (hardwareIdentity.canRefineWithCluster(cluster)) {
+                    discoveryManager.refineIdentityWithCluster(hardwareIdentity, cluster)
+                } else {
+                    hardwareIdentity
+                }
+                workoutRepo.applyInferredIdentity(workoutId, effectiveIdentity)
+            }
             cluster.probableSportId > 0 ->
                 workoutRepo.applyInferredIdentity(workoutId, discoveryManager.inferIdentityFromSport(cluster.probableSportId))
             hardwareIdentity.sportId > 0 ->

@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import io.mockk.every
 import io.mockk.mockk
@@ -111,5 +112,61 @@ class EquipmentDiscoveryTest {
         assertEquals(null, result.stravaSportName)
         assertEquals(0, result.uploadToStrava)
         assertFalse(result.isHighConfidence)
+    }
+
+    @Test
+    @Tst("TST-SET-021")
+    fun resolveIdentity_multiSportEquipment_intersectsMatchingClusterAndPreservesVetoes_TST_SET_021() {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
+        val mockActiveDevices = mockk<ActiveDevicesDbHelper>(relaxed = true)
+        val mockEquipmentDb = mockk<EquipmentDbHelper>(relaxed = true)
+        val mockLinkMgr = mockk<SportTypeEquipmentLinkManager>(relaxed = true)
+        val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockEquipmentDb.getLinkedEquipmentIdsFromDeviceId(1L) } returns listOf(77L)
+        every { mockEquipmentDb.isEquipmentRetired(77L) } returns false
+        every { mockLinkMgr.getSportTypeIdsForEquipment(77L) } returns listOf(101L, 102L)
+        every { mockSportDb.getSportTypesIdList(BSportType.BIKE, 7.0) } returns listOf(101L)
+        every { mockSportDb.getBSportType(101L) } returns BSportType.BIKE
+        every { mockSportDb.getBSportType(102L) } returns BSportType.BIKE
+        every { mockSportDb.getStravaName(101L) } returns "Ride"
+        every { mockSportDb.getStravaName(102L) } returns "EBikeRide"
+
+        val manager = EquipmentAndSportTypeDiscoveryManager(
+            context = mockContext,
+            sportTypeManager = mockSportDb,
+            activeDevicesHelper = mockActiveDevices,
+            equipmentDbHelper = mockEquipmentDb,
+            sportTypeEquipmentLinkHelper = mockLinkMgr,
+            workoutSummariesManager = mockSummariesDb
+        )
+
+        val multiSportIdentity = manager.resolveIdentity(setOf(1L), BSportType.BIKE, 7.0)
+        assertEquals(77L, multiSportIdentity.equipmentId)
+        assertEquals(101L, multiSportIdentity.sportId)
+        assertTrue(multiSportIdentity.isHighConfidence)
+        assertEquals(setOf(101L, 102L), multiSportIdentity.linkedSportIds)
+
+        val matchingCluster = WorkoutCluster(
+            id = 10L, name = "Bakery Tour", probableSportId = 102L,
+            startLat = 48.0, startLng = 11.0, endLat = 48.01, endLng = 11.01,
+            maxDispLat = 48.005, maxDispLng = 11.005, refDistance = 2000.0,
+            hitCount = 4, bSportType = BSportType.BIKE
+        )
+        val intersected = manager.refineIdentityWithCluster(multiSportIdentity, matchingCluster)
+        assertEquals(102L, intersected.sportId)
+        assertEquals(77L, intersected.equipmentId)
+        assertEquals(BSportType.BIKE, intersected.bSportType)
+        assertEquals("EBikeRide", intersected.stravaSportName)
+        assertEquals(1, intersected.uploadToStrava)
+        assertTrue(intersected.isHighConfidence)
+
+        val disjointCluster = matchingCluster.copy(id = 11L, probableSportId = 103L)
+        assertEquals(multiSportIdentity, manager.refineIdentityWithCluster(multiSportIdentity, disjointCluster))
+        assertEquals(multiSportIdentity, manager.refineIdentityWithCluster(multiSportIdentity, matchingCluster, explicitUserSportId = 101L))
+
+        val singleSportIdentity = multiSportIdentity.copy(linkedSportIds = setOf(101L))
+        assertEquals(singleSportIdentity, manager.refineIdentityWithCluster(singleSportIdentity, matchingCluster))
     }
 }

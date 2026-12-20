@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.140  
+**Version**: 1.0.142  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1207,12 +1207,13 @@
 - **Priority**: Critical
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `EquipmentAndSportTypeDiscoveryManager.kt`, `WorkoutClusterEngine.kt`
-- **Rationale**: The system SHALL implement a confidence-based arbitration model to resolve conflicts between active hardware and route history. High-confidence sensor signals (e.g., uniquely linked hardware) SHALL veto route-based sport/gear overrides, while low-confidence sessions (GPS-only) SHALL be corrected by the Workout Cluster majority.
+- **Implementation**: `EquipmentAndSportTypeDiscoveryManager.kt`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `WorkoutClusterEngine.kt`
+- **Rationale**: The system SHALL implement a confidence-based arbitration model to resolve conflicts between active hardware and route history. High-confidence single-sport or disjoint sensor signals SHALL veto route-based sport/gear overrides, multi-sport hardware SHALL intersect with matching cluster sport preferences while preserving hardware equipment sovereignty, and low-confidence sessions (GPS-only) SHALL be corrected by the Workout Cluster majority.
 - **Description**:
   1. *Confidence-Based Sport & Gear Arbitration (`REQ-SET-030.1`)*: The system SHALL implement a confidence-based arbitration model to resolve conflicts between active hardware and route history.
-  2. *High-Confidence Hardware Veto Over Route Overrides (`REQ-SET-030.2`)*: High-confidence sensor signals (e.g., uniquely linked hardware) SHALL veto route-based sport/gear overrides.
+  2. *High-Confidence Hardware Veto Over Route Overrides (`REQ-SET-030.2`)*: High-confidence sensor signals linked to at most one sport (`linkedSportIds.size <= 1`) or disjoint from `cluster.probableSportId` SHALL veto route-based sport/gear overrides while preserving explicit detailed user pre-selection precedence (`explicitUserSportId > 0L`, `REQ-TRK-104.3`).
   3. *Low-Confidence GPS Session Correction (`REQ-SET-030.3`)*: Low-confidence sessions (GPS-only) SHALL be corrected by the Workout Cluster majority.
+  4. *Multi-Sport Equipment & Cluster Sport Intersection (`REQ-SET-030.4`)*: When uniquely detected non-retired equipment links to `>= 2` sport types (`linkedSportIds.size >= 2`), no explicit detailed user sport is pre-selected (`explicitUserSportId <= 0L`), and the matched cluster's `probableSportId` is contained in `linkedSportIds`, `EquipmentAndSportTypeDiscoveryManager.refineIdentityWithCluster()`, `PostWorkoutFinalizer`, `PostTrimMetadataRecomputer`, and `WorkoutClusterEngine` SHALL select `cluster.probableSportId` (updating `bSportType`, `stravaSportName`, and `uploadToStrava`) while preserving the sensor-detected `equipmentId` and `isHighConfidence = true`.
 
 ### REQ-SET-034: Stable Cluster Naming [Verified]
 - **Tests**: `TST-SET-025`, `TST-SET-042`
@@ -1453,10 +1454,13 @@
   8. *Candidate-Aware Similarity Evaluation & Cost Minimization (`REQ-SET-064.8`)*: In `EditWorkoutViewModel.fetchClusterSuggestions()`, the system SHALL derive candidate sports from `workout.avgSpeedMps` and invoke `getClusterScores(..., candidateSportTypes = candidateSports)`.
   9. *Candidate-Aware Similarity Evaluation & Cost Minimization (`REQ-SET-064.9`)*: Both matching sport clusters SHALL receive 0.0 sport penalty.
   10. *Candidate-Aware Similarity Evaluation & Cost Minimization (`REQ-SET-064.10`)*: The cluster with the lower geometric similarity score (cost) SHALL be ranked first.
-  11. *Candidate-Aware Similarity Evaluation & Cost Minimization (`REQ-SET-064.11`)*: In `EditWorkoutViewModel.updateSuggestedSportTypeNames()`, when the workout's base sport is `UNKNOWN` or unconstrained, the suggested sports dropdown SHALL include all sports matching the speed profile across all candidate base sports (e.g., including `Einkaufen`).
+  11. *Multi-Sport Equipment Dropdown Proposals (`REQ-SET-064.11`)*: In `EditWorkoutViewModel.updateSuggestedSportTypeNames(data)`, when sensor-detected equipment links to `>= 2` sports, the suggested sports dropdown SHALL propose exclusively those linked sports (ensuring `data.sportName` is present) followed by `+ Alle Sportarten +`.
   12. *Candidate-Aware Similarity Evaluation & Cost Minimization (`REQ-SET-064.12`)*: If a cluster's `bSportType` is outside the candidate set, standard sport penalties (+2.0 for UNKNOWN, +5.0 for mismatched sport) SHALL be applied.
   13. *Disambiguation & Identity Adoption (`REQ-SET-064.13`)*: When an ambiguous workout matches an existing cluster, the workout SHALL adopt the cluster's `bSportType`, route name, and associated equipment.
   14. *Disambiguation & Identity Adoption (`REQ-SET-064.14`)*: If multiple existing clusters across different candidate sports match geometrically, the candidate cluster with the lowest overall similarity score (minimal cost) SHALL win tie-breaking.
+  15. *Single-Sport Equipment & Cluster Dropdown Proposals (`REQ-SET-064.15`)*: When sensor-detected equipment links to `1` sport, `EditWorkoutViewModel.updateSuggestedSportTypeNames(data)` SHALL propose the union of that linked sport, any assigned cluster's `probableSportId`, speed-based suggestions for `targetSport`, `data.sportName`, and `+ Alle Sportarten +`.
+  16. *Sensorless & Cluster-Aware Dropdown Proposals (`REQ-SET-064.16`)*: When `0` sports are linked to sensor-detected equipment, `EditWorkoutViewModel.updateSuggestedSportTypeNames(data)` SHALL propose speed-based suggestions (across candidate base sports when `UNKNOWN`/unconstrained) unioned with any assigned cluster's `probableSportId`, `data.sportName`, and `+ Alle Sportarten +`.
+  17. *Editor Proposal Refresh on Post-Processing & Cluster Change (`REQ-SET-064.17`)*: `EditWorkoutViewModel` SHALL refresh `_sportTypeNames` in `applyAsyncPostProcessingRefresh()` whenever `sportName`, `bSportType`, `equipmentName`, `clusterId`, or `avgSpeedMps` changes (when `!showingAllSportTypes`) and in `applyClusterIdentity()`.
 **Acceptance Criteria**:
 • *Given* an existing Cycling cluster on a route and a newly recorded workout with average speed ~10 km/h without sensors or pre-selection where both `Running` and custom sport `Einkaufen` match the speed,
 • *When* tracking ends or when viewing `EditWorkoutScreen`,
@@ -3783,3 +3787,5 @@
 | `1.0.138` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Promoted `REQ-SET-136` to `[Verified]` (`ZoneNumberParserTest` `5/5`, `LocaleNumberParserTest` `3/3`, `ZoneValidatorTest` `15/15`, `HrvZoneComparisonMathTest` `22/22`, `177/177` Stage 6 warm-worktree PASS). |
 | `1.0.139` | 2026-12-18 | Lane 2 Author (`ATT-10684`, `--as agent1`) | `ATT-10684` | Refined `REQ-SET-086` (`[Planned]`, updated `REQ-SET-086.9` cache metadata & added atomic `REQ-SET-086.10`, `REQ-PRO-161` Q1–Q5 compliant, with Chesterton's Fence audit): paired non-PII per-install persisted `obfuscatedAccountId` (UUID v4, `<= 64` chars, off-Main persistence) whenever `obfuscatedProfileId` (`"plan:<basePlanId>"`) is passed in `BillingFlowParams`, preserving reinstall/`pm clear` restore decoding (`N/A - 0 string changes`). |
 | `1.0.140` | 2026-12-18 | Lane 2 Author (`ATT-10684`, `--as agent1`) | `ATT-10684` | Promoted `REQ-SET-086` (`REQ-SET-086.9`, `REQ-SET-086.10`) to `[Verified]` following Stage 4/5 construction & verification (`SupporterPurchaseProcessor.kt` `265/270` LoC, `SupporterBillingClient.kt` `614/620` LoC; `99/99 PASS` across 8 targeted monetization & architecture suites incl. `SupporterBillingClientTest` `20/20` & `SupporterPurchaseProcessorTest` `9/9`; `:app:detekt` `0` issues; `:app:assemblePlayDebug` PASS with `0` compiler warnings on modified files; live `emulator-5554` smoke verification confirming off-Main `obfuscated_account_id` UUID v4 persistence across cold restarts, clean `SupporterScreen` render, and `CRASH_LOGCAT_COUNT=0`; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10684/`). |
+| `1.0.141` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Refined `REQ-SET-030` (`[Planned]`, `.2`/`.4`) and `REQ-SET-064` (`[Planned]`, `.11`/`.15`–`.17`) with Chesterton's Fence audit: added multi-sport equipment (`linkedSportIds.size >= 2`) x cluster `probableSportId` intersection preserving `equipmentId` and explicit-user/single-sport/disjoint vetoes, plus 3-tier equipment/cluster-aware `EditWorkoutViewModel.updateSuggestedSportTypeNames()` proposals and refresh triggers (`N/A - 0 string changes`). |
+| `1.0.142` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Promoted `REQ-SET-030` (`.2`/`.4`) and `REQ-SET-064` (`.11`/`.15`–`.17`) to `[Verified]` following Stage 4/5 construction & verification (`EquipmentAndSportTypeDiscoveryManager.kt` `708/1500` LoC, `PostWorkoutFinalizer.kt` `829/1500` LoC, `PostTrimMetadataRecomputer.kt` `367/1500` LoC, `WorkoutClusterEngine.kt` `1614/1635` LoC, `EditWorkoutViewModel.kt` `1143/1500` LoC; `150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`). |

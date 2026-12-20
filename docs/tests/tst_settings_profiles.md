@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.143  
+**Version**: 1.0.145  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -141,8 +141,9 @@
 
 ### TST-SET-021: **Identity Arbitration** [Verified]
 - **Requirement(s)**: `REQ-SET-029`, `REQ-SET-030`
-- **Component**: **Identity Arbitration**
-- **Test Description**: 1. Link a specific sensor to a bike. 2. Record a session with that sensor on a route matched to a cluster with a different majority sport.
+- **Component**: **Identity Arbitration** (`EquipmentAndSportTypeDiscoveryManager.kt`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `WorkoutClusterEngine.kt`)
+- **Test Description**: 1. Link a single sport (`{Rennrad}`) to a bike and match a cluster with disjoint `probableSportId = Einkaufen`: verify hardware sovereignty vetoes cluster sport while keeping `equipmentId`. 2. Link `>= 2` sports (`{Radeln, Einkaufen}`) to a bike and match a cluster with `probableSportId = Einkaufen` (in-set) vs disjoint `probableSportId = MTB` across `EquipmentAndSportTypeDiscoveryManager`, `PostWorkoutFinalizer`, `PostTrimMetadataRecomputer`, and `WorkoutClusterEngine`: verify intersection selects `Einkaufen` (preserving `equipmentId`) while disjoint cluster leaves hardware identity untouched. 3. Repeat multi-sport intersection with explicit user pre-selection (`explicitUserSportId = Radeln`): verify `Radeln` wins verbatim (`REQ-TRK-104.3`).
+- **Verification Evidence**: Verified (`ATT-10778`, `150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`): `EquipmentDiscoveryTest.kt` (`resolveIdentity_multiSportEquipment_intersectsMatchingClusterAndPreservesVetoes_TST_SET_021`), `PostWorkoutFinalizerTest.kt` (`finalizeLiveSession_multiSportHardwareIntersectsClusterAndRespectsVetoes_TST_SET_021`, `recomputeMetadataAfterTailTrim_multiSportHardwareIntersectsClusterAndRespectsVetoes_TST_SET_021`), `WorkoutClusterEngineLearningTest.kt` (`assignClusterToWorkout_multiSportHardwareIntersectsClusterSportAndPreservesDisjointVeto_TST_SET_021`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`.
 
 ### TST-SET-022: **Route-to-Cluster Matching** [Verified]
 - **Requirement(s)**: `REQ-SET-031`
@@ -399,21 +400,20 @@
   • Full regression suite (`./gradlew testDebugUnitTest`) passes with 0 failures; spatial clustering and sorting remain 100% intact.
 
 ### TST-SET-056: **Multi-Sport Candidate Clustering & Cost Minimization in Workout Editor & Tracker** [Verified]
-2. `EditWorkoutViewModel` evaluates clusters against candidate sports with 0.0 penalty and selects/ranks the lowest geometric cost cluster first.
-3. Suggested sport type dropdown in `EditWorkoutScreen` lists all speed-matching sports.
-4. `TrackerService` assigns the lowest-cost cluster on live tracking completion.
-5. Dedicated hardware sensors and user pre-selection retain strict precedence.]
 - **Requirement(s)**: `REQ-SET-064`
 - **Component**: **Multi-Sport Candidate Clustering & Cost Minimization in Workout Editor & Tracker**
-- **Jira**: ``ATT-820``
+- **Jira**: `ATT-820`, `ATT-10778`
 - **Test Description**:
   1. *Unit Test `EditWorkoutViewModel.fetchClusterSuggestions` with multi-sport candidate evaluation*:
   • Create a workout with `bSportType = BSportType.UNKNOWN`, avg speed ~10 km/h (2.78 m/s). Speed matches both `RUN` (Running) and `BIKE` (custom sport `Einkaufen`, 7–15 km/h).
   • Provide two candidate clusters: Cluster A (`BIKE`, geometric score 0.25) and Cluster B (`RUN`, geometric score 0.40).
   • Verify that `fetchClusterSuggestions` applies 0.0 sport penalty to both clusters and ranks Cluster A first (cost 0.25 < 0.40).
   • Verify that when `bSportType` was initially guessed as `RUN`, candidate sports are derived from average speed so that Cluster A (`BIKE`) is NOT artificially penalized with +5.0 mismatch penalty.
-  2. *Unit Test `EditWorkoutViewModel.updateSuggestedSportTypeNames` with overlapping sports*:
-  • For a workout with avg speed matching both Running and `Einkaufen` where `bSportType == UNKNOWN`, verify suggested sport types dropdown includes all candidate sports across all matching base sports (`Running` and `Einkaufen`).
+  2. *Unit Test `EditWorkoutViewModel.updateSuggestedSportTypeNames` across equipment & cluster scenarios*:
+  • `0` linked sports (sensorless): verify dropdown includes speed-based suggestions across matching base sports (`Running`, `Einkaufen`), any assigned cluster `probableSportId` sport, `data.sportName`, and `+ Alle Sportarten +`.
+  • `>= 2` linked sports on sensor-detected equipment (`{Radeln, Einkaufen}`) with speed outside `Einkaufen`: verify dropdown contains ONLY `{Radeln, Einkaufen}` (with `data.sportName`) + `+ Alle Sportarten +`, excluding unrelated `BIKE` sports.
+  • `1` linked sport on sensor-detected equipment (`{Rennrad}`) + assigned cluster `probableSportId`: verify dropdown contains union(linked sport, cluster sport, speed-based suggestions, `data.sportName`) + `+ Alle Sportarten +`.
+  • Verify `_sportTypeNames` refreshes in `applyAsyncPostProcessingRefresh()` on `equipmentName` / `clusterId` changes and in `applyClusterIdentity()`.
   3. *Unit Test `SportTypeDatabaseManager` speed query with `UNKNOWN`*:
   • Query speed at ~7 km/h (1.94 m/s) with `BSportType.UNKNOWN`. Verify both `Running` and `Einkaufen` are returned without low-speed walking fallback blocking candidate sports.
   4. *Unit Test Live Tracking Multi-Sport Resolution (`TrackerService.java` & `WorkoutClusterEngine.suggestCluster`)*:
@@ -422,6 +422,7 @@
   5. *Invariant & Precedence Verification*:
   • Explicit user pre-selection (`RUN`): verify `BIKE` cluster receives +5.0 penalty and is rejected.
   • High-confidence cadence sensor: candidate sports are strictly `{BIKE}`.
+- **Verification Evidence**: Verified (`ATT-10778`, `150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`): `EditWorkoutClusteringTest.kt` (`updateSuggestedSportTypeNames_multiSportEquipment_showsOnlyLinkedSportsAndCurrentSport_TST_SET_056`, `updateSuggestedSportTypeNames_singleAndZeroLinkedSports_unionsClusterAndSpeedSuggestions_TST_SET_056`, `updateSuggestedSportTypeNames_refreshesOnPostProcessingAndClusterSelection_TST_SET_056`), `SpeedBasedClusterMatchingTest.kt`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`.
 
 ### TST-SET-057: **Direct Navigation from Workout to Linked Workout Cluster Verification** [Verified]
 2. Tapping the cluster button immediately routes to the linked cluster heatmap without triggering edit mode.
@@ -2377,3 +2378,5 @@
 | `1.0.141` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Promoted `TST-SET-136` to `[Verified]` (`ZoneNumberParserTest` `5/5`, `LocaleNumberParserTest` `3/3`, `ZoneValidatorTest` `15/15`, `ZoneCalculationMathTest` `17/17`, `PhysiologicalThresholdsCardTest` `11/11` within `200/200` Tier-1 PASS; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10229/`). |
 | `1.0.142` | 2026-12-18 | Lane 2 Author (`ATT-10684`, `--as agent1`) | `ATT-10684` | Refined `TST-SET-086` (`[Planned]`, added `TST-SET-086.13`, symmetric with `REQ-SET-086.10` `v1.0.139`): pure-JVM `obfuscatedAccountId` UUID v4 / PII / `<= 64`-char validation, `BillingFlowParams.Builder` paired `setObfuscatedAccountId` + `setObfuscatedProfileId("plan:<basePlanId>")` assertions, persistence across calls/restarts/`clearActivePreservingHistory`, off-Main persistence, `isOpenSourceBuild` no-op, and reinstall restore decoupling (`N/A - 0 string changes`). |
 | `1.0.143` | 2026-12-18 | Lane 2 Author (`ATT-10684`, `--as agent1`) | `ATT-10684` | Promoted `TST-SET-086` (`TST-SET-086.13`) to `[Verified]` (`99/99 PASS` across 8 targeted monetization & contract suites incl. `SupporterBillingClientTest` `20/20` & `SupporterPurchaseProcessorTest` `9/9`, `:app:detekt` `0` issues, `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke verification `CRASH_LOGCAT_COUNT=0` + persisted UUID v4 across cold restarts; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10684/`). |
+| `1.0.144` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Refined `TST-SET-021` (`[Planned]`, symmetric `REQ-SET-030`) and `TST-SET-056` (`[Planned]`, symmetric `REQ-SET-064`) for multi-sport equipment x cluster intersection, explicit/single-sport/disjoint vetoes, 3-tier `EditWorkoutViewModel.updateSuggestedSportTypeNames()` dropdown rules, and post-processing/cluster refresh triggers (`N/A - 0 string changes`). |
+| `1.0.145` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Promoted `TST-SET-021` and `TST-SET-056` to `[Verified]` with verbatim passing `TestClass#method` citations (`150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`). |

@@ -25,6 +25,8 @@ import com.atrainingtracker.banalservice.odometry.MovingSpeedHistogram
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.canRefineWithCluster
+import com.atrainingtracker.trainingtracker.database.refineIdentityWithCluster
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
@@ -193,11 +195,12 @@ internal object PostTrimMetadataRecomputer {
         }
         val engine = clusterEngineProvider()
 
-        if (startPos == null || endPos == null) {
+        return if (startPos == null || endPos == null) {
             if (previousClusterId > 0L) {
                 engine.unassignClusterFromWorkout(context, workoutId)
             }
             repository.applyInferredIdentity(workoutId, resolvedIdentity)
+            resolvedIdentity
         } else {
             val workoutPolyline = StreamSummaryCalculator.decodePolylineOrNull(
                 repository.getWorkoutPolyline(workoutId)
@@ -205,6 +208,7 @@ internal object PostTrimMetadataRecomputer {
             val effectiveApex = resolveTrimmedApex(repository, engine, workoutId, startPos, endPos, workoutPolyline)
             if (effectiveApex == null) {
                 repository.applyInferredIdentity(workoutId, resolvedIdentity)
+                resolvedIdentity
             } else {
                 val candidateSports = PostWorkoutFinalizer.resolveCandidateSportsForCluster(
                     discoveryManager, hints.userSelectedSportType, resolvedIdentity, hints.banalSportType, identitySpeed
@@ -216,6 +220,7 @@ internal object PostTrimMetadataRecomputer {
                 applyClusterOrAutoName(
                     context = context,
                     repository = repository,
+                    discoveryManager = discoveryManager,
                     engine = engine,
                     knownLocationsRepositoryProvider = knownLocationsRepositoryProvider,
                     workoutId = workoutId,
@@ -231,7 +236,6 @@ internal object PostTrimMetadataRecomputer {
                 )
             }
         }
-        return resolvedIdentity
     }
 
     private fun resolvePostTrimIdentity(
@@ -268,6 +272,7 @@ internal object PostTrimMetadataRecomputer {
     private fun applyClusterOrAutoName(
         context: Context,
         repository: WorkoutRepository,
+        discoveryManager: EquipmentAndSportTypeDiscoveryManager,
         engine: WorkoutClusterEngine,
         knownLocationsRepositoryProvider: () -> KnownLocationsRepository,
         workoutId: Long,
@@ -280,7 +285,7 @@ internal object PostTrimMetadataRecomputer {
         startPos: LatLng,
         endPos: LatLng,
         trimmedDistanceM: Double
-    ) {
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity {
         if (suggestion != null) {
             val displayCount = if (previousClusterId == suggestion.id) {
                 suggestion.hitCount.coerceAtLeast(1)
@@ -301,10 +306,16 @@ internal object PostTrimMetadataRecomputer {
                 forceIdentity = false,
                 customWorkoutName = targetName
             )
-            val preserveIdentity = resolvedIdentity.isHighConfidence || hints.userSelectedSportTypeId > 0L
-            if (preserveIdentity) {
-                repository.applyInferredIdentity(workoutId, resolvedIdentity)
+            val finalIdentity = if (resolvedIdentity.canRefineWithCluster(suggestion, hints.userSelectedSportTypeId)) {
+                discoveryManager.refineIdentityWithCluster(resolvedIdentity, suggestion, hints.userSelectedSportTypeId)
+            } else {
+                resolvedIdentity
             }
+            val preserveIdentity = finalIdentity.isHighConfidence || hints.userSelectedSportTypeId > 0L
+            if (preserveIdentity) {
+                repository.applyInferredIdentity(workoutId, finalIdentity)
+            }
+            return finalIdentity
         } else {
             if (previousClusterId > 0L) {
                 engine.unassignClusterFromWorkout(context, workoutId)
@@ -318,6 +329,7 @@ internal object PostTrimMetadataRecomputer {
                     workoutId, resolvedSport, startPos, endPos, trimmedDistanceM
                 )
             }
+            return resolvedIdentity
         }
     }
 
