@@ -2,8 +2,8 @@
 
 **Release Tag**: `V5.0.0`  
 **Release Dossier**: `docs/releases/V5.0.0/`  
-**Baseline Commit**: `d4858b880e35218cd5d88ce5354d74395ee1d9f5`  
-**Generation Timestamp**: `2026-11-27 13:16:42 UTC`  
+**Baseline Commit**: `c078b58df07a6e52bdea4ba3e73e713fbd8d5e73`  
+**Generation Timestamp**: `2026-12-21 12:02:36 UTC`  
 **Overall Verification Status**: **BLOCKED / REQUIRES HUMAN APPROVAL**  
 
 ---
@@ -15,7 +15,7 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 | Verification Dimension | Governed Standard | Evidence Artifact / Source | Status / Metric | Gating Verdict |
 | :--- | :--- | :--- | :--- | :--- |
 | **Unit & Regression Tests** | ASPICE SWE.6 BP3, BP4 | `build-evidence/junit-test-results-V5.0.0.zip` | 0/0 passed (0 failed) | [ FAIL ] |
-| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 96.9% | [ PASS ] |
+| **Traceability Coverage** | ASPICE SWE.1, SWE.6 | `tools/verify_requirement_governance.py` | REQ-TST: 100.0%, TST-Code: 33.7% | [ PASS ] |
 | **System Interface Integration (SYS.4)** | ASPICE SYS.4 BP1–BP5 | `docs/releases/V5.0.0/system_integration_results.json` | 6/6 real APK interface checks (emulator) | [ PASS — APK SYS.4 ] |
 | **System Protocol (SYS.5)** | ASPICE SYS.5 BP5, BP6 | `docs/releases/V5.0.0/sys_verification_record.md` | Verdict: OPEN, Sign-off: Incomplete | [ FAIL ] |
 
@@ -32,10 +32,10 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 
 | Category | Traceability Dimension | Covered / Total | Coverage % | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Category 1** | REQs citing at least one TST in living docs | 1427 / 1427 | 100.00% | PASS |
-| **Category 2** | TSTs backed by executable test code | 1391 / 1435 | 96.93% | PASS |
-| **Category 3** | Code test tags matching living doc specification | 1391 / 1391 | 100.00% | PASS |
-| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1435 / 1435 | 100.00% | PASS |
+| **Category 1** | REQs citing at least one TST in living docs | 1632 / 1632 | 100.00% | PASS |
+| **Category 2** | TSTs backed by executable test code | 554 / 1645 | 33.68% | DEFICIT |
+| **Category 3** | Code test tags matching living doc specification | 554 / 554 | 100.00% | PASS |
+| **Category 4** | Bidirectional citations (TST cited back by REQ) | 1645 / 1645 | 100.00% | PASS |
 
 * **Gate Diagnostics**: PASS: Coverage calculated successfully (no thresholds configured).
 
@@ -74,12 +74,12 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 | Protocol Test ID | Target Domain / Interface | Protocol Verdict |
 | :--- | :--- | :--- |
 | `SYS-VRF-001` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-002` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-003` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-004` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-005` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-006` | Formal On-Device Scenario | [ OPEN ] |
-| `SYS-VRF-007` | Formal On-Device Scenario | [ OPEN ] |
+| `SYS-VRF-002` | Formal On-Device Scenario | [ PASS ] |
+| `SYS-VRF-003` | Formal On-Device Scenario | [ PASS ] |
+| `SYS-VRF-004` | Formal On-Device Scenario | [ PASS ] |
+| `SYS-VRF-005` | Formal On-Device Scenario | [ PASS ] |
+| `SYS-VRF-006` | Formal On-Device Scenario | [ PASS ] |
+| `SYS-VRF-007` | Formal On-Device Scenario | [ PASS ] |
 | `SYS-VRF-008` | Formal On-Device Scenario | [ OPEN ] |
 
 ---
@@ -87,17 +87,11 @@ In accordance with **ASPICE SWE.6 BP5** (Work Product Verification), **SUP.8** (
 ## 6. Deviations Requiring Human Approval
 
 > [!CAUTION]
-> **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, release candidate tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.
+> **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, production release tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.
 
 - [ ] **DEVIATION**: Unit test evidence missing: No JUnit test reports found in app/build/test-results/testDebugUnitTest or build-evidence/junit-test-results-V5.0.0.zip.
 - [ ] **DEVIATION**: SYS.5 overall verdict not PASS: Found 'OPEN' in docs/releases/V5.0.0/sys_verification_record.md.
 - [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-001' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-002' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-003' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-004' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-005' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-006' has result 'OPEN' (expected PASS).
-- [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-007' has result 'OPEN' (expected PASS).
 - [ ] **DEVIATION**: SYS.5 test case non-pass: 'SYS-VRF-008' has result 'OPEN' (expected PASS).
 - [ ] **DEVIATION**: SYS.5 formal sign-off incomplete: Protocol contains blank, template, or awaiting/pending signature/date placeholders.
 - [ ] **DEVIATION**: SYS.5 human PO attestation pending: Field verification requires authentic Product Owner sign-off and reference device serial (Finding K1 / REQ-PRO-098).

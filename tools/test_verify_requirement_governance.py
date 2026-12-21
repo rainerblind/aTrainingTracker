@@ -9597,5 +9597,72 @@ class SoftKeywordAndBacktickTest {
             self.assertTrue(any("ATT-10999" in m for m in msgs_sneaky), msgs_sneaky)
 
 
+class TestSysVerificationRecordSyncGuard(unittest.TestCase):
+    """ATT-10792 (Q51-05): REQ-PRO-170.2 / TST-PRO-170.2."""
+
+    @tst("TST-PRO-170.2")
+    def test_sys_verification_record_sync_positive_negative_and_offline(self):
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rel_dir = os.path.join(tmp, "docs", "releases", "V5.0.0")
+            os.makedirs(rel_dir, exist_ok=True)
+            rec_path = os.path.join(rel_dir, "sys_verification_record.md")
+
+            def _write_record(vrf2_status="OPEN", vrf5_status="OPEN"):
+                with open(rec_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# System Verification Sign-Off Record: Release V5.0.0\n\n"
+                        "| Test ID | Title | Traced Requirements | Environment | Result | Notes / Artifacts |\n"
+                        "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                        f"| `SYS-VRF-002` | RF Dropout | `SYSREQ-TRK-002` | E1 | {vrf2_status} | Awaiting test (`ATT-8428`; ref `ATT-9333`) |\n"
+                        f"| `SYS-VRF-005` | Battery | `SYSREQ-TRK-005` | E5 | {vrf5_status} | Awaiting (`ATT-8431`) |\n"
+                    )
+
+            _write_record(vrf2_status="OPEN", vrf5_status="OPEN")
+
+            # 1. Negative fail: OPEN SYS-VRF-005 references Erledigt human-execution ATT-8431
+            drift_issues = [
+                {"key": "ATT-8428", "fields": {"summary": "Systemtest SYS-VRF-002", "status": {"name": "Zu erledigen"}, "labels": ["human-execution"]}},
+                {"key": "ATT-9333", "fields": {"summary": "Polar Verity Sense Offline-HR-Backfill", "status": {"name": "Erledigt"}, "labels": ["human-execution"]}},
+                {"key": "ATT-8431", "fields": {"summary": "Systemtest SYS-VRF-005 Battery", "status": {"name": "Erledigt"}, "labels": ["human-execution"]}},
+            ]
+            ok_fail, msgs_fail = vrg.verify_sys_verification_record_sync(
+                repo_root=tmp,
+                issue_fetcher=lambda _keys: drift_issues,
+            )
+            self.assertFalse(ok_fail)
+            self.assertEqual(len(msgs_fail), 1)
+            self.assertIn("SYS-VRF-005", msgs_fail[0])
+            self.assertIn("ATT-8431", msgs_fail[0])
+
+            # 2. Positive pass when OPEN auxiliary cross-ref ATT-9333 is Erledigt (not owning SYS-VRF-002) and SYS-VRF-005 is PASS
+            _write_record(vrf2_status="OPEN", vrf5_status="PASS")
+            ok_aux, msgs_aux = vrg.verify_sys_verification_record_sync(
+                repo_root=tmp,
+                issue_fetcher=lambda _keys: drift_issues,
+            )
+            self.assertTrue(ok_aux, msgs_aux)
+
+            # 3. Positive pass when offline=True skips Jira fetch cleanly even with OPEN drift row
+            _write_record(vrf2_status="OPEN", vrf5_status="OPEN")
+            ok_off, msgs_off = vrg.verify_sys_verification_record_sync(repo_root=tmp, offline=True)
+            self.assertTrue(ok_off, msgs_off)
+            self.assertIn("--offline", msgs_off[0])
+
+            # 4. Positive pass when no repo-local Jira credentials exist (no JIRA_API_TOKEN)
+            saved_tok = os.environ.pop("JIRA_API_TOKEN", None)
+            saved_tok2 = os.environ.pop("JIRA_TOKEN", None)
+            try:
+                ok_nocfg, msgs_nocfg = vrg.verify_sys_verification_record_sync(repo_root=tmp)
+                self.assertTrue(ok_nocfg, msgs_nocfg)
+                self.assertIn("no Jira config", msgs_nocfg[0])
+            finally:
+                if saved_tok is not None:
+                    os.environ["JIRA_API_TOKEN"] = saved_tok
+                if saved_tok2 is not None:
+                    os.environ["JIRA_TOKEN"] = saved_tok2
+
+
 if __name__ == "__main__":
     unittest.main()

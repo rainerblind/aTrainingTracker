@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.227  
+**Version**: 1.0.229  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 164
+**Total Tests**: 165
 
 ---
 
@@ -3013,10 +3013,30 @@
 
 ---
 
+### TST-PRO-170: **V5.0.0 SYS.5 Evidence Reconciliation & `Erledigt` `human-execution` Systemtest Drift Guard Suite (`ATT-10792`, Findings `Q51-05`/`Q51-06`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-170` (`REQ-PRO-170.1`–`REQ-PRO-170.3`)
+- **Component**: `docs/releases/V5.0.0/sys_verification_record.md`, `docs/releases/V5.0.0/verification_summary.md`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, `tools/test_generate_release_verification_summary.py`
+- **Jira**: `ATT-10792`
+- **Test Description**:
+  1. *V5.0.0 SYS.5 Dossier Parity & Zero-Fabrication Verification (`TST-PRO-170.1`, `tools/generate_release_verification_summary.py`, `tools/test_generate_release_verification_summary.py`)*:
+     • Verify `collect_sys5_summary()` against `docs/releases/V5.0.0/sys_verification_record.md` reports `SYS-VRF-002`, `003`, `004`, `005`, `006`, `007` as `PASS` and `SYS-VRF-001`, `008` as `OPEN` (`overall_verdict == 'OPEN'`, `has_po_attestation == False`), and verify regenerated `docs/releases/V5.0.0/verification_summary.md` matches 1:1 with `2` open `SYS.5 test case non-pass` deviations (`SYS-VRF-001`, `SYS-VRF-008`) plus `Q51-06` protocol deviation notes. Tag `@tst("TST-PRO-170.1")`.
+  2. *Offline-Safe `verify_sys_verification_record_sync()` Positive, Negative & Offline Verification (`TST-PRO-170.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated temp repositories with injectable `issue_fetcher` that `verify_sys_verification_record_sync()` (and `verify_governance()`) fails (`False`) when an `OPEN` `SYS-VRF-*` row references an `Erledigt` `human-execution` ticket, passes (`True`) when the row is `PASS` or when the `OPEN` ticket is `Zu erledigen` (or when an unrelated `Erledigt` ticket for another `SYS-VRF-*` is cited as cross-reference), and skips cleanly (`True` with `INFO`) when `offline=True` or no Jira credentials exist in `repo_root`. Tag `@tst("TST-PRO-170.2")`.
+  3. *`check-release-acceptance` Integration & CLI `--offline` Verification (`TST-PRO-170.3`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`)*:
+     • Verify `jira_util.check_release_acceptance()` and `baseline_manager.py check-release-acceptance` block (`rc=1`, `passed=False`) when `sys_verification_record.md` leaves an `Erledigt` `human-execution` systemtest ticket `OPEN`, pass (`rc=0`, `passed=True`) once reconciled to `PASS`, and honor `--offline` skipping for the Jira sync check without network failures. Tag `@tst("TST-PRO-170.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.229` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `TST-PRO-170` (`TST-PRO-170.1`–`.3`) to `[Verified]` following `147/147` PASS (`test_jira_util.py`, `test_baseline_manager.py`, `test_generate_release_verification_summary.py`), `test_verify_requirement_governance.py` `TestSysVerificationRecordSyncGuard` + `test_scenario_5` PASS, and live `verify_sys_verification_record_sync()` PASS. |
+| `1.0.228` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `TST-PRO-170` (`TST-PRO-170.1`–`.3`) covering V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation parity, offline-safe `verify_sys_verification_record_sync()` positive/negative/offline cases, and `check-release-acceptance` integration (`Q51-05`/`Q51-06`). |
 | `1.0.218` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `TST-STB-053` (`TST-STB-053.1`–`.4`, `@Tst`-linked across `MapStabilityAndGeometryResilienceTest`, `WorkoutShareBottomSheetContractTest`, `MapDetailLayoutSnapshotContractTest`, `TrackOnMapAftermathViewModelTest`) to `[Verified]` after `181/181` Tier-1 tests PASS (`19` suites), live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors), `Rule 8.5` PNG audit (`ATT-10234_emulator_map.png`), and `auto_gate.py` bundle PASS. |
 | `1.0.217` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Added `[Planned]` `TST-STB-053` (`TST-STB-053.1`–`.4`) covering Follow-Me camera `O(1)` wrapping/`NaN`/cancellation (`G-11`), Null-Island/antimeridian/`0x0`/polar/OOM/overflow map guards (`G-12`), native `Bitmap` lifecycle & bounded cluster cache reclamation (`G-13`), and `TrackOnMapAftermathViewModel` cancellation/decode/atomic-state/index-based simplification (`G-14`). |
 | `1.0.216` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `TST-STB-052` (`TST-STB-052.1`–`.4`, `@Tst`-linked across `TelemetryZoneMathTest`, `TelemetryMetricGraphZoneColorUiTest`, `ElevationSmoothingMathTest`, `ElevationProfileBoundsTest`, `TelemetryChartGesturesAndCacheTest`, `TelemetryChartNumericalResilienceTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TelemetryChartOrderAndSheetTest`) to `[Verified]` after `177/177` Tier-1 tests PASS (`18` suites), `Rule 8.5` PNG audit, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py` bundle PASS. |

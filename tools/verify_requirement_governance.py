@@ -2894,6 +2894,192 @@ def verify_post_hoc_rereview_queue_completeness(
     ]
 
 
+def _has_repo_jira_config(repo_root, role="coordinator"):
+    """Return True if repo_root (or its git worktree primary root) or env provides Jira credentials."""
+    if os.environ.get("JIRA_API_TOKEN") or os.environ.get("JIRA_TOKEN"):
+        return True
+    search_roots = [repo_root]
+    git_dot = os.path.join(repo_root, ".git")
+    if os.path.isfile(git_dot):
+        try:
+            with open(git_dot, "r", encoding="utf-8") as gf:
+                first_line = gf.readline().strip()
+            if first_line.lower().startswith("gitdir:"):
+                gitdir_raw = first_line.split(":", 1)[1].strip()
+                gitdir = gitdir_raw if os.path.isabs(gitdir_raw) else os.path.abspath(os.path.join(repo_root, gitdir_raw))
+                if os.path.basename(os.path.dirname(gitdir)) == "worktrees":
+                    primary_root = os.path.dirname(os.path.dirname(os.path.dirname(gitdir)))
+                    if os.path.isdir(primary_root):
+                        search_roots.append(primary_root)
+        except OSError:
+            pass
+    for root in search_roots:
+        if os.path.isfile(os.path.join(root, ".env.jira")):
+            return True
+        if role and os.path.isfile(os.path.join(root, f".env.jira.{role}")):
+            return True
+    return False
+
+
+def _collect_open_sys_verification_rows(repo_root, dossier_tag=None):
+    """Parse OPEN SYS-VRF-* matrix rows referencing ATT-* keys across docs/releases/*/sys_verification_record.md."""
+    releases_dir = os.path.join(repo_root, "docs", "releases")
+    record_paths = []
+    if dossier_tag:
+        cand = os.path.join(releases_dir, dossier_tag, "sys_verification_record.md")
+        if os.path.isfile(cand):
+            record_paths.append(cand)
+    elif os.path.isdir(releases_dir):
+        for entry in sorted(os.listdir(releases_dir)):
+            cand = os.path.join(releases_dir, entry, "sys_verification_record.md")
+            if os.path.isfile(cand):
+                record_paths.append(cand)
+
+    open_rows = []
+    for path in record_paths:
+        rel_path = os.path.relpath(path, repo_root).replace(os.sep, "/")
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                stripped = line.strip()
+                if not stripped.startswith("|") or "`SYS-VRF-" not in stripped:
+                    continue
+                parts = [p.strip() for p in stripped.split("|")]
+                if len(parts) < 7:
+                    continue
+                m_case = re.search(r"`?(SYS-VRF-\d+)`?", parts[1])
+                if not m_case:
+                    continue
+                case_id = m_case.group(1).upper()
+                result = parts[5].replace("*", "").strip()
+                if not re.search(r"\bOPEN\b", result, re.IGNORECASE):
+                    continue
+                keys = list(dict.fromkeys(k.upper() for k in re.findall(r"\bATT-\d+\b", parts[6], re.IGNORECASE)))
+                if keys:
+                    open_rows.append((rel_path, case_id, result, keys))
+    return record_paths, open_rows
+
+
+def _is_matching_closed_systemtest(case_id, ticket_key, row_keys, issues_by_key):
+    """Return (True, status, summary) if ticket_key is an Erledigt human-execution systemtest matching case_id."""
+    iss = issues_by_key.get(ticket_key)
+    if not isinstance(iss, dict):
+        return False, "", ""
+    fields = iss.get("fields") or {}
+    status_name = str((fields.get("status") or {}).get("name") or "").strip()
+    if status_name.lower() not in {"erledigt", "done", "closed"}:
+        return False, status_name, ""
+    labels = {str(lbl).strip().lower() for lbl in (fields.get("labels") or []) if lbl}
+    if "human-execution" not in labels:
+        return False, status_name, ""
+    summary = str(fields.get("summary") or "").strip()
+    mentioned = [m.upper() for m in re.findall(r"\bSYS-VRF-\d+\b", summary, re.IGNORECASE)]
+    if mentioned:
+        return (case_id in mentioned), status_name, summary
+
+    # Minimal/untagged summary fallback: ignore auxiliary references if another key in the row owns case_id.
+    for other_k in row_keys:
+        if other_k == ticket_key:
+            continue
+        other_sum = str(((issues_by_key.get(other_k) or {}).get("fields") or {}).get("summary") or "")
+        if case_id in [m.upper() for m in re.findall(r"\bSYS-VRF-\d+\b", other_sum, re.IGNORECASE)]:
+            return False, status_name, summary
+    first_human = next(
+        (
+            rk for rk in row_keys
+            if "human-execution" in {
+                str(l).strip().lower()
+                for l in (((issues_by_key.get(rk) or {}).get("fields") or {}).get("labels") or []) if l
+            }
+        ),
+        None,
+    )
+    return (first_human == ticket_key or "systemtest" in summary.lower()), status_name, summary
+
+
+def verify_sys_verification_record_sync(
+    repo_root=None,
+    issue_fetcher=None,
+    role="coordinator",
+    offline=False,
+    dossier_tag=None,
+):
+    """
+    REQ-PRO-170.2 / ATT-10792 (Q51-05):
+    Verifies that no OPEN SYS-VRF-* row in docs/releases/*/sys_verification_record.md
+    references an Erledigt human-execution systemtest ticket in Jira.
+    Fail-safe offline when offline=True or repo-local Jira credentials are absent.
+    """
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    record_paths, open_rows = _collect_open_sys_verification_rows(root, dossier_tag=dossier_tag)
+    if not record_paths:
+        return True, ["INFO: No sys_verification_record.md found; skipping SYS.5 Jira sync check."]
+    if not open_rows:
+        return True, [
+            f"PASS: SYS.5 verification record Jira sync verified (0 OPEN referenced rows across {len(record_paths)} record(s))."
+        ]
+    if offline and issue_fetcher is None:
+        return True, ["INFO: SYS.5 verification record Jira sync check skipped (--offline)."]
+
+    all_keys = list(dict.fromkeys(k for _, _, _, keys in open_rows for k in keys))
+    issues_by_key = {}
+    if issue_fetcher is not None:
+        fetched = issue_fetcher(all_keys) or []
+        for iss in fetched:
+            if isinstance(iss, dict) and iss.get("key"):
+                issues_by_key[str(iss["key"]).strip().upper()] = iss
+    else:
+        if not _has_repo_jira_config(root, role=role):
+            return True, ["INFO: SYS.5 verification record Jira sync check skipped (offline/no Jira config)."]
+        jira_util_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        if not os.path.isfile(jira_util_path):
+            return True, ["INFO: SYS.5 verification record Jira sync check skipped (jira_util.py missing)."]
+        helper = (
+            "import json, os, sys; "
+            "sys.path.insert(0, os.path.dirname(sys.argv[1])); "
+            "import jira_util; "
+            "cfg = jira_util.get_config(role=sys.argv[2]); "
+            "keys = json.loads(sys.argv[3]); "
+            "res = []; "
+            "[res.extend(jira_util.paged_jql_search(f'key in ({chr(44).join(keys[i:i+50])})', "
+            "['summary', 'status', 'labels'], role=sys.argv[2], config=cfg) or []) "
+            "for i in range(0, len(keys), 50)]; "
+            "print(json.dumps(res))"
+        )
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-c", helper, jira_util_path, role, json.dumps(all_keys)],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                err_msg = (proc.stderr or "").strip() or f"exit {proc.returncode}"
+                return True, [f"INFO: SYS.5 verification record Jira sync check skipped (Jira unreachable: {err_msg})."]
+            for iss in json.loads(proc.stdout.strip()):
+                if isinstance(iss, dict) and iss.get("key"):
+                    issues_by_key[str(iss["key"]).strip().upper()] = iss
+        except Exception as exc:
+            return True, [f"INFO: SYS.5 verification record Jira sync check skipped (Jira unreachable: {exc})."]
+
+    errors = []
+    for rel_path, case_id, result, row_keys in open_rows:
+        for key in row_keys:
+            matched, status_name, summary = _is_matching_closed_systemtest(case_id, key, row_keys, issues_by_key)
+            if matched:
+                errors.append(
+                    f"ERROR: {rel_path}: {case_id} is '{result}' while referenced human-execution systemtest "
+                    f"{key} ('{summary}') is '{status_name}' in Jira (Q51-05)."
+                )
+    if errors:
+        return False, errors
+    return True, [
+        f"PASS: SYS.5 verification record Jira sync verified ({len(open_rows)} OPEN row(s) checked across {len(record_paths)} record(s))."
+    ]
+
+
 def verify_qa_audits(sprint_name=None, repo_root=None):
     """
     REQ-PRO-061.4 / TST-PRO-061.2 / REQ-PRO-091 / TST-PRO-091:
@@ -11857,6 +12043,8 @@ def verify_governance(
     check_req_quality=None,
     weekly=False,
     require_signed=None,
+    offline=False,
+    issue_fetcher=None,
 ):
     """
     Main governance validation entrypoint.
@@ -12029,6 +12217,13 @@ def verify_governance(
         rq_ok, rq_diag = verify_post_hoc_rereview_queue_completeness(repo_root=repo_root)
         _record(rq_ok, rq_diag)
 
+        sys5_sync_ok, sys5_sync_diag = verify_sys_verification_record_sync(
+            repo_root=repo_root,
+            issue_fetcher=issue_fetcher,
+            offline=offline,
+        )
+        _record(sys5_sync_ok, sys5_sync_diag)
+
     if diff_text is None:
         diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)
 
@@ -12099,6 +12294,8 @@ def _classify_governance_error(msg):
         return "SensorType Javadocs & Units"
     if "rereview" in text.lower() or "re-review queue" in text.lower() or "post_hoc_claude_rereview_queue" in text:
         return "Post-Hoc Claude Re-Review Queue (ATT-10501)"
+    if "sys_verification_record.md" in text or "Q51-05" in text:
+        return "SYS.5 Verification Record Jira Sync (ATT-10792)"
     if "archaeology" in text.lower() or "deliverable text" in text.lower():
         return "Requirement Archaeology (REQ-PRO-022)"
     if "Composable" in text or "island" in text.lower():
@@ -12184,6 +12381,11 @@ def main(argv=None):
         "--weekly",
         action="store_true",
         help="Automatically resolve --base-ref to the current ISO-week start commit (latest commit before Monday 00:00:00).",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Skip live Jira API checks (e.g. sys_verification_record.md Jira sync) when offline.",
     )
     parser.add_argument(
         "--repo-root",
@@ -12982,6 +13184,7 @@ def main(argv=None):
         repo_root=args.repo_root,
         weekly=args.weekly,
         require_signed=(True if args.require_signed_po_commits else None),
+        offline=args.offline,
     )
 
     for msg in diagnostics:

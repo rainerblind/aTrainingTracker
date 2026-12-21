@@ -2718,5 +2718,25 @@ class TestDualFlavorReleaseAndDailyTooling(unittest.TestCase):
             self.assertIn("51 > 50", stderr_buf.getvalue())
 
 
+class TestBaselineManagerSys5Sync(unittest.TestCase):
+    """ATT-10792 (Q51-05): REQ-PRO-170.3 / TST-PRO-170.3."""
+
+    @tst("TST-PRO-170.3")
+    def test_baseline_manager_check_release_acceptance_forwards_offline_flag(self):
+        """TST-PRO-170.3 / ATT-10792: baseline_manager check-release-acceptance forwards --offline cleanly."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch("tools.jira_util.check_release_acceptance", return_value=(True, {"passed": True, "blocked_tickets": []})) as mock_cra:
+                rc = baseline_main(["--repo-root", tmpdir, "check-release-acceptance", "--from-ref", "V4.9.41", "--to-ref", "HEAD", "--offline", "--json"])
+                self.assertEqual(rc, 0)
+                mock_cra.assert_called_once_with(
+                    from_ref="V4.9.41",
+                    to_ref="HEAD",
+                    repo_root=tmpdir,
+                    role="coordinator",
+                    print_output=False,
+                    offline=True,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4431,5 +4431,80 @@ class TestAtt10560HeldBlockedLaneOccupancy(unittest.TestCase):
         self.assertEqual(occupied_lanes, 3)
 
 
+class TestCheckReleaseAcceptanceSys5Sync(unittest.TestCase):
+    """ATT-10792 (Q51-05): REQ-PRO-170.3 / TST-PRO-170.3."""
+
+    @tst("TST-PRO-170.3")
+    def test_check_release_acceptance_blocks_sys_verification_record_drift(self):
+        """TST-PRO-170.3 / ATT-10792: check_release_acceptance blocks OPEN SYS-VRF rows whose human-execution ticket is Erledigt."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@e.com", "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@e.com"}
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "V5.0.0")
+            os.makedirs(rel_dir, exist_ok=True)
+            rec_path = os.path.join(rel_dir, "sys_verification_record.md")
+            with open(rec_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Test ID | Title | Traced Requirements | Environment | Result | Notes / Artifacts |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `SYS-VRF-001` | Multi-Sensor | `SYSREQ-TRK-001` | E2 | OPEN | Awaiting (`ATT-8423`) |\n"
+                    "| `SYS-VRF-005` | Battery | `SYSREQ-TRK-005` | E5 | OPEN | Awaiting (`ATT-8431`) |\n"
+                )
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "Release V4.9.41"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "V4.9.41", "-m", "V4.9.41"], cwd=tmpdir, env=env)
+
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("ok\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-9515: Accepted change"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            mock_issues = [
+                {"key": "ATT-9515", "fields": {"summary": "Accepted change", "status": {"name": "Erledigt"}, "issuetype": {"name": "Bug"}, "labels": []}},
+                {"key": "ATT-8423", "fields": {"summary": "Systemtest SYS-VRF-001", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "labels": ["human-execution"]}},
+                {"key": "ATT-8431", "fields": {"summary": "Systemtest SYS-VRF-005", "status": {"name": "Erledigt"}, "issuetype": {"name": "Feature"}, "labels": ["human-execution"]}},
+            ]
+            ok_fail, rep_fail = jira_util.check_release_acceptance(
+                from_ref="V4.9.41",
+                to_ref="HEAD",
+                repo_root=tmpdir,
+                issue_fetcher=lambda _keys: mock_issues,
+                print_output=False,
+            )
+            self.assertFalse(ok_fail)
+            self.assertFalse(rep_fail["sys_verification_sync"]["passed"])
+            self.assertEqual([b["key"] for b in rep_fail["blocked_tickets"]], ["ATT-8431"])
+
+            # Once SYS-VRF-005 is updated to PASS, check_release_acceptance passes (SYS-VRF-001 ATT-8423 is Zu erledigen)
+            with open(rec_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Test ID | Title | Traced Requirements | Environment | Result | Notes / Artifacts |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `SYS-VRF-001` | Multi-Sensor | `SYSREQ-TRK-001` | E2 | OPEN | Awaiting (`ATT-8423`) |\n"
+                    "| `SYS-VRF-005` | Battery | `SYSREQ-TRK-005` | E5 | PASS | `ATT-8431` PO-attested |\n"
+                )
+            ok_pass, rep_pass = jira_util.check_release_acceptance(
+                from_ref="V4.9.41",
+                to_ref="HEAD",
+                repo_root=tmpdir,
+                issue_fetcher=lambda _keys: mock_issues,
+                print_output=False,
+            )
+            self.assertTrue(ok_pass)
+            self.assertTrue(rep_pass["sys_verification_sync"]["passed"])
+            self.assertEqual(rep_pass["blocked_tickets"], [])
+
+            # Offline mode with zero commits in range skips Jira sync without error
+            ok_off, rep_off = jira_util.check_release_acceptance(
+                from_ref="HEAD",
+                to_ref="HEAD",
+                repo_root=tmpdir,
+                print_output=False,
+                offline=True,
+            )
+            self.assertTrue(ok_off)
+            self.assertTrue(rep_off["sys_verification_sync"]["passed"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3612,6 +3612,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_rel.add_argument("--from-ref", default=None, help="Base release tag/commit (defaults to latest V* tag)")
     p_rel.add_argument("--to-ref", default="HEAD", help="Target release head ref (default: HEAD)")
     p_rel.add_argument("--as", dest="role", default="coordinator", help="Jira actor role (default: coordinator)")
+    p_rel.add_argument("--offline", action="store_true", help="Skip live Jira sys_verification_record.md sync check when offline")
     p_rel.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_arch = sub.add_parser(
@@ -3800,6 +3801,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             repo_root=args.repo_root,
             role=args.role,
             print_output=(not args.json),
+            offline=args.offline,
         )
         if args.json:
             print(json.dumps(report, indent=2, ensure_ascii=False))

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.105  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 47
+**Total Requirements**: 48
 
 ---
 
@@ -1320,6 +1320,31 @@
 
 ---
 
+### REQ-PRO-170: V5.0.0 SYS.5 Evidence Reconciliation & `Erledigt` `human-execution` Systemtest Drift Guard (`ATT-10792`, Findings `Q51-05`/`Q51-06`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-170`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/releases/V5.0.0/sys_verification_record.md`, `docs/releases/V5.0.0/verification_summary.md`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`
+- **Localization Parity**: `N/A - Python governance tooling & release evidence docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW51` (`ATT-10701`, Finding `Q51-05`) found that PO-closed `ATT-8428` (`SYS-VRF-002`), `ATT-8431` (`SYS-VRF-005`), and `ATT-8432` (`SYS-VRF-006`) remained `OPEN` in `docs/releases/V5.0.0/sys_verification_record.md` and `docs/releases/V5.0.0/verification_summary.md` because `human-execution` tickets produce no git commits checked by `check-release-acceptance`, while Finding `Q51-06` highlighted unrecorded `ATT-8431` protocol deviations.
+- **Description**: Reconcile `V5.0.0` `SYS.5` dossier evidence with PO-attested Jira systemtests and enforce automated drift detection across governance and release-acceptance checks.
+  1. *V5.0.0 SYS.5 Evidence Reconciliation & Protocol Deviation Traceability (`REQ-PRO-170.1`, `docs/releases/V5.0.0/sys_verification_record.md`, `docs/releases/V5.0.0/verification_summary.md`)*: `docs/releases/V5.0.0/sys_verification_record.md` (with `**Version**` bumped and `**Status**: Reviewed` preserved) and regenerated `docs/releases/V5.0.0/verification_summary.md` SHALL record the PO-attested PASS results, authentic FIT/logcat/PNG SHA-256 hashes, durations, drain rates, resolved blocker history (`ATT-10433`/`ATT-8438`, `ATT-10383`/`ATT-8443`/`ATT-8444`), and explicit `Q51-06` protocol deviations for `SYS-VRF-002` (`ATT-8428`), `SYS-VRF-005` (`ATT-8431`), and `SYS-VRF-006` (`ATT-8432`) while retaining `OPEN` for unclosed cases (`SYS-VRF-001`, `SYS-VRF-008`) and `[AWAITING PO SIGN-OFF]`.
+  2. *Offline-Safe `sys_verification_record.md` Jira Sync Verification (`REQ-PRO-170.2`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` (`verify_sys_verification_record_sync()`, invoked by `verify_governance()`) SHALL inspect `docs/releases/*/sys_verification_record.md` using an injectable `issue_fetcher` or repository-local Jira configuration and fail non-zero whenever any `OPEN` `SYS-VRF-*` matrix row references an `Erledigt` `human-execution` systemtest ticket, while skipping without error when `--offline` is supplied or Jira credentials are absent (`ATT-10412` lean-CLI alignment).
+  3. *Release Acceptance Gate Wiring (`REQ-PRO-170.3`, `tools/jira_util.py`, `tools/baseline_manager.py`)*: `jira_util.check_release_acceptance()` (and `baseline_manager.py check-release-acceptance`, forwarding `--offline`) SHALL execute `verify_sys_verification_record_sync()` so release branching and tagging fail closed whenever `sys_verification_record.md` retains `OPEN` status for an `Erledigt` `human-execution` systemtest ticket.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-170` (`.1`–`.3`), complementing `REQ-PRO-098` (`ATT-8141` `collect_sys5_summary()` zero-fabrication guard) and `REQ-PRO-142.2` (`ATT-9516` `check-release-acceptance`).
+  2. *Historical Origin & Commit Trace*: `ATT-8141` reset `sys_verification_record.md` to `OPEN` and prohibited agent hardware fabrication; `840671d1` (`ATT-10518`) synchronized `2026-12-10` hashes; `ATT-9516` gated git commits in `<from_ref>..<to_ref>` via `check-release-acceptance`.
+  3. *Root Reason for Existing Formulation*: `collect_sys5_summary()` intentionally runs offline on local dossier markdown, and `check-release-acceptance` inspects git commit subjects, leaving no automated bridge when `human-execution` tickets close in Jira without git commits.
+  4. *Preservation of Core Invariants*: Preserves offline `collect_sys5_summary()` determinism, `Rule 7.6` zero hardware fabrication, `Rule 3.1` human-only `Erledigt` / `[AWAITING PO SIGN-OFF]` integrity, and `ATT-10412` lean CLI surface (`--offline` only).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/releases/V5.0.0/sys_verification_record.md` and `docs/releases/V5.0.0/verification_summary.md` after reconciliation, *When* parsed by `collect_sys5_summary()` and `generate_release_verification_summary.py`, *Then* `SYS-VRF-002`, `SYS-VRF-005`, and `SYS-VRF-006` report `PASS` (`6/8` PASS, `2/8` OPEN for `SYS-VRF-001` & `SYS-VRF-008`), `Q51-06` deviations are recorded, and `[AWAITING PO SIGN-OFF]` remains intact.
+  • *Given* a `sys_verification_record.md` matrix containing an `OPEN` `SYS-VRF-*` row referencing an `Erledigt` `human-execution` systemtest ticket, *When* `verify_sys_verification_record_sync()` or `check_release_acceptance()` executes with mocked or live Jira issue status, *Then* both return `False` (`exit 1`) naming the drifting case and ticket key; *When* the row is `PASS` (or the ticket is not `Erledigt`), *Then* both return `True`; *When* `offline=True` or Jira credentials are absent, *Then* `verify_sys_verification_record_sync()` skips without failing.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` files (`Rule 8.10`); zero self-declared `Approved` or fabricated PO/QA signatures (`Rule 7.6`); `Localization Parity: N/A - Python governance tooling & release evidence docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1330,6 +1355,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.107` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`, `@tst`-linked across `tools/test_generate_release_verification_summary.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`147/147` + targeted governance tests PASS) and live Jira `verify_sys_verification_record_sync()` / `check-release-acceptance` PASS. |
+| `1.0.106` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`) for V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation (`SYS-VRF-002`/`005`/`006`, `Q51-06` deviations) and offline-safe `verify_sys_verification_record_sync()` / `check-release-acceptance` drift guard (`Q51-05`, `ATT-10412`-aligned). |
 | `1.0.95` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured shard to Wave 3 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized all `43` requirements into `5` capability/governance pillars + Section `6` Traceability Archive; decomposed multi-`SHALL` descriptions into atomic single-`SHALL` numbered sub-requirements; purged `Q3` implementation/process leakage from product `REQ-STB-*` descriptions and verified `Rule 8.7` live file references; preserved `100%` of `REQ-*` IDs, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |
 | `1.0.94` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
 | `1.0.93` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`) for `-Xmx6144m` + G1GC + `ExitOnOutOfMemoryError` Kotlin daemon sizing, `gradlew`/`Rule 8.6` parity, and orphaned/Full-GC-thrashing `KotlinCompileDaemon` guard + watchdog in `tools/parallel_sprint_lock.py`. |
