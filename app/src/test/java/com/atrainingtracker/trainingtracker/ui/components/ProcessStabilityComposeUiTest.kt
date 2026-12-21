@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
@@ -466,7 +467,8 @@ class ProcessStabilityComposeUiTest {
         assertEquals(NavRoutes.BACKUP_RESTORE, NavRoutes.fromDrawerItemId(R.id.drawer_export))
         assertEquals(SettingsBottomSheetType.STRAVA, NavRoutes.toBottomSheetType(R.id.drawer_strava))
         assertEquals(SettingsBottomSheetType.DROPBOX, NavRoutes.toBottomSheetType(R.id.drawer_dropbox))
-        assertEquals(SettingsBottomSheetType.GOOGLE_DRIVE, NavRoutes.toBottomSheetType(R.id.drawer_google_drive))
+        val expectedDriveSheet = if (GoogleDriveAuthManager.isSupported) SettingsBottomSheetType.GOOGLE_DRIVE else null
+        assertEquals(expectedDriveSheet, NavRoutes.toBottomSheetType(R.id.drawer_google_drive))
         assertEquals(SettingsBottomSheetType.HEALTH_CONNECT, NavRoutes.toBottomSheetType(R.id.drawer_health_connect))
         assertEquals(SettingsBottomSheetType.ACTIVITY_TYPE, NavRoutes.toBottomSheetType(R.id.drawer_tracking_layouts))
 

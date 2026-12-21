@@ -133,8 +133,17 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
     @Override
     public boolean isReceivingData() {
-        return mDeviceState == DeviceState.TRACKING;
+        return mDeviceState == DeviceState.TRACKING || mDeviceState == DeviceState.PROCESSING_REQUEST;
     }
+
+    /** Transient link loss ({@code SEARCHING}/{@code CLOSED}): abort pending commands, keep PCC ({@code REQ-CON-083.1}). */
+    protected void onAntLinkTemporarilyLost() {}
+
+    /** Permanent link release ({@code DEAD}/{@code releaseAccess}/{@code shutDown}): clear PCC ({@code REQ-CON-083.1}). */
+    protected void onAntLinkLostOrReleased() {}
+
+    /** Link restored ({@code TRACKING}): re-attach retained PCC for outbound commands ({@code REQ-CON-083.1}). */
+    protected void onAntLinkRestored() {}
 
     protected int getANTDeviceNumber() {
         return mAntDeviceNumber;
@@ -158,7 +167,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
         if (isSearching() && newDeviceState != DeviceState.SEARCHING) {
             if (DEBUG) Log.i(TAG, "stopped searching");
-            boolean success = newDeviceState == DeviceState.TRACKING;
+            boolean success = newDeviceState == DeviceState.TRACKING || newDeviceState == DeviceState.PROCESSING_REQUEST;
             notifyStopSearching(success);
         } else if (!isSearching() && newDeviceState == DeviceState.SEARCHING) {
             notifyStartSearching();
@@ -168,8 +177,8 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
         switch (newDeviceState) {
             case CLOSED: // The device is not connected and not trying to connect but will still respond to commands.
+                onAntLinkTemporarilyLost();
                 unregisterSensors();
-                //TODO: something else?
                 break;
 
             case DEAD: //  The device is no longer usable and will not respond to commands.
@@ -178,12 +187,12 @@ public abstract class MyANTDevice extends MyRemoteDevice {
                 break;
 
             case PROCESSING_REQUEST: //  The plugin is currently processing a command request from a client.
-                // TODO
+                // Keep sensors registered and connection alive during outbound PCC command execution (REQ-CON-083.1).
                 break;
 
             case SEARCHING: // The device is attempting to establish a connection.
+                onAntLinkTemporarilyLost();
                 unregisterSensors();
-                // TODO: something else?
                 break;
 
             case TRACKING: // The device has an open connection, and can receive and transmit data.
@@ -191,6 +200,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
                 setLastActive();
 
                 registerSensors();
+                onAntLinkRestored();
                 break;
 
             default:
@@ -411,6 +421,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 
     protected void releaseAccess() {
         myLog("releaseAccess()");
+        onAntLinkLostOrReleased();
 
         final PccReleaseHandle handleToClose;
         final AntPlusLegacyCommonPcc legacyToRelease;

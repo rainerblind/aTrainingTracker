@@ -441,10 +441,12 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
                 "AGENT_ROLE", "JIRA_ACTOR", "AGENT_MODEL", "ATT_AGENT_MODEL",
                 "REVIEWED_BY", "REVIEWER_MODEL", "REVIEWER_VENDOR",
                 "STAGE6_REVIEWER_MODEL", "STAGE6_REVIEWER_VENDOR",
+                "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_SOURCE_METADATA",
             )
         }
         with patch.dict(os.environ, clean_env, clear=True), \
              patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
              patch(
                  "jira_util.get_stage6_provenance",
                  return_value={
@@ -1310,6 +1312,205 @@ class TestAtt10298BranchCleanup(unittest.TestCase):
                 matched,
                 ["feature/ATT-8207", "feature/ATT-8207-stage2", "review/ATT-8207", "review/ATT-8207-r2"],
             )
+
+
+class TestATT10510CommitTrailerProvenance(unittest.TestCase):
+    """ATT-10510 / Q50-12: Default Agent-Model & Reviewed-by from agentapi metadata and reject unspecified on tier-a."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_att10510.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _init_repo(self, name="repo"):
+        main_repo = os.path.join(self.temp_dir.name, name)
+        os.makedirs(main_repo, exist_ok=True)
+        env = dict(
+            os.environ,
+            GIT_AUTHOR_NAME="Rainer Blind",
+            GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+            GIT_COMMITTER_NAME="Rainer Blind",
+            GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+        )
+        subprocess.run(["git", "init", "-b", "develop"], cwd=main_repo, env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.name", "Rainer Blind"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.email", "rainer.blind@gmail.com"], cwd=main_repo, check=True)
+        with open(os.path.join(main_repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Repo\n")
+        subprocess.run(["git", "add", "README.md"], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-1000: init"], cwd=main_repo, env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "checkout", "-b", "sprint/2026-12-21_02_Spät"], cwd=main_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return main_repo
+
+    def test_validate_commit_trailers_tier_a_strict_explicit_and_vendor_rules(self):
+        from tools.parallel_sprint_lock import format_commit_with_trailers, validate_commit_trailers
+
+        # 1. Non-tier-a (default require_explicit_models=False) still allows unspecified fallback
+        msg_unspec = format_commit_with_trailers("ATT-10510: Routine tooling", agent_model=None)
+        self.assertEqual(validate_commit_trailers(msg_unspec), (True, []))
+
+        # 2. Vendor inference in format_commit_with_trailers when reviewer_model has no explicit vendor
+        msg_inferred = format_commit_with_trailers(
+            "ATT-10510: Infer vendor",
+            agent_model="gemini-4-flash",
+            reviewer_model="gemini-4-flash",
+        )
+        self.assertIn("Reviewed-by: Agent 2 (Reviewer, google/gemini-4-flash)", msg_inferred)
+        self.assertEqual(validate_commit_trailers(msg_inferred, require_explicit_models=True), (True, []))
+
+        # 3. Tier-A rejects Agent-Model: unspecified and vendorless Reviewed-by variants
+        bad_msgs = [
+            "ATT-10511: Tier A bad model\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+            "ATT-10511: Tier A bare reviewer\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer)",
+            "ATT-10511: Tier A unspecified reviewer\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, unspecified)",
+            "ATT-10511: Tier A vendorless model reviewer\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, claude-sonnet-5-5-high)",
+            "ATT-10511: Tier A partial unspecified vendor\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, google/unspecified)",
+        ]
+        for bad in bad_msgs:
+            ok, issues = validate_commit_trailers(bad, require_explicit_models=True)
+            self.assertFalse(ok, f"Expected Tier-A rejection for:\n{bad}")
+            self.assertTrue(len(issues) >= 1)
+
+        # 4. Interactive-PO with explicit Agent-Model passes strict mode without Reviewed-by
+        ok_ipo, issues_ipo = validate_commit_trailers(
+            "ATT-10511: Live PO edit\n\nAgent-Role: coordinator\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer)\nInteractive-PO: Rainer Blind (PO)",
+            require_explicit_models=True,
+        )
+        self.assertTrue(ok_ipo, issues_ipo)
+
+    def test_merge_ticket_populates_from_agentapi_evidence_and_rejects_tier_a_unspecified(self):
+        import json
+        from unittest.mock import patch
+
+        main_repo = self._init_repo("merge_att10510")
+        sprint_name = "sprint/2026-12-21_02_Spät"
+
+        # Case 1: Tier-A ticket where actor agentapi metadata supplies Agent-Model + Jira provenance supplies Stage 6 Claude
+        wt1 = os.path.join(self.temp_dir.name, "wt_a1")
+        subprocess.run(["git", "worktree", "add", "-b", "feature/ATT-10901", wt1, sprint_name], cwd=main_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.makedirs(os.path.join(wt1, "docs", "engineering", "analysis"), exist_ok=True)
+        with open(os.path.join(wt1, "docs", "engineering", "analysis", "ATT-10901_analysis.md"), "w", encoding="utf-8") as f:
+            f.write("# Analysis\n")
+        subprocess.run(["git", "add", "."], cwd=wt1, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10901: tier-a work"], cwd=wt1, check=True, stdout=subprocess.DEVNULL)
+
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if k not in (
+                "AGENT_ROLE", "JIRA_ACTOR", "AGENT_MODEL", "ATT_AGENT_MODEL",
+                "REVIEWED_BY", "REVIEWER_MODEL", "REVIEWER_VENDOR",
+                "STAGE6_REVIEWER_MODEL", "STAGE6_REVIEWER_VENDOR",
+                "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_SOURCE_METADATA",
+            )
+        }
+        with patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "conv-author-neon"}, clear=True), \
+             patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch(
+                 "jira_util.get_stage6_provenance",
+                 return_value={
+                     "vendor": "anthropic",
+                     "plan_model": "MODEL_PLACEHOLDER_M405",
+                     "author_vendor": "google",
+                     "independent": "true",
+                     "fallback": "none",
+                 },
+             ), \
+             patch(
+                 "jira_util.resolve_actor_agentapi_metadata",
+                 return_value={
+                     "conv_id": "conv-author-neon",
+                     "plan_model": "MODEL_PLACEHOLDER_M532",
+                     "requested_model": None,
+                     "model": "gemini-4-neon-high",
+                     "vendor": "google",
+                 },
+             ):
+            rc = run_merge_ticket(
+                ticket_key="ATT-10901",
+                sprint=sprint_name,
+                summary="ATT-10901: Tier-A agentapi populated",
+                cwd=wt1,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=True,
+                compile_smoke_check=False,
+            )
+            self.assertEqual(rc, 0)
+
+        body1 = subprocess.check_output(["git", "log", "-1", "--format=%B", sprint_name], cwd=main_repo, text=True)
+        self.assertIn("Agent-Model: gemini-4-neon-high", body1)
+        self.assertIn("Reviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)", body1)
+
+        # Case 2: Tier-A ticket offline with NO agentapi metadata -> must FAIL closed and rollback cleanly
+        wt2 = os.path.join(self.temp_dir.name, "wt_a2")
+        subprocess.run(["git", "worktree", "add", "-b", "feature/ATT-10902", wt2, sprint_name], cwd=main_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.makedirs(os.path.join(wt2, "docs", "engineering", "analysis"), exist_ok=True)
+        with open(os.path.join(wt2, "docs", "engineering", "analysis", "ATT-10902_analysis.md"), "w", encoding="utf-8") as f:
+            f.write("# Analysis\n")
+        subprocess.run(["git", "add", "."], cwd=wt2, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10902: tier-a unspecified"], cwd=wt2, check=True, stdout=subprocess.DEVNULL)
+        pre_fail_sprint_sha = subprocess.check_output(["git", "rev-parse", sprint_name], cwd=main_repo, text=True).strip()
+
+        with patch.dict(os.environ, clean_env, clear=True), \
+             patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch("jira_util.get_stage6_provenance", return_value={"vendor": "anthropic", "model": "claude-sonnet-5-5-high"}), \
+             patch("jira_util.resolve_actor_agentapi_metadata", return_value={}):
+            with self.assertRaises(RuntimeError) as ctx:
+                run_merge_ticket(
+                    ticket_key="ATT-10902",
+                    sprint=sprint_name,
+                    summary="ATT-10902: Should fail unspecified",
+                    cwd=wt2,
+                    lock_path=self.lock_file,
+                    verify_stage6_verdict=True,
+                    compile_smoke_check=False,
+                )
+            self.assertIn("Tier-A commit trailer check failed", str(ctx.exception))
+        post_fail_sprint_sha = subprocess.check_output(["git", "rev-parse", sprint_name], cwd=main_repo, text=True).strip()
+        self.assertEqual(pre_fail_sprint_sha, post_fail_sprint_sha)
+
+        # Case 3: Tier-B/Tier-C ticket with evidence_summary.json author_model + agent2 merging -> preserves agent1's model!
+        wt3 = os.path.join(self.temp_dir.name, "wt_c3")
+        subprocess.run(["git", "worktree", "add", "-b", "feature/ATT-10903", wt3, sprint_name], cwd=main_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ev_dir = os.path.join(wt3, "docs", "engineering", "test_evidence", "tickets", "ATT-10903")
+        os.makedirs(ev_dir, exist_ok=True)
+        with open(os.path.join(ev_dir, "evidence_summary.json"), "w", encoding="utf-8") as f:
+            json.dump({"ticket_key": "ATT-10903", "risk_tier": "tier-c", "author_model": "gemini-4-flash"}, f)
+        with open(os.path.join(ev_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({"ticket_key": "ATT-10903", "files": {}}, f)
+        subprocess.run(["git", "add", "."], cwd=wt3, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10903: tier-c with evidence author_model"], cwd=wt3, check=True, stdout=subprocess.DEVNULL)
+
+        with patch.dict(os.environ, {**clean_env, "AGENT_ROLE": "agent2", "ANTIGRAVITY_CONVERSATION_ID": "conv-rev-flash"}, clear=True), \
+             patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch("jira_util.get_stage6_provenance", return_value={}), \
+             patch(
+                 "jira_util.resolve_actor_agentapi_metadata",
+                 return_value={
+                     "conv_id": "conv-rev-flash",
+                     "plan_model": "MODEL_PLACEHOLDER_M530",
+                     "model": "gemini-4-flash",
+                     "vendor": "google",
+                 },
+             ):
+            rc3 = run_merge_ticket(
+                ticket_key="ATT-10903",
+                sprint=sprint_name,
+                summary="ATT-10903: Tier-C evidence + agent2 metadata",
+                cwd=wt3,
+                lock_path=self.lock_file,
+                agent_role="agent2",
+                verify_stage6_verdict=True,
+                compile_smoke_check=False,
+            )
+            self.assertEqual(rc3, 0)
+        body3 = subprocess.check_output(["git", "log", "-1", "--format=%B", sprint_name], cwd=main_repo, text=True)
+        self.assertIn("Agent-Model: gemini-4-flash", body3)
+        self.assertIn("Reviewed-by: Agent 2 (Reviewer, google/gemini-4-flash)", body3)
 
 
 if __name__ == "__main__":

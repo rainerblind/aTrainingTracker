@@ -33,6 +33,7 @@ import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.dropbox.core.oauth.DbxCredential
 import io.mockk.every
@@ -173,19 +174,23 @@ class ImportBackupTabsSealedStateComposeTest {
             confirmLatestButton(R.string.restore_backup)
             verify(exactly = 1) { vm.restoreFromDropbox(any()) }
 
-            // 3. Google Drive restore -> Cancel blocks, Confirm dispatches once
-            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
-                .performScrollTo()
-                .performClick()
-            composeRule.onNodeWithText(context.getString(R.string.restore_warning_title)).assertIsDisplayed()
-            composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
-            verify(exactly = 0) { vm.restoreFromGoogleDrive(any()) }
+            // 3. Google Drive restore -> Cancel blocks, Confirm dispatches once (play flavor only)
+            if (GoogleDriveAuthManager.isSupported) {
+                composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
+                    .performScrollTo()
+                    .performClick()
+                composeRule.onNodeWithText(context.getString(R.string.restore_warning_title)).assertIsDisplayed()
+                composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
+                verify(exactly = 0) { vm.restoreFromGoogleDrive(any()) }
 
-            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
-                .performScrollTo()
-                .performClick()
-            confirmLatestButton(R.string.restore_backup)
-            verify(exactly = 1) { vm.restoreFromGoogleDrive(any()) }
+                composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
+                    .performScrollTo()
+                    .performClick()
+                confirmLatestButton(R.string.restore_backup)
+                verify(exactly = 1) { vm.restoreFromGoogleDrive(any()) }
+            } else {
+                composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive)).assertDoesNotExist()
+            }
         } finally {
             autoBackupFile.delete()
         }
@@ -229,12 +234,16 @@ class ImportBackupTabsSealedStateComposeTest {
         assertEquals(0, composeRule.onAllNodesWithText(context.getString(R.string.restore_warning_title)).fetchSemanticsNodes().size)
         composeRule.onNodeWithText(context.getString(R.string.OK)).performClick()
 
-        composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithText(context.getString(R.string.google_drive_disconnected_status)).assertIsDisplayed()
-        assertEquals(0, composeRule.onAllNodesWithText(context.getString(R.string.restore_warning_title)).fetchSemanticsNodes().size)
-        composeRule.onNodeWithText(context.getString(R.string.OK)).performClick()
+        if (GoogleDriveAuthManager.isSupported) {
+            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive))
+                .performScrollTo()
+                .performClick()
+            composeRule.onNodeWithText(context.getString(R.string.google_drive_disconnected_status)).assertIsDisplayed()
+            assertEquals(0, composeRule.onAllNodesWithText(context.getString(R.string.restore_warning_title)).fetchSemanticsNodes().size)
+            composeRule.onNodeWithText(context.getString(R.string.OK)).performClick()
+        } else {
+            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive)).assertDoesNotExist()
+        }
     }
 
     @Test

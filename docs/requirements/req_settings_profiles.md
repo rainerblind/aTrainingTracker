@@ -1,11 +1,11 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.144  
+**Version**: 1.0.145  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
@@ -3400,36 +3400,39 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Implementation**: `WorkoutSummariesDatabaseManager.java`, `SettingsDataStore.kt`, `ProFeatureManager.kt`, `SupporterScreen.kt`, `AppNavigationDrawer.kt`
-- **Rationale**: Honor existing loyal athletes who tracked workouts prior to V5.0.0 by granting them permanent, lifetime Pro privileges without payment, and dynamically displaying their authentic joining year.
+- **Implementation**: `WorkoutSummariesDatabaseManager.java`, `SettingsDataStore.kt`, `ProFeatureManager.kt`, `WorkoutRepository.kt`, `SupporterScreen.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `AppNavigationDrawer.kt`
+- **Rationale**: Honor existing loyal athletes who tracked workouts prior to V5.0.0 by granting them permanent, lifetime Pro privileges without payment, and grant temporary pre-cutoff Pioneer mode prior to `2027-01-31 23:59:59 UTC` without persisting permanent status until at least one pre-cutoff workout is recorded (`ATT-10826`).
 - **Description**:
   1. *Cutoff Timestamp Evaluation (`REQ-SET-085.1`)*: The system SHALL retain `PIONEER_CUTOFF_TIMESTAMP = "2027-01-31 23:59:59"` (UTC / SQLite standard datetime; PO Decision 2026-12-04 on `ATT-6291`).
   2. *Cutoff Timestamp Evaluation (`REQ-SET-085.2`)*: `WorkoutSummariesDatabaseManager.hasWorkoutBefore(cutoffTimestamp)` SHALL query `WorkoutSummaries` for `COUNT(*) > 0` with `TRIM(TIME_START) != '' AND TIME_START <= PIONEER_CUTOFF_TIMESTAMP` so null, blank, or whitespace timestamps never falsely grant Pioneer status.
-  3. *Permanent Lifetime Flag Persistence (`REQ-SET-085.3`)*: If at least one historical workout exists before the cutoff timestamp, `SettingsDataStore` SHALL persist `isPioneerEarlyAdopter = true`. Once true, this flag is permanent and irrevocable.
-  4. *Dynamic Pioneer Year & Badge (`REQ-SET-085.4`)*: Pioneer athletes SHALL have `isProActive() == true` with unlimited device pairing, a lifetime Pioneer badge in navigation drawer and settings, and voluntary access to Supporter tiers.
+  3. *Permanent Lifetime Flag Persistence (`REQ-SET-085.3`)*: `SettingsDataStore` SHALL persist `isPioneerEarlyAdopter = true` strictly when at least one historical workout exists on or before `PIONEER_CUTOFF_TIMESTAMP` (`hasPioneerEarlyAdopterWorkout() == true`), withholding permanent persistence on pre-cutoff 0-workout launches and keeping the flag permanent and irrevocable once persisted.
+  4. *Dynamic Pioneer Year & Badge (`REQ-SET-085.4`)*: Pioneer athletes (permanent or pre-cutoff temporary) SHALL have `isProActive == true` with unlimited device pairing, a Pioneer banner/badge in navigation drawer and settings, suppressed 30-day free-trial promo badges, and voluntary access to Supporter tiers (`BRONZE..DIAMOND > PIONEER > FREE`).
   5. *Dynamic Pioneer Year & Badge (`REQ-SET-085.5`)*: The system SHALL dynamically query the athlete's earliest workout year via `WorkoutSummariesDatabaseManager.getEarliestWorkoutYear()` (`SELECT MIN(timeStart) FROM WorkoutSummaries WHERE TRIM(timeStart) != ''`) so blank rows never poison `MIN(timeStart)` when valid historical workouts exist.
-  6. *Dynamic Pioneer Year & Badge (`REQ-SET-085.6`)*: When an earliest workout year is found, `SettingsDataStore` SHALL cache `pioneerSinceYear`.
+  6. *Dynamic Pioneer Year & Badge (`REQ-SET-085.6`)*: When an earliest workout year is found and Pioneer is workout-backed, `SettingsDataStore` SHALL cache `pioneerSinceYear`.
   7. *Dynamic Pioneer Year & Badge (`REQ-SET-085.7`)*: The system SHALL display `"Pioneer (Seit %1$d)"` / `"Pioneer (Since %1$d)"` on `SupporterScreen` (`PioneerStatusBanner`, omitting the legacy literal `"★ "` prefix next to `ic_supporter_emblem_pioneer` per `Rule 49` / `ATT-9858`), while `AppNavigationDrawer` (`DrawerHeader`) preserves the original clean header layout and displays the Pioneer / Supporter app icon in the original full `46.dp` visual size (`scale = 1.81f`).
-  8. *Dynamic Pioneer Year & Badge (`REQ-SET-085.8`)*: When no historical workout year exists, the badge SHALL cleanly fall back to `"Pioneer"`.
+  8. *Dynamic Pioneer Year & Badge (`REQ-SET-085.8`)*: When no historical workout year exists (`pioneerSinceYear == null`, including 0-workout pre-cutoff Pioneer), the badge SHALL cleanly fall back to plain `"Pioneer"` without fabricating a year.
+  9. *Temporary Pre-Cutoff Window & Cold-Start Invariance (`REQ-SET-085.9`, `ATT-10826`)*: While current UTC time `<= 2027-01-31 23:59:59 UTC` (`isBeforePioneerCutoff()` via injectable `nowMillisProvider`), `ProFeatureManager` SHALL evaluate `isPioneerActive == true` and `effectiveTier >= SupporterTier.PIONEER` (including cold-start `effectiveTier` / `isProActive` initializers so `FREE` never flashes) even with `0` workouts, while debug-build `SupporterTierOverride.FORCE_FREE` continues to override both `effectiveTier` (`FREE`) and `isPioneerActive` (`false`), and users with `0` pre-cutoff workouts transition to `FREE` once `now > 2027-01-31 23:59:59 UTC`.
+  10. *Immediate Post-Workout Persistence (`REQ-SET-085.10`, `ATT-10826`)*: `WorkoutRepository` (`insertWorkoutSummary`, `insertImportedWorkout`, `markWorkoutFinishedBlocking`) SHALL trigger `ProFeatureManager.notifyWorkoutPersisted()` so permanent `isPioneerEarlyAdopter = true` and `pioneerSinceYear` persist immediately upon the first pre-cutoff workout.
+  11. *Unified UI Consumer Alignment (`REQ-SET-085.11`, `ATT-10826`)*: `SupporterScreen`, `ATrainingTrackerApp`, and `DevicesTabbedScreen` SHALL consume `ProFeatureManager.isPioneerActive` / `hydratedEffectiveTier` rather than reading `settingsDataStore.isPioneerEarlyAdopter` directly.
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-SET-085.1` targeting `WorkoutSummariesDatabaseManager.java` (`hasWorkoutBefore`) while retaining `PIONEER_CUTOFF_TIMESTAMP = "2027-01-31 23:59:59"` per PO Decision (`2026-12-04`, `ATT-6291`).
-2. *Historical Origin & Commit Trace*: `ATT-51` (initial Pioneer cutoff `2026-11-30 23:59:59`), `1b2ee321` (PO extension to `2027-01-31 23:59:59`), `ATT-9858` (star prefix removal).
-3. *Root Reason for Existing Formulation*: `TIME_START <= ?` assumed all rows contain valid ISO timestamps; in SQLite, an empty string `''` compares less than `'2027-...'` and would falsely qualify as a Pioneer workout.
-4. *Preservation of Core Invariants*: Exact cutoff `2027-01-31 23:59:59`, irrevocable Pioneer persistence, and `getEarliestWorkoutYear()` behavior remain 100% preserved with 0 LoC growth on `WorkoutSummariesDatabaseManager.java`.
+1. *Original Requirement ID & Target*: Amends `REQ-SET-085.3`/`.4`/`.6`/`.8` and adds `.9`–`.10` targeting `ProFeatureManager.kt`, `WorkoutRepository.kt`, `SupporterScreen.kt`, `ATrainingTrackerApp.kt`, and `DevicesTabbedScreen.kt` (`ATT-10826`).
+2. *Historical Origin & Commit Trace*: `ATT-51` (initial Pioneer cutoff `2026-11-30 23:59:59`), `1b2ee321` (PO extension to `2027-01-31 23:59:59`), `ATT-9858` (star prefix removal), `ATT-6291` (SQLite blank guard).
+3. *Root Reason for Existing Formulation*: `checkAndPersistPioneerEligibility()` assumed Pioneer status came solely from historical DB rows or an already-persisted flag, leaving fresh pre-cutoff installs (`0` workouts) in `FREE` mode with sensor quota / trial promos until a workout existed.
+4. *Preservation of Core Invariants*: Exact cutoff `2027-01-31 23:59:59`, irrevocable workout-backed Pioneer persistence, `BRONZE..DIAMOND > PIONEER > FREE` precedence, `OPEN_SOURCE` flavor behavior, `FORCE_FREE` debug override, and `getEarliestWorkoutYear()` remain 100% preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* a database containing a workout recorded on or before `2027-01-31 23:59:59`,
-• *When* Pro status is evaluated,
-• *Then* `isPioneerEarlyAdopter` evaluates to `true`, `isProActive()` returns `true`, and unlimited device pairing is enabled.
-• *Given* an athlete recognized as Pioneer with an earliest workout recorded in 2018,
-• *When* viewing the Navigation Drawer or SupporterScreen banner,
-• *Then* `"Pioneer (Seit 2018)"` / `"Pioneer (Since 2018)"` is displayed dynamically alongside `ic_supporter_emblem_pioneer` without a redundant `"★ "` prefix.
-• *Given* a Pioneer athlete with no recorded workouts,
-• *When* viewing the Navigation Drawer or SupporterScreen banner,
-• *Then* `"Pioneer"` is displayed without a year suffix or literal star prefix.
-• *Given* a new user whose first workout is recorded on `2027-02-01 00:00:00` or later (or a corrupt row with blank `TIME_START = ""`),
-• *When* Pro status is evaluated,
-• *Then* `isPioneerEarlyAdopter` evaluates to `false` and Free Core external-sensor limits (`MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1`) apply unless an active subscription exists.
+• *Given* a fresh release install (`0` workouts) and current UTC time `<= 2027-01-31 23:59:59 UTC`,
+• *When* the app launches and the user opens `SupporterScreen` or pairs external sensors,
+• *Then* `effectiveTier` is `SupporterTier.PIONEER` without flashing `FREE`, `isPioneerActive` is `true`, `PioneerStatusBanner` shows plain `"Pioneer"`, unlimited sensors can be paired, no `"30 Tage kostenlos"` trial badges appear, and `settingsDataStore.isPioneerEarlyAdopter` remains `false`.
+• *Given* that same install after recording or finishing 1 workout before `2027-01-31 23:59:59 UTC`,
+• *When* Pioneer eligibility is evaluated,
+• *Then* `settingsDataStore.isPioneerEarlyAdopter` is permanently persisted as `true` and `pioneerSinceYear` reflects the workout year.
+• *Given* a release install with `0` workouts (never persisted `isPioneerEarlyAdopter`) and current UTC time `> 2027-01-31 23:59:59 UTC`,
+• *When* Pro status is evaluated with no active Play subscription,
+• *Then* `effectiveTier` is `SupporterTier.FREE`, `isPioneerActive` is `false`, and Free Core external-sensor limits (`MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1`) apply.
+• *Given* a debug build with `SupporterTierOverride.FORCE_FREE` before `2027-01-31 23:59:59 UTC`,
+• *When* `effectiveTier` and `isPioneerActive` are evaluated,
+• *Then* `FORCE_FREE` overrides pre-cutoff Pioneer mode to `SupporterTier.FREE` and `isPioneerActive == false`.
 
 **Invariants**: Pioneer status cannot be revoked by app updates or database re-indexes; existing workouts remain unmodified.
 
@@ -3792,3 +3795,4 @@
 | `1.0.142` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Promoted `REQ-SET-030` (`.2`/`.4`) and `REQ-SET-064` (`.11`/`.15`–`.17`) to `[Verified]` following Stage 4/5 construction & verification (`EquipmentAndSportTypeDiscoveryManager.kt` `708/1500` LoC, `PostWorkoutFinalizer.kt` `829/1500` LoC, `PostTrimMetadataRecomputer.kt` `367/1500` LoC, `WorkoutClusterEngine.kt` `1614/1635` LoC, `EditWorkoutViewModel.kt` `1143/1500` LoC; `150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`). |
 | `1.0.143` | 2026-12-20 | Lane 3 Author (`ATT-10632`, `--as agent1`) | `ATT-10632` | Refined and kept `[Verified]` `REQ-SET-080` (`REQ-SET-080.5`/`.6`, `tier-c` `po-review-followup`): removed redundant top-of-tab description subtitle (`tuning_auto_pause_desc`) from `AutoPauseSportTabContent` in `AutoPauseTabsScreen.kt` (preserving clean `16.dp` M3 top `contentPadding` directly below the sport tab row) and removed unused `tuning_auto_pause_desc` across all 9 `values*/strings.xml` locales (`35/35 PASS` across 6 targeted JVM/Compose/parity suites incl. `AutoPauseTabsScreenUiTest` `7/7`, `AutoPauseTabsScreenContractTest` `6/6`, `TranslationParityTest` `12/12`; 4 Robolectric `de`/`en` Light/Dark PNGs visually verified via `read_file`). |
 | `1.0.144` | 2026-12-21 | Interactive Fix (`ATT-10813`) | `ATT-10813` | Extended `REQ-PRI-008` (`REQ-PRI-008.5`, `[Verified]`) to remediate Google Play User Data policy rejection (*Data deletion process not specified*): added `## Data Retention and Deletion` and `### How to Submit a Data Deletion Request` to `privacy.md` (covering local deletion, Health Connect, Strava/Dropbox/Google Drive, anonymized Crashlytics retention/no-manual-deletion disclosure, Google Play Billing, and `rainer.blind@gmail.com` 30-day request instructions) and synced `privacy.md` to `master` (`PrivacyPolicyAndUrlContractTest` `4/4 PASS`). |
+| `1.0.145` | 2026-12-21 | Lane 1 Author (`ATT-10826`, `--as agent1`) | `ATT-10826` | Refined and promoted `REQ-SET-085` (`[Verified]`, updated `.3`/`.4`/`.6`/`.8`, added `.9`–`.10`, with Chesterton's Fence audit): always grant temporary `PIONEER` (`isPioneerActive == true`, cold-start no-`FREE`-flash) while `now <= 2027-01-31 23:59:59 UTC` without persisting `isPioneerEarlyAdopter = true` until first pre-cutoff workout (`WorkoutRepository` -> `ProFeatureManager.notifyWorkoutPersisted`), preserve `BRONZE..DIAMOND > PIONEER > FREE` and debug `FORCE_FREE`, and align `SupporterScreen`, `ATrainingTrackerApp`, and `DevicesTabbedScreen` onto `ProFeatureManager.isPioneerActive` (`93/93 PASS` across 9 targeted unit/Compose/DB/contract suites; `N/A - 0 string changes`). |

@@ -1,16 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-TST-PRO-P1`  
-**Version**: 1.0.11  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.12  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `process_stability_part1`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 149
+**Total Tests**: 150
 
 ---
 
@@ -1549,6 +1549,26 @@
   • Verify `app/build.gradle` omits `com.google.firebase:firebase-analytics` while retaining `firebase-bom:34.18.0` and `com.google.firebase:firebase-crashlytics`.
   • Verify source `AndroidManifest.xml` and merged debug/release manifests retain `FOREGROUND_SERVICE_LOCATION` (+ `shortService` on `WorkoutPostProcessingService`) and strictly omit `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE`, `FOREGROUND_SERVICE_HEALTH`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `ACCESS_ADSERVICES_ATTRIBUTION`, `ACCESS_ADSERVICES_AD_ID`, and `AppMeasurement*` components.
 
+### TST-BLD-004: **GitHub Releases `opensource` APK CI Attachment & `playImplementation` Dependency Isolation Verification Suite (`ATT-10819`)** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration, Review
+- **Requirement(s)**: `REQ-BLD-004`
+- **Component**: `.github/workflows/android-release.yml`, `app/build.gradle`, `ReleaseCiAndLintConfigContractTest.kt`, `ManifestAndBuildConfigContractTest.kt`, `OpensourceFlavorIsolationTest.kt`, `PlayGoogleDriveUiGatingTest.kt`, `PlayInAppReviewLauncherTest.kt`, `SupporterBillingClientTest.kt`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`
+- **Jira**: `ATT-10819`
+- **Verification Evidence**: Verified (`ATT-10819`, `:app:testDebugUnitTest` PASS incl. `TranslationParityTest` & `PlayGoogleDriveUiGatingTest` `3/3`, `:app:testOpensourceDebugUnitTest` PASS incl. `OpensourceFlavorIsolationTest` `6/6`, `:app:assembleOpensourceDebug` & `:app:assembleOpensourceRelease` R8 + `lintVitalOpensourceRelease` 0 errors/warnings PASS, `opensourceReleaseRuntimeClasspath` 0 matches for `billingclient`/`play:review`/`firebase`/`play-services-location`/`play-services-auth`, merged `opensourceRelease` manifest 0 `com.android.vending.BILLING`, `:app:detekt` 0 new issues, `check_static_analysis_baselines.py --require-pmd` PASS): `ReleaseCiAndLintConfigContractTest#testReleaseWorkflow_attachesOpensourceApkAndChecksum_tstBld004_1`, `ManifestAndBuildConfigContractTest#testBuildGradle_scopesProprietaryDepsToPlayImplementationAndDocumentsMapsBlocker_tstBld004_2`, `OpensourceFlavorIsolationTest#opensourceFlavor_buildConfigAndBillingNoOp_tstBld004_3`, `OpensourceFlavorIsolationTest#opensourceFlavor_reviewCrashReporterAndGoogleFusedAreNoOp_tstBld004_3`, `OpensourceFlavorIsolationTest#opensourceFlavor_googleDriveAuthUnavailableAndErrorResolverSafe_tstBld004_3`, `OpensourceFlavorIsolationTest#opensourceFlavor_hidesGoogleDriveDrawerRouteAndShowsUnavailableNotice_tstBld004_3`, `OpensourceFlavorIsolationTest#opensourceFlavor_hidesGoogleDriveInRestoreTab_tstBld004_3`, `OpensourceFlavorIsolationTest#opensourceFlavor_hidesGoogleDriveInAutoImportTab_tstBld004_3`, `PlayGoogleDriveUiGatingTest#playFlavor_exposesGoogleDriveDrawerSheetRestoreAndAutoImport_tstBld004_3`, `PlayGoogleDriveUiGatingTest#playFlavor_rendersGoogleDriveInRestoreTab_tstBld004_3`, `PlayGoogleDriveUiGatingTest#playFlavor_rendersGoogleDriveInAutoImportTab_tstBld004_3`, `SupporterBillingClientTest#testSupporterPurchaseProcessor_constantsMatchPlayBillingSdk_tstBld004_3`, `PlayInAppReviewLauncherTest#launch_rapidReviewFlowCompletionInvokesFallback_tstBld004_3`, `PlayInAppReviewLauncherTest#launch_normalReviewFlowDurationSkipsFallback_tstBld004_3`, `PlayInAppReviewLauncherTest#launch_failedRequestOrExceptionFallsBackSafely_tstBld004_3`, `TestDiffTestCompletenessGovernance#test_flavor_source_and_test_scanning_support`, `TestAutoGateDiffTestCompleteness#test_flavor_partitioned_test_discovery_and_dual_task_execution`. Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10819/`.
+- **Test Description**:
+  1. *GitHub Releases CI `opensource` APK & Checksum Contract (`TST-BLD-004.1`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+  • Verify `.github/workflows/android-release.yml` retains `./gradlew :app:assembleRelease :app:bundleRelease`, verifies and computes `.sha256` for `app/build/outputs/apk/opensource/release/*.apk`, includes `app/build/outputs/apk/opensource/release/*.apk` in `actions/upload-artifact@v4`, and attaches both `app/build/outputs/apk/opensource/release/*.apk` and its `.sha256` file in `softprops/action-gh-release@v2` alongside Play release artifacts (`@Tst("TST-BLD-004.1")`).
+  2. *`playImplementation` Dependency Scoping & Maps Blocker Contract (`TST-BLD-004.2`, `ManifestAndBuildConfigContractTest.kt` + Gradle classpath audit)*:
+  • Verify `app/build.gradle` declares `play-services-location`, `play-services-auth`, `review-ktx`, `billing-ktx`, `firebase-bom`, and `firebase-crashlytics` via `playImplementation` (never unconditional `implementation`), and documents the deferred Maps SDK (`play-services-maps`/`maps-compose`/`android-maps-utils`) F-Droid blocker (`@Tst("TST-BLD-004.2")`).
+  • Verify via `./gradlew :app:dependencies --configuration opensourceReleaseRuntimeClasspath` that zero `com.android.billingclient`, `com.google.android.play:review`, `com.google.firebase`, `com.google.android.gms:play-services-location`, or `com.google.android.gms:play-services-auth` coordinates resolve in `opensourceRelease`, verify `playReleaseRuntimeClasspath` retains all five, and verify the merged `opensource` manifest (`app/build/intermediates/merged_manifest/opensourceRelease/processOpensourceReleaseMainManifest/AndroidManifest.xml`) omits `com.android.vending.BILLING`.
+  3. *Dual-Flavor Adapter Behavior, Google Drive UI Gating, R8 Release Build & Unit-Test Parity (`TST-BLD-004.3`, flavor unit tests + `:app:assembleOpensourceDebug` / `:app:assembleOpensourceRelease` / `:app:testOpensourceDebugUnitTest` / `:app:testDebugUnitTest`)*:
+  • Verify `opensource` flavor adapters (`SupporterBillingClient`, `SpeedAndLocationDevice_GoogleFused`, `GoogleDriveAuthManager`, `GoogleDriveAuthErrorResolver`, `PlayInAppReviewLauncher`, `FlavorCrashReporter`) return deterministic no-op/unavailable results without touching GMS/Play/Firebase APIs and that `GoogleDriveAuthManager.isSupported == false` hides Google Drive in `AppNavigationDrawer`, `NavRoutes.toBottomSheetType`, `RestoreTabContent`, and `AutoImportTabContentLayout` while rendering `google_drive_unavailable_opensource` in `GoogleDriveSettingsDialog` (`@Tst("TST-BLD-004.3")`), whereas `play` (`PlayGoogleDriveUiGatingTest`) retains all Google Drive UI entry points, and shared `Context.findActivity()` (`SupporterBillingOfferProvider.kt`), flavor-agnostic `SupporterPurchaseProcessorTest`, updated `FirstJubileeCelebrationDialogTest`, `app/src/testPlay/` (`SupporterBillingClientTest` incl. Play Billing constant parity, `PlayInAppReviewLauncherTest` behavioral rapid-completion/fallback tests, `SpeedAndLocationDeviceGoogleFusedTest`, `GoogleDriveAuthManagerTest`, `GoogleDriveAuthErrorMappingTest`), `TranslationParityTest` (9 languages), and shared build/system contract tests pass 100%.
+  • Verify `:app:assembleOpensourceDebug`, `:app:assembleOpensourceRelease` (R8 minify/shrink + disabled GoogleServices/Crashlytics tasks), `:app:testOpensourceDebugUnitTest`, and `:app:testDebugUnitTest` succeed with zero errors.
+  4. *Flavor Source/Test Governance & Dual-Task `auto_gate.py` Parity (`TST-BLD-004.4`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`)*:
+  • Verify `tools/verify_requirement_governance.py` scans `app/src/{play,opensource,testPlay,testOpensource}/` for `@Tst` annotations and REQ/TST traceability, verify `tools/auto_gate.py` partitions `test`/`testPlay` (`:app:testDebugUnitTest`) vs `testOpensource` (`:app:testOpensourceDebugUnitTest`) and merges `testOpensourceDebugUnitTest/*.xml` into `junit_summary.json` alongside `_path_to_fqcn`, `_add_android_test_if_exists`, `select_dependent_tests`, `resolve_gradle_test_filters`, `has_android_prod_or_test_changes`, `DETEKT_SOURCE_PREFIXES`, and `check_loc_budgets` (`@tst("TST-BLD-004.4")`), and verify `python3 tools/verify_requirement_governance.py` + `TranslationParityTest` pass across all 9 languages.
+
 ### TST-TST-002: **Fragile UI Source-Grep Contract Test Modernization & Architectural Guard Preservation Verification Suite** [Verified]
 - **Priority**: Medium
 - **Type**: Non-Functional
@@ -2533,3 +2553,4 @@
 | `1.0.9` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-BLD-003` (`[Planned]`, added `TST-BLD-003.4`) for Google Play permission minimization and `firebase-analytics`/AdServices/`AppMeasurement*` purge verification across `app/build.gradle`, source manifest, and merged debug/release manifests. |
 | `1.0.10` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-049` (`7/7` PASS) and `TST-PRO-050` (`16/16` PASS) to `[Verified]` with one-directional `actual <= baseline` checks, `INFO` ratchet hints, and `@Tst`-tagged tolerance tests (`C50-05`). |
 | `1.0.11` | 2026-12-16 | Lane 3 Author (`ATT-5484`, `--as agent1`) | `ATT-5484` | Expanded `[Verified]` `TST-PRO-033` (`.1`–`.5`) to enforce 9-locale parity (`de, en, es, fr, it, ja, nl, pl, pt` = 90 files), shared `../img/` assets, 2-column `width="240"` layout, 9-language switchers, and 1:1 anchor parity via `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py`. |
+| `1.0.12` | 2026-12-21 | Lane 3 Author (`ATT-10819`, `--as agent1`) | `ATT-10819` | Added and verified `TST-BLD-004` (`.1`–`.4`, `[Verified]`, strictly symmetric with `REQ-BLD-004`) with verbatim passing Play (`276/276`), Opensource (`151/151`, incl. `OpensourceFlavorIsolationTest` `3/3`), R8 `:app:assembleOpensourceRelease`, classpath/merged-manifest `BILLING` isolation, Detekt, and Python governance/auto_gate unit tests. |

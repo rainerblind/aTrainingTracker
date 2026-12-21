@@ -1487,4 +1487,34 @@ object OfflineTelemetryReplayHarness {
         } finally { io.mockk.unmockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences); io.mockk.unmockkStatic(android.util.Log::class, com.atrainingtracker.trainingtracker.TrainingApplication::class, com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class, android.hardware.SensorManager::class) }
         return VerticalFixtureReplayResult(alts, asc, desc, ascS, descS)
     }
+
+    internal fun countDirectTransitions(
+        modes: List<PhoneCarriageMode>,
+        from: PhoneCarriageMode,
+        to: PhoneCarriageMode
+    ): Int {
+        var swaps = 0
+        for (i in 1 until modes.size) {
+            if (modes[i - 1] == from && modes[i] == to) swaps++
+        }
+        return swaps
+    }
+
+    internal fun pearsonCorrelation(xs: List<Double>, ys: List<Double>): Double {
+        if (xs.size < 2 || xs.size != ys.size) return 0.0
+        val mx = xs.average()
+        val my = ys.average()
+        var num = 0.0
+        var dx2 = 0.0
+        var dy2 = 0.0
+        for (i in xs.indices) {
+            val dx = xs[i] - mx
+            val dy = ys[i] - my
+            num += dx * dy
+            dx2 += dx * dx
+            dy2 += dy * dy
+        }
+        val den = sqrt(dx2 * dy2)
+        return if (den > 0.0) num / den else 0.0
+    }
 }

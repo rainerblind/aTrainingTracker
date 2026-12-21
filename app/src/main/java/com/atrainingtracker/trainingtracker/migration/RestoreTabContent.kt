@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import java.text.DateFormat
 import java.util.Date
 
@@ -190,24 +191,26 @@ internal fun RestoreTabContent(
                     Text(stringResource(R.string.restore_from_dropbox))
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (GoogleDriveAuthManager.isSupported) {
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                // 4. Google Drive Restore
-                OutlinedButton(
-                    onClick = onGoogleDriveRestoreClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = googleDriveRestoreColors,
-                    border = googleDriveRestoreBorder,
-                    enabled = !isBusy
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_google_drive),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.restore_from_google_drive))
+                    // 4. Google Drive Restore
+                    OutlinedButton(
+                        onClick = onGoogleDriveRestoreClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = googleDriveRestoreColors,
+                        border = googleDriveRestoreBorder,
+                        enabled = !isBusy
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_google_drive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.restore_from_google_drive))
+                    }
                 }
             }
         }

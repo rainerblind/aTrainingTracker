@@ -1818,6 +1818,7 @@
     <string name="google_drive_error_developer_config">Błąd konfiguracji logowania Google (status 10): Sprawdź rejestrację klienta OAuth (nazwa pakietu com.atrainingtracker.debug i odcisk palca SHA-1) w Google Cloud Console.</string>
     <string name="google_drive_error_network">Brak połączenia z Internetem lub błąd sieci podczas logowania Google.</string>
     <string name="google_drive_error_generic">Logowanie Google nie powiodło się. Spróbuj ponownie.</string>
+    <string name="google_drive_unavailable_opensource">Synchronizacja z Dyskiem Google wymaga Usług Google Play i nie jest dostępna w edycji open source.</string>
     <string name="google_drive_error_auth_expired">Sesja Google Drive wygasła lub brak autoryzacji. Zaloguj się ponownie w Ustawieniach.</string>
     <string name="google_drive_error_api_disabled">Interfejs Google Drive API jest wyłączony w Google Cloud Console. Włącz go w projekcie Google Cloud.</string>
     <string name="google_drive_error_folder_hierarchy">Nie udało się rozwiązać hierarchii folderów Google Drive</string>

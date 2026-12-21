@@ -403,13 +403,16 @@ class TestAspiceSweAudit(unittest.TestCase):
         all_basenames = set()
         all_names_no_ext = set()
         main_source_texts = []
-        for base_rel in ("app/src/main", "app/src/test"):
-            for root, _, files in os.walk(_repo_path(base_rel)):
+        for base_rel in ("app/src/main", "app/src/play", "app/src/opensource", "app/src/test", "app/src/testPlay", "app/src/testOpensource"):
+            base_abs = _repo_path(base_rel)
+            if not os.path.isdir(base_abs):
+                continue
+            for root, _, files in os.walk(base_abs):
                 for fn in files:
                     if fn.endswith((".kt", ".java")):
                         all_basenames.add(fn)
                         all_names_no_ext.add(os.path.splitext(fn)[0])
-                        if base_rel == "app/src/main":
+                        if base_rel in ("app/src/main", "app/src/play", "app/src/opensource"):
                             with open(os.path.join(root, fn), "r", encoding="utf-8", errors="ignore") as fh:
                                 main_source_texts.append(fh.read())
         for fn in os.listdir(_repo_path("tools")):

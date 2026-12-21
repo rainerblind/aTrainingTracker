@@ -995,7 +995,7 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
         self.assertEqual([], noop_cmds)
 
         # 3. Kills emulator-5554 cleanly via emu kill, and uses reboot -p fallback on emulator-5556, never touching physical
-        mixed_devs = [
+        attached_devs = [
             agent_emulator.AdbDevice("66020DLCR002FL", "device", False, "Pixel_10", "husky"),
             agent_emulator.AdbDevice("emulator-5554", "device", True, "sdk_gphone64_x86_64", "emu64xa"),
             agent_emulator.AdbDevice("emulator-5556", "device", True, "sdk_gphone64_x86_64", "emu64xa"),
@@ -1013,15 +1013,18 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
                 res.returncode = 0
                 res.stderr = ""
                 res.stdout = "OK"
+                if len(cmd) >= 3 and cmd[1] == "-s":
+                    attached_devs[:] = [d for d in attached_devs if d.serial != cmd[2]]
             return res
 
         shut_res = agent_emulator.shutdown_emulators(
-            devices_fn=lambda _adb: mixed_devs,
+            devices_fn=lambda _adb: list(attached_devs),
             runner=fake_runner,
             sleep_fn=lambda _s: None,
         )
         self.assertEqual("ok", shut_res["status"])
         self.assertEqual(["emulator-5554", "emulator-5556"], shut_res["stopped"])
+        self.assertEqual([], shut_res["still_attached"])
         self.assertEqual(["66020DLCR002FL"], shut_res["skipped_physical"])
         self.assertFalse(any("66020DLCR002FL" in c for c in seen))
         self.assertIn(["adb", "-s", "emulator-5554", "emu", "kill"], seen)
@@ -1066,6 +1069,197 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
             self.assertLessEqual(os.path.getsize(shot), 250 * 1024)
             with Image.open(shot) as out_im:
                 self.assertLessEqual(out_im.width, 720)
+
+    @tst("TST-PRO-150.1")
+    def test_att_10499_shutdown_waits_for_adb_detach_and_respects_bounded_timeout(self):
+        """ATT-10499 AC1: shutdown_emulators polls until stopped emulator-* disappears from adb devices, with bounded timeout."""
+        # Case A: emulator-5554 transitions device -> offline -> detached across polls
+        poll_snapshots = [
+            [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")],  # initial scan
+            [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")],  # poll 1 after emu kill
+            [agent_emulator.AdbDevice("emulator-5554", "offline", True, "Pixel", "sdk")],  # poll 2 still offline
+            [],  # poll 3 detached
+        ]
+        poll_idx = {"i": 0}
+        sleeps = []
+
+        def delayed_devices(_adb):
+            idx = min(poll_idx["i"], len(poll_snapshots) - 1)
+            poll_idx["i"] += 1
+            return list(poll_snapshots[idx])
+
+        def ok_kill(_cmd, **_kw):
+            res = MagicMock()
+            res.returncode = 0
+            res.stdout = "OK"
+            res.stderr = ""
+            return res
+
+        res_ok = agent_emulator.shutdown_emulators(
+            devices_fn=delayed_devices,
+            runner=ok_kill,
+            sleep_fn=lambda s: sleeps.append(s),
+            detach_timeout_sec=5.0,
+            poll_interval_sec=0.25,
+        )
+        self.assertEqual("ok", res_ok["status"])
+        self.assertEqual(["emulator-5554"], res_ok["stopped"])
+        self.assertEqual([], res_ok["still_attached"])
+        self.assertEqual([], res_ok["failed"])
+        self.assertEqual(2, len(sleeps))
+
+        # Case B: emulator-5554 never detaches -> bounded timeout stops polling and surfaces error
+        stuck_devs = [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")]
+        stuck_sleeps = []
+        res_timeout = agent_emulator.shutdown_emulators(
+            devices_fn=lambda _adb: stuck_devs,
+            runner=ok_kill,
+            sleep_fn=lambda s: stuck_sleeps.append(s),
+            detach_timeout_sec=1.0,
+            poll_interval_sec=0.25,
+        )
+        self.assertEqual("error", res_timeout["status"])
+        self.assertEqual([], res_timeout["stopped"])
+        self.assertEqual(["emulator-5554"], res_timeout["still_attached"])
+        self.assertEqual(1, len(res_timeout["failed"]))
+        self.assertIn("detach", res_timeout["failed"][0]["error"])
+        self.assertEqual(4, len(stuck_sleeps))
+
+    @tst("TST-PRO-135.2")
+    def test_att_10499_dismiss_system_anr_dialogs_tolerates_cold_boot_close_system_dialogs_timeout(self):
+        """ATT-10499 AC2: Transient CLOSE_SYSTEM_DIALOGS timeout during cold boot does not abort pre-test hygiene."""
+        cmds = []
+
+        def cold_timeout_runner(cmd, **_kwargs):
+            cmds.append(list(cmd))
+            if any("CLOSE_SYSTEM_DIALOGS" in tok for tok in cmd):
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=15)
+            res = MagicMock()
+            res.returncode = 0
+            res.stderr = ""
+            res.stdout = "Success" if "clear" in cmd else ""
+            return res
+
+        report = agent_emulator.prepare_emulator_pre_test_hygiene(
+            serial="emulator-5554",
+            runner=cold_timeout_runner,
+            sleep_fn=lambda _x: None,
+        )
+        self.assertIn("close_system_dialogs_timeout", report["dismissed_anr_actions"])
+        self.assertTrue(report["cleared_app_data"])
+        flat = [" ".join(c) for c in cmds]
+        self.assertTrue(any("dumpsys window windows" in c for c in flat))
+        self.assertTrue(any("pm clear com.atrainingtracker.debug" in c for c in flat))
+
+    @tst("TST-PRO-135.1")
+    def test_att_10499_execute_multi_screen_sweep_steps_isolates_drawer_and_subscreen_state(self):
+        """
+        ATT-10499 AC3: Consecutive drawer & sub-screen steps must isolate navigation state via
+        `am force-stop` + `am start -W -S` so neither open drawers nor pushed sub-screens leak.
+        """
+        cmds = []
+        # Realistic Android state: `am start` WITHOUT `force-stop` or `-S` preserves drawer_open and screen!
+        state = {"screen": "start", "drawer_open": False, "settings_expanded": False}
+
+        def stateful_android_runner(cmd, **_kwargs):
+            cmds.append(list(cmd))
+            res = MagicMock()
+            res.returncode = 0
+            res.stderr = ""
+            res.stdout = ""
+            if "force-stop" in cmd or ("am" in cmd and "start" in cmd and "-S" in cmd):
+                state["screen"] = "start"
+                state["drawer_open"] = False
+                state["settings_expanded"] = False
+                if "start" in cmd:
+                    res.stdout = "Status: ok\nComplete\n"
+            elif "am" in cmd and "start" in cmd:
+                # Without force-stop / -S, Android retains existing backstack/drawer state!
+                res.stdout = "Status: ok\nComplete\n"
+            elif "input" in cmd and "tap" in cmd:
+                y = int(cmd[-1])
+                if y == 120:
+                    # Only hamburger on start toggles drawer; on morning_hrv Back arrow pops or stays non-drawer
+                    if state["screen"] == "start":
+                        state["drawer_open"] = not state["drawer_open"]
+                    elif state["screen"] == "morning_hrv":
+                        state["screen"] = "athlete_profile"
+                elif state["drawer_open"]:
+                    if y == 220:
+                        state["screen"] = "workouts"
+                        state["drawer_open"] = False
+                    elif y == 460:
+                        state["screen"] = "athlete_profile"
+                        state["drawer_open"] = False
+                elif state["screen"] == "athlete_profile" and y == 960:
+                    state["screen"] = "morning_hrv"
+            elif "input" in cmd and "swipe" in cmd and len(cmd) >= 8 and cmd[-5] == "20":
+                # Edge swipe only opens drawer if on a root screen with drawer
+                if state["screen"] == "start":
+                    state["drawer_open"] = True
+            elif "cat" in cmd:
+                if state["drawer_open"]:
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" text="Einheiten" bounds="[40,180][400,260]" />'
+                        '<node package="com.atrainingtracker.debug" text="Workouts" bounds="[40,180][400,260]" />'
+                        '<node package="com.atrainingtracker.debug" text="Fitness &amp; Physiologie" bounds="[40,420][400,500]" />'
+                        '<node package="com.atrainingtracker.debug" text="Kondycja i fizjologia" bounds="[40,420][400,500]" />'
+                        '<node package="com.atrainingtracker.debug" text="フィットネスと生理学" bounds="[40,420][400,500]" />'
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "athlete_profile":
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" text="Morgendliche HRV messen" bounds="[40,920][500,1000]" />'
+                        '<node package="com.atrainingtracker.debug" text="Zmierz poranne HRV" bounds="[40,920][500,1000]" />'
+                        '<node package="com.atrainingtracker.debug" text="朝のHRVを測定" bounds="[40,920][500,1000]" />'
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "morning_hrv":
+                    # Sub-screen shows Back arrow (no drawer items, no morning HRV CTA!)
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Navigate up" bounds="[0,60][120,180]" />'
+                        '<node package="com.atrainingtracker.debug" text="Morning HRV Check" bounds="[40,300][400,380]" />'
+                        "</hierarchy>"
+                    )
+                else:
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Open navigation drawer" bounds="[0,60][120,180]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{state["screen"]}" bounds="[40,300][400,380]" />'
+                        "</hierarchy>"
+                    )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nMOCKPNG"
+            return res
+
+        target_ids = {"drawer", "workouts_scrolled", "morning_hrv_scrolled", "dark_morning_hrv_scrolled"}
+        steps = [
+            s for s in agent_emulator.build_multi_screen_sweep_plan()
+            if s["phase"] == "multi_screen_stress" and s["screen_id"] in target_ids
+        ]
+        self.assertGreaterEqual(len(steps), 7)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = agent_emulator.execute_multi_screen_sweep_steps(
+                serial="emulator-5554",
+                avd_name="Pixel_8_Android_15",
+                screenshots_dir=tmpdir,
+                plan_steps=steps,
+                runner=stateful_android_runner,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertEqual(len(res), len(steps))
+            self.assertTrue(all(r["passed"] for r in res), res)
+            self.assertTrue(all(r["nav_matched"] for r in res), res)
+
+        force_stops = [c for c in cmds if "force-stop" in c and agent_emulator.DEFAULT_PACKAGE in c]
+        am_starts = [c for c in cmds if "am" in c and "start" in c]
+        self.assertEqual(len(force_stops), len(steps))
+        self.assertEqual(len(am_starts), len(steps))
+        self.assertTrue(all("-S" in c for c in am_starts))
 
 
 if __name__ == "__main__":

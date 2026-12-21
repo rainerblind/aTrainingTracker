@@ -145,6 +145,10 @@ object MigrationEngine {
         }
 
         for (dbFile in dbFiles) {
+            if (DatabaseSchemaRegistry.isKnownThirdPartySdkDatabase(dbFile.name)) {
+                Log.i(TAG, "Ignoring known third-party SDK database during pre-validation: ${dbFile.name}")
+                continue
+            }
             val invalid = validateSingleDatabaseFile(dbFile)
             if (invalid != null) return invalid
         }
@@ -196,6 +200,29 @@ object MigrationEngine {
             "Database $dbName schema version $version exceeds supported maximum $maxAllowed"
         }
         return ValidationResult.Invalid(reason, R.string.backup_restore_error_schema_downgrade)
+    }
+
+    /**
+     * Purges known third-party SDK databases and their SQLite sidecars (`-wal`, `-shm`, `-journal`)
+     * from the staged `databases/` directory prior to atomic directory swap (`REQ-MIG-069.2`).
+     * Throws [IOException] if any matched artifact cannot be deleted so restore aborts before live
+     * storage is mutated.
+     */
+    private fun purgeIgnoredThirdPartySdkDatabaseArtifacts(databasesDir: File): Int {
+        val files = databasesDir.listFiles() ?: return 0
+        var removedCount = 0
+        for (file in files) {
+            if (file.isFile && DatabaseSchemaRegistry.isKnownThirdPartySdkDatabaseArtifact(file.name)) {
+                if (!file.delete()) {
+                    throw IOException("Failed to purge third-party SDK database artifact: ${file.name}")
+                }
+                removedCount++
+            }
+        }
+        if (removedCount > 0) {
+            Log.i(TAG, "Purged $removedCount legacy third-party SDK database artifact(s) from restore staging")
+        }
+        return removedCount
     }
 
     /**
@@ -341,10 +368,11 @@ object MigrationEngine {
                     return@use
                 }
 
-                // 3. Pre-lock disk-only staging sanitization (zero post-swap prefs mutation: REQ-MIG-066.1/.2)
+                // 3. Pre-lock disk-only staging sanitization (REQ-MIG-066.1/.2, REQ-MIG-069.2)
                 val restoredDatabases = File(tempDir, "databases")
                 val climbsDbPresentInArchive = File(restoredDatabases, ClimbsDbHelper.DATABASE_NAME).exists()
                 PeriodsRepository.cleanupObsoletePeriodDatabasesInDirectory(restoredDatabases)
+                purgeIgnoredThirdPartySdkDatabaseArtifacts(restoredDatabases)
 
                 val restoredPrefs = File(tempDir, "shared_prefs")
                 if (restoredPrefs.exists()) {

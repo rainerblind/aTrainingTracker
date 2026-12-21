@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -148,8 +149,15 @@ class AppNavigationDrawerTest {
         assertFalse("Dropbox icon must NOT be tinted with monochrome colors (tintIcon = false)", dropboxItem!!.tintIcon)
 
         val googleDriveItem = allItems.firstOrNull { it.id == R.id.drawer_google_drive }
-        assertTrue("Google Drive drawer item must exist", googleDriveItem != null)
-        assertFalse("Google Drive icon must NOT be tinted with monochrome colors (tintIcon = false)", googleDriveItem!!.tintIcon)
+        if (GoogleDriveAuthManager.isSupported) {
+            assertTrue("Google Drive drawer item must exist", googleDriveItem != null)
+            assertFalse(
+                "Google Drive icon must NOT be tinted with monochrome colors (tintIcon = false)",
+                googleDriveItem!!.tintIcon
+            )
+        } else {
+            assertNull("Google Drive drawer item must be omitted in opensource builds", googleDriveItem)
+        }
 
         val healthConnectItem = allItems.firstOrNull { it.id == R.id.drawer_health_connect }
         assertTrue("Health Connect drawer item must exist", healthConnectItem != null)

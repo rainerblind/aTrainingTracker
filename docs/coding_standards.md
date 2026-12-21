@@ -1,9 +1,9 @@
 # aTrainingTracker: Technical Architecture & Coding Standards
 
 **Document ID**: `DOC-STD-CODING`  
-**Version**: 1.0.5  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.6  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 
@@ -216,6 +216,14 @@ This document serves as the authoritative living source of truth for software en
   * Enabling default return values causes unmocked Android framework methods to silently return `null`, `0`, or `false`, masking severe regressions, null pointer exceptions, and incorrect control flow.
   * Every Android SDK dependency in unit tests must be explicitly mocked (e.g. via MockK, Robolectric, or clean architectural abstraction).
 
+### 5.1a Mandatory Real Platform State-Machine Tests for Audio, BLE & Sensor Validators (`ATT-10788`, Finding `Q51-01`)
+* **Never Rely Solely on Pre-Stubbed Terminal States**:
+  * Platform-state validators and lifecycle wrappers interacting with Android hardware/HAL state machines — specifically **`AudioTrack`** (`MODE_STATIC` / `MODE_STREAM`, e.g., `StaticAudioTrackValidator`, `RadarAudioSynthesizer`, `BikeBellAudioSynthesizer`), **`BluetoothGatt` / `BluetoothAdapter`** (`MyBTLEDevice` GATT connect, service discovery, CCCD write, and disconnect state transitions), and **`Sensor` / `SensorManager`** (`BatterySaverController`, IMU/barometer/proximity listener registration and callback delivery) — **MUST NOT** be verified solely with unit tests that stub the terminal state upfront (for example, mocking `AudioTrack.state` to return `AudioTrack.STATE_INITIALIZED` *before* `write()` when AOSP `MODE_STATIC` begins in `AudioTrack.STATE_NO_STATIC_DATA`).
+* **Required Authentic Lifecycle or On-Device Verification**:
+  * Every ticket creating or modifying an `AudioTrack`, `BluetoothGatt`, or `Sensor` / `SensorManager` validator **MUST** provide at least one of:
+    1. **Real Platform State-Machine Test**: A Robolectric shadow test (`ShadowAudioTrack`, `ShadowBluetoothGatt`, `ShadowSensorManager`) or an authentic multi-step AOSP state-transition test starting from the true initial framework state (e.g., `STATE_NO_STATIC_DATA -> write(full) -> STATE_INITIALIZED`) and asserting invalid/partial transitions fail closed (`release()` / teardown).
+    2. **Explicit On-Device / Emulator Smoke Step**: A documented emulator or hardware smoke verification exercising the actual `AudioTrack` / `BluetoothGatt` / `SensorManager` initialization path and asserting clean `logcat` output (zero `STATE_UNINITIALIZED`, GATT error, or dropped-listener warnings).
+
 ### 5.2 Two-Tier Unit Test Execution Strategy: Per-Ticket vs Sprint Integration Gate (Rules 60 & 61 — ATT-4465, ATT-4520)
 * **Tier 1 — Per-Ticket Verification (Stages 4 & 5, ~10–20 Seconds)**:
   * During Stage 4 construction and Stage 5 ticket verification, execute incremental targeted unit and contract test classes covering all modified and directly adjacent packages (**never** pass `--rerun-tasks`, which forces a 4+ minute full recompilation):
@@ -356,3 +364,4 @@ This document serves as the authoritative living source of truth for software en
 | `1.0.3` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated §5.12 to document the `0%` quota-verified (`swarm(action="models", all=true)`) `Claude Model: SKIPPED (claude_quota_exhausted)` / `Status: AUDITED_GEMINI_ONLY` closure path alongside `PENDING / EXTERNAL HANDOFF REQUIRED` (`ATT-8426` non-simulation preserved) and 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` slice priority. |
 | `1.0.4` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added §5.14 codifying SWE requirement-quality rules (`Q1`–`Q5`), feature-structured authoring, diff-scoped automated enforcement (`verify_requirement_governance.py` / `auto_gate.py`), and formal `[Retired]`/`[Superseded]` lifecycle governance (`REQ-PRO-161`, Finding `C-08`). |
 | `1.0.5` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Updated §5.14 upon Wave 4 completion: eliminated `LEGACY_MISSING_DESCRIPTION_REQS` and activated full-repository `Q1`–`Q5` enforcement across all living requirement shards (`REQ-PRO-161.5`). |
+| `1.0.6` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added §5.1a mandating real platform state-machine tests (e.g. Robolectric `ShadowAudioTrack` / `ShadowBluetoothGatt` / `ShadowSensorManager` or authentic AOSP transition sequences) or explicit on-device smoke verification for `AudioTrack`, `BluetoothGatt`, and `Sensor`/`SensorManager` validators (`Q51-01`), and reset `Status: Reviewed` (`Pending PO Sign-Off`) per §5.13. |

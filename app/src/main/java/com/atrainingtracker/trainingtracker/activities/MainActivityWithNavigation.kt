@@ -733,19 +733,15 @@ class MainActivityWithNavigation :
 
         if (TrainingApplication.uploadToGoogleDrive()) {
             val token = TrainingApplication.getGoogleDriveAuthToken()
-            val account = try {
-                com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(this)
-            } catch (_: Throwable) {
-                null
-            }
-            if (token.isNullOrBlank() && account == null) {
+            val hasAccount = GoogleDriveAuthManager.hasSignedInAccount(this)
+            if (token.isNullOrBlank() && !hasAccount) {
                 Log.i(TAG, "Google Drive enabled but credentials missing; resetting uploadToGoogleDrive to false")
                 TrainingApplication.setUploadToGoogleDrive(false)
             } else {
                 lifecycleScope.launch(ioDispatcher) {
                     try {
                         var effectiveToken = token
-                        if (effectiveToken.isNullOrBlank() && account != null) {
+                        if (effectiveToken.isNullOrBlank() && hasAccount) {
                             effectiveToken = GoogleDriveAuthManager.refreshTokenSync(this@MainActivityWithNavigation).getOrNull()
                         }
                         if (!effectiveToken.isNullOrBlank()) {

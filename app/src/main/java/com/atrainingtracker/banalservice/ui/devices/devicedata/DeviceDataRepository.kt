@@ -35,6 +35,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV20Helper
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.devices.DeviceRegistryGateway
 import com.atrainingtracker.banalservice.devices.DeviceType
@@ -494,9 +495,12 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             }
 
             val storedUiState = if (preserveRunSpeedFallbackFactor && finalState.deviceType == DeviceType.RUN_SPEED) {
-                finalState.copy(calibrationFactor = originalState.calibrationFactor)
+                finalState.copy(
+                    calibrationFactor = originalState.calibrationFactor,
+                    crankLengthMm = originalState.crankLengthMm
+                )
             } else {
-                finalState
+                finalState.copy(crankLengthMm = originalState.crankLengthMm)
             }
             _allDevices.update { currentList ->
                 currentList.map { if (it.id == finalState.id) storedUiState else it }
@@ -774,6 +778,25 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             }
             refreshDeviceFromDb(deviceId)
         }
+    }
+
+    /**
+     * Persists a validated `0.5 mm`-resolution crank length (`110.0..237.5 mm`) for [deviceId]
+     * strictly upon hardware `SUCCESS` and atomically updates the in-memory `_allDevices` cache
+     * (`REQ-CON-083.3`, `REQ-UI-2813.1`).
+     */
+    suspend fun updateCrankLengthMm(deviceId: Long, crankLengthMm: Double?): Boolean = withContext(ioDispatcher) {
+        val normalized = crankLengthMm?.let {
+            if (!DevicesDatabaseMigrationV20Helper.isValidCrankLengthMm(it)) return@withContext false
+            DevicesDatabaseMigrationV20Helper.normalizeCrankLengthMm(it)
+        }
+        val updated = DevicesDatabaseMigrationV20Helper.setCrankLengthMm(devicesDatabaseManager, deviceId, normalized)
+        if (updated) {
+            _allDevices.update { currentList ->
+                currentList.map { if (it.id == deviceId) it.copy(crankLengthMm = normalized) else it }
+            }
+        }
+        updated
     }
 
     /**

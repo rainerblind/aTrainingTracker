@@ -258,4 +258,27 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Smartphone-Rohsensoren aufzeichnen</string>
     <string name="tuning_record_smartphone_raw_desc">Komprimierte IMU-, Barometer-, Schritt- und GNSS-Rohdaten pro Training für Offline-Replay speichern</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Nullpunkt-Kalibrierung</string>
+    <string name="power_meter_calibration_instructions">Pedale ausklicken und Kurbeln senkrecht sowie still halten.</string>
+    <string name="power_meter_calibrate_action">Nullpunkt kalibrieren</string>
+    <string name="power_meter_calibrating">Kalibriere…</string>
+    <string name="power_meter_calibration_success_offset">Kalibriert (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibrierung erfolgreich</string>
+    <string name="power_meter_calibration_connect_hint">Powermeter verbinden, um zu kalibrieren.</string>
+    <string name="power_meter_calibration_error_position">Kurbeln nicht bewegen und ausklicken, dann erneut versuchen.</string>
+    <string name="power_meter_calibration_error_timeout">Zeitüberschreitung. Sensor wecken und erneut versuchen.</string>
+    <string name="power_meter_calibration_error_disconnected">Verbindung zum Powermeter unterbrochen.</string>
+    <string name="power_meter_calibration_error_unsupported">Dieser Sensor unterstützt diesen Befehl nicht.</string>
+    <string name="power_meter_calibration_error_failed">Kalibrierung fehlgeschlagen. Bitte erneut versuchen.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Ein</string>
+    <string name="power_meter_auto_zero_off">Aus</string>
+    <string name="power_meter_auto_zero_not_supported">Nicht unterstützt</string>
+    <string name="power_meter_crank_length_label">Kurbellänge (mm)</string>
+    <string name="power_meter_crank_length_apply">Übernehmen</string>
+    <string name="power_meter_crank_length_saved_format">Kurbellänge auf %1$s mm gesetzt</string>
+    <string name="power_meter_crank_length_invalid_range">110,0–%1$s mm in 0,5-mm-Schritten eingeben.</string>
+    <string name="power_meter_crank_length_custom">Benutzerdefiniert</string>
 </resources>

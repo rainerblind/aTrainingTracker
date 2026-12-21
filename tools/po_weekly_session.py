@@ -564,6 +564,95 @@ def ensure_weekly_session_truthfulness(iso_week, po_sessions_path=DEFAULT_PO_SES
     )
 
 
+def build_interactive_po_commit_message(
+    ticket: str,
+    summary: str,
+    *,
+    body: str = "",
+    po_name: str = "Rainer Blind (PO)",
+    agent_model: str = "human-only",
+    verification: str = "",
+    no_ticket_override: bool = False,
+) -> str:
+    """
+    Build and validate a Rule 1.5 Interactive-PO commit message with mandatory
+    `Interactive-PO:` and `Agent-Model:` trailers (ATT-10795 / C51-05).
+    """
+    summary_clean = " ".join(str(summary or "").strip().splitlines()).strip()
+    if not summary_clean:
+        raise ValueError("Commit summary must not be empty.")
+
+    ticket_clean = str(ticket or "").strip().upper()
+    if no_ticket_override:
+        if not re.search(r"\[PO-OVERRIDE:\s*NO-TICKET\]", summary_clean, re.IGNORECASE):
+            subject = f"[PO-OVERRIDE: NO-TICKET] {summary_clean}"
+        else:
+            subject = summary_clean
+    else:
+        if not re.match(r"^ATT-\d+$", ticket_clean):
+            raise ValueError(f"Invalid Jira ticket key '{ticket}' (expected ATT-<N> or --no-ticket).")
+        if summary_clean.upper().startswith(f"{ticket_clean}:"):
+            subject = summary_clean
+        else:
+            subject = f"{ticket_clean}: {summary_clean}"
+
+    po_clean = str(po_name or "").strip()
+    model_clean = str(agent_model or "").strip()
+    if not model_clean or verify_requirement_governance._is_unspecified_model_value(model_clean):
+        raise ValueError(
+            f"Invalid Agent-Model '{agent_model}' (expected 'human-only' or explicit model id)."
+        )
+
+    trailers = [
+        f"Interactive-PO: {po_clean}",
+        f"Agent-Model: {model_clean}",
+    ]
+    ver_clean = " ".join(str(verification or "").strip().splitlines()).strip()
+    if ver_clean:
+        trailers.append(f"Verification: {ver_clean}")
+
+    parts = [subject]
+    body_clean = str(body or "").strip()
+    if body_clean:
+        parts.append(body_clean)
+    parts.append("\n".join(trailers))
+    msg = "\n\n".join(parts)
+
+    _, ipo_ok, ipo_err = verify_requirement_governance._has_valid_interactive_po_trailer(msg)
+    if not ipo_ok:
+        raise ValueError(ipo_err or f"Invalid Interactive-PO identity '{po_clean}'.")
+    return msg
+
+
+def run_interactive_po_commit(
+    ticket: str,
+    summary: str,
+    *,
+    body: str = "",
+    po_name: str = "Rainer Blind (PO)",
+    agent_model: str = "human-only",
+    verification: str = "",
+    no_ticket_override: bool = False,
+    dry_run: bool = False,
+    repo_root: str = REPO_ROOT,
+):
+    """Validate and optionally commit staged changes using the Rule 1.5 Interactive-PO lane."""
+    msg = build_interactive_po_commit_message(
+        ticket,
+        summary,
+        body=body,
+        po_name=po_name,
+        agent_model=agent_model,
+        verification=verification,
+        no_ticket_override=no_ticket_override,
+    )
+    if dry_run:
+        return {"committed": False, "dry_run": True, "commit_sha": None, "message": msg}
+    subprocess.check_call(["git", "-C", repo_root, "commit", "-m", msg])
+    sha = subprocess.check_output(["git", "-C", repo_root, "rev-parse", "HEAD"], text=True).strip()
+    return {"committed": True, "dry_run": False, "commit_sha": sha, "message": msg}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Weekly PO Decision Session CLI (ATT-9545).")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -601,6 +690,18 @@ def main(argv=None):
 
     p_truth = sub.add_parser("ensure-truthfulness", help="Record truthful NOT_PERFORMED deviation if target week lacks an APPROVED session")
     p_truth.add_argument("--week", default=method_scorecard.current_iso_week())
+
+    p_poc = sub.add_parser("po-commit", help="Commit staged changes with validated Rule 1.5 Interactive-PO & Agent-Model trailers (ATT-10795)")
+    p_poc.add_argument("--ticket", default="", help="Jira ticket key (ATT-<N>) unless --no-ticket is set")
+    p_poc.add_argument("-m", "--message", required=True, help="Commit subject summary")
+    p_poc.add_argument("--body", default="", help="Optional commit body paragraph")
+    p_poc.add_argument("--po-name", default="Rainer Blind (PO)", help="Human PO name for Interactive-PO trailer")
+    p_poc.add_argument("--model", default="human-only", help="Agent-Model trailer (default: human-only)")
+    p_poc.add_argument("--verification", default="", help="Optional Verification: command & result trailer")
+    p_poc.add_argument("--no-ticket", action="store_true", help="Rule 1.4 urgent override ([PO-OVERRIDE: NO-TICKET])")
+    p_poc.add_argument("--dry-run", action="store_true", help="Validate and print formatted commit message without committing")
+    p_poc.add_argument("--repo-root", default=REPO_ROOT, help="Git repository root")
+    p_poc.add_argument("--json", action="store_true", help="Print JSON output")
 
     args = parser.parse_args(argv)
     if args.cmd == "generate-digest":
@@ -648,6 +749,22 @@ def main(argv=None):
     elif args.cmd == "ensure-truthfulness":
         rec = ensure_weekly_session_truthfulness(args.week)
         print(json.dumps(rec, indent=2, sort_keys=True))
+    elif args.cmd == "po-commit":
+        res = run_interactive_po_commit(
+            args.ticket,
+            args.message,
+            body=args.body,
+            po_name=args.po_name,
+            agent_model=args.model,
+            verification=args.verification,
+            no_ticket_override=args.no_ticket,
+            dry_run=args.dry_run,
+            repo_root=args.repo_root,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, sort_keys=True))
+        else:
+            print(res["message"])
     return 0
 
 

@@ -8,6 +8,7 @@
   - `ERROR: Commit fdf5991e ('ATT-9882: Remove ASPICE wording from README Sponsors bullet') is missing mandatory agent trailer(s): Agent-Role:, Agent-Model:, Reviewed-by: (ATT-9525 / C-11).`
   - `ERROR: Commit 5b708e67 ('ATT-9882: Add GitHub Sponsors FUNDING.yml and README link') is missing mandatory agent trailer(s): Agent-Role:, Agent-Model:, Reviewed-by: (ATT-9525 / C-11).`
   - `ERROR: Per-ticket evidence manifest missing: docs/engineering/test_evidence/tickets/ATT-9882/manifest.json`
+- **Governance Disposition**: `accepted-deviation:ATT-9882`
 - **Tier-2 Mode**: `Daily Tier-2 Gate`
 - **Cumulative Diff Base**: `sprint/2026-12-18_02_Spät` (95 `app/` file(s) changed)
 

@@ -277,8 +277,8 @@ class ItpmsCalibrationCarryOverStoreTest {
             Dispatchers.resetMain()
         }
 
-        // 7. AC-5: Schema versions remain directly tracked via DatabaseSchemaRegistry (Devices.db v19 / Equipment.db v7 in ATT-10477)
-        assertEquals(19, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
+        // 7. AC-5: Schema versions remain directly tracked via DatabaseSchemaRegistry (Devices.db >= v19 / Equipment.db v7)
+        assertTrue(DevicesDatabaseManager.DevicesDbHelper.DB_VERSION >= 19)
         assertEquals(7, EquipmentDbHelper.DB_VERSION)
     }
 

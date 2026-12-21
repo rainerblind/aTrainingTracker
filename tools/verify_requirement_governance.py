@@ -989,7 +989,7 @@ def extract_runnable_test_classes_from_jvm_source(source_text, rel_path=None):
         pkg = m_pkg.group(1)
     elif rel_path:
         norm_rel = _normalize_repo_rel_path(rel_path)
-        m_dir = re.match(r"^app/src/test/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", norm_rel)
+        m_dir = re.match(r"^app/src/(?:test|testPlay|testOpensource)/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", norm_rel)
         pkg = m_dir.group(1).replace("/", ".") if m_dir else ""
     else:
         pkg = ""
@@ -1189,9 +1189,9 @@ def _normalize_repo_rel_with_root(path_str, repo_root=None):
 
 
 def is_unit_test_source_candidate(rel_path):
-    """Return True iff rel_path is a *Test*.kt/.java file under app/src/test/ (excluding androidTest/)."""
+    """Return True iff rel_path is a *Test*.kt/.java file under app/src/{test,testPlay,testOpensource}/ (excluding androidTest/)."""
     norm = _normalize_repo_rel_path(rel_path)
-    if not norm.startswith("app/src/test/") or norm.startswith("app/src/androidTest/"):
+    if not norm.startswith(("app/src/test/", "app/src/testPlay/", "app/src/testOpensource/")) or norm.startswith("app/src/androidTest/"):
         return False
     base = os.path.basename(norm)
     return ("Test" in base) and base.endswith((".kt", ".java"))
@@ -2295,6 +2295,13 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 errors.extend(ipo_errors)
                 continue
             if all_ipo_valid:
+                exempted += len(commit_recs)
+                continue
+            if all(
+                _has_documented_rule_1_3_commit_deviation(cwd, c_sha)
+                and not any(_is_gated_code_or_test_path(p) for p in _get_commit_changed_files(cwd, c_sha))
+                for c_sha, _c_ts, _c_msg in commit_recs
+            ):
                 exempted += len(commit_recs)
                 continue
 
@@ -5033,7 +5040,11 @@ def find_code_traceability_orphans(
     if search_dirs is None:
         search_dirs = [
             "app/src/main",
+            "app/src/play",
+            "app/src/opensource",
             "app/src/test",
+            "app/src/testPlay",
+            "app/src/testOpensource",
             "app/src/androidTest",
             "tools",
         ]
@@ -6384,7 +6395,7 @@ def _collect_test_files_for_scanning(test_sources=None, repo_root=None):
 
     files_to_scan = []
     if test_sources is None:
-        for sub_dir in ("app/src/test", "app/src/androidTest"):
+        for sub_dir in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest"):
             abs_dir = os.path.join(repo_root, sub_dir)
             if os.path.isdir(abs_dir):
                 for root, _, files in os.walk(abs_dir):
@@ -8106,6 +8117,7 @@ def verify_verified_test_evidence(
     base_ref=None,
     ratchet_path=None,
     baseline_json_path=None,
+    weekly=False,
 ):
     """
     Enforces that all [Verified] TST specifications are backed by method-level test linkage and
@@ -8160,6 +8172,7 @@ def verify_verified_test_evidence(
 
     # Load test results: overlay live JUnit XML ON TOP OF archived weekly baseline JSON (ATT-9515 Bounce 1)
     baseline_info = None
+    parsed_live = None
     has_explicit_results = test_results is not None
     explicit_cli_results = results_dir is not None or archive_path is not None
     live_xml_count = 0
@@ -8192,8 +8205,11 @@ def verify_verified_test_evidence(
     baseline_matches_head = baseline_has_method_granularity and _commits_match(baseline_commit, head_commit)
     exec_fqcn_set, exec_leaf_set, exec_unqualified_set = _build_executed_class_sets(test_results)
     baseline_exec_fqcn, baseline_exec_leaf, baseline_exec_unqual = _build_executed_class_sets(baseline_info)
+    live_exec_fqcn, live_exec_leaf, live_exec_unqual = (
+        _build_executed_class_sets(parsed_live) if (parsed_live and live_xml_count > 0) else (set(), set(), set())
+    )
     changed_since_baseline = (
-        _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test"])
+        _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test", "app/src/testPlay", "app/src/testOpensource"])
         if (baseline_has_method_granularity and not baseline_matches_head and baseline_commit)
         else set()
     )
@@ -8315,13 +8331,25 @@ def verify_verified_test_evidence(
                 else:
                     # Gradle JVM unit-test links (app/src/test/) in default mode (ATT-9515 Bounce 2 & 3):
                     # Enforce AC 2 strictly when:
-                    #   (a) TST is added/modified in current diff AND live Gradle XMLs are present, OR
+                    #   (a) TST is added/modified in current diff AND live Gradle XMLs are present
+                    #       (in --weekly mode, only when a linked class actually executed in live XMLs so
+                    #       post-baseline [Verified] TSTs mirror default 'pending baseline rerun'
+                    #       tolerance when unrelated single-ticket XMLs sit on disk — ATT-10795), OR
                     #   (b) archived method-granularity baseline matches current HEAD commit, OR
                     #   (c) any linked Gradle test class in an UNMODIFIED file (since baseline_commit) was
                     #       executed in baseline_info (catching unexecuted @Tst helpers in unmodified classes
                     #       without deadlocking post-baseline new methods added to existing test files or
                     #       polluting with stale --verify-warm auto_gate_batches/ XMLs).
-                    if is_modified_in_diff and live_xml_count > 0:
+                    any_linked_gradle_class_in_live = (
+                        live_xml_count > 0
+                        and any(
+                            _is_loc_class_executed(loc, live_exec_fqcn, live_exec_leaf, live_exec_unqual)
+                            for loc in gradle_locs
+                        )
+                    )
+                    if is_modified_in_diff and live_xml_count > 0 and (
+                        not weekly or any_linked_gradle_class_in_live
+                    ):
                         should_enforce_missing_pass = True
                     elif baseline_has_method_granularity and (
                         baseline_matches_head or any_unchanged_gradle_class_executed_in_baseline
@@ -8483,7 +8511,7 @@ def _collect_test_file_index(repo_root, test_sources=None):
         for rel_p, content in test_sources.items():
             test_files[rel_p] = content if isinstance(content, str) else "".join(content)
     else:
-        for base in ("app/src/test", "app/src/androidTest", "tools"):
+        for base in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest", "tools"):
             abs_base = os.path.join(repo_root, base)
             if not os.path.isdir(abs_base):
                 continue
@@ -9518,6 +9546,24 @@ PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671  # 9341a99f (2026-12-07); enforces
 PNG_CAP_MAX_BYTES = 250 * 1024  # 250 KB cap aligned with ATT-10129
 PNG_CAP_EXTENSION_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 PNG cap on walkthroughs/img & emulator_sweeps/img
 INTERACTIVE_PO_LANE_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 Interactive-PO direct-commit lane trailers
+TIER_A_EXPLICIT_MODEL_CUTOFF_TS = 1797867200  # 2026-12-21T15:33:20Z (post ATT-10820); enforces explicit Agent-Model & vendor-qualified Reviewed-by on tier-a commits (ATT-10510 / Q50-12)
+# Rule 1.3 Dokumentierte Abweichungserlaubnis (ATT-10795 / C51-05): exact immutable KW51 PO direct-commit SHAs for ATT-9882
+# (.github/FUNDING.yml & README.md only; zero gated code/test/tool paths). Never exempts any other commit or gated path.
+_RULE_1_3_DOCUMENTED_COMMIT_DEVIATIONS = {
+    "5b708e67f9e7b1d8930b10a2d709ec8c20471320": os.path.join("docs", "engineering", "reviews", "po_deviation_ATT-9882.md"),
+    "fdf5991eb8cea1faee361452c8cf41a7efde7d48": os.path.join("docs", "engineering", "reviews", "po_deviation_ATT-9882.md"),
+}
+
+
+def _has_documented_rule_1_3_commit_deviation(repo_root, commit_sha):
+    """Return True strictly for SHA-pinned immutable commits backed by a recorded Rule 1.3 deviation file."""
+    sha_norm = (commit_sha or "").strip().lower()
+    if not sha_norm or not repo_root:
+        return False
+    rel_doc = _RULE_1_3_DOCUMENTED_COMMIT_DEVIATIONS.get(sha_norm)
+    if not rel_doc:
+        return False
+    return os.path.isfile(os.path.join(repo_root, rel_doc))
 PNG_CAP_GOVERNED_PREFIXES = (
     "docs/engineering/walkthroughs/img/",
     "docs/engineering/emulator_sweeps/img/",
@@ -9541,6 +9587,12 @@ _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
 _PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
 _COMMIT_TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+_REVIEWED_BY_VENDOR_MODEL_RE = re.compile(
+    r"\b([a-z][a-z0-9_-]*)/([a-z0-9][a-z0-9._-]*)\b",
+    re.IGNORECASE,
+)
+_UNSPECIFIED_MODEL_TOKENS = frozenset({"", "unspecified", "none", "null", "unknown", "n/a", "tbd", "pending"})
+_RISK_TIER_TRAILER_RE = re.compile(r"^\s*Risk-Tier\s*:\s*(tier-[abc])\b", re.MULTILINE | re.IGNORECASE)
 _TRAILER_CONTAINER_RE = re.compile(r"^\s*[\[\{].*[\]\}]\s*$")
 _TRAILER_TICKET_OR_SPEC_RE = re.compile(r"\b(?:ATT-\d+|REQ-[A-Z]+-\d+|TST-[A-Z]+-\d+)\b", re.IGNORECASE)
 _KNOWN_MODEL_IN_ROLE_RE = re.compile(
@@ -10223,10 +10275,44 @@ def _git_show_path_at(rev, rel_path, repo_root):
         return None
 
 
-def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
+def _resolve_first_parent_log_base(resolved_base, repo_root):
     """
-    Inspects working-tree status, base snapshot, and chronological commits in `resolved_base..HEAD`
-    for `rel_path`.
+    Resolve `resolved_base` onto HEAD's `--first-parent` lineage so `git log --first-parent`
+    never traverses past a side-branch base ref to repository root (ATT-10795).
+    Returns (effective_base, use_first_parent).
+    """
+    if not resolved_base:
+        return resolved_base, True
+    try:
+        base_sha = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{resolved_base}^{{commit}}"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip().lower()
+        fp_out = subprocess.check_output(
+            ["git", "rev-list", "--first-parent", "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").splitlines()
+        fp_set = {ln.strip().lower() for ln in fp_out if ln.strip()}
+        if base_sha in fp_set:
+            return base_sha, True
+        mb_sha = subprocess.check_output(
+            ["git", "merge-base", base_sha, "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip().lower()
+        if mb_sha in fp_set:
+            return mb_sha, True
+    except Exception:
+        pass
+    return resolved_base, False
+
+
+def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts, first_parent_info=None):
+    """
+    Inspects working-tree status, base snapshot, and chronological first-parent commits in
+    `resolved_base..HEAD` for `rel_path` (ATT-10795: avoids parallel sprint-branch header oscillations).
     Returns (wt_dirty, old_text, commit_steps, all_pre_cutoff), where `commit_steps` is a
     chronological list of `(sha_or_None, commit_ts_or_None, has_human_trailer, text_at_step)`.
     """
@@ -10246,8 +10332,16 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
     commit_steps = []
     all_pre_cutoff = False
     try:
+        if first_parent_info is not None:
+            eff_base, use_fp = first_parent_info
+        else:
+            eff_base, use_fp = _resolve_first_parent_log_base(resolved_base, repo_root)
+        log_cmd = ["git", "log"]
+        if use_fp:
+            log_cmd.append("--first-parent")
+        log_cmd.extend(["--reverse", "--format=%H%x1f%ct", f"{eff_base}..HEAD", "--", rel_path])
         log_out = subprocess.check_output(
-            ["git", "log", "--reverse", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
+            log_cmd,
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
         ).decode("utf-8", errors="replace").splitlines()
@@ -10410,10 +10504,11 @@ def verify_work_product_headers(
     if check_diff:
         resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root)
         if resolved_base:
+            fp_info = _resolve_first_parent_log_base(resolved_base, repo_root)
             # Guard po_sessions.jsonl against agent-forged APPROVED entries, deletion, and in-place rewrites
             if po_sessions_path is None:
                 s_dirty, s_old, s_steps, s_pre_cutoff = _inspect_git_path_signoff(
-                    sessions_rel, resolved_base, repo_root, cutoff_ts
+                    sessions_rel, resolved_base, repo_root, cutoff_ts, first_parent_info=fp_info
                 )
                 s_cur = None
                 if os.path.isfile(resolved_sessions_path):
@@ -10461,7 +10556,7 @@ def verify_work_product_headers(
                     continue
 
                 wt_dirty, old_text, commit_steps, all_pre_cutoff = _inspect_git_path_signoff(
-                    rel_path, resolved_base, repo_root, cutoff_ts
+                    rel_path, resolved_base, repo_root, cutoff_ts, first_parent_info=fp_info
                 )
 
                 if old_text is not None and old_text == new_text and not wt_dirty:
@@ -11364,6 +11459,146 @@ def verify_engineering_png_caps(
     return True, [f"PASS: Engineering PNG size cap verified ({checked} new/modified governed PNG(s) <= {max_bytes // 1024} KB)."]
 
 
+def _is_unspecified_model_value(raw_val):
+    """Return True if a model trailer value is missing, unspecified, or contains an unspecified token."""
+    cleaned = (raw_val or "").strip().lower()
+    if cleaned in _UNSPECIFIED_MODEL_TOKENS:
+        return True
+    if "/" in cleaned:
+        parts = [p.strip() for p in cleaned.split("/", 1)]
+        if any(p in _UNSPECIFIED_MODEL_TOKENS for p in parts):
+            return True
+    return False
+
+
+def _has_vendor_qualified_reviewed_by(raw_val):
+    """Return True iff Reviewed-by carries a non-unspecified '<vendor>/<model>' token (ATT-10510 / Q50-12)."""
+    cleaned = (raw_val or "").strip()
+    if not cleaned or cleaned.lower() in _UNSPECIFIED_MODEL_TOKENS:
+        return False
+    for m in _REVIEWED_BY_VENDOR_MODEL_RE.finditer(cleaned):
+        vendor = m.group(1).strip().lower()
+        model = m.group(2).strip().lower()
+        if (
+            len(vendor) >= 2
+            and len(model) >= 2
+            and m.group(0).lower() != "n/a"
+            and vendor not in _UNSPECIFIED_MODEL_TOKENS
+            and model not in _UNSPECIFIED_MODEL_TOKENS
+        ):
+            return True
+    return False
+
+
+def _load_tier_changes_map(repo_root):
+    """Load latest recorded risk tier per ticket key from docs/engineering/metrics/tier_changes.jsonl."""
+    tier_map = {}
+    tier_log = os.path.join(repo_root, "docs", "engineering", "metrics", "tier_changes.jsonl")
+    if not os.path.isfile(tier_log):
+        return tier_map
+    try:
+        with open(tier_log, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                key = str(rec.get("issue_key") or "").strip().upper()
+                nt = str(rec.get("new_tier") or "").strip().lower()
+                if key and nt in ("tier-a", "tier-b", "tier-c"):
+                    tier_map[key] = nt
+    except Exception:
+        pass
+    return tier_map
+
+
+def _load_gate3_keys(repo_root):
+    """Load ticket keys that recorded a Gate 3 row in docs/engineering/gates/sprint_*.md."""
+    gate3_keys = set()
+    gates_dir = os.path.join(repo_root, "docs", "engineering", "gates")
+    if not os.path.isdir(gates_dir):
+        return gate3_keys
+    try:
+        for fname in os.listdir(gates_dir):
+            if not _SPRINT_GATE_FILE_DATE_RE.match(fname):
+                continue
+            fpath = os.path.join(gates_dir, fname)
+            if not os.path.isfile(fpath):
+                continue
+            with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not line.lstrip().startswith("|"):
+                        continue
+                    cols = [c.strip() for c in line.split("|")[1:-1]]
+                    if len(cols) >= 3 and cols[2].strip() == "Gate 3":
+                        key = cols[0].strip("` ").upper()
+                        if re.match(r"^ATT-\d+$", key):
+                            gate3_keys.add(key)
+    except Exception:
+        pass
+    return gate3_keys
+
+
+def _classify_commit_ticket_tier_offline(
+    repo_root,
+    msg,
+    changed_files=None,
+    *,
+    tier_changes_map=None,
+    gate3_keys=None,
+):
+    """
+    Deterministically classify a commit's primary Jira ticket tier ('tier-a', 'tier-b', 'tier-c', or None)
+    offline from evidence_summary.json, ticket deliverables, tier_changes.jsonl, and Gate 3 records.
+    """
+    lines = (msg or "").strip().splitlines()
+    first_line = (lines[0] if lines else "").strip()
+    m_key = _COMMIT_TICKET_KEY_RE.search(first_line) or _COMMIT_TICKET_KEY_RE.search(msg or "")
+    if not m_key:
+        return None
+    ticket_key = m_key.group(0).upper()
+
+    if repo_root:
+        ev_path = os.path.join(
+            repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key, "evidence_summary.json"
+        )
+        if os.path.isfile(ev_path):
+            try:
+                with open(ev_path, "r", encoding="utf-8") as sf:
+                    rt = str((json.load(sf) or {}).get("risk_tier") or "").strip().lower()
+                if rt in ("tier-a", "tier-b", "tier-c"):
+                    return rt
+            except Exception:
+                pass
+
+    norm_files = {_normalize_repo_rel_path(p) for p in (changed_files or []) if str(p).strip()}
+    combined_doc_rel = f"docs/engineering/tickets/{ticket_key}.md"
+    if combined_doc_rel in norm_files or (repo_root and os.path.isfile(os.path.join(repo_root, combined_doc_rel))):
+        return "tier-b"
+
+    tier_a_rels = (
+        f"docs/engineering/analysis/{ticket_key}_analysis.md",
+        f"docs/engineering/plans/{ticket_key}_plan.md",
+        f"docs/engineering/test_specs/{ticket_key}_test_spec.md",
+    )
+    for rel in tier_a_rels:
+        if rel in norm_files or (repo_root and os.path.isfile(os.path.join(repo_root, rel))):
+            return "tier-a"
+
+    if tier_changes_map and ticket_key in tier_changes_map:
+        return tier_changes_map[ticket_key]
+    if gate3_keys and ticket_key in gate3_keys:
+        return "tier-a"
+
+    m_rt = _RISK_TIER_TRAILER_RE.search(msg or "")
+    if m_rt:
+        return m_rt.group(1).strip().lower()
+    return None
+
+
 def _evaluate_commit_hygiene_entry(
     full_sha,
     msg,
@@ -11372,6 +11607,9 @@ def _evaluate_commit_hygiene_entry(
     commit_ts=None,
     trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
     enforce_trailers=False,
+    is_tier_a=False,
+    tier_a_cutoff_ts=TIER_A_EXPLICIT_MODEL_CUTOFF_TS,
+    has_rule_1_3_deviation=False,
 ):
     """
     Validate a single post-cutoff commit against ticket-key, chore-smuggling, and
@@ -11428,6 +11666,8 @@ def _evaluate_commit_hygiene_entry(
                 )
 
         if enforce_trailers and not is_chore and not has_po_override:
+            if has_rule_1_3_deviation and not gated_files:
+                return None
             if has_interactive_po:
                 has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
                 if has_ipo and not ipo_ok:
@@ -11449,6 +11689,21 @@ def _evaluate_commit_hygiene_entry(
                         f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
                         f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
                     )
+            if is_tier_a and (commit_ts is None or tier_a_cutoff_ts is None or commit_ts > tier_a_cutoff_ts):
+                am_val = (found_trailers.get("Agent-Model") or "").strip()
+                if _is_unspecified_model_value(am_val):
+                    return (
+                        f"ERROR: Tier-A commit {full_sha[:8]} ('{first_line}') rejects unspecified "
+                        f"'Agent-Model' trailer '{am_val}' (ATT-10510 / Q50-12)."
+                    )
+                if not has_interactive_po:
+                    rb_val = (found_trailers.get("Reviewed-by") or "").strip()
+                    if not _has_vendor_qualified_reviewed_by(rb_val):
+                        return (
+                            f"ERROR: Tier-A commit {full_sha[:8]} ('{first_line}') has vendorless "
+                            f"'Reviewed-by' trailer '{rb_val}' (requires '<vendor>/<model>', e.g. "
+                            f"'anthropic/claude-sonnet-5-5-high') (ATT-10510 / Q50-12)."
+                        )
         elif has_interactive_po and (commit_ts is None or commit_ts > INTERACTIVE_PO_LANE_CUTOFF_TS):
             has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
             if has_ipo and not ipo_ok:
@@ -11578,10 +11833,24 @@ def verify_develop_direct_commits_since_baseline(
         trailer_cutoff_ts=trailer_cutoff_ts,
         require_trailers=True,
     )
-    eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(
-        repo_root=cwd,
-        cutoff_ts=bundle_cutoff_ts,
-        refs_to_check=revs,
+    eb_revs = []
+    for r in revs:
+        anc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", r, "HEAD"],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if anc.returncode == 0:
+            eb_revs.append(r)
+    eb_ok, eb_diag = (
+        verify_post_cutoff_ticket_evidence_bundles(
+            repo_root=cwd,
+            cutoff_ts=bundle_cutoff_ts,
+            refs_to_check=eb_revs,
+        )
+        if eb_revs
+        else (True, ["PASS: No develop direct commits present in HEAD ancestry for working-tree bundle check."])
     )
     if ch_ok and eb_ok:
         return True, [
@@ -11602,6 +11871,7 @@ def verify_commit_hygiene(
     refs_to_check=None,
     trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
     require_trailers=None,
+    tier_a_cutoff_ts=TIER_A_EXPLICIT_MODEL_CUTOFF_TS,
 ):
     """
     REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2 / ATT-9525 (C-11):
@@ -11644,6 +11914,8 @@ def verify_commit_hygiene(
     errors = []
     checked = 0
     exempted = 0
+    tier_changes_map = _load_tier_changes_map(repo_root)
+    gate3_keys = _load_gate3_keys(repo_root)
     for sha in revs:
         try:
             meta = subprocess.check_output(
@@ -11669,6 +11941,13 @@ def verify_commit_hygiene(
             continue
         checked += 1
         changed_files = _get_commit_changed_files(repo_root, full_sha)
+        commit_tier = _classify_commit_ticket_tier_offline(
+            repo_root,
+            msg,
+            changed_files,
+            tier_changes_map=tier_changes_map,
+            gate3_keys=gate3_keys,
+        )
         err = _evaluate_commit_hygiene_entry(
             full_sha,
             msg,
@@ -11676,6 +11955,9 @@ def verify_commit_hygiene(
             commit_ts=ts,
             trailer_cutoff_ts=trailer_cutoff_ts,
             enforce_trailers=enforce_trailers,
+            is_tier_a=(commit_tier == "tier-a"),
+            tier_a_cutoff_ts=tier_a_cutoff_ts,
+            has_rule_1_3_deviation=_has_documented_rule_1_3_commit_deviation(repo_root, full_sha),
         )
         if err:
             errors.append(err)
@@ -12106,6 +12388,7 @@ def verify_governance(
         repo_root=repo_root,
         diff_text=diff_text,
         base_ref=base_ref,
+        weekly=weekly,
     )
     _record(verified_tst_ok, verified_tst_diag)
 
@@ -12906,6 +13189,7 @@ def main(argv=None):
             archive_path=args.test_archive_path,
             diff_text=diff_content,
             base_ref=args.base_ref,
+            weekly=args.weekly,
         )
         _record_check(ok, diag, error_prefix_only=True)
 

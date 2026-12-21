@@ -1,7 +1,7 @@
 # Agile Agentic ASPICE (AAA) In-Sprint Core Governance Rules: aTrainingTracker
 
 **Document ID**: `DOC-GOV-RULES`  
-**Version**: 1.0.54  
+**Version**: 1.0.55  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -27,7 +27,7 @@ These **9 Core Rules** operationalize **Agile Agentic ASPICE (AAA)** (Tripwires,
   2. **Mandatory Commit Trailers**: Every non-`chore` `Interactive-PO` commit SHALL reference `ATT-<N>` (or `[PO-OVERRIDE: NO-TICKET]` per `Rule 1.4`) and carry:
      - `Interactive-PO: <Human PO Name>` (authentic human identity — synthetic/agent/ticket literals are rejected by `verify_requirement_governance.py`).
      - `Agent-Model: <model-id|human-only>` (identifying the AI model used, or `human-only`).
-     *(Autonomous `Agent-Role:` and Stage-6 `Reviewed-by:` trailers are exempted when `Interactive-PO:` is present, since the PO conducts live review.)*
+     *(Autonomous `Agent-Role:` and Stage-6 `Reviewed-by:` trailers are exempted when `Interactive-PO:` is present, since the PO conducts live review. Use `git commit -t .gitmessage-interactive-po` or `python3 tools/po_weekly_session.py po-commit --ticket ATT-<N> -m "<Summary>"` to emit validated `Rule 1.5` trailers automatically.)*
   3. **Minimal Verification & Evidence Exemption**: An `Interactive-PO` commit is exempted from autonomous Stage 6 Cold Review and per-ticket `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/<KEY>/manifest.json`) ONLY when it carries a valid human `Interactive-PO:` trailer AND either (a) touches zero gated code/test/tool paths (`app/src/`, `tools/`, `build.gradle*`, `*Test.kt/.java`, `test_*.py`), OR (b) records a `Verification: <command & result>` trailer in the commit message (or supplies a valid `manifest.json` bundle).
   4. **Ceremony 2 First-Parent `develop` Audit**: At every `Schichtwechsel`, `verify_requirement_governance.py` (`verify_develop_direct_commits_since_baseline`) inspects all first-parent commits (and non-`sprint/*`/`release/*` direct merges) on `develop` since the prior `sprint/*` baseline tag so direct `develop` commits and `Interactive-PO` merges are never invisible to default `develop..HEAD` checks.
 
@@ -175,3 +175,4 @@ These **9 Core Rules** operationalize **Agile Agentic ASPICE (AAA)** (Tripwires,
 | `1.0.52` | 2026-12-15 | Lane 2 Author (`ATT-10517`, `--as agent1`) | `ATT-10517` | Extended `<= 250 KB` PNG cap & compression (`ATT-10129`) to `docs/engineering/walkthroughs/img/` & `docs/engineering/emulator_sweeps/img/` (`Rule 8.4`), added `origin/develop` `> 50` commit lag warning in Ceremony 2 / `host_memory_hygiene.py` (`Rule 2.2`), added failing governance diagnostics inside `manifest.md` + `ATT-10442` P1 `_extract_ceremony_subject_ticket_keys()` hardening, and codified `Rule 1.5` `Interactive-PO` direct-commit lane + Ceremony 2 `develop` first-parent audit (`C50-09`, `G50-04`). |
 | `1.0.53` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Raised `kotlin.daemon.jvmargs` documented in `Rule 8.6` to `-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` and documented `KotlinCompileDaemon` orphan/thrash guarding in `tools/parallel_sprint_lock.py` (`REQ-PRO-169`). |
 | `1.0.54` | 2026-12-21 | Interactive-PO (`ATT-10298`, `ATT-10536`) | `ATT-10298` | Codified mandatory post-merge & Ceremony 2 branch hygiene in `Rule 8.2`: `--merge-ticket` auto-deletes `feature/<KEY>`, suffixed `feature/<KEY>-*`, and `review/<KEY>*` (plus tracked remotes), and Ceremony 2 runs `python3 tools/parallel_sprint_lock.py --cleanup-merged-branches --base-ref develop` after merging `sprint/<CLOSING_SCHICHT>` into `develop` while preserving active WIP and non-ATT branches. |
+| `1.0.55` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Referenced `.gitmessage-interactive-po` and `tools/po_weekly_session.py po-commit` under `Rule 1.5` for friction-free `Interactive-PO:` / `Agent-Model:` commit trailers (`C51-05`). |

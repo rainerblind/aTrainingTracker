@@ -26,6 +26,7 @@ import androidx.preference.PreferenceManager
 import java.util.Locale
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -225,7 +226,7 @@ fun ImportBackupTabsScreen(
         TrainingApplication.uploadToDropbox() && TrainingApplication.readDropboxCredential() != null
     }
     val isGoogleDriveConnected = remember(uiState, resumeTrigger, cloudInfoDialog) {
-        TrainingApplication.uploadToGoogleDrive()
+        GoogleDriveAuthManager.isSupported && TrainingApplication.uploadToGoogleDrive()
     }
     val isDropboxBackupEnabled = remember(isDropboxConnected, uiState, resumeTrigger, cloudInfoDialog) {
         isDropboxConnected && TrainingApplication.uploadBackupToDropbox()

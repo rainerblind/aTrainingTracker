@@ -506,5 +506,71 @@ class TestPoWeeklySessionAppendOnlyLedger(unittest.TestCase):
             self.assertEqual(devs, [])
 
 
+class TestInteractivePoCommitHelper(unittest.TestCase):
+    """ATT-10795 (C51-05): REQ-PRO-171.3 / TST-PRO-171.3 Interactive-PO template & helper."""
+
+    @staticmethod
+    def _init_git_repo(tmp):
+        return TestPoWeeklySession._init_git_repo(tmp)
+
+    @tst("TST-PRO-171.3")
+    def test_tst_pro_171_3_interactive_po_template_and_po_commit_helper(self):
+        """TST-PRO-171.3: .gitmessage-interactive-po and po_weekly_session.py po-commit emit Rule 1.5 trailers and reject invalid PO/model."""
+        import verify_requirement_governance as vrg
+
+        tpl_path = os.path.join(REPO_ROOT, ".gitmessage-interactive-po")
+        self.assertTrue(os.path.isfile(tpl_path), "Missing repo-root .gitmessage-interactive-po template")
+        with open(tpl_path, "r", encoding="utf-8") as fh:
+            tpl_txt = fh.read()
+        self.assertIn("Interactive-PO:", tpl_txt)
+        self.assertIn("Agent-Model:", tpl_txt)
+
+        # Reject invalid ticket, synthetic PO identity, and unspecified model
+        with self.assertRaises(ValueError):
+            po_weekly_session.build_interactive_po_commit_message("BADKEY", "fix readme")
+        with self.assertRaises(ValueError):
+            po_weekly_session.build_interactive_po_commit_message("ATT-9882", "fix readme", po_name="agent1")
+        with self.assertRaises(ValueError):
+            po_weekly_session.build_interactive_po_commit_message("ATT-9882", "fix readme", agent_model="unspecified")
+
+        # Dry-run CLI emits valid Rule 1.5 trailers
+        out = po_weekly_session.build_interactive_po_commit_message(
+            "ATT-9882",
+            "Update GitHub Sponsors README note",
+            po_name="Rainer Blind (PO)",
+            agent_model="human-only",
+            verification="python3 tools/verify_requirement_governance.py -> exit 0",
+        )
+        self.assertIn("ATT-9882: Update GitHub Sponsors README note", out)
+        self.assertIn("Interactive-PO: Rainer Blind (PO)", out)
+        self.assertIn("Agent-Model: human-only", out)
+        self.assertIn("Verification: python3 tools/verify_requirement_governance.py -> exit 0", out)
+
+        # Real commit via CLI po-commit passes verify_commit_hygiene(require_trailers=True) & bundle exemption
+        with tempfile.TemporaryDirectory() as tmp:
+            git_env, _ = self._init_git_repo(tmp)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("updated sponsors\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(tmp)
+                rc = po_weekly_session.main([
+                    "po-commit",
+                    "--repo-root", tmp,
+                    "--ticket", "ATT-9882",
+                    "-m", "Update Sponsors README",
+                    "--po-name", "Rainer Blind (PO)",
+                    "--model", "human-only",
+                ])
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(rc, 0)
+            ok_ch, msgs_ch = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="HEAD~1", require_trailers=True)
+            self.assertTrue(ok_ch, f"po-commit message must pass strict commit hygiene: {msgs_ch}")
+            ok_eb, msgs_eb = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=tmp, base_ref="HEAD~1")
+            self.assertTrue(ok_eb, f"non-gated Interactive-PO commit must exempt missing manifest.json: {msgs_eb}")
+
+
 if __name__ == "__main__":
     unittest.main()

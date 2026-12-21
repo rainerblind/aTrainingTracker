@@ -71,7 +71,6 @@ import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
 import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
-import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialog
 import android.Manifest
 import android.content.pm.PackageManager
@@ -744,7 +743,6 @@ fun DevicesTabbedScreen(
     val swapDialogEvent by listViewModel.swapOrUpgradeDialogEvent.collectAsState()
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
     val proFeatureManager = remember(context) { ProFeatureManager.getInstance(context) }
-    val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
     LaunchedEffect(swapDialogEvent != null) {
         if (swapDialogEvent != null) {
             billingOfferProvider.refreshOffers()
@@ -752,8 +750,9 @@ fun DevicesTabbedScreen(
     }
     swapDialogEvent?.let { event ->
         val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
-        val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
-        val isPioneerForTrial = isPioneerState ?: true
+        val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
+        val isPioneerActive by proFeatureManager.isPioneerActive.collectAsState()
+        val isPioneerForTrial = if (hydratedEffectiveTier == null) true else isPioneerActive
         val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
         val showFreeTrialHint = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
             val resolved = SupporterOfferSelector.resolveAllPlanOffers(

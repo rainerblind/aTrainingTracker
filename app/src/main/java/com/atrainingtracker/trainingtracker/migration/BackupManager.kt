@@ -138,14 +138,19 @@ object BackupManager {
         fun onProgress(message: String)
     }
 
+    private fun isBackupEligibleDatabaseFile(fileName: String): Boolean =
+        DatabaseSchemaRegistry.isBackupEligibleDatabase(fileName) ||
+            DatabaseSchemaRegistry.isBackupEligibleDatabaseWal(fileName)
+
     /**
-     * Calculates the total size of all active database and WAL files in bytes (REQ-DAT-031.1).
+     * Calculates the total size of all registered app-owned database and companion WAL files in bytes
+     * (`REQ-DAT-031.1`, `REQ-MIG-069.1`).
      */
     fun calculateTotalDatabaseSize(context: Context): Long {
         val databasesDir = File(context.applicationInfo.dataDir, "databases")
         if (!databasesDir.exists()) return 0L
         val files = databasesDir.listFiles() ?: return 0L
-        return files.filter { it.isFile && (it.name.endsWith(".db") || it.name.endsWith("-wal")) }
+        return files.filter { it.isFile && isBackupEligibleDatabaseFile(it.name) }
             .sumOf { it.length() }
     }
 
@@ -270,6 +275,10 @@ object BackupManager {
             val dbPath = db.path ?: continue
             val dbFile = File(dbPath)
             val dbName = dbFile.name
+            if (!DatabaseSchemaRegistry.isBackupEligibleDatabase(dbName)) {
+                Log.d(TAG, "Skipping non-app database during VACUUM snapshot: $dbName")
+                continue
+            }
             val targetFile = File(stagingDir, dbName)
             if (targetFile.exists()) targetFile.delete()
 
@@ -313,7 +322,10 @@ object BackupManager {
         DatabaseConnectionManager.databaseLock.writeLock().withLock {
             val files = databasesDir.listFiles() ?: emptyArray()
             for (file in files) {
-                if (file.isFile && file.name.endsWith(".db") && snapshottedFiles.add(file.name)) {
+                if (file.isFile &&
+                    DatabaseSchemaRegistry.isBackupEligibleDatabase(file.name) &&
+                    snapshottedFiles.add(file.name)
+                ) {
                     copyDbWithCompanionWal(file, stagingDir, copyWal = true)
                 }
             }
@@ -338,7 +350,8 @@ object BackupManager {
         try {
             val activeDatabases = DatabaseConnectionManager.getActiveDatabases(context)
             for (db in activeDatabases) {
-                if (db.isOpen) {
+                val dbName = db.path?.let { File(it).name } ?: continue
+                if (db.isOpen && DatabaseSchemaRegistry.isBackupEligibleDatabase(dbName)) {
                     DatabaseConnectionManager.checkpointWithRetry(db, mode = "FULL")
                 }
             }
@@ -347,7 +360,11 @@ object BackupManager {
             if (databasesDir.exists()) {
                 val files = databasesDir.listFiles() ?: emptyArray()
                 for (file in files) {
-                    if (file.isFile && (file.name.endsWith(".db") || file.name.endsWith("-wal"))) {
+                    val shouldCopy = file.isFile && (
+                        DatabaseSchemaRegistry.isBackupEligibleDatabase(file.name) ||
+                            (DatabaseSchemaRegistry.isBackupEligibleDatabaseWal(file.name) && file.length() > 0L)
+                        )
+                    if (shouldCopy) {
                         val targetFile = File(stagingDir, file.name)
                         file.copyTo(targetFile, overwrite = true)
                     }

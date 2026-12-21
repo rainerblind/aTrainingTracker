@@ -38,6 +38,9 @@ public class BikePowerSensorsHelper {
     private static final int WHEEL_DISTANCE_DATA = 1 << 10;
     private static final int PEDAL_SMOOTHNESS = 1 << 11;
     private static final int TORQUE_EFFECTIVENESS = 1 << 12;
+    private static final int OFFSET_COMPENSATION = 1 << 13;
+    private static final int CRANK_LENGTH_ADJUSTMENT = 1 << 14;
+    private static final int ENHANCED_OFFSET_COMPENSATION = 1 << 15;
 
     private static boolean isSensorSupported(int sensorFlags, int mask) {
         return (sensorFlags & mask) != 0;
@@ -95,6 +98,18 @@ public class BikePowerSensorsHelper {
         return isSensorSupported(sensorFlags, TORQUE_EFFECTIVENESS);
     }
 
+    public static boolean isOffsetCompensationSupported(int sensorFlags) {
+        return isSensorSupported(sensorFlags, OFFSET_COMPENSATION);
+    }
+
+    public static boolean isCrankLengthAdjustmentSupported(int sensorFlags) {
+        return isSensorSupported(sensorFlags, CRANK_LENGTH_ADJUSTMENT);
+    }
+
+    public static boolean isEnhancedOffsetCompensationSupported(int sensorFlags) {
+        return isSensorSupported(sensorFlags, ENHANCED_OFFSET_COMPENSATION);
+    }
+
     private static int addSensorFlags(int leftSensorFlags, int rightSensorFlags) {
         return leftSensorFlags | rightSensorFlags;
     }
@@ -149,5 +164,17 @@ public class BikePowerSensorsHelper {
 
     public static int addTorqueEffectivenessFlag(int sensorFlags) {
         return addSensorFlags(sensorFlags, TORQUE_EFFECTIVENESS);
+    }
+
+    public static int addOffsetCompensationFlag(int sensorFlags) {
+        return addSensorFlags(sensorFlags, OFFSET_COMPENSATION);
+    }
+
+    public static int addCrankLengthAdjustmentFlag(int sensorFlags) {
+        return addSensorFlags(sensorFlags, CRANK_LENGTH_ADJUSTMENT);
+    }
+
+    public static int addEnhancedOffsetCompensationFlag(int sensorFlags) {
+        return addSensorFlags(sensorFlags, ENHANCED_OFFSET_COMPENSATION);
     }
 }

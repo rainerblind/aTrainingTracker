@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences
 import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.radar.RadarHardwareThreatFlashPolicy
 import com.atrainingtracker.banalservice.devices.radar.RadarLightAtomicSaveLatch
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController
@@ -43,6 +44,8 @@ import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.PowerMeterControlRepository
+import com.atrainingtracker.trainingtracker.repositories.PowerMeterCrankLengthOutcome
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import kotlinx.coroutines.CoroutineDispatcher
@@ -128,7 +131,8 @@ class EditDeviceViewModel internal constructor(
     private val discoveryManager: EquipmentAndSportTypeDiscoveryManager,
     private val equipmentRepository: EquipmentRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val tuningPreferencesDataStore: TuningPreferencesDataStore? = null
+    private val tuningPreferencesDataStore: TuningPreferencesDataStore? = null,
+    private val powerMeterControlRepository: PowerMeterControlRepository? = null
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -138,7 +142,8 @@ class EditDeviceViewModel internal constructor(
         discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(application),
         equipmentRepository = EquipmentRepository.getInstance(application),
         ioDispatcher = Dispatchers.IO,
-        tuningPreferencesDataStore = runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull()
+        tuningPreferencesDataStore = runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull(),
+        powerMeterControlRepository = runCatching { PowerMeterControlRepository.getInstance(application) }.getOrNull()
     )
 
     private fun resolveTuningDataStore(): TuningPreferencesDataStore? = tuningPreferencesDataStore
@@ -179,6 +184,10 @@ class EditDeviceViewModel internal constructor(
     private val _footPodScope = MutableStateFlow(FootPodScopeUiState())
     val footPodScope: StateFlow<FootPodScopeUiState> = _footPodScope.asStateFlow()
 
+    // Live ANT+/BLE power-meter calibration & crank-length control state (REQ-CON-083.3, REQ-UI-2813.1)
+    private val _powerMeterControlState = MutableStateFlow<PowerMeterControlSnapshot?>(null)
+    val powerMeterControlState: StateFlow<PowerMeterControlSnapshot?> = _powerMeterControlState.asStateFlow()
+
     // Indicates if the device could not be found/loaded from the database
     private val _deviceNotFound = MutableStateFlow(false)
     val deviceNotFound: StateFlow<Boolean> = _deviceNotFound.asStateFlow()
@@ -215,6 +224,8 @@ class EditDeviceViewModel internal constructor(
     private var baselineObserverJob: Job? = null
     private var footPodLoadJob: Job? = null
     private var footPodObserverJob: Job? = null
+    private var powerMeterObserverJob: Job? = null
+    private var powerMeterCommandJob: Job? = null
 
     private fun cancelObservers() {
         ertsObserverJob?.cancel(); ertsObserverJob = null
@@ -224,6 +235,8 @@ class EditDeviceViewModel internal constructor(
         baselineObserverJob?.cancel(); baselineObserverJob = null
         footPodLoadJob?.cancel(); footPodLoadJob = null
         footPodObserverJob?.cancel(); footPodObserverJob = null
+        powerMeterObserverJob?.cancel(); powerMeterObserverJob = null
+        powerMeterCommandJob?.cancel(); powerMeterCommandJob = null
     }
 
     private var hasUnsavedChanges: Boolean = false
@@ -256,6 +269,7 @@ class EditDeviceViewModel internal constructor(
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
         _wheelCircumferenceHistory.value = emptyList(); _footPodCalibrationHistory.value = emptyList()
         _footPodScope.value = FootPodScopeUiState()
+        _powerMeterControlState.value = null
         val snapshot = devicesRepository.getDeviceSnapshotById(deviceId)
         if (snapshot == null) {
             _editingId.value = null
@@ -301,6 +315,48 @@ class EditDeviceViewModel internal constructor(
         if (snapshot.deviceType == DeviceType.RUN_SPEED) {
             persistedRunSpeedFallbackFactor = snapshot.calibrationFactor ?: 1.0
             loadFootPodCalibrationState(deviceId, snapshot.linkedEquipment)
+        }
+        if (snapshot.deviceType == DeviceType.BIKE_POWER) {
+            observePowerMeterControl(deviceId)
+        }
+    }
+
+    private fun observePowerMeterControl(deviceId: Long) {
+        val repo = powerMeterControlRepository ?: return
+        _powerMeterControlState.value = repo.getSnapshot(deviceId)
+        powerMeterObserverJob = viewModelScope.launch {
+            runCatching {
+                repo.observeDevice(deviceId).collect { snap ->
+                    if (_editingId.value == deviceId) _powerMeterControlState.value = snap
+                }
+            }
+        }
+    }
+
+    /** Triggers manual zero-offset calibration for the currently edited `BIKE_POWER` sensor (`REQ-UI-2813.1`). */
+    fun calibratePowerMeter() {
+        val id = _editingId.value ?: return
+        val repo = powerMeterControlRepository ?: return
+        powerMeterCommandJob?.cancel()
+        powerMeterCommandJob = viewModelScope.launch {
+            repo.requestManualZeroOffset(id)
+        }
+    }
+
+    /**
+     * Transmits [crankLengthMm] to the connected `BIKE_POWER` sensor and persists strictly on hardware
+     * `SUCCESS` via [PowerMeterControlRepository.applyCrankLength], syncing `_deviceSnapshot` without
+     * flipping `hasUnsavedChanges` so tapping Save never reverts it (`REQ-UI-2813.1`, `REQ-UI-2799.2`).
+     */
+    fun applyPowerMeterCrankLength(crankLengthMm: Double) {
+        val id = _editingId.value ?: return
+        val repo = powerMeterControlRepository ?: return
+        powerMeterCommandJob?.cancel()
+        powerMeterCommandJob = viewModelScope.launch {
+            val outcome = repo.applyCrankLength(id, crankLengthMm)
+            if (outcome is PowerMeterCrankLengthOutcome.Success && _editingId.value == id) {
+                _deviceSnapshot.update { it?.copy(crankLengthMm = outcome.crankLengthMm) }
+            }
         }
     }
 
@@ -758,7 +814,8 @@ class EditDeviceViewModel internal constructor(
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
         _editingId.value = null; _deviceSnapshot.value = null; _persistedDeviceIdentity.value = null
         _wheelCircumferenceHistory.value = emptyList(); _footPodCalibrationHistory.value = emptyList()
-        _footPodScope.value = FootPodScopeUiState(); _deviceNotFound.value = false
+        _footPodScope.value = FootPodScopeUiState()
+        _powerMeterControlState.value = null; _deviceNotFound.value = false
     }
 
     /**

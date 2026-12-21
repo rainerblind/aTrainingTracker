@@ -1019,6 +1019,268 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
             )
             self.assertFalse(ok_missing)
 
+    @tst("TST-PRO-135.1", "TST-PRO-150.1")
+    def test_att_10499_api31_post_boot_settle_before_hygiene_and_detach_before_next_avd(self):
+        """
+        ATT-10499 AC1 & AC2:
+        - Post-boot settle executes BEFORE prepare_emulator_pre_test_hygiene() (CLOSE_SYSTEM_DIALOGS).
+        - Transient CLOSE_SYSTEM_DIALOGS timeout on API 31 does not abort the sweep.
+        - shutdown_emulator waits for emulator-5554 to disappear from adb devices before the next AVD boots.
+        """
+        events = []
+        active_avds = []
+        detach_polls_left = {"n": 0}
+
+        class FakeProc:
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def fake_popen(cmd, **_kw):
+            avd = cmd[cmd.index("-avd") + 1]
+            # Must NEVER start while previous emulator is still listed in adb devices
+            self.assertEqual(detach_polls_left["n"], 0, f"Serial AVD detach race on {avd}")
+            active_avds.append(avd)
+            events.append(("boot", avd))
+            return FakeProc()
+
+        def fake_devices(_adb="adb"):
+            if active_avds:
+                return [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")]
+            if detach_polls_left["n"] > 0:
+                detach_polls_left["n"] -= 1
+                return [agent_emulator.AdbDevice("emulator-5554", "offline", True, "Pixel", "sdk")]
+            return []
+
+        def fake_sleep(sec):
+            if sec in (15.0, 30.0):
+                events.append(("settle", sec))
+
+        state = {"app_loc": "en"}
+
+        def fake_runner(cmd, **_kw):
+            res = MagicMock()
+            res.returncode = 0
+            res.stdout = ""
+            res.stderr = ""
+            cur = active_avds[-1] if active_avds else "Pixel_5_Android_12"
+            if "kill" in cmd and "emu" in cmd:
+                active_avds.clear()
+                detach_polls_left["n"] = 3
+            elif "ro.build.version.sdk" in cmd:
+                res.stdout = "31" if cur == "Pixel_5_Android_12" else "35"
+            elif any("CLOSE_SYSTEM_DIALOGS" in tok for tok in cmd):
+                events.append(("close_system_dialogs", cur))
+                if cur == "Pixel_5_Android_12":
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=15)
+            elif "getprop" in cmd and "persist.sys.locale" in cmd:
+                res.stdout = "en"
+            elif cmd[-1] == "id":
+                res.stdout = "uid=0(root) gid=0(root)"
+            elif "set-app-locales" in cmd:
+                state["app_loc"] = cmd[-1]
+            elif "get-app-locales" in cmd:
+                res.stdout = f"Locales for com.atrainingtracker.debug are [{state['app_loc']}]"
+            elif "am" in cmd and "instrument" in cmd:
+                res.stdout = "OK (1 test)\n"
+            elif "am" in cmd and "start" in cmd:
+                res.stdout = "Status: ok\nComplete\n"
+            elif "uiautomator" in cmd and "dump" in cmd:
+                res.stdout = f"UI hierchary dumped to: {sweep.UI_DUMP_DEVICE_PATH}"
+            elif "cat" in cmd:
+                res.stdout = (
+                    f'<hierarchy rotation="0"><node package="{sweep.DEFAULT_PACKAGE}" '
+                    'text="OK" bounds="[10,10][200,80]" /></hierarchy>'
+                )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nFAKEPNG"
+            return res
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ok, _, os_res, _ = sweep.run_sweep(
+                requested_avds=["Pixel_5_Android_12", "Pixel_8_Android_15"],
+                min_levels=1,
+                allow_fewer_avds=True,
+                locales=["en"],
+                include_multi_screen=False,
+                out_dir=tmpdir,
+                emulator_bin="/mock/emulator",
+                runner=fake_runner,
+                popen_fn=fake_popen,
+                devices_fn=fake_devices,
+                avds_fn=lambda _e: ["Pixel_5_Android_12", "Pixel_8_Android_15"],
+                boot_check_fn=lambda _s, _a="adb": True,
+                tune_fn=lambda _s, _a="adb": None,
+                configure_fn=lambda _s, package="", adb_bin="adb": None,
+                sleep_fn=fake_sleep,
+            )
+            self.assertTrue(ok, os_res)
+            self.assertEqual(len(os_res), 2)
+            # Verify settle (15.0s) ran BEFORE CLOSE_SYSTEM_DIALOGS for both AVDs
+            first_settle = events.index(("settle", 15.0))
+            first_hyg = events.index(("close_system_dialogs", "Pixel_5_Android_12"))
+            self.assertLess(first_settle, first_hyg)
+
+    @tst("TST-PRO-135.1")
+    def test_att_10499_multi_screen_sweep_isolates_consecutive_drawer_and_morning_hrv_steps(self):
+        """
+        ATT-10499 AC3: End-to-end run_sweep multi-screen stress test with stateful Android mock that
+        retains open drawers and pushed MorningHrvCheckScreen unless `am force-stop` / `-S` runs.
+        """
+        active_avds = []
+        state = {
+            "app_loc": "de",
+            "screen": "start",
+            "drawer_open": False,
+            "settings_expanded": False,
+        }
+        locale_strings = {
+            "de": ("Einheiten", "Zeiträume", "Fitness &amp; Physiologie", "Morgendliche HRV messen", "Einstellungen", "Trainings Zonen", "Display", "Experten-Einstellungen"),
+            "pl": ("Treningi", "Okresy", "Kondycja i fizjologia", "Zmierz poranne HRV", "Ustawienia", "Strefy treningowe", "Ekran", "Ustawienia eksperckie"),
+            "ja": ("履歴", "期間", "フィットネスと生理学", "朝のHRVを測定", "設定", "トレーニングゾーン", "画面", "エキスパート設定"),
+        }
+
+        class FakeProc:
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def fake_popen(_cmd, **_kw):
+            active_avds.append("Pixel_8_Android_15")
+            return FakeProc()
+
+        def stateful_runner(cmd, **_kw):
+            res = MagicMock()
+            res.returncode = 0
+            res.stdout = ""
+            res.stderr = ""
+            if "kill" in cmd and "emu" in cmd:
+                active_avds.clear()
+            elif "ro.build.version.sdk" in cmd:
+                res.stdout = "35"
+            elif "set-app-locales" in cmd:
+                state["app_loc"] = cmd[-1]
+            elif "get-app-locales" in cmd:
+                res.stdout = f"Locales for com.atrainingtracker.debug are [{state['app_loc']}]"
+            elif "am" in cmd and "instrument" in cmd:
+                res.stdout = "OK (1 test)\n"
+            elif "force-stop" in cmd or ("am" in cmd and "start" in cmd and "-S" in cmd):
+                state["screen"] = "start"
+                state["drawer_open"] = False
+                state["settings_expanded"] = False
+                if "start" in cmd:
+                    res.stdout = "Status: ok\nComplete\n"
+            elif "am" in cmd and "start" in cmd:
+                # Without force-stop / -S, drawer_open and sub-screen state leak across steps!
+                res.stdout = "Status: ok\nComplete\n"
+            elif "input" in cmd and "tap" in cmd:
+                y = int(cmd[-1])
+                if y == 120:
+                    if state["screen"] == "start":
+                        state["drawer_open"] = not state["drawer_open"]
+                    elif state["screen"] == "morning_hrv":
+                        state["screen"] = "athlete_profile"
+                elif state["drawer_open"]:
+                    if y == 580:
+                        state["settings_expanded"] = not state["settings_expanded"]
+                    elif y == 220:
+                        state["screen"] = "workouts"
+                        state["drawer_open"] = False
+                    elif y == 340:
+                        state["screen"] = "periods"
+                        state["drawer_open"] = False
+                    elif y == 460:
+                        state["screen"] = "athlete_profile"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 680:
+                        state["screen"] = "zones"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 780:
+                        state["screen"] = "display"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 880:
+                        state["screen"] = "expert_settings"
+                        state["drawer_open"] = False
+                elif state["screen"] == "athlete_profile" and y == 960:
+                    state["screen"] = "morning_hrv"
+            elif "uiautomator" in cmd and "dump" in cmd:
+                res.stdout = f"UI hierchary dumped to: {sweep.UI_DUMP_DEVICE_PATH}"
+            elif "cat" in cmd:
+                w_lbl, p_lbl, a_lbl, m_cta, s_lbl, z_lbl, d_lbl, e_lbl = locale_strings.get(
+                    state["app_loc"], locale_strings["de"]
+                )
+                if state["drawer_open"]:
+                    children = (
+                        f'<node package="com.atrainingtracker.debug" text="{z_lbl}" bounds="[40,640][500,720]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{d_lbl}" bounds="[40,740][500,820]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{e_lbl}" bounds="[40,840][500,920]" />'
+                        if state["settings_expanded"]
+                        else ""
+                    )
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        f'<node package="com.atrainingtracker.debug" text="{w_lbl}" bounds="[40,180][500,260]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{p_lbl}" bounds="[40,300][500,380]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{a_lbl}" bounds="[40,420][500,500]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{s_lbl}" bounds="[40,540][500,620]" />'
+                        f"{children}"
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "athlete_profile":
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        f'<node package="com.atrainingtracker.debug" text="{m_cta}" bounds="[40,920][500,1000]" />'
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "morning_hrv":
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Navigate up" bounds="[0,60][120,180]" />'
+                        '<node package="com.atrainingtracker.debug" text="Morning HRV" bounds="[40,300][400,380]" />'
+                        "</hierarchy>"
+                    )
+                else:
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Open navigation drawer" bounds="[0,60][120,180]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{state["screen"]}" bounds="[40,220][500,300]" />'
+                        "</hierarchy>"
+                    )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nFAKEPNG"
+            return res
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ok, report_path, os_res, loc_res = sweep.run_sweep(
+                requested_avds=["Pixel_8_Android_15"],
+                min_levels=1,
+                allow_fewer_avds=True,
+                locales=["de"],
+                include_multi_screen=True,
+                out_dir=tmpdir,
+                emulator_bin="/mock/emulator",
+                runner=stateful_runner,
+                popen_fn=fake_popen,
+                devices_fn=lambda _a="adb": [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk") for _ in active_avds],
+                avds_fn=lambda _e: ["Pixel_8_Android_15"],
+                boot_check_fn=lambda _s, _a="adb": True,
+                tune_fn=lambda _s, _a="adb": None,
+                configure_fn=lambda _s, package="", adb_bin="adb": None,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertTrue(ok, f"Sweep failed: os={os_res}, loc={loc_res}")
+            self.assertTrue(os.path.isfile(report_path))
+
 
 if __name__ == "__main__":
     unittest.main()

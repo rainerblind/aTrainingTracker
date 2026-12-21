@@ -1,16 +1,16 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.119  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.122  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 162
+**Total Tests**: 163
 
 ---
 
@@ -2763,7 +2763,7 @@
 - **Test Description**:
   1. *Gradle Runtime Jar Task Dependency & Live CLI Smoke (`TST-EXP-052.1` — `OfflineReplayCliTest.kt`)*: Verify `app/build.gradle` `replayRawTelemetry` `dependsOn` includes `bundleDebugClassesToRuntimeJar` and never depends on `testDebugUnitTest`; execute live `./gradlew :app:replayRawTelemetry` against all 4 archived Pixel 10 sidecars confirming `:app:bundleDebugClassesToRuntimeJar` executes and CLI exits `0`.
   2. *13-Hz Barometric Bucketing, Slew Clamping, Standstill Pinning & Coarse-GNSS Gate (`TST-EXP-052.2` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic 13-Hz pocket-compression flat walk (±1.2 m jitter), stationary indoor stop, `>3 s` baro gap, custom `ReplayConfig.altitudeRBaro`, and coarse `acc > 20 m` GNSS altitude spikes on pure JVM; assert `0.0 m` phantom EKF/ERTS ascent, slew clamping, zero coarse-altitude leak into ERTS, and bit-exact determinism.
-  3. *2.0 m Hysteresis, Startup Re-Anchor Reset & Archived Pixel 10 Ground-Truth Bounds (`TST-EXP-052.3` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic startup `+25 m` QNH offset + `t = 3 s` GNSS re-anchor + ±0.8 m ripples + `+12 m` climb asserting `0.0 m` startup/ripple ascent and accurate climb accumulation; conditionally replay all 4 archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`) verifying `ertsAscentM` within `.truth.json` bounds and causal `ekfAscentM` free of micro-delta inflation.
+  3. *2.0 m Hysteresis, Startup Re-Anchor Reset & Archived Pixel 10 Ground-Truth Bounds (`TST-EXP-052.3` — `OfflineTelemetryReplayHarnessTest.kt`, `OfflineTelemetryCorpusSlowReplayTest.kt`)*: Replay synthetic startup `+25 m` QNH offset + `t = 3 s` GNSS re-anchor + ±0.8 m ripples + `+12 m` climb asserting `0.0 m` startup/ripple ascent and accurate climb accumulation; conditionally replay all 4 archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`) verifying `ertsAscentM` within `.truth.json` bounds and causal `ekfAscentM` free of micro-delta inflation.
 
 ---
 
@@ -3040,10 +3040,30 @@
 
 ---
 
+### TST-MIG-069: **`.attbackup` App-Owned Database Allowlist, Legacy Third-Party SDK Discard & Fail-Closed Security Verification Suite (`ATT-10678`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MIG-069` (`REQ-MIG-069.1`–`REQ-MIG-069.3`)
+- **Component**: `DatabaseSchemaRegistry.kt`, `BackupManager.kt`, `MigrationEngine.kt`
+- **Test Code**: `BackupAndRestoreSdkDbFilteringTest.kt`, `BackupManagerWalAndIntegrityTest.kt`, `DatabaseSchemaRegistryParityContractTest.kt`, `FullRestoreValidationSecurityTest.kt`, `RestoreJournalAndSecurityHardeningTest.kt`, `BackupManagerTest.kt`, `BackupMigrationCycleTest.kt`
+- **Jira**: `ATT-10678`
+- **Verification Evidence**: `98/98` Tier-1 targeted unit & contract tests PASS across `23` suites (`BackupAndRestoreSdkDbFilteringTest` `4/4`, `BackupManagerWalAndIntegrityTest` `4/4`, `BackupManagerTest` `7/7`, `BackupManagerCredentialExclusionTest` `2/2`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `DatabaseSchemaRegistryHrvTest` `3/3`, `BackupMigrationCycleTest` `8/8`, `FullRestoreValidationSecurityTest` `8/8`, `RestoreJournalAndSecurityHardeningTest` `4/4`, `MigrationEngineClimbsRestoreTest` `2/2`, `MigrationEngineCredentialSanitizationTest` `2/2`, `MigrationEngineLockSpaceRollbackTest` `5/5`, `MigrationEnginePostRestorePrefsPreservationTest` `4/4`, `PeriodReactiveProjectionTest` `7/7`, `ExceptionHandlingHygieneTest` `8/8`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`, plus `6` adjacent suites; `0` fail, `0` err, `0` skip); `0` compiler warnings on modified files; `check_static_analysis_baselines.py --require-pmd` PASS; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10678/`.
+- **Test Description**:
+  1. *Backup Creation App-Owned Allowlist & SDK Sidecar Exclusion (`TST-MIG-069.1`, `BackupAndRestoreSdkDbFilteringTest.kt`, `BackupManagerWalAndIntegrityTest.kt`)*: Seed `dataDir/databases/` with registered app DBs (`WorkoutSummaries.db`, `Climbs.db`, `ElevationCache.db`) alongside third-party SDK files (`google_app_measurement_local.db`, `google_app_measurement_local.db-wal`, `google_app_measurement_local.db-shm`, `ue3.db`, `ue3.db-journal`, `androidx.work.workdb`, `androidx.work.workdb-wal`, `com.google.android.datatransport.events`, `com.google.android.datatransport.events-wal`) and an unknown `stray_unknown.db`. Execute `BackupManager.createBackup()`, `snapshotDatabasesViaFallback()` (API 26–29 path), and `calculateTotalDatabaseSize()`; assert all registered app DBs (with preserved uncheckpointed WAL rows) are bundled while zero third-party SDK DBs, SDK sidecars, or unknown DBs are included or counted. Tag `@Tst("TST-MIG-069.1")`.
+  2. *Legacy `.attbackup` Restore with Third-Party SDK DBs & Sidecars (`TST-MIG-069.2`, `BackupAndRestoreSdkDbFilteringTest.kt`)*: Build authentic legacy `.attbackup` archives containing valid `WorkoutSummaries.db` (plus secondary app DBs) alongside `databases/google_app_measurement_local.db`, `databases/google_app_measurement_local.db-wal`, `databases/google_app_measurement_local.db-shm`, `databases/google_app_measurement_local.db-journal`, `databases/ue3.db`, `databases/ue3.db-wal`, `databases/androidx.work.workdb-wal`, and `databases/com.google.android.datatransport.events-wal` (including a corrupt/unreadable legacy SDK DB case). Verify `MigrationEngine.validateBackupArchive()` returns `ValidationResult.Valid` without mutating the staging dir, and `MigrationEngine.performFullRestore()` succeeds, restores all app DBs cleanly, and purges every SDK DB and sidecar before atomic swap so live `databases/` contains zero SDK artifacts. Tag `@Tst("TST-MIG-069.2")`.
+  3. *Fail-Closed Rejection of Unknown DBs, SDK-Only Archives & Forward-Version App DBs (`TST-MIG-069.3`, `BackupAndRestoreSdkDbFilteringTest.kt`, `DatabaseSchemaRegistryParityContractTest.kt`, `RestoreJournalAndSecurityHardeningTest.kt`)*: Assert `DatabaseSchemaRegistry.isVersionSupported()` returns `false` for `google_app_measurement_local.db`, `ue3.db`, `malicious.db`, negative versions, and `DB_VERSION + 1`, while `getSupportedDatabases()` remains strictly equal to `discoveredDbNames + "TrackingViews.db"`; assert `MigrationEngine.validateBackupArchive()` and `performFullRestore()` reject fail-closed (leaving live `databases/` untouched) when an archive contains `malicious.db`, contains only SDK DBs without `WorkoutSummaries.db`, or contains `WorkoutSummaries.db` with `user_version > DB_VERSION`. Tag `@Tst("TST-MIG-069.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.122` | 2026-12-21 | Lane 2 Author (`ATT-10797`, `--as agent1`) | `ATT-10797` | Documented `OfflineTelemetryCorpusSlowReplayTest.kt` alongside `OfflineTelemetryReplayHarnessTest.kt` for `TST-EXP-052.3` archived Pixel 10 corpus assertions after partitioning slow multi-hour gzip corpus replays into `OfflineTelemetryCorpusSlowReplayTest`. |
+| `1.0.121` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Promoted `TST-MIG-069` (`TST-MIG-069.1`–`.3`, `@Tst`-tagged in `BackupAndRestoreSdkDbFilteringTest.kt` `4/4` + aligned `BackupManagerWalAndIntegrityTest.kt` `4/4`) to `[Verified]` (`98/98` Tier-1 targeted & contract tests PASS across `23` suites, `0` fail/err/skip, `0` warnings on modified files, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10678/`). |
+| `1.0.120` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Added `[Planned]` `TST-MIG-069` (`TST-MIG-069.1`–`.3`, `@Tst`-tagged, symmetric with `REQ-MIG-069`) covering app-owned `.attbackup` database allowlist & SDK sidecar exclusion (primary + API 26–29 fallback + size check), backward-compatible legacy SDK DB + sidecar ignore/purge on full restore, and preserved fail-closed rejection of unknown/SDK-only/forward-version archives. |
 | `1.0.119` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `TST-DAT-054` (`TST-DAT-054.1`–`.3`, symmetric with `REQ-DAT-054`, `@Tst`-tagged in `WorkoutSamplesColumnCacheTest.kt` `6/6`) to `[Verified]` (`99/99` Tier-1 targeted & contract tests PASS across `15` suites, `0` fail/err/skip, `0` compiler warnings on modified files; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/`). |
 | `1.0.118` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-DAT-053`: read `TIME` alongside `POWER` in `PowerOutlierBackfillHelper` passing `timestampsSec` into `computeMmpPeakPowers` (auto-pause gap non-stitching regression test in `PowerOutlierBackfillTest` `3/3`), gated `PowerOutlierClassifier` & `computePlausiblePowerEf` on `hasAnyValidPowerSample` (all-null summary/EF fallback regression test in `PowerOutlierClassifierTest` `6/6`), removed 2 redundant `!!` assertions in `WorkoutPowerOutlierQueries` (`0` Kotlin compiler warnings, `0` diff-scoped Detekt findings), and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10641/`). |
 | `1.0.117` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Promoted `TST-DAT-053` (`.6`–`.9`) to `[Verified]` (`134/134` Tier-1 targeted unit/migration/Compose/stress-locale/contract tests PASS across `14` suites, `0` fail/err/skip, live `emulator-5554` v38->v39 migration & `power_outlier_backfill_v1.done` + Light/Dark EN & DE `1.3x` PNG inspection via `read_file`, `CRASH_LOGCAT_CLEAN`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10641/`). |

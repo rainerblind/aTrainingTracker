@@ -26,6 +26,7 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+import tools.verify_requirement_governance as vrg
 from tools.verify_requirement_governance import (
     ALLOWED_ENGINEERING_ENTRIES,
     LEGACY_DUPLICATE_IDS,
@@ -9662,6 +9663,413 @@ class TestSysVerificationRecordSyncGuard(unittest.TestCase):
                     os.environ["JIRA_API_TOKEN"] = saved_tok
                 if saved_tok2 is not None:
                     os.environ["JIRA_TOKEN"] = saved_tok2
+
+    # @tst("TST-BLD-004.4")
+    def test_flavor_source_and_test_scanning_support(self):
+        """TST-BLD-004.4 / ATT-10819: verify_requirement_governance scans play/opensource/testPlay/testOpensource."""
+        from tools import verify_requirement_governance as vrg
+        self.assertTrue(
+            vrg.is_unit_test_source_candidate(
+                "app/src/testPlay/java/com/atrainingtracker/trainingtracker/monetization/SupporterBillingClientTest.kt"
+            )
+        )
+        self.assertTrue(
+            vrg.is_unit_test_source_candidate(
+                "app/src/testOpensource/java/com/atrainingtracker/trainingtracker/build/OpensourceFlavorIsolationTest.kt"
+            )
+        )
+        self.assertFalse(
+            vrg.is_unit_test_source_candidate(
+                "app/src/androidTest/java/com/atrainingtracker/trainingtracker/AppSmokeAndroidTest.kt"
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            play_test = os.path.join(tmp, "app/src/testPlay/java/com/example/PlayOnlyTest.kt")
+            os_test = os.path.join(tmp, "app/src/testOpensource/java/com/example/OsOnlyTest.kt")
+            os.makedirs(os.path.dirname(play_test), exist_ok=True)
+            os.makedirs(os.path.dirname(os_test), exist_ok=True)
+            with open(play_test, "w", encoding="utf-8") as fh:
+                fh.write(
+                    'package com.example\nimport org.junit.Test\nclass PlayOnlyTest {\n'
+                    '    @Tst("TST-BLD-004.3")\n    @Test fun playWorks() {}\n}\n'
+                )
+            with open(os_test, "w", encoding="utf-8") as fh:
+                fh.write(
+                    'package com.example\nimport org.junit.Test\nclass OsOnlyTest {\n'
+                    '    @Tst("TST-BLD-004.3")\n    @Test fun osWorks() {}\n}\n'
+                )
+
+            required = vrg.discover_required_diff_test_classes(
+                [
+                    "app/src/testPlay/java/com/example/PlayOnlyTest.kt",
+                    "app/src/testOpensource/java/com/example/OsOnlyTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertEqual(required, ["com.example.OsOnlyTest", "com.example.PlayOnlyTest"])
+
+            scanned = vrg._collect_test_files_for_scanning(repo_root=tmp)
+            scanned_paths = {rel for rel, _ in scanned}
+            self.assertIn("app/src/testPlay/java/com/example/PlayOnlyTest.kt", scanned_paths)
+            self.assertIn("app/src/testOpensource/java/com/example/OsOnlyTest.kt", scanned_paths)
+
+
+class TestATT10510TierACommitTrailerEnforcement(unittest.TestCase):
+    """ATT-10510 / Q50-12: Reject Agent-Model: unspecified & vendorless Reviewed-by on post-cutoff tier-a commits."""
+
+    def test_tier_a_commit_trailer_rejection_and_grandfather_compatibility(self):
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            post_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Rainer Blind",
+                GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+                GIT_COMMITTER_NAME="Rainer Blind",
+                GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            pre_env = dict(
+                post_env,
+                GIT_AUTHOR_DATE=f"{vrg.TIER_A_EXPLICIT_MODEL_CUTOFF_TS - 100} +0000",
+                GIT_COMMITTER_DATE=f"{vrg.TIER_A_EXPLICIT_MODEL_CUTOFF_TS - 100} +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-1000: base\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-21_02_Spät"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 1. Pre-cutoff tier-a commit with Agent-Model: unspecified (ATT-10678/ATT-10819 pattern) -> grandfathered PASS
+            os.makedirs(os.path.join(tmp, "docs", "engineering", "analysis"), exist_ok=True)
+            with open(os.path.join(tmp, "docs", "engineering", "analysis", "ATT-10678_analysis.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Analysis\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-10678: pre-cutoff tier-a\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_pre, msgs_pre = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_pre, msgs_pre)
+
+            # 2. Post-cutoff tier-b / tier-c commits with Agent-Model: unspecified -> PASS
+            os.makedirs(os.path.join(tmp, "docs", "engineering", "tickets"), exist_ok=True)
+            with open(os.path.join(tmp, "docs", "engineering", "tickets", "ATT-20001.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tier B\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-20001: tier-b offline fallback\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, unspecified)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_tb, msgs_tb = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_tb, msgs_tb)
+
+            # 3. Post-cutoff tier-a commit with Agent-Model: unspecified -> FAIL
+            with open(os.path.join(tmp, "docs", "engineering", "analysis", "ATT-20002_analysis.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tier A Analysis\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-20002: tier-a missing model\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_bad_am, errs_bad_am = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertFalse(ok_bad_am)
+            self.assertTrue(any("unspecified" in e and "ATT-20002" in e for e in errs_bad_am), errs_bad_am)
+
+            # 4. Post-cutoff tier-a commit with vendorless Reviewed-by (even with valid Agent-Model) -> FAIL
+            for bad_rb in (
+                "Agent 2 (Reviewer)",
+                "Agent 2 (Reviewer, unspecified)",
+                "Agent 2 (Reviewer, flash)",
+                "Agent 2 (Reviewer, n/a)",
+            ):
+                subprocess.run(
+                    [
+                        "git", "commit", "--amend", "-m",
+                        f"ATT-20002: tier-a vendorless rev\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: {bad_rb}",
+                    ],
+                    cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+                )
+                ok_bad_rb, errs_bad_rb = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+                self.assertFalse(ok_bad_rb, f"Expected rejection for Reviewed-by: {bad_rb}")
+                self.assertTrue(any("vendorless" in e and "ATT-20002" in e for e in errs_bad_rb), errs_bad_rb)
+
+            # 5. Valid explicit Agent-Model + vendor-qualified Reviewed-by on tier-a -> PASS
+            subprocess.run(
+                [
+                    "git", "commit", "--amend", "-m",
+                    "ATT-20002: tier-a compliant\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_good, msgs_good = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_good, msgs_good)
+
+        # 6. Live repository sprint/2026-12-21_02_Spät passes cleanly without breaking pre-ATT-10510 commits
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, msgs_live = vrg.verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+        self.assertTrue(ok_live, f"Live sprint branch commit hygiene must pass: {msgs_live}")
+
+
+class TestAtt10795WeeklyGovernanceAndSignoff(unittest.TestCase):
+    """ATT-10795 (G51-01 / C51-04 / C51-05): REQ-PRO-171.1..3 / TST-PRO-171.1..3."""
+
+    @tst("TST-PRO-171.1")
+    def test_tst_pro_171_1_first_parent_signoff_avoids_stale_sprint_merge_oscillation(self):
+        """TST-PRO-171.1: Stale sprint-branch header merged after signed PO baseline must not fabricate revert->restore oscillation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cur_year, cur_week, _ = datetime.datetime.now().isocalendar()
+            cur_monday = datetime.datetime.fromisocalendar(cur_year, cur_week, 1)
+            t_pre = (cur_monday - datetime.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_po = (cur_monday + datetime.timedelta(hours=8)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_sprint = (cur_monday + datetime.timedelta(hours=10)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_merge = (cur_monday + datetime.timedelta(hours=14)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+
+            env_pre = TestWeeklyGovernanceNoiseElimination._git_env(t_pre)
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL)
+            doc_path = os.path.join(tmpdir, "docs", "tests.md")
+
+            # Seed pre-week commit (KW49 base)
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc_path, "1.0.0", "Reviewed", "Pending PO Sign-Off", body="Seed body."
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: seed"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL)
+            kw49_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            kw49_short = kw49_sha[:8]
+
+            kw49_trailer = f"Human-Approved: Rainer Blind (PO) 2026-12-07 baseline={kw49_sha}"
+            kw49_rec = {
+                "iso_week": "2026-KW49",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": kw49_sha,
+                "minutes": 30.0,
+                "human_approved_trailer": kw49_trailer,
+            }
+            TestWeeklyGovernanceNoiseElimination._write_po_sessions(tmpdir, [kw49_rec])
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc_path, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line=f"2026-KW49 @ {kw49_short}", tip_line="Clean", body="Seed body.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", f"chore(baseline): KW49\n\n{kw49_trailer}"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL)
+            pre_week_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Branch open sprint BEFORE KW50 PO commit
+            subprocess.run(["git", "checkout", "-b", "sprint/open-kw50"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # Meanwhile on develop, PO signs KW50 baseline (Human-Approved + Interactive-PO)
+            subprocess.run(["git", "checkout", "develop"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env_po = TestWeeklyGovernanceNoiseElimination._git_env(t_po)
+            kw50_base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            kw50_short = kw50_base[:8]
+            kw50_trailer = f"Human-Approved: Rainer Blind (PO) 2026-12-14 baseline={kw50_base}"
+            kw50_rec = {
+                "iso_week": "2026-KW50",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": kw50_base,
+                "minutes": 36.0,
+                "human_approved_trailer": kw50_trailer,
+            }
+            TestWeeklyGovernanceNoiseElimination._write_po_sessions(tmpdir, [kw49_rec, kw50_rec])
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line=f"2026-KW50 @ {kw50_short}", tip_line="Clean", body="Seed body.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_po, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", f"chore(baseline): ATT-10246 KW50\n\n{kw50_trailer}\nInteractive-PO: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env_po, check=True, stdout=subprocess.DEVNULL,
+            )
+
+            # Sprint branch commits with stale KW49 header AFTER t_po timestamp (simulating chronological interleaving)
+            subprocess.run(["git", "checkout", "sprint/open-kw50"], cwd=tmpdir, env=env_pre, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env_spr = TestWeeklyGovernanceNoiseElimination._git_env(t_sprint)
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line=f"2026-KW49 @ {kw49_short}", tip_line=f"Reviewed (delta since {kw49_short})",
+                body="Sprint work body.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_spr, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10547: sprint work with stale KW49 header"], cwd=tmpdir, env=env_spr, check=True, stdout=subprocess.DEVNULL)
+
+            # Merge sprint branch into develop keeping develop's KW50 header + sprint body delta (no PO trailer on merge)
+            subprocess.run(["git", "checkout", "develop"], cwd=tmpdir, env=env_spr, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            env_mrg = TestWeeklyGovernanceNoiseElimination._git_env(t_merge)
+            subprocess.run(["git", "merge", "--no-ff", "--no-commit", "sprint/open-kw50"], cwd=tmpdir, env=env_mrg, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc_path, "1.0.3", "Approved", "Rainer Blind (PO)",
+                baseline_line=f"2026-KW50 @ {kw50_short}", tip_line=f"Reviewed (delta since {kw50_short})",
+                body="Sprint work body.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "Merge branch 'sprint/open-kw50' into develop"], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL)
+
+            ok_hdr, msgs_hdr = verify_work_product_headers(repo_root=tmpdir, base_ref=pre_week_sha, cutoff_ts=0)
+            self.assertTrue(ok_hdr, f"First-parent signoff must ignore stale side-branch header: {msgs_hdr}")
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    governance_cli_main(["--repo-root", tmpdir, "--weekly", "--check-doc-headers"])
+            self.assertEqual(cm.exception.code, 0, err_buf.getvalue())
+
+            # Negative invariant: autonomous tampering on a merged side-branch without human trailer STILL fails
+            subprocess.run(["git", "checkout", "-b", "sprint/tamper-kw50", pre_week_sha], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            doc2_path = os.path.join(tmpdir, "docs", "coding_standards.md")
+            TestWeeklyGovernanceNoiseElimination._write_governed_doc(
+                doc2_path, "1.0.0", "Approved", "Rainer Blind (PO)",
+                baseline_line=f"2026-KW50 @ {kw50_short}", tip_line="Clean", body="Forged on side branch.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10999: forged approved doc"], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "checkout", "develop"], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "merge", "--no-ff", "sprint/tamper-kw50", "-m", "Merge branch 'sprint/tamper-kw50' into develop"], cwd=tmpdir, env=env_mrg, check=True, stdout=subprocess.DEVNULL)
+            ok_bad, msgs_bad = verify_work_product_headers(repo_root=tmpdir, base_ref=pre_week_sha, cutoff_ts=0)
+            self.assertFalse(ok_bad, "Unauthorized Status: Approved introduced via merge must still fail")
+            self.assertTrue(any("coding_standards.md" in m for m in msgs_bad), msgs_bad)
+
+    @tst("TST-PRO-171.2")
+    def test_tst_pro_171_2_weekly_post_baseline_verified_tst_timing_tolerance(self):
+        """TST-PRO-171.2: --weekly mirrors default pending-baseline-rerun tolerance for post-baseline [Verified] TSTs."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = TestWeeklyGovernanceNoiseElimination._git_env("2026-12-14T10:00:00+01:00")
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            test_pkg = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            xml_dir = os.path.join(tmpdir, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(test_pkg, exist_ok=True)
+            os.makedirs(ev_dir, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            # Week-start commit
+            with open(os.path.join(tst_dir, "tst_sensor_part1.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tests\n\n### TST-SEN-001: Old Test [Verified]\n")
+            with open(os.path.join(test_pkg, "OldTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass OldTest {\n    @Tst(\"TST-SEN-001\")\n    fun testOld() {}\n}\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: week start"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            week_start_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Weekly baseline commit
+            env2 = TestWeeklyGovernanceNoiseElimination._git_env("2026-12-20T13:23:00+01:00")
+            baseline_json_path = os.path.join(ev_dir, "weekly_2026_KW51.json")
+            with open(baseline_json_path, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "target": "weekly_2026_KW51",
+                    "commit": week_start_sha,
+                    "passed_methods": {"com.example.OldTest": ["testOld"]},
+                    "failed_methods": {},
+                    "skipped_methods": {},
+                    "unit_tests": {"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0},
+                }, fh)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10755: weekly baseline"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            baseline_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            with open(baseline_json_path, "r", encoding="utf-8") as fh:
+                bdata = json.load(fh)
+            bdata["commit"] = baseline_sha
+            with open(baseline_json_path, "w", encoding="utf-8") as fh:
+                json.dump(bdata, fh)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "--amend", "-m", "ATT-10755: weekly baseline"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            baseline_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            with open(baseline_json_path, "w", encoding="utf-8") as fh:
+                bdata["commit"] = baseline_sha
+                json.dump(bdata, fh)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10755: record baseline sha"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+
+            # Post-baseline commit adds TST-SEN-049 [Verified] + PostBaselineTest.kt
+            env3 = TestWeeklyGovernanceNoiseElimination._git_env("2026-12-20T17:42:00+01:00")
+            with open(os.path.join(tst_dir, "tst_sensor_part1.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tests\n\n### TST-SEN-001: Old Test [Verified]\n\n### TST-SEN-049: Post-Baseline [Verified]\n")
+            with open(os.path.join(test_pkg, "PostBaselineTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass PostBaselineTest {\n    @Tst(\"TST-SEN-049.1\")\n    fun testCal() {}\n}\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10762: post-baseline TST-SEN-049"], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+
+            # Unrelated live XML on disk (simulating another ticket's Gradle run)
+            unrelated_xml = os.path.join(xml_dir, "TEST-com.example.UnrelatedTest.xml")
+            with open(unrelated_xml, "w", encoding="utf-8") as fh:
+                fh.write('<testsuite name="com.example.UnrelatedTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.UnrelatedTest" name="testOther" time="0.01"/></testsuite>')
+
+            # 1. --weekly tolerates post-baseline TST-SEN-049 as pending baseline rerun
+            ok_wk, diag_wk = verify_verified_test_evidence(
+                repo_root=tmpdir, base_ref=week_start_sha, weekly=True,
+            )
+            self.assertTrue(ok_wk, f"--weekly must tolerate post-baseline TST-SEN-049 with unrelated live XMLs: {diag_wk}")
+            self.assertTrue(any("1 pending baseline rerun" in d for d in diag_wk), diag_wk)
+
+            # 2. If PostBaselineTest itself ran in live XMLs WITHOUT passing TST-SEN-049.1 -> FAIL even in --weekly
+            pb_xml = os.path.join(xml_dir, "TEST-com.example.PostBaselineTest.xml")
+            with open(pb_xml, "w", encoding="utf-8") as fh:
+                fh.write('<testsuite name="com.example.PostBaselineTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.PostBaselineTest" name="unrelatedMethod" time="0.01"/></testsuite>')
+            ok_wk_miss, diag_wk_miss = verify_verified_test_evidence(
+                repo_root=tmpdir, base_ref=week_start_sha, weekly=True,
+            )
+            self.assertFalse(ok_wk_miss, "When linked class actually ran in live XMLs without passing TST, --weekly must still fail")
+
+    @tst("TST-PRO-171.3")
+    def test_tst_pro_171_3_rule_1_3_sha_pinned_deviation_and_non_weakening(self):
+        """TST-PRO-171.3: SHA-pinned Rule 1.3 deviation exempts strictly documented ATT-9882 commits without weakening other commits."""
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        sha1 = "5b708e67f9e7b1d8930b10a2d709ec8c20471320"
+        sha2 = "fdf5991eb8cea1faee361452c8cf41a7efde7d48"
+
+        self.assertTrue(vrg._has_documented_rule_1_3_commit_deviation(live_root, sha1))
+        self.assertTrue(vrg._has_documented_rule_1_3_commit_deviation(live_root, sha2))
+        self.assertFalse(vrg._has_documented_rule_1_3_commit_deviation(live_root, "0" * 40))
+
+        ok_ch, msgs_ch = verify_commit_hygiene(
+            repo_root=live_root, refs_to_check=[sha1, sha2], require_trailers=True,
+        )
+        self.assertTrue(ok_ch, f"Documented Rule 1.3 ATT-9882 commits should pass commit hygiene: {msgs_ch}")
+        ok_eb, msgs_eb = vrg.verify_post_cutoff_ticket_evidence_bundles(
+            repo_root=live_root, refs_to_check=[sha1, sha2],
+        )
+        self.assertTrue(ok_eb, f"Documented Rule 1.3 ATT-9882 commits should pass bundle check: {msgs_eb}")
+
+        # Negative: arbitrary trailerless commit in a temp repo MUST still fail
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = TestWeeklyGovernanceNoiseElimination._git_env("2026-12-20T12:00:00+01:00")
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("seed\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: seed"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("no trailers\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10999: missing trailers"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_bad_ch, _ = verify_commit_hygiene(repo_root=tmpdir, base_ref="HEAD~1", require_trailers=True)
+            self.assertFalse(ok_bad_ch)
+            ok_bad_eb, _ = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=tmpdir, base_ref="HEAD~1")
+            self.assertFalse(ok_bad_eb)
 
 
 if __name__ == "__main__":

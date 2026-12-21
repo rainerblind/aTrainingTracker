@@ -60,7 +60,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.maps.MapsInitializer
-import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -325,7 +324,7 @@ object GoogleMapsAvailabilityGuard {
     }
     private fun defaultNonFatalReporter(stage: String, throwable: Throwable) {
         runCatching { Log.w(TAG, "$stage: ${throwable.javaClass.simpleName}: ${throwable.message}", throwable) }
-        runCatching { FirebaseCrashlytics.getInstance().apply { log("$TAG: $stage"); recordException(throwable) } }
+        FlavorCrashReporter.recordNonFatal(TAG, stage, throwable)
     }
 }
 

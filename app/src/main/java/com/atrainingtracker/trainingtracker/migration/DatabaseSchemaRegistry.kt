@@ -82,10 +82,54 @@ object DatabaseSchemaRegistry {
         "PebbleView.db"
     )
 
+    private val SQLITE_SIDECAR_SUFFIXES: List<String> = listOf("-wal", "-shm", "-journal")
+
+    /**
+     * Exact-match third-party Android/Google/Firebase/Maps/WorkManager SDK database filenames that
+     * older app builds may have packed into legacy `.attbackup` archives (`REQ-MIG-069`, `ATT-10678`).
+     * Kept strictly separate from [SUPPORTED_DB_VERSIONS] so [isVersionSupported] stays fail-closed
+     * and [getSupportedDatabases] stays 1:1 with concrete app [android.database.sqlite.SQLiteOpenHelper]s.
+     */
+    private val IGNORABLE_THIRD_PARTY_SDK_DB_NAMES: Set<String> = setOf(
+        "google_app_measurement_local.db",
+        "google_app_measurement.db",
+        "ue3.db",
+        "gmm_myplaces.db",
+        "gmm_storage.db",
+        "gmm_offline.db",
+        "google_analytics_v4.db",
+        "androidx.work.workdb",
+        "com.google.android.datatransport.events"
+    )
+
     @JvmStatic
     fun isRetiredLegacyDatabase(dbName: String): Boolean {
         return dbName in RETIRED_LEGACY_DB_NAMES ||
             (dbName.startsWith("PeriodSummaries_v") && dbName.endsWith(".db"))
+    }
+
+    /** True iff [dbName] is a registered app-owned database eligible for `.attbackup` creation (`REQ-MIG-069.1`). */
+    @JvmStatic
+    fun isBackupEligibleDatabase(dbName: String): Boolean = dbName in SUPPORTED_DB_VERSIONS
+
+    /** True iff [fileName] is the companion `-wal` of a registered app-owned database (`REQ-MIG-069.1`). */
+    @JvmStatic
+    fun isBackupEligibleDatabaseWal(fileName: String): Boolean =
+        fileName.endsWith("-wal") && fileName.removeSuffix("-wal") in SUPPORTED_DB_VERSIONS
+
+    /** True iff [dbName] exactly matches a known third-party SDK DB ignored during pre-validation (`REQ-MIG-069.2`). */
+    @JvmStatic
+    fun isKnownThirdPartySdkDatabase(dbName: String): Boolean =
+        dbName in IGNORABLE_THIRD_PARTY_SDK_DB_NAMES
+
+    /** True iff [fileName] is a known third-party SDK DB or `-wal`/`-shm`/`-journal` sidecar (`REQ-MIG-069.2`). */
+    @JvmStatic
+    fun isKnownThirdPartySdkDatabaseArtifact(fileName: String): Boolean {
+        val baseName = SQLITE_SIDECAR_SUFFIXES
+            .firstOrNull { fileName.endsWith(it) }
+            ?.let { fileName.removeSuffix(it) }
+            ?: fileName
+        return baseName in IGNORABLE_THIRD_PARTY_SDK_DB_NAMES
     }
 
     @JvmStatic

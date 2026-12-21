@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.107  
+**Version**: 1.0.110  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 48
+**Total Requirements**: 50
 
 ---
 
@@ -1345,6 +1345,59 @@
 
 ---
 
+### REQ-PRO-171: `--weekly` First-Parent Sign-Off Lineage, Post-Baseline TST Tolerance, `Rule 1.5` PO Helper & `FAIL` Manifest Disposition (`ATT-10795`, Findings `G51-01`/`C51-04`/`C51-05`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-171`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/po_weekly_session.py`, `.gitmessage-interactive-po`, `.agents/rules/aspice_governance.md`, `docs/engineering/reviews/po_deviation_ATT-9882.md`, `docs/releases/sprint_2026-12-19_02_Spät/manifest.md`, `docs/releases/sprint_2026-12-19_03_Nacht/manifest.md`, `docs/releases/sprint_2026-12-20_01_Früh/manifest.md`, `docs/releases/sprint_2026-12-20_02_Spät/manifest.md`
+- **Localization Parity**: `N/A - Python governance tooling & governance docs only`
+- **Rationale**: 2026-KW51 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10699`, `G51-01`/`C51-04`/`C51-05`) found that `verify_requirement_governance.py --weekly` still failed with 22 `REQ-PRO-120.2` false positives from non-first-parent DAG traversal across parallel sprint merges carrying stale `Last-Approved-Baseline` headers, 1 post-baseline `[Verified]` TST timing error (`TST-SEN-049`), and 3 `Rule 1.5` errors from direct PO commits `5b708e67`/`fdf5991e` (`ATT-9882`) that left 3 KW51 sprint manifests in an undispositioned `FAIL` state.
+- **Description**: Eliminate multi-branch `--weekly` governance false positives and close `Rule 1.5` PO direct-commit and `FAIL` manifest disposition gaps without rewriting git history or weakening non-weekly checks.
+  1. *First-Parent Sign-Off Lineage (`REQ-PRO-171.1`, `tools/verify_requirement_governance.py`)*: `_inspect_git_path_signoff()` SHALL traverse `--first-parent` commit lineage (with clean fallback when `resolved_base` lies off the first-parent chain) so parallel sprint merges carrying stale `Last-Approved-Baseline` headers never fabricate revert-and-restore sign-off errors while preserving rejection of unapproved `Last-Approved-Baseline` or `Status: Approved` changes.
+  2. *`--weekly` Post-Baseline `[Verified]` TST Tolerance (`REQ-PRO-171.2`, `tools/verify_requirement_governance.py`)*: When running in `--weekly` mode, `verify_verified_test_evidence()` SHALL extend the default verifier's `pending baseline rerun` tolerance to method-linked `[Verified]` TSTs added or modified after the latest weekly baseline whose test classes were not executed in live JUnit XMLs, while still failing unlinked, failing, skipped, pre-baseline, or live-executed-missing TSTs.
+  3. *`Rule 1.3` Deviation Record & `Rule 1.5` PO Commit Helper (`REQ-PRO-171.3`, `docs/engineering/reviews/po_deviation_ATT-9882.md`, `tools/verify_requirement_governance.py`, `.gitmessage-interactive-po`, `tools/po_weekly_session.py`)*: Governance tooling SHALL recognize the documented `Rule 1.3` deviation for immutable KW51 commits `5b708e67` and `fdf5991e` (`ATT-9882`) without weakening enforcement on any other commits, and provide a lightweight PO commit template (`.gitmessage-interactive-po`) plus `po_weekly_session.py po-commit` helper emitting mandatory `Interactive-PO:` and `Agent-Model:` trailers.
+  4. *Explicit `FAIL` Manifest Disposition (`REQ-PRO-171.4`, `tools/baseline_manager.py`, `docs/releases/sprint_*/manifest.md`)*: Whenever `manifest.md` logs `Governance Status: FAIL`, `baseline_manager.py` SHALL support a validated `--governance-disposition` (`accepted-deviation:<KEY>` or `fixed-by:<sha>`) recorded explicitly in `manifest.md` (and backfilled onto the KW51 `FAIL` manifests).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-PRO-164.1` (`ATT-10513`) & `REQ-PRO-120.2` (`ATT-8164`), `REQ-PRO-099` (`ATT-9515`), `REQ-PRO-119.2` (`ATT-8163`/`ATT-9500`), and `Rule 1.5` (`ATT-10517`).
+  2. *Historical Origin & Commit Trace*: `ATT-10513` (`REQ-PRO-164.1`) added chronological `_inspect_git_path_signoff()`; `ATT-9515` added `verify_verified_test_evidence()`; `d39d8f80` (`ATT-10517`) codified `Rule 1.5` and inline manifest diagnostics.
+  3. *Root Reason for Existing Formulation*: Chronological `git log --reverse` assumed linear branches; `verify_verified_test_evidence()` treated `is_modified_in_diff and live_xml_count > 0` uniformly across single-ticket and `--weekly` spans; `manifest.md` lacked a structured disposition field; `Rule 1.5` lacked a PO commit template/helper.
+  4. *Preservation of Core Invariants*: Preserves 100% of `REQ-PRO-120.2` anti-tampering rejection (including merge commits compared against `^1`), non-weekly per-ticket `verify_verified_test_evidence()` strictness, `Rule 1.5` enforcement on all future commits, and `ATT-9500` fail-closed manifest refusal without `--allow-failed-governance`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a signed PO baseline commit on `develop` followed by a merge of a pre-existing sprint branch carrying an older `Last-Approved-Baseline` header, *When* `verify_work_product_headers()` and `--weekly` run, *Then* zero `REQ-PRO-120.2` revert-restore false positives are emitted, while unauthorized `Approved`/`Last-Approved-Baseline` edits still fail.
+  • *Given* a method-linked `[Verified]` TST added after the latest weekly baseline alongside unrelated live JUnit XMLs, *When* `verify_verified_test_evidence(..., weekly=True)` runs, *Then* it passes as `pending baseline rerun` (mirroring default mode) while failing if the TST's own linked class ran without passing.
+  • *Given* `ATT-9882` (`5b708e67`/`fdf5991e`) with `po_deviation_ATT-9882.md`, `.gitmessage-interactive-po` / `po-commit`, and `--governance-disposition accepted-deviation:ATT-9882`, *When* `verify_requirement_governance.py --weekly` and `baseline_manager.py manifest` run, *Then* `--weekly` exits `0` on clean KW51+ ranges, `po-commit` emits valid `Rule 1.5` trailers, and `FAIL` manifests record the validated disposition.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` files (`Rule 8.10`); zero git history rewrites; `Localization Parity: N/A - Python governance tooling & governance docs only`.
+
+---
+
+### REQ-PRO-172: Platform State-Machine Testing Mandate, Queue `P0` Follow-Up Bug Re-Prioritization & Scorecard Escaped-Regression Counter (`ATT-10788`, Finding `Q51-01`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-172`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `docs/coding_standards.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/method_scorecard.py`, `tools/test_method_scorecard.py`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW51` (`ATT-10701`, Finding `Q51-01`) found that `ATT-10218` (`68d5765c`) shipped a critical regression (`ATT-10647`, `4146f0ca`) silencing `MODE_STATIC` `AudioTrack` radar chimes and bike bells because unit tests mocked pre-write `STATE_INITIALIZED` instead of exercising real `STATE_NO_STATIC_DATA -> write() -> STATE_INITIALIZED` transitions, Stage 6 missed it, `ATT-10218` remained `P1` in `post_hoc_claude_rereview_queue.md`, and `tools/method_scorecard.py` did not surface escaped regressions alongside `process-escape` counts.
+- **Description**: Re-prioritize linked follow-up-bug queue rows to `P0`, mandate real platform state-machine verification for `AudioTrack`/`BluetoothGatt`/`Sensor` validators, and track escaped regressions cleanly inside `tools/method_scorecard.py` with zero new `tools/*.py` files.
+  1. *Post-Hoc Claude Re-Review Queue `P0` Follow-Up Bug Re-Prioritization (`REQ-PRO-172.1`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`)*: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` SHALL classify `ATT-10218` and every other `PENDING` queue row linked to a `Follow-up` / `po-review-followup` `Bug` ticket as `P0` for authentic Claude re-review drain while preserving all existing cohort rows and queue completeness.
+  2. *Platform State-Machine Testing & Stage 6 Adversarial Checklist (`REQ-PRO-172.2`, `docs/coding_standards.md`, `.agents/skills/stage6-final-review/SKILL.md`)*: `docs/coding_standards.md` and `.agents/skills/stage6-final-review/SKILL.md` SHALL require Android platform-state validators (`AudioTrack`, `BluetoothGatt`, `Sensor` / `SensorManager`) to include at least one real platform state-machine test (such as Robolectric `ShadowAudioTrack` / authentic framework state transitions) or explicit on-device smoke check rather than purely mocked terminal states.
+  3. *Concise Escaped-Regression Counter in `method_scorecard.py` (`REQ-PRO-172.3`, `tools/method_scorecard.py`)*: `tools/method_scorecard.py` SHALL detect escaped regression `Bug` tickets carrying `'Regression from ATT-xxxx'` patterns (in Jira summary/description or local ticket analysis/deliverable files) or linked `po-review-followup` / `Follow-up` `Bug` escapes without adding new `tools/*.py` files, and expose `escaped_regressions_count`, `escaped_regression_bug_keys`, `escaped_regression_source_keys`, and combined unique `total_process_escapes_count` in both JSONL (`escapes`) and rendered Markdown output.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-172` (`.1`–`.3`), complementing `REQ-PRO-166.1` (`ATT-10501` queue completeness), `REQ-PRO-132` (`ATT-8198` `docs/coding_standards.md` §5 testing standards), and `REQ-PRO-128` / `REQ-PRO-160` (`ATT-9539` / `ATT-10105` `tools/method_scorecard.py`).
+  2. *Historical Origin & Commit Trace*: `ATT-9539` introduced `method_scorecard.py`; `ATT-10501`/`ATT-10516` structured `post_hoc_claude_rereview_queue.md` with `P0`-first ordering; `ATT-10647` (`4146f0ca`) fixed `ATT-10218`'s `MODE_STATIC` `AudioTrack` regression.
+  3. *Root Reason for Existing Formulation*: Queue priority defaulted solely from the original ticket's `severity-*` label, testing standards did not explicitly forbid terminal-state mocks on Android HAL/media state machines, and `method_scorecard.py` tracked `process-escape` separately from `po_review_bug_followups`.
+  4. *Preservation of Core Invariants*: Preserves `ATT-10516` `P0`-first queue parsing, PO Option C queue policy, `docs/coding_standards.md` §5.13 human-only `Approved` status, existing 4-query `collect_jira_metrics()` compatibility, and `Rule 8.10` / `ATT-10406` tooling diet (`0` new `tools/*.py` files).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, *When* parsed by `jira_util.parse_post_hoc_rereview_queue_rows()` and `method_scorecard.read_post_hoc_rereview_queue()`, *Then* `ATT-10218` and all `PENDING` rows with linked `Follow-up` / `po-review-followup` `Bug`s are `P0` and ranked ahead of `P1`/`P2` rows with zero duplicate ticket keys.
+  • *Given* `docs/coding_standards.md` and `.agents/skills/stage6-final-review/SKILL.md`, *When* checked by `verify_skills.py` and `verify_requirement_governance.py`, *Then* both document the real platform state-machine test / smoke-step mandate for `AudioTrack`, `BluetoothGatt`, and `Sensor`/`SensorManager` validators, and `docs/coding_standards.md` increments `Version` (`1.0.6`) with `Status: Reviewed`.
+  • *Given* in-window Jira `Bug` tickets with `'Regression from ATT-xxxx'` (in Jira summary/description or local analysis/ticket docs) and/or `po-review-followup` / `Follow-up` links, *When* `collect_escaped_regressions()`, `collect_jira_metrics()`, `compute_scorecard()`, and `render_scorecard_markdown()` execute, *Then* escaped regressions are deduplicated and reported alongside `process-escape` counts in JSONL and Markdown, while `0` new `tools/*.py` files are added.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` files (`Rule 8.10`, `ATT-10406`); zero mutation of historical `method_scorecard.jsonl` records; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1355,6 +1408,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.110` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS, `verify_skills.py` (`12/12`) PASS, and governance verification PASS. |
+| `1.0.109` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`) for `Q51-01`: `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, real platform state-machine testing standard for `AudioTrack`/`BluetoothGatt`/`Sensor` validators, and `tools/method_scorecard.py` escaped-regression counter. |
+| `1.0.108` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `REQ-PRO-171` (`REQ-PRO-171.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) for `--first-parent` sign-off lineage, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition (`G51-01`/`C51-04`/`C51-05`). |
 | `1.0.107` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`, `@tst`-linked across `tools/test_generate_release_verification_summary.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`147/147` + targeted governance tests PASS) and live Jira `verify_sys_verification_record_sync()` / `check-release-acceptance` PASS. |
 | `1.0.106` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`) for V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation (`SYS-VRF-002`/`005`/`006`, `Q51-06` deviations) and offline-safe `verify_sys_verification_record_sync()` / `check-release-acceptance` drift guard (`Q51-05`, `ATT-10412`-aligned). |
 | `1.0.95` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured shard to Wave 3 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized all `43` requirements into `5` capability/governance pillars + Section `6` Traceability Archive; decomposed multi-`SHALL` descriptions into atomic single-`SHALL` numbered sub-requirements; purged `Q3` implementation/process leakage from product `REQ-STB-*` descriptions and verified `Rule 8.7` live file references; preserved `100%` of `REQ-*` IDs, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |

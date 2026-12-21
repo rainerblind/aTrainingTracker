@@ -38,6 +38,7 @@ import com.atrainingtracker.BuildConfig;
 import com.atrainingtracker.util.LifecycleUtils;
 import com.atrainingtracker.banalservice.devices.DeviceManager;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlBridge;
 import com.atrainingtracker.banalservice.devices.ant_plus.AntAdapterAvailabilityTracker;
 import com.atrainingtracker.banalservice.devices.MyDevice;
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice;
@@ -469,6 +470,9 @@ public class BANALService
     public static DeviceManager getDeviceManager() {
         return cDeviceManager;
     }
+
+    private static final PowerMeterControlBridge sPowerMeterControlBridge = new PowerMeterControlBridge();
+    @NonNull public static PowerMeterControlBridge getPowerMeterControlBridge() { return sPowerMeterControlBridge; }
 
     /**
      * Returns the currently active [BSportType] from the live [BANALService] instance or its [DeviceManager].
@@ -1127,6 +1131,7 @@ public class BANALService
         cServiceInstance = this;
         cSensorManager = new MySensorManager(this);
         cDeviceManager = new DeviceManager(this, cSensorManager);
+        sPowerMeterControlBridge.attachDeviceManager(cDeviceManager);
         if (mIsIndoorMode) {
             cDeviceManager.setIndoorMode(true);
         } else {
@@ -1175,6 +1180,7 @@ public class BANALService
         MySensorManager sensorManager = cSensorManager;
         FilterManager filterManager = cFilterManager;
 
+        sPowerMeterControlBridge.clearOnServiceDestroy();
         if (deviceManager != null) {
             // DeviceManager.shutDown() sets mIsShutDown = true before stopping new-device search (REQ-CON-068.4)
             deviceManager.removeClockTickListener(mVehicleDrivingClockTickListener);

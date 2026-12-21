@@ -430,4 +430,33 @@ class ManifestAndBuildConfigContractTest {
         assertEquals("false", aliasEnabled[".trainingtracker.activities.MainActivityStandard"])
         assertEquals("true", aliasEnabled[".trainingtracker.activities.MainActivityOpenSource"])
     }
+
+    @Tst("TST-BLD-004.2")
+    @Test
+    fun testBuildGradle_scopesProprietaryDepsToPlayImplementationAndDocumentsMapsBlocker_tstBld004_2() {
+        val content = findAppBuildGradleFile().readText()
+        val playOnlyDeps = listOf(
+            "com.google.android.gms:play-services-location:21.4.0",
+            "com.google.android.gms:play-services-auth:21.3.0",
+            "com.google.android.play:review-ktx:2.0.2",
+            "com.android.billingclient:billing-ktx:9.1.0",
+            "com.google.firebase:firebase-bom:34.18.0",
+            "com.google.firebase:firebase-crashlytics"
+        )
+        for (dep in playOnlyDeps) {
+            val escaped = Regex.escape(dep)
+            assertTrue(
+                "app/build.gradle must declare '$dep' under playImplementation (REQ-BLD-004.2)",
+                Regex("""playImplementation[\s(]+(?:platform\()?['"]$escaped['"]""").containsMatchIn(content)
+            )
+            assertFalse(
+                "app/build.gradle must NOT declare '$dep' under unconditional implementation (REQ-BLD-004.2)",
+                Regex("""(?<![A-Za-z])implementation[\s(]+(?:platform\()?['"]$escaped['"]""").containsMatchIn(content)
+            )
+        }
+        assertTrue(
+            "app/build.gradle must document the deferred Maps SDK F-Droid blocker (REQ-BLD-004.4)",
+            content.contains("REQ-BLD-004.4") && content.contains("play-services-maps:20.0.0")
+        )
+    }
 }

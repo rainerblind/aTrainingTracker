@@ -2266,5 +2266,208 @@ class TestMethodScorecardStage6CircuitBreaker(unittest.TestCase):
         )
 
 
+class TestAtt10788PlatformStateMachineAndEscapedRegressions(unittest.TestCase):
+    """ATT-10788 (Q51-01): REQ-PRO-172.1..3 / TST-PRO-172.1..3."""
+
+    @tst("TST-PRO-172.1")
+    def test_post_hoc_queue_reprioritizes_followup_bug_rows_to_p0(self):
+        """TST-PRO-172.1: ATT-10218 and all PENDING rows with linked Follow-up/po-review-followup Bugs are P0 ahead of P1/P2."""
+        import jira_util
+
+        q = method_scorecard.read_post_hoc_rereview_queue()
+        self.assertIsNotNone(q)
+        expected_p0 = {
+            "ATT-10218",
+            "ATT-10167",
+            "ATT-10478",
+            "ATT-10483",
+            "ATT-10551",
+            "ATT-10606",
+            "ATT-10705",
+        }
+        p0_pending = set(q["p0_pending_keys"])
+        for key in expected_p0:
+            self.assertIn(key, p0_pending, f"{key} must be prioritized as P0 in post_hoc_claude_rereview_queue.md")
+
+        ordered = jira_util.get_next_post_hoc_rereview_items()
+        first_non_p0_idx = next(
+            (i for i, row in enumerate(ordered) if row["priority"] != "P0"),
+            len(ordered),
+        )
+        p0_slice = {row["ticket"] for row in ordered[:first_non_p0_idx]}
+        self.assertTrue(expected_p0.issubset(p0_slice))
+        self.assertEqual(len(ordered), len({row["ticket"] for row in ordered}))
+
+    @tst("TST-PRO-172.2")
+    def test_coding_standards_and_stage6_require_platform_state_machine_tests(self):
+        """TST-PRO-172.2: coding_standards.md and stage6-final-review/SKILL.md enforce real state-machine tests for Audio/BLE/Sensor validators."""
+        import verify_skills
+
+        cs_path = os.path.join(REPO_ROOT, "docs", "coding_standards.md")
+        s6_path = os.path.join(REPO_ROOT, ".agents", "skills", "stage6-final-review", "SKILL.md")
+        with open(cs_path, "r", encoding="utf-8") as fh:
+            cs_text = fh.read()
+        with open(s6_path, "r", encoding="utf-8") as fh:
+            s6_text = fh.read()
+
+        self.assertIn("**Status**: Reviewed", cs_text)
+        self.assertIn("**Approver**: Pending PO Sign-Off", cs_text)
+        for token in ("AudioTrack", "BluetoothGatt", "SensorManager", "ShadowAudioTrack", "STATE_NO_STATIC_DATA"):
+            self.assertIn(token, cs_text)
+            self.assertIn(token, s6_text)
+        self.assertIn("BOUNCE", s6_text)
+        self.assertTrue(verify_skills.verify_skills(REPO_ROOT))
+
+    @tst("TST-PRO-172.3")
+    def test_escaped_regression_counter_detects_regression_from_and_followup_bugs(self):
+        """TST-PRO-172.3: method_scorecard detects 'Regression from ATT-xxxx' and po-review-followup/Follow-up Bugs and surfaces combined process escapes."""
+        import datetime as dt
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ana_dir = os.path.join(tmpdir, "docs", "engineering", "analysis")
+            os.makedirs(ana_dir, exist_ok=True)
+            with open(os.path.join(ana_dir, "ATT-10647_analysis.md"), "w", encoding="utf-8") as fh:
+                fh.write("* **Verified Root Cause (Regression from `ATT-10218` / `68d5765c`)**:\n")
+
+            bugs = [
+                # 1. ATT-10647-style: local analysis 'Regression from ATT-10218' + Follow-up link -> counted once
+                {
+                    "key": "ATT-10647",
+                    "fields": {
+                        "summary": "Fix MODE_STATIC AudioTrack STATE_NO_STATIC_DATA rejection",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["severity-critical", "tier-a"],
+                        "issuelinks": [{"type": {"name": "Follow-up"}, "outwardIssue": {"key": "ATT-10218"}}],
+                    },
+                },
+                # 2. Jira ADF description with 'Regression from ATT-10111' AND also labeled process-escape
+                {
+                    "key": "ATT-10740",
+                    "fields": {
+                        "summary": "Process-Escape: BLE disconnect regression",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["process-escape", "tier-c"],
+                        "description": {
+                            "type": "doc",
+                            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Regression from ATT-10111"}]}],
+                        },
+                        "issuelinks": [],
+                    },
+                },
+                # 3. Jira summary with 'Regression of ATT-10333'
+                {
+                    "key": "ATT-10741",
+                    "fields": {
+                        "summary": "Sensor freeze (Regression of ATT-10333)",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["severity-major"],
+                        "issuelinks": [],
+                    },
+                },
+                # 4. Unrelated normal Bug -> NOT counted as escaped regression
+                {
+                    "key": "ATT-10742",
+                    "fields": {
+                        "summary": "Normal UI spacing bug",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["severity-minor"],
+                        "issuelinks": [],
+                    },
+                },
+            ]
+            followups = [
+                # In-window po-review-followup Bug -> counted
+                {
+                    "key": "ATT-10751",
+                    "fields": {
+                        "summary": "ERTS altitude ignores cache",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["po-review-followup", "severity-major"],
+                        "created": "2026-12-20T10:00:00.000+0100",
+                        "issuelinks": [{"type": {"name": "Follow-up"}, "outwardIssue": {"key": "ATT-10705"}}],
+                    },
+                },
+                # Out-of-window po-review-followup Bug -> excluded
+                {
+                    "key": "ATT-10545",
+                    "fields": {
+                        "summary": "Old week followup bug",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["po-review-followup"],
+                        "created": "2026-12-10T10:00:00.000+0100",
+                        "issuelinks": [{"type": {"name": "Follow-up"}, "outwardIssue": {"key": "ATT-10478"}}],
+                    },
+                },
+                # Non-Bug Verbesserung -> excluded
+                {
+                    "key": "ATT-10755",
+                    "fields": {
+                        "summary": "Refinement suggestion",
+                        "issuetype": {"name": "Verbesserung"},
+                        "labels": ["po-review-followup"],
+                        "created": "2026-12-20T10:00:00.000+0100",
+                        "issuelinks": [],
+                    },
+                },
+            ]
+
+            res_direct = method_scorecard.collect_escaped_regressions(
+                bugs,
+                followups=followups,
+                repo_root=tmpdir,
+                start_date=dt.date(2026, 12, 14),
+                end_date=dt.date(2026, 12, 20),
+            )
+            self.assertEqual(res_direct["escaped_regressions_count"], 4)
+            self.assertEqual(res_direct["escaped_regression_bug_keys"], ["ATT-10647", "ATT-10740", "ATT-10741", "ATT-10751"])
+            self.assertEqual(res_direct["escaped_regression_source_keys"], ["ATT-10218", "ATT-10111", "ATT-10333", "ATT-10705"])
+
+            # End-to-end compute_scorecard + render_scorecard_markdown + JSONL persistence
+            escape_query_items = bugs + [
+                {
+                    "key": "ATT-10745",
+                    "fields": {
+                        "summary": "Process-Escape: Detekt baseline violation",
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["process-escape", "escape-tier2"],
+                        "issuelinks": [],
+                    },
+                }
+            ]
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/method_scorecard.py\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=[escape_query_items, [], [], followups]):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW51",
+                    repo_root=tmpdir,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path="/nonexistent/queue.md",
+                    query_jira=True,
+                )
+
+            esc = card["escapes"]
+            # process-escape bugs: ATT-10740, ATT-10745 (2)
+            # escaped regressions: ATT-10647, ATT-10740, ATT-10741, ATT-10751 (4)
+            # unique union: ATT-10740, ATT-10745, ATT-10647, ATT-10741, ATT-10751 (5)
+            self.assertEqual(esc["process_escape_bugs_count"], 2)
+            self.assertEqual(esc["escaped_regressions_count"], 4)
+            self.assertEqual(esc["total_process_escapes_count"], 5)
+            self.assertEqual(esc["escaped_regression_source_keys"], ["ATT-10218", "ATT-10111", "ATT-10333", "ATT-10705"])
+
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Escaped regressions (`Regression from` / PO Bug follow-up) | n/a | 4 (combined unique process escapes: 5) | n/a |", md)
+            self.assertIn("`escaped-regressions`: 4 (combined unique process escapes: 5)", md)
+
+            out_jsonl = os.path.join(tmpdir, "scorecard.jsonl")
+            method_scorecard.persist_scorecard_jsonl(card, out_jsonl)
+            with open(out_jsonl, "r", encoding="utf-8") as fh:
+                saved = json.loads(fh.readline())
+            self.assertEqual(saved["escapes"]["escaped_regressions_count"], 4)
+            self.assertEqual(saved["escapes"]["total_process_escapes_count"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()

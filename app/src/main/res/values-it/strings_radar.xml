@@ -52,10 +52,8 @@
     <string name="radar_overlay_edge_right">Bordo destro</string>
     <string name="radar_overlay_edge_smart_overlay_desc">Allinea i radar 1D (ANT+/V1) su questo bordo con il badge nell\'angolo opposto; i radar V2 2D usano corsie a tutta larghezza</string>
     <string name="radar_smart_overlay_vehicle_style_title">Stile veicolo</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down">Dall\'alto</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standard</string>
     <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down_desc">Veicoli moderni visti dall\'alto con contorno neon in tema scuro/AMOLED e fasci dei fari di notte o in galleria</string>
-    <string name="radar_smart_overlay_vehicle_style_retro_pixel_desc">Auto e camion classici pixel-art 8-bit con fasci dei fari di notte o in galleria in tema scuro/AMOLED</string>
     <string name="radar_overlay_threats_format">%1$d pericoli</string>
     <string name="radar_overlay_threats_fast_format">%1$d pericoli (alta velocità)</string>
 

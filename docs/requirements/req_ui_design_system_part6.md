@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.60  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 56
+**Total Requirements**: 57
 
 ---
 
@@ -1845,6 +1845,25 @@
 
 ---
 
+### REQ-UI-2813: Power Meter Zero-Offset Calibration & Conditional Crank-Length UI (`EditDeviceDialog` & Cockpit `SensorSourceDialog`) (`ATT-6077`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2813`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `PowerMeterCalibrationSection.kt`, `PowerMeterQuickCalibrationCard.kt`, `EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `SensorSourceDialog.kt`, `TrackingSensorStatusBar.kt`, `TrackingTabsScreen.kt`, `TrackingTabsViewModel.kt`, `values*/strings_devices.xml`
+- **Localization Parity**: `9-language parity (EN, DE, ES, FR, IT, JA, NL, PL, PT) in values*/strings_devices.xml`
+- **Rationale**: Cyclists need an accessible pre-ride 1-tap zero-offset calibration control in both the Bike Power sensor dialog and the Cockpit sensor status bar, plus crank-length configuration strictly when supported by the connected sensor so spider-based power meters (such as Team Zwatt Zpider) never expose non-functional crank-length controls (`ATT-6077`, Epic `ATT-6075`).
+- **Description**:
+  1. *Bike Power Sensor Dialog Calibration & Conditional Crank Length (`REQ-UI-2813.1`)*: `EditDeviceDialog` for `DeviceType.BIKE_POWER` SHALL render pre-ride instructions (unclip pedals and keep cranks vertical and stationary), a 1-tap zero-offset calibration action displaying live progress and either the reported signed numeric offset confirmation (plus ANT+ Auto-Zero status when available) or a semantic error container on failure, and a crank-length (`mm`) selector (`165.0..177.5 mm` presets plus `0.5 mm` validated custom input in `110.0..237.5 mm`, seeded from live hardware crank length with persisted DB fallback) that is strictly shown when the connected sensor affirmatively reports crank-length support, gracefully hidden otherwise, and persists applied values strictly on hardware `SUCCESS` without being reverted by a subsequent dialog **Save** or marking unrelated draft fields dirty (`REQ-UI-2799.2`).
+  2. *Cockpit Sensor Bar Quick-Access Calibration Card (`REQ-UI-2813.2`)*: `SensorSourceDialog` opened for `SensorType.POWER` from the Cockpit sensor bar with an active connected `DeviceType.BIKE_POWER` source SHALL render an inline quick-access zero-offset calibration card with instructions, 1-tap calibration trigger, progress indicator, and offset/error feedback while deferring calibration state collection inside the open dialog host so the always-visible `TrackingSensorStatusBar` maintains `0` recompositions per 1-Hz tick (`REQ-UI-2800.12`).
+  3. *Material 3 Design-Guideline & 9-Language Localization Parity (`REQ-UI-2813.3`)*: All power-meter calibration and crank-length strings SHALL be localized across all 9 supported locales (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) in `values*/strings_devices.xml` with indexed positional specifiers (`%1$d`, `%1$s`), zero decorative Unicode emojis, single-line non-wrapping action buttons on `360 dp` viewports up to `130%` font scale, and Light/Dark/AMOLED color-token parity.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `EditDeviceDialog` opened for a connected pedal power meter supporting crank length, *When* the user calibrates or applies `172.5 mm`, *Then* calibration progress resolves to the reported signed offset (or semantic error banner) and crank length updates and persists cleanly; *When* opened for a spider power meter without crank-length support, *Then* the crank-length control is hidden while zero-offset calibration remains actionable.
+  - *Given* the Cockpit top sensor bar with an active connected power meter, *When* the user taps the Power icon, *Then* `SensorSourceDialog` displays the inline quick-access zero-offset calibration card without triggering extra `TrackingSensorStatusBar` header recompositions during steady-state tracking.
+
+---
+
 ## 4. Legacy UI Decommissioning, Modular Architecture & System Hygiene
 *Legacy Fragment/Activity/Dialog decommissioning, modular UI refactoring, and design-system architecture contracts.*
 
@@ -1938,3 +1957,6 @@
 | `1.0.58` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Promoted `REQ-UI-2812` (`.1`–`.4`) to `[Verified]` (`65/65` PASS across 9 targeted Compose/layout/recomposition/parity suites incl. `CockpitTextClippingComposeTest` `5/5`, `SensorGridRecompositionComposeTest` `6/6`, `CockpitRecompositionBoundsComposeTest` `2/2`, `StopTrackingCoachmarkTest` `9/9`, `TranslationParityTest` `12/12`; 5 compressed `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` `:app:installPlayDebug` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10683/`). |
 | `1.0.59` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Reconciled `REQ-UI-2784.2` (`[Planned]`, with `REQ-RAD-005.3`) so `RadarTrafficSummaryCard` guards strictly on `summary == null` and renders full statistics with `"–"` clearance fallback when `totalVehicles == 0` (`N/A - 0 string changes`). |
 | `1.0.60` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Promoted `REQ-UI-2784` (`.1`, `.2`) to `[Verified]` (`RadarTrafficSummaryCardTest 13/13`, `RadarTrafficSummaryTest 8/8`, `RadarTrafficSummaryFormatterTest 7/7`, `SpeedFormatterTest 3/3` within `78/78` Tier-1 PASS; DE `360.dp` `100%`/`130%` Light/Dark `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10732/`). |
+| `1.0.61` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Added `[Planned]` `REQ-UI-2813` (`.1`–`.3`, linked to `TST-UI-2813` `v1.0.83`) for `EditDeviceDialog` Bike Power zero-offset calibration & gracefully hidden unsupported crank-length control, Cockpit `SensorSourceDialog` inline quick-calibration card preserving `REQ-UI-2800.12` zero header recomposition, and 9-locale `strings_devices.xml` parity (`Rule 8.7`: net-new UI component filenames deferred until Stage 4). |
+| `1.0.62` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Gate 3 (`ATT-10825`) Rev 1 alignment on `[Planned]` `REQ-UI-2813.1` (symmetric with `TST-UI-2813` `v1.0.84`): codified live-hardware-then-DB crank-length seeding and hardware-`SUCCESS`-only persistence protected against `EditDeviceDialog` **Save** clobbering (`REQ-UI-2799.2`). |
+| `1.0.63` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Promoted `REQ-UI-2813` (`.1`–`.3`, symmetric with `TST-UI-2813` `v1.0.85`) to `[Verified]` with grounded `PowerMeterCalibrationSection.kt` & `PowerMeterQuickCalibrationCard.kt` after `68/68` Android Tier-1 PASS (`EditDevicePowerMeterCalibrationUiTest 5/5`, `SensorSourceDialogPowerCalibrationUiTest 4/4`, `TranslationParityTest 12/12`), 3 Compose + 1 live `emulator-5554` `Rule 8.5` PNGs visually verified via `read_file` (`0` crashes), and `docs/engineering/walkthroughs/ATT-6077_walkthrough.md`. |

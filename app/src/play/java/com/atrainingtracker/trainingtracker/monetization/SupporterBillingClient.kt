@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.monetization
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.android.billingclient.api.AcknowledgePurchaseParams
@@ -52,32 +51,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-/** Unwraps nested [ContextWrapper] instances to locate the hosting [Activity] without retaining it. */
-fun Context.findActivity(): Activity? =
-    generateSequence(this) { (it as? ContextWrapper)?.baseContext }
-        .filterIsInstance<Activity>()
-        .firstOrNull()
-
-/**
- * Abstraction over Play Billing offer querying, purchase launching, acknowledgment, proration,
- * and startup restoration for [SupporterBasePlan.PRODUCT_ID] (`"att_suppoerter_sub"`) (REQ-SET-086).
- */
-interface SupporterBillingOfferProvider {
-    val subscriptionOffers: StateFlow<List<SubscriptionOfferCandidate>>
-    val activeBasePlanId: StateFlow<String?>
-    val billingEvents: SharedFlow<SupporterBillingEvent>
-
-    fun refreshOffers()
-    fun refreshPurchases()
-
-    fun launchSubscriptionFlow(
-        activity: Activity,
-        plan: SupporterBasePlan,
-        effectiveTier: SupporterTier,
-        isPioneer: Boolean
-    ): Boolean
-}
 
 /**
  * Google Play Billing Library 9.1.0 adapter for querying [ProductDetails.subscriptionOfferDetails],

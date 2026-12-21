@@ -38,8 +38,6 @@ import com.atrainingtracker.trainingtracker.migration.BackupWorker
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudProviderSettingsContent
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.common.api.ApiException
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -63,6 +61,10 @@ import java.util.Date
 fun GoogleDriveSettingsDialog(
     onDismiss: () -> Unit
 ) {
+    if (!GoogleDriveAuthManager.isSupported) {
+        GoogleDriveUnavailableSheetContent(onDismiss = onDismiss)
+        return
+    }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
@@ -71,13 +73,13 @@ fun GoogleDriveSettingsDialog(
         mutableStateOf(
             TrainingApplication.uploadToGoogleDrive() &&
             (!TrainingApplication.getGoogleDriveAuthToken().isNullOrBlank() ||
-             GoogleSignIn.getLastSignedInAccount(context) != null)
+             GoogleDriveAuthManager.hasSignedInAccount(context))
         )
     }
     var accountEmail by remember {
         mutableStateOf(
             TrainingApplication.getGoogleDriveAccountEmail()
-                ?: GoogleSignIn.getLastSignedInAccount(context)?.let { it.email ?: it.account?.name }
+                ?: GoogleDriveAuthManager.getSignedInAccountEmail(context)
         )
     }
     var uploadWorkouts by remember { mutableStateOf(TrainingApplication.uploadWorkoutsToGoogleDrive()) }
@@ -94,33 +96,21 @@ fun GoogleDriveSettingsDialog(
     ) { result ->
         isLoading = true
         errorMessageResId = null
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(ApiException::class.java)
-            if (account != null) {
-                coroutineScope.launch {
-                    val tokenResult = GoogleDriveAuthManager.acquireBearerToken(context, account)
-                    tokenResult.onSuccess {
-                        isConnected = true
-                        accountEmail = account.email ?: account.account?.name
-                        isLoading = false
-                        try {
-                            ExportManager.recoverStuckGoogleDriveExports(context)
-                        } catch (t: Throwable) {
-                            Log.w("GoogleDriveSettings", "Failed recovering stuck exports on sign-in", t)
-                        }
-                    }.onFailure { ex ->
-                        isLoading = false
-                        errorMessageResId = GoogleDriveAuthErrorResolver.resolveErrorMessageResId(ex)
-                    }
-                }
-            } else {
+        coroutineScope.launch {
+            val signInResult = GoogleDriveAuthManager.handleSignInResult(context, result.data)
+            signInResult.onSuccess { email ->
+                isConnected = true
+                accountEmail = email
                 isLoading = false
-                errorMessageResId = R.string.google_drive_error_generic
+                try {
+                    ExportManager.recoverStuckGoogleDriveExports(context)
+                } catch (t: Throwable) {
+                    Log.w("GoogleDriveSettings", "Failed recovering stuck exports on sign-in", t)
+                }
+            }.onFailure { ex ->
+                isLoading = false
+                errorMessageResId = GoogleDriveAuthErrorResolver.resolveErrorMessageResId(ex)
             }
-        } catch (e: Exception) {
-            isLoading = false
-            errorMessageResId = GoogleDriveAuthErrorResolver.resolveErrorMessageResId(e)
         }
     }
 
@@ -179,8 +169,12 @@ fun GoogleDriveSettingsDialog(
                     accountEmail = accountEmail,
                     onConnectClick = {
                         errorMessageResId = null
-                        val client = GoogleDriveAuthManager.getClient(context)
-                        signInLauncher.launch(client.signInIntent)
+                        val signInIntent = GoogleDriveAuthManager.getSignInIntent(context)
+                        if (signInIntent != null) {
+                            signInLauncher.launch(signInIntent)
+                        } else {
+                            errorMessageResId = R.string.google_drive_error_generic
+                        }
                     },
                     onDisconnectClick = {
                         coroutineScope.launch {
@@ -207,6 +201,30 @@ fun GoogleDriveSettingsDialog(
             onWifiOnlyChange = { wifiOnly = it },
             lastSyncText = lastSyncText,
             lastBackupText = lastBackupText
+        )
+    }
+}
+
+@Composable
+private fun GoogleDriveUnavailableSheetContent(
+    onDismiss: () -> Unit
+) {
+    AppBottomSheetContent(
+        title = stringResource(R.string.google_drive),
+        iconPainter = painterResource(id = R.drawable.ic_google_drive),
+        iconTint = Color.Unspecified,
+        onDismissRequest = onDismiss,
+        actions = {
+            AppDialogActions.Confirm(
+                onConfirm = onDismiss,
+                confirmText = stringResource(R.string.OK)
+            )
+        }
+    ) {
+        Text(
+            text = stringResource(R.string.google_drive_unavailable_opensource),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

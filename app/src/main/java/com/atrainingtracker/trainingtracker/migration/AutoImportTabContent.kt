@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
 import java.util.Date
@@ -216,42 +217,48 @@ internal fun AutoImportTabContentLayout(
                     )
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                if (GoogleDriveAuthManager.isSupported) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-                // Google Drive Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_google_drive),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.auto_import_googledrive_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
+                    // Google Drive Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_google_drive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(24.dp)
                         )
-                        val statusText = if (isGoogleDriveConnected) {
-                            stringResource(R.string.auto_import_cloud_connected_status)
-                        } else {
-                            stringResource(R.string.auto_import_cloud_not_connected)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.auto_import_googledrive_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            val statusText = if (isGoogleDriveConnected) {
+                                stringResource(R.string.auto_import_cloud_connected_status)
+                            } else {
+                                stringResource(R.string.auto_import_cloud_not_connected)
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isGoogleDriveConnected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
                         }
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isGoogleDriveConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        Switch(
+                            checked = autoImportGoogleDrive,
+                            onCheckedChange = onUpdateAutoImportGoogleDrive,
+                            enabled = autoImportEnabled && isGoogleDriveConnected && !isBusy && !isSyncing
                         )
                     }
-                    Switch(
-                        checked = autoImportGoogleDrive,
-                        onCheckedChange = onUpdateAutoImportGoogleDrive,
-                        enabled = autoImportEnabled && isGoogleDriveConnected && !isBusy && !isSyncing
-                    )
                 }
             }
         }

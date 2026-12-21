@@ -18,8 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.monetization
 
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.Purchase
 import com.atrainingtracker.trainingtracker.testing.Tst
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -46,7 +44,7 @@ class SupporterPurchaseProcessorTest {
     private fun purchase(
         products: List<String> = listOf(SupporterBasePlan.PRODUCT_ID),
         token: String = "tok-1",
-        state: Int = Purchase.PurchaseState.PURCHASED,
+        state: Int = SupporterPurchaseProcessor.PURCHASE_STATE_PURCHASED,
         acknowledged: Boolean = false,
         suspended: Boolean = false,
         profileId: String? = SupporterPurchaseProcessor.encodeProfileId("silver-yearly"),
@@ -102,9 +100,9 @@ class SupporterPurchaseProcessorTest {
     @Test
     @Tst("TST-SET-086", "TST-SET-086.11")
     fun resolveEntitlement_pendingSuspendedAndForeignProducts_neverUnlockProOrAcknowledge() {
-        val pending = purchase(token = "tok-pend", state = Purchase.PurchaseState.PENDING, acknowledged = false)
-        val suspended = purchase(token = "tok-susp", state = Purchase.PurchaseState.PURCHASED, suspended = true, acknowledged = false)
-        val foreign = purchase(products = listOf("att_supporter_sub"), token = "tok-old", state = Purchase.PurchaseState.PURCHASED)
+        val pending = purchase(token = "tok-pend", state = SupporterPurchaseProcessor.PURCHASE_STATE_PENDING, acknowledged = false)
+        val suspended = purchase(token = "tok-susp", state = SupporterPurchaseProcessor.PURCHASE_STATE_PURCHASED, suspended = true, acknowledged = false)
+        val foreign = purchase(products = listOf("att_supporter_sub"), token = "tok-old", state = SupporterPurchaseProcessor.PURCHASE_STATE_PURCHASED)
 
         val pendingRes = SupporterPurchaseProcessor.resolveEntitlement(listOf(pending))
         assertEquals(SupporterTier.FREE, pendingRes.tier)
@@ -223,11 +221,11 @@ class SupporterPurchaseProcessorTest {
         assertTrue(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate("tok-1", null, goldYearly))
 
         assertEquals(
-            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.ReplacementMode.WITH_TIME_PRORATION,
+            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION,
             SupporterPurchaseProcessor.selectReplacementMode("silver-yearly", goldYearly)
         )
         assertEquals(
-            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.ReplacementMode.WITH_TIME_PRORATION,
+            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION,
             SupporterPurchaseProcessor.selectReplacementMode("gold-yearly", bronzeMonthly)
         )
     }

@@ -22,11 +22,13 @@ from tools.baseline_manager import (
     generate_baseline_manifest,
     main as baseline_main,
     normalize_schicht_name,
+    parse_governance_disposition,
     prepare_release_approval,
     prune_stale_local_branches,
     record_release_approval,
     resolve_cached_apk,
     sanitize_baseline_dirname,
+    set_manifest_disposition,
 )
 from tools.verify_requirement_governance import tst
 
@@ -2736,6 +2738,69 @@ class TestBaselineManagerSys5Sync(unittest.TestCase):
                     print_output=False,
                     offline=True,
                 )
+
+
+class TestBaselineManagerFailManifestDisposition(unittest.TestCase):
+    """ATT-10795 (C51-05): REQ-PRO-171.4 / TST-PRO-171.4 FAIL manifest disposition."""
+
+    @tst("TST-PRO-171.4")
+    def test_tst_pro_171_4_fail_manifest_disposition_validation_and_emission(self):
+        """TST-PRO-171.4: Validate accepted-deviation:<KEY>/fixed-by:<sha>, emit in FAIL manifest, and backfill KW51 manifests."""
+        for good in ("accepted-deviation:ATT-9882", "fixed-by:2D4D7241", "accepted-deviation:ATT-9882, fixed-by:1a2b3c4"):
+            ok, norm, err = parse_governance_disposition(good)
+            self.assertTrue(ok, f"Expected valid disposition for '{good}': {err}")
+            self.assertTrue(norm)
+
+        for bad in ("", "TBD", "N/A", "accepted-deviation:BAD", "fixed-by:123", "manual-waiver"):
+            ok, _, _ = parse_governance_disposition(bad)
+            self.assertFalse(ok, f"Expected invalid disposition rejection for '{bad}'")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            # Invalid disposition fails closed before writing manifest
+            rc_bad = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.9",
+                "--governance-status", "FAIL (exit 1)",
+                "--allow-failed-governance", "--allow-missing-evidence",
+                "--governance-disposition", "TBD",
+            ])
+            self.assertNotEqual(rc_bad, 0)
+            self.assertFalse(
+                os.path.exists(os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.9", "manifest.md"))
+            )
+
+            # Valid disposition is emitted explicitly in manifest.md
+            rc_ok = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-99.9",
+                "--governance-status", "FAIL (exit 1)",
+                "--allow-failed-governance", "--allow-missing-evidence",
+                "--governance-disposition", "accepted-deviation:ATT-9882",
+            ])
+            self.assertEqual(rc_ok, 0)
+            man_path = os.path.join(tmpdir, "docs", "releases", "sprint_2026-99.9", "manifest.md")
+            with open(man_path, "r", encoding="utf-8") as fh:
+                man_txt = fh.read()
+            self.assertIn("- **Governance Disposition**: `accepted-deviation:ATT-9882`", man_txt)
+            self.assertIn("[disposition: accepted-deviation:ATT-9882]", man_txt)
+
+            # set-manifest-disposition updates disposition cleanly
+            ok_set, _, msg_set = set_manifest_disposition("sprint/2026-99.9", "fixed-by:abcdef1", repo_root=tmpdir)
+            self.assertTrue(ok_set, msg_set)
+            with open(man_path, "r", encoding="utf-8") as fh:
+                self.assertIn("- **Governance Disposition**: `fixed-by:abcdef1`", fh.read())
+
+        # Live KW51 FAIL manifests carry valid dispositions
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        for spr_dir, expected_disp in (
+            ("sprint_2026-12-19_02_Spät", "accepted-deviation:ATT-9882"),
+            ("sprint_2026-12-19_03_Nacht", "accepted-deviation:ATT-9882"),
+            ("sprint_2026-12-20_01_Früh", "accepted-deviation:ATT-9882"),
+            ("sprint_2026-12-20_02_Spät", "fixed-by:2d4d7241"),
+        ):
+            p = os.path.join(live_root, "docs", "releases", spr_dir, "manifest.md")
+            with open(p, "r", encoding="utf-8") as fh:
+                txt = fh.read()
+            self.assertIn(f"- **Governance Disposition**: `{expected_disp}`", txt, p)
 
 
 if __name__ == "__main__":

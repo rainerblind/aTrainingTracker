@@ -38,12 +38,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
+import com.atrainingtracker.trainingtracker.monetization.SubscriptionOfferCandidate
+import com.atrainingtracker.trainingtracker.monetization.SubscriptionPricingPhase
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingEvent
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingOfferProvider
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.monetization.SupporterTierOverride
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -758,5 +777,141 @@ class SupporterScreenLayoutUiTest {
             baseContext.getString(R.string.supporter_open_source_sponsors_cta),
             org.robolectric.shadows.ShadowToast.getTextOfLatestToast()
         )
+    }
+
+    private fun trialCapableOfferProvider(): SupporterBillingOfferProvider {
+        val trialOffers = listOf(
+            SubscriptionOfferCandidate(
+                basePlanId = "silver-yearly",
+                offerId = "free-trial-30d",
+                offerToken = "trial-silver-token",
+                pricingPhases = listOf(
+                    SubscriptionPricingPhase(0L, "0,00 €", "P30D", billingCycleCount = 1),
+                    SubscriptionPricingPhase(24_990_000L, "24,99 €", "P1Y", billingCycleCount = 0)
+                )
+            ),
+            SubscriptionOfferCandidate(
+                basePlanId = "silver-yearly",
+                offerId = null,
+                offerToken = "base-silver-token",
+                pricingPhases = listOf(
+                    SubscriptionPricingPhase(24_990_000L, "24,99 €", "P1Y", billingCycleCount = 0)
+                )
+            )
+        )
+        return object : SupporterBillingOfferProvider {
+            override val subscriptionOffers = MutableStateFlow(trialOffers)
+            override val activeBasePlanId = MutableStateFlow<String?>(null)
+            override val billingEvents = MutableSharedFlow<SupporterBillingEvent>()
+            override fun refreshOffers() = Unit
+            override fun refreshPurchases() = Unit
+            override fun launchSubscriptionFlow(
+                activity: android.app.Activity,
+                plan: SupporterBasePlan,
+                effectiveTier: SupporterTier,
+                isPioneer: Boolean
+            ): Boolean = false
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreen_preCutoffZeroWorkouts_showsPlainPioneerWithoutTrialAndWithoutPersisting_TST_SET_085_7() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { isPioneerEarlyAdopter } returns flowOf(false)
+            every { pioneerSinceYear } returns flowOf(null)
+            every { supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+        }
+        val mockDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true) {
+            every { hasPioneerEarlyAdopterWorkout() } returns false
+            every { getEarliestWorkoutYear() } returns null
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val manager = ProFeatureManager.createForTesting(
+            context = context,
+            settingsDataStore = mockSettings,
+            workoutSummariesDatabaseManager = mockDb,
+            coroutineScope = scope,
+            isDebugBuild = false,
+            ioDispatcher = Dispatchers.Unconfined,
+            isOpenSourceBuild = false,
+            nowMillisProvider = { 1801439999_000L } // 2027-01-31 23:59:59 UTC
+        )
+        SettingsDataStore.setInstanceForTesting(mockSettings)
+        ProFeatureManager.setInstanceForTesting(manager)
+        SupporterBillingClient.setInstanceForTesting(trialCapableOfferProvider())
+
+        try {
+            composeTestRule.setContent {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    SupporterScreen(onNavigateBack = {})
+                }
+            }
+
+            composeTestRule.onNodeWithTag("pioneer_status_banner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("pioneer_banner_title").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Pioneer", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Seit", substring = true, useUnmergedTree = true).assertDoesNotExist()
+            composeTestRule.onNodeWithText("30 Tage kostenlos", substring = true).assertDoesNotExist()
+            coVerify(exactly = 0) { mockSettings.setIsPioneerEarlyAdopter(true) }
+
+            val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+            saveScreenshot(bmp, "ATT-10826_robo_de_light_pre_cutoff_pioneer_360dp.png", "app/build/outputs/att10826_screenshots")
+        } finally {
+            scope.cancel()
+            SupporterBillingClient.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SettingsDataStore.setInstanceForTesting(null)
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreen_preCutoffDebugForceFree_overridesToFreeAndShowsTrialBadge_TST_SET_085_7() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { isPioneerEarlyAdopter } returns flowOf(false)
+            every { pioneerSinceYear } returns flowOf(null)
+            every { supporterTierOverride } returns flowOf(SupporterTierOverride.FORCE_FREE)
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+        }
+        val mockDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true) {
+            every { hasPioneerEarlyAdopterWorkout() } returns false
+            every { getEarliestWorkoutYear() } returns null
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val manager = ProFeatureManager.createForTesting(
+            context = context,
+            settingsDataStore = mockSettings,
+            workoutSummariesDatabaseManager = mockDb,
+            coroutineScope = scope,
+            isDebugBuild = true,
+            ioDispatcher = Dispatchers.Unconfined,
+            isOpenSourceBuild = false,
+            nowMillisProvider = { 1801439999_000L } // 2027-01-31 23:59:59 UTC
+        )
+        SettingsDataStore.setInstanceForTesting(mockSettings)
+        ProFeatureManager.setInstanceForTesting(manager)
+        SupporterBillingClient.setInstanceForTesting(trialCapableOfferProvider())
+
+        try {
+            composeTestRule.setContent {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    SupporterScreen(onNavigateBack = {})
+                }
+            }
+
+            composeTestRule.onNodeWithTag("pioneer_status_banner").assertDoesNotExist()
+            composeTestRule.onNodeWithText("30 Tage kostenlos", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            scope.cancel()
+            SupporterBillingClient.setInstanceForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+            SettingsDataStore.setInstanceForTesting(null)
+        }
     }
 }

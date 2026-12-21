@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -657,9 +656,13 @@ internal fun Modifier.scaledGraphicsLayout(
     val scaledWidth = (placeable.width * scale).roundToInt().coerceAtLeast(1)
     val scaledHeight = (placeable.height * scale).roundToInt().coerceAtLeast(1)
     layout(scaledWidth, scaledHeight) {
-        val dx = ((scaledWidth - placeable.width) * 0.5f).roundToInt()
-        val dy = ((scaledHeight - placeable.height) * 0.5f).roundToInt()
+        val exactDx = (scaledWidth - placeable.width) * 0.5f
+        val exactDy = (scaledHeight - placeable.height) * 0.5f
+        val dx = exactDx.roundToInt()
+        val dy = exactDy.roundToInt()
         placeable.placeWithLayer(dx, dy) {
+            translationX = exactDx - dx
+            translationY = exactDy - dy
             scaleX = scale
             scaleY = scale
             transformOrigin = TransformOrigin.Center
@@ -734,7 +737,11 @@ private fun RadarVerticalRail(
     val has2DData = radarState.targets.any {
         it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
-    val trackWidth = if (has2DData) 28.dp else 22.dp
+    val trackWidth = if (has2DData) {
+        RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_2D_DP.dp
+    } else {
+        RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_1D_DP.dp
+    }
     val trackColor = when {
         isClear -> TTColor.RadarClearGreen.copy(alpha = 0.25f)
         radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING -> {
@@ -759,16 +766,20 @@ private fun RadarVerticalRail(
                 .border(width = 1.dp, color = borderColor, shape = railShape)
         )
         if (hasActiveThreats) {
-            val contentWidth = if (has2DData) 28.dp else 22.dp
             BoxWithConstraints(
-                modifier = Modifier.width(contentWidth).fillMaxHeight().padding(vertical = 4.dp)
+                modifier = Modifier.width(trackWidth).fillMaxHeight().padding(vertical = 4.dp)
             ) {
                 val usableHeightPx = constraints.maxHeight.toFloat()
-                radarState.targets.forEach { target ->
+                // Draw farthest targets first so closer (larger, higher-urgency) markers render on top (ATT-10801)
+                val orderedTargets = remember(radarState.targets) {
+                    radarState.targets.sortedByDescending { it.rangeMeters }
+                }
+                orderedTargets.forEach { target ->
                     key(target.targetId) {
                         RadarVerticalRailTargetDot(
                             target = target,
                             maxRangeMeters = maxRangeMeters,
+                            trackWidthDp = trackWidth.value,
                             usableHeightPx = usableHeightPx,
                             trafficOrientation = trafficOrientation,
                             longitudinalCoastSession = longitudinalCoastSession,
@@ -782,10 +793,34 @@ private fun RadarVerticalRail(
     }
 }
 
+private fun Modifier.verticalRailTargetPlacement(
+    usableHeightPx: Float,
+    trackWidthDp: Float,
+    densityPxPerDp: Float,
+    animatedFractionState: State<Float>,
+    animatedXOffsetDpState: State<Float>
+): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val travelHeightPx = (usableHeightPx - placeable.height.toFloat()).coerceAtLeast(0f)
+    val scaledWidthDp = if (densityPxPerDp > 0f) placeable.width / densityPxPerDp else 0f
+    val clampedXOffsetDp = RadarOverlayMath.clampCompactStripHorizontalOffsetDp(
+        requestedOffsetDp = animatedXOffsetDpState.value,
+        scaledMarkerWidthDp = scaledWidthDp,
+        trackWidthDp = trackWidthDp
+    )
+    val offsetPx = calculateVerticalRailTargetOffsetPx(
+        animatedFractionState.value, travelHeightPx, clampedXOffsetDp, densityPxPerDp
+    )
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative(offsetPx.x, offsetPx.y)
+    }
+}
+
 @Composable
 private fun RadarVerticalRailTargetDot(
     target: RadarTarget,
     maxRangeMeters: Float,
+    trackWidthDp: Float,
     usableHeightPx: Float,
     trafficOrientation: RadarTrafficOrientation,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
@@ -798,8 +833,6 @@ private fun RadarVerticalRailTargetDot(
         VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
     }
     val density = LocalDensity.current
-    val targetHeightPx = with(density) { targetHeightDp.toPx() }
-    val travelHeightPx = (usableHeightPx - targetHeightPx).coerceAtLeast(0f)
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
     val animatedFractionState = rememberLongitudinalFractionState(
         target = target,
@@ -828,22 +861,109 @@ private fun RadarVerticalRailTargetDot(
 
     Box(
         modifier = modifier
-            .offset {
-                calculateVerticalRailTargetOffsetPx(
-                    animatedFractionState.value, travelHeightPx, animatedXOffsetDpState.value, density.density
+            .verticalRailTargetPlacement(
+                usableHeightPx = usableHeightPx,
+                trackWidthDp = trackWidthDp,
+                densityPxPerDp = density.density,
+                animatedFractionState = animatedFractionState,
+                animatedXOffsetDpState = animatedXOffsetDpState
+            )
+            .semantics { if (vehicleDesc != null) contentDescription = "$vehicleDesc, $targetDistanceLabel" }
+            .testTag("RadarRailTarget_${target.targetId}")
+            .scaledGraphicsLayout {
+                resolveCompactStripMarkerScale(
+                    normalizedFraction = animatedFractionState.value,
+                    maxRangeMeters = maxRangeMeters,
+                    baseWidthDp = targetWidthDp.value,
+                    trackWidthDp = trackWidthDp
                 )
             }
             .size(width = targetWidthDp, height = targetHeightDp)
             .clip(targetShape)
             .background(dotColor)
             .border(1.5.dp, TTColor.RadarRailTargetBorder, targetShape)
-            .semantics {
-                if (vehicleDesc != null) {
-                    contentDescription = "$vehicleDesc, $targetDistanceLabel"
-                }
-            }
-            .testTag("RadarRailTarget_${target.targetId}")
     )
+}
+
+private fun previewCompactStripMultiRangeTargets(): List<RadarTarget> = listOf(
+    RadarTarget(
+        targetId = 1,
+        rangeMeters = 5f,
+        approachSpeedMps = 22f,
+        threatLevel = ThreatLevel.FAST_APPROACHING,
+        lateralOffsetMeters = -2.0f,
+        laneState = LaneState.PASSING_LANE,
+        vehicleSizeCategory = VehicleSizeCategory.CAR
+    ),
+    RadarTarget(
+        targetId = 2,
+        rangeMeters = 20f,
+        approachSpeedMps = 16f,
+        threatLevel = ThreatLevel.FAST_APPROACHING,
+        lateralOffsetMeters = 0.0f,
+        laneState = LaneState.IN_RIDER_LANE,
+        vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+    ),
+    RadarTarget(
+        targetId = 3,
+        rangeMeters = 60f,
+        approachSpeedMps = 12f,
+        threatLevel = ThreatLevel.APPROACHING,
+        lateralOffsetMeters = -1.2f,
+        laneState = LaneState.CHANGING_LANE,
+        vehicleSizeCategory = VehicleSizeCategory.CAR
+    ),
+    RadarTarget(
+        targetId = 4,
+        rangeMeters = 150f,
+        approachSpeedMps = 10f,
+        threatLevel = ThreatLevel.APPROACHING,
+        lateralOffsetMeters = 0.0f,
+        laneState = LaneState.IN_RIDER_LANE,
+        vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+    )
+)
+
+@Preview(name = "Radar Compact Strip - Multi-Range Light (5/20/60/150m)", showBackground = true)
+@Composable
+private fun PreviewRadarCompactStripMultiRangeLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface(modifier = Modifier.width(120.dp).height(420.dp)) {
+            RadarEdgeOverlay(
+                radarState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                    targets = previewCompactStripMultiRangeTargets()
+                ),
+                edgeSide = RadarEdgeSide.RIGHT,
+                overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                modifier = Modifier.fillMaxHeight()
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "Radar Compact Strip - Multi-Range Dark AMOLED (5/20/60/150m)",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun PreviewRadarCompactStripMultiRangeDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(120.dp).height(420.dp)) {
+            RadarEdgeOverlay(
+                radarState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                    targets = previewCompactStripMultiRangeTargets()
+                ),
+                edgeSide = RadarEdgeSide.RIGHT,
+                overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                modifier = Modifier.fillMaxHeight()
+            )
+        }
+    }
 }
 
 @Preview(name = "Radar Edge Overlay - Clear Light", showBackground = true)

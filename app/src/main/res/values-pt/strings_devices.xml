@@ -245,4 +245,28 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Gravar sensores brutos do smartphone</string>
     <string name="tuning_record_smartphone_raw_desc">Salvar arquivo comprimido de IMU, barômetro, passos e GNSS por treino para reprodução offline</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Calibração de ponto zero</string>
+    <string name="power_meter_calibration_instructions">Solte os pedais e mantenha os pedivelas verticais e parados antes de calibrar.</string>
+    <string name="power_meter_calibrate_action">Calibrar (ponto zero)</string>
+    <string name="power_meter_calibrating">Calibrando…</string>
+    <string name="power_meter_calibration_success_offset">Calibrado (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Calibração concluída</string>
+    <string name="power_meter_calibration_connect_hint">Conecte o medidor de potência para calibrar.</string>
+    <string name="power_meter_calibration_error_position">Mantenha os pedivelas parados e sem carga e tente novamente.</string>
+    <string name="power_meter_calibration_error_timeout">Tempo esgotado. Ative o sensor e tente novamente.</string>
+    <string name="power_meter_calibration_error_disconnected">Medidor de potência desconectado durante a solicitação.</string>
+    <string name="power_meter_calibration_error_unsupported">Este sensor não suporta este comando.</string>
+    <string name="power_meter_calibration_error_failed">Falha na calibração. Tente novamente.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Ligado</string>
+    <string name="power_meter_auto_zero_off">Desligado</string>
+    <string name="power_meter_auto_zero_not_supported">Não suportado</string>
+    <string name="power_meter_crank_length_label">Comprimento do pedivela (mm)</string>
+    <string name="power_meter_crank_length_apply">Aplicar</string>
+    <string name="power_meter_crank_length_saved_format">Comprimento do pedivela definido para %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Insira 110,0–%1$s mm em incrementos de 0,5 mm.</string>
+    <string name="power_meter_crank_length_custom">Personalizado</string>
 </resources>
+

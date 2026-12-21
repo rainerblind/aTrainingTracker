@@ -58,7 +58,6 @@ import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
-import com.google.android.play.core.review.ReviewManagerFactory
 
 /**
  * Celebratory Material 3 dialog presented upon reaching the athlete's very first
@@ -254,31 +253,8 @@ object FirstJubileeActionHelper {
         }
 
         val activity = context.findActivity()
-        if (activity != null) {
-            try {
-                val manager = ReviewManagerFactory.create(activity)
-                val request = manager.requestReviewFlow()
-                request.addOnCompleteListener { task ->
-                    if (task.isSuccessful) {
-                        val reviewInfo = task.result
-                        val launchStartTime = System.currentTimeMillis()
-                        val flow = manager.launchReviewFlow(activity, reviewInfo)
-                        flow.addOnCompleteListener {
-                            val elapsed = System.currentTimeMillis() - launchStartTime
-                            // If review flow terminated immediately (< 300 ms), Play Core suppressed UI
-                            // (e.g. quota-throttled or sideloaded). Guarantee visible action via store page.
-                            if (elapsed < 300) {
-                                openPlayStorePage(context)
-                            }
-                        }
-                    } else {
-                        openPlayStorePage(context)
-                    }
-                }
-                return
-            } catch (t: Throwable) {
-                // Fallback to store page
-            }
+        if (activity != null && PlayInAppReviewLauncher.launch(activity) { openPlayStorePage(context) }) {
+            return
         }
         openPlayStorePage(context)
     }

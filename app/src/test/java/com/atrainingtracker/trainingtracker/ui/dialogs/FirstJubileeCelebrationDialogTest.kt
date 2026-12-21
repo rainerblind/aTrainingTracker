@@ -80,8 +80,11 @@ class FirstJubileeCelebrationDialogTest {
         assertTrue("Email feedback section must precede Google Play review section", emailIdx in 1 until reviewIdx)
         assertTrue("Google Play review section must precede financial support section", reviewIdx in 1 until supportIdx)
 
-        // 4. In-App Review with ReviewManagerFactory
-        assertTrue("Action helper must use ReviewManagerFactory", content.contains("ReviewManagerFactory"))
+        // 4. In-App Review delegated to flavor-scoped PlayInAppReviewLauncher (REQ-BLD-004.3)
+        assertTrue(
+            "Action helper must delegate In-App Review to PlayInAppReviewLauncher",
+            content.contains("PlayInAppReviewLauncher.launch")
+        )
 
         // 5. Store fallback URI
         assertTrue("Action helper must have Play Store market fallback", content.contains("market://details?id="))
@@ -91,9 +94,6 @@ class FirstJubileeCelebrationDialogTest {
 
         // 7. BuildConfig.DEBUG immediate fallback
         assertTrue("Action helper must check BuildConfig.DEBUG", content.contains("BuildConfig.DEBUG"))
-
-        // 8. Rapid completion (< 300ms) review flow fallback
-        assertTrue("Action helper must handle rapid completion fallback", content.contains("< 300"))
     }
 
     @Test

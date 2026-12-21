@@ -53,6 +53,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.devices.radar.RadarBluetoothBondingHelper
 import com.atrainingtracker.banalservice.devices.radar.RadarBondActionResult
@@ -197,8 +198,23 @@ fun EditDeviceDialog(
                 // 3. Specialized Calibration
                 CalibrationSection(data, wheelCircumferenceHistory, footPodCalibrationHistory, footPodScope, viewModel)
 
-                // 4. Power Meter Features
-                if (data.deviceType == DeviceType.BIKE_POWER) PowerMeterSection(data, viewModel)
+                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1)
+                if (data.deviceType == DeviceType.BIKE_POWER) {
+                    val powerMeterControl by viewModel.powerMeterControlState.collectAsStateWithLifecycle()
+                    PowerMeterCalibrationSection(
+                        isConnected = isConnected,
+                        snapshot = powerMeterControl ?: PowerMeterControlSnapshot(
+                            deviceId = data.id,
+                            isConnected = isConnected,
+                            offsetCompensationSupported = isConnected
+                        ),
+                        persistedCrankLengthMm = data.crankLengthMm,
+                        onCalibrateClick = { viewModel.calibratePowerMeter() },
+                        onApplyCrankLength = { viewModel.applyPowerMeterCrankLength(it) },
+                        protocol = data.protocol
+                    )
+                    PowerMeterSection(data, viewModel)
+                }
                 // 5. Unified ATT-Fused 3D Configuration (Position & Speed + Altitude & Slope, REQ-FIL-066, ATT-9861)
                 if (data.deviceType.canonical() == DeviceType.ATT_FUSED) {
                     AttFusedUnifiedConfigSection(viewModel = viewModel)

@@ -6,6 +6,7 @@
 - **Governance Status (`verify_requirement_governance.py`)**: `FAIL (exit 1)`
 - **Governance Failure Diagnostics**:
   - `ERROR: Per-ticket evidence manifest missing: docs/engineering/test_evidence/tickets/ATT-10533/manifest.json`
+- **Governance Disposition**: `fixed-by:2d4d7241`
 - **Tier-2 Mode**: `Daily Tier-2 Gate`
 - **Cumulative Diff Base**: `sprint/2026-12-19_02_Spät` (114 `app/` file(s) changed)
 

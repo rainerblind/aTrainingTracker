@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 import android.content.res.Resources
 import android.util.Log
 import com.atrainingtracker.BuildConfig
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -225,13 +226,43 @@ fun createDrawerGroups(
         DrawerGroup(
             titleRes = R.string.prefsOnlineCommunities,
             collapsible = true,
-            items = listOf(
-                DrawerItemConfig(R.id.drawer_strava, R.drawable.logo_square_strava, R.string.Strava, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_dropbox, R.drawable.dropbox_logo_blue, R.string.Dropbox, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_google_drive, R.drawable.ic_google_drive, R.string.google_drive, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_health_connect, R.drawable.ic_health_connect, R.string.health_connect_title, tintIcon = false),
-                DrawerItemConfig(R.id.drawer_backup_restore, R.drawable.ic_save_to_disc, R.string.import_backup)
-            )
+            items = buildList {
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_strava,
+                        R.drawable.logo_square_strava,
+                        R.string.Strava,
+                        tintIcon = false
+                    )
+                )
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_dropbox,
+                        R.drawable.dropbox_logo_blue,
+                        R.string.Dropbox,
+                        tintIcon = false
+                    )
+                )
+                if (GoogleDriveAuthManager.isSupported) {
+                    add(
+                        DrawerItemConfig(
+                            R.id.drawer_google_drive,
+                            R.drawable.ic_google_drive,
+                            R.string.google_drive,
+                            tintIcon = false
+                        )
+                    )
+                }
+                add(
+                    DrawerItemConfig(
+                        R.id.drawer_health_connect,
+                        R.drawable.ic_health_connect,
+                        R.string.health_connect_title,
+                        tintIcon = false
+                    )
+                )
+                add(DrawerItemConfig(R.id.drawer_backup_restore, R.drawable.ic_save_to_disc, R.string.import_backup))
+            }
         ),
         DrawerGroup(
             titleRes = R.string.drawer__settings,

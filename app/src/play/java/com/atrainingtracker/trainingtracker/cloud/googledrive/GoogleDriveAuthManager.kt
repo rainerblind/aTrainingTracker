@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.cloud.googledrive
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.google.android.gms.auth.GoogleAuthUtil
@@ -26,6 +27,7 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,6 +42,35 @@ object GoogleDriveAuthManager {
     private const val TAG = "GoogleDriveAuthManager"
     const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
     private const val OAUTH2_SCOPE_PREFIX = "oauth2:"
+    const val isSupported: Boolean = true
+
+    @Suppress("TooGenericExceptionCaught")
+    fun hasSignedInAccount(context: Context): Boolean = try {
+        GoogleSignIn.getLastSignedInAccount(context) != null
+    } catch (_: Throwable) {
+        false
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun getSignedInAccountEmail(context: Context): String? = try {
+        GoogleSignIn.getLastSignedInAccount(context)?.let { it.email ?: it.account?.name }
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun getSignInIntent(context: Context): Intent? = getClient(context).signInIntent
+
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun handleSignInResult(context: Context, data: Intent?): Result<String?> {
+        return try {
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data)
+                .getResult(ApiException::class.java)
+                ?: return Result.failure(IllegalStateException("Google Sign-In returned null account"))
+            acquireBearerToken(context, account).map { account.email ?: account.account?.name }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     /**
      * Builds and returns standard GoogleSignInOptions configured for email and drive.file scope.

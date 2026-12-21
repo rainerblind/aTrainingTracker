@@ -24,6 +24,8 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDbHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
@@ -73,8 +75,8 @@ class BackupManagerWalAndIntegrityTest {
     }
 
     private fun cleanupTestDatabases() {
-        context.deleteDatabase("fallback_wal.db")
-        context.deleteDatabase("unmanaged_wal.db")
+        context.deleteDatabase(ClimbsDbHelper.DATABASE_NAME)
+        context.deleteDatabase(ElevationCacheDbHelper.DB_NAME)
         File(context.filesDir, "backups").deleteRecursively()
         File(context.filesDir, "datastore").deleteRecursively()
     }
@@ -92,7 +94,7 @@ class BackupManagerWalAndIntegrityTest {
     @Test
     @Tst("TST-MIG-065.2")
     fun createBackup_whenVacuumFailsAndCheckpointReturnsFalse_preservesUncheckpointedWalRows() {
-        val db = context.openOrCreateDatabase("fallback_wal.db", Context.MODE_PRIVATE, null)
+        val db = context.openOrCreateDatabase(ClimbsDbHelper.DATABASE_NAME, Context.MODE_PRIVATE, null)
         // Disable auto-checkpoint so newly inserted rows remain strictly inside the -wal file
         db.enableWriteAheadLogging()
         db.rawQuery("PRAGMA wal_autocheckpoint = 0;", null).use { it.moveToFirst() }
@@ -126,7 +128,7 @@ class BackupManagerWalAndIntegrityTest {
             }
 
             val extractedDb = File(tempFolder.root, "extracted_fallback_wal.db")
-            unzipEntry(archive, "databases/fallback_wal.db", extractedDb)
+            unzipEntry(archive, "databases/${ClimbsDbHelper.DATABASE_NAME}", extractedDb)
 
             SQLiteDatabase.openDatabase(extractedDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
                 restored.rawQuery("PRAGMA integrity_check;", null).use { c ->
@@ -146,7 +148,7 @@ class BackupManagerWalAndIntegrityTest {
     @Test
     @Tst("TST-MIG-065.2")
     fun createBackup_unmanagedDbWithCompanionWal_preservesUncheckpointedWalRows() {
-        val db = context.openOrCreateDatabase("unmanaged_wal.db", Context.MODE_PRIVATE, null)
+        val db = context.openOrCreateDatabase(ElevationCacheDbHelper.DB_NAME, Context.MODE_PRIVATE, null)
         db.enableWriteAheadLogging()
         db.rawQuery("PRAGMA wal_autocheckpoint = 0;", null).use { it.moveToFirst() }
         db.execSQL("CREATE TABLE Unmanaged (id INTEGER PRIMARY KEY, note TEXT);")
@@ -172,7 +174,7 @@ class BackupManagerWalAndIntegrityTest {
             assertNotNull("Backup with unmanaged WAL DB must succeed", archive)
 
             val extractedDb = File(tempFolder.root, "extracted_unmanaged_wal.db")
-            unzipEntry(archive!!, "databases/unmanaged_wal.db", extractedDb)
+            unzipEntry(archive!!, "databases/${ElevationCacheDbHelper.DB_NAME}", extractedDb)
 
             SQLiteDatabase.openDatabase(extractedDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
                 restored.rawQuery("SELECT COUNT(*) FROM Unmanaged;", null).use { c ->

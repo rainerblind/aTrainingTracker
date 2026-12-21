@@ -1795,6 +1795,7 @@
     <string name="google_drive_error_developer_config">Google サインイン設定エラー (ステータス 10): Google Cloud Console で OAuth クライアント登録 (パッケージ名 com.atrainingtracker.debug および SHA-1 フィンガープリント) を確認してください。</string>
     <string name="google_drive_error_network">Google サインイン中にインターネット接続がないか、ネットワークエラーが発生しました。</string>
     <string name="google_drive_error_generic">Google サインインに失敗しました。もう一度お試しください。</string>
+    <string name="google_drive_unavailable_opensource">Google ドライブ同期には Google Play 開発者サービスが必要なため、オープンソース版では利用できません。</string>
     <string name="google_drive_error_auth_expired">Google ドライブのセッションの有効期限が切れたか、認証されていません。設定で再認証してください。</string>
     <string name="google_drive_error_api_disabled">Google Cloud Console で Google Drive API が無効になっています。Google Cloud プロジェクトで有効にしてください。</string>
     <string name="google_drive_error_folder_hierarchy">Google ドライブのフォルダ階層を解決できませんでした</string>

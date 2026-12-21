@@ -5036,6 +5036,157 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
                 self.assertEqual(len(res["xml_files"]), 2)
                 self.assertEqual(len(res["prior_failing_xml_tests"]), 1)
 
+    # @tst("TST-BLD-004.4")
+    def test_flavor_partitioned_test_discovery_and_dual_task_execution(self):
+        """TST-BLD-004.4 / ATT-10819: auto_gate discovers testPlay/testOpensource and routes testOpensource to :app:testOpensourceDebugUnitTest."""
+        self.assertIn("app/src/testPlay/", auto_gate.DETEKT_SOURCE_PREFIXES)
+        self.assertIn("app/src/testOpensource/", auto_gate.DETEKT_SOURCE_PREFIXES)
+        self.assertTrue(
+            auto_gate.has_android_prod_or_test_changes(
+                ["app/src/testOpensource/java/com/example/OsOnlyTest.kt"]
+            )
+        )
+        self.assertEqual(
+            auto_gate._path_to_fqcn("app/src/testPlay/java/com/example/PlayOnlyTest.kt"),
+            "com.example.PlayOnlyTest",
+        )
+        self.assertEqual(
+            auto_gate._path_to_fqcn("app/src/testOpensource/java/com/example/OsOnlyTest.kt"),
+            "com.example.OsOnlyTest",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            play_test = os.path.join(tmp, "app/src/testPlay/java/com/example/PlayOnlyTest.kt")
+            os_test = os.path.join(tmp, "app/src/testOpensource/java/com/example/OsOnlyTest.kt")
+            os.makedirs(os.path.dirname(play_test), exist_ok=True)
+            os.makedirs(os.path.dirname(os_test), exist_ok=True)
+            with open(play_test, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass PlayOnlyTest { @Test fun a() {} }\n")
+            with open(os_test, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass OsOnlyTest { @Test fun b() {} }\n")
+
+            self.assertFalse(auto_gate._is_opensource_only_test("com.example.PlayOnlyTest", tmp))
+            self.assertTrue(auto_gate._is_opensource_only_test("com.example.OsOnlyTest", tmp))
+
+            found = set()
+            self.assertTrue(auto_gate._add_android_test_if_exists("com.example.PlayOnlyTest", tmp, found))
+            self.assertTrue(auto_gate._add_android_test_if_exists("com.example.OsOnlyTest", tmp, found))
+            self.assertEqual(found, {"com.example.PlayOnlyTest", "com.example.OsOnlyTest"})
+
+            selected = auto_gate.select_dependent_tests(
+                [
+                    "app/src/testPlay/java/com/example/PlayOnlyTest.kt",
+                    "app/src/testOpensource/java/com/example/OsOnlyTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertIn("com.example.PlayOnlyTest", selected["android_tests"])
+            self.assertIn("com.example.OsOnlyTest", selected["android_tests"])
+
+            invoked_tasks = []
+            play_xml_dir = os.path.join(tmp, "app/build/test-results/testDebugUnitTest")
+            os_xml_dir = os.path.join(tmp, "app/build/test-results/testOpensourceDebugUnitTest")
+            os.makedirs(play_xml_dir, exist_ok=True)
+            os.makedirs(os_xml_dir, exist_ok=True)
+
+            def _fake_dual_gradle(cmd, cwd, timeout=1800):
+                task = cmd[1]
+                invoked_tasks.append((task, list(cmd)))
+                if task == ":app:testDebugUnitTest":
+                    with open(os.path.join(play_xml_dir, "TEST-com.example.PlayOnlyTest.xml"), "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="com.example.PlayOnlyTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.PlayOnlyTest" name="a"/></testsuite>\n')
+                elif task == ":app:testOpensourceDebugUnitTest":
+                    with open(os.path.join(os_xml_dir, "TEST-com.example.OsOnlyTest.xml"), "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="com.example.OsOnlyTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.OsOnlyTest" name="b"/></testsuite>\n')
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with tempfile.TemporaryDirectory() as cache_dir, patch("auto_gate._run_cmd", side_effect=_fake_dual_gradle):
+                res = auto_gate.run_android_tests(
+                    ["com.example.PlayOnlyTest", "com.example.OsOnlyTest"],
+                    repo_root=tmp,
+                    batch_size=10,
+                    reuse_junit_xmls=False,
+                    ticket_key="ATT-10819",
+                    junit_cache_dir=cache_dir,
+                )
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["ran"], 2)
+            self.assertEqual(len(res["xml_files"]), 2)
+            self.assertEqual([t for t, _ in invoked_tasks], [":app:testDebugUnitTest", ":app:testOpensourceDebugUnitTest"])
+
+
+    def test_evidence_bundle_and_advance_jira_record_actor_agentapi_provenance(self):
+        """ATT-10510 / Q50-12: build_evidence_bundle and advance_jira_after_auto_gate record actor agentapi provenance."""
+        with tempfile.TemporaryDirectory() as tmp:
+            res = {
+                "ticket_key": "ATT-10510",
+                "risk_tier": "tier-c",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-12-21T15:40:00+00:00",
+                "ui_touching": False,
+                "run_tests": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 1},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "1 passed"}],
+            }
+            fake_meta = {
+                "conv_id": "conv-author-c",
+                "plan_model": "MODEL_PLACEHOLDER_M530",
+                "requested_model": None,
+                "model": "gemini-4-flash",
+                "vendor": "google",
+            }
+            with patch("jira_util.resolve_actor_agentapi_metadata", return_value=fake_meta):
+                ok_b, rel_b, msgs_b = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+                self.assertTrue(ok_b, msgs_b)
+                with open(os.path.join(tmp, rel_b, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                    es = json.load(sf)
+                self.assertEqual(es.get("author_model"), "gemini-4-flash")
+                self.assertEqual(es.get("author_vendor"), "google")
+                self.assertEqual(es.get("author_plan_model"), "MODEL_PLACEHOLDER_M530")
+                self.assertEqual(es.get("author_conv_id"), "conv-author-c")
+
+                with patch("jira_util.add_comment") as mock_comment, \
+                     patch("jira_util.transition_issue") as mock_trans:
+                    adv = auto_gate.advance_jira_after_auto_gate(res, bundle_rel_dir=rel_b, role="agent1")
+                    self.assertTrue(adv)
+                    posted = mock_comment.call_args[0][1]
+                    self.assertIn("[ACTOR-PROVENANCE role=agent1 model=gemini-4-flash vendor=google conv_id=conv-author-c plan_model=MODEL_PLACEHOLDER_M530]", posted)
+                    mock_trans.assert_called_once()
+
+    def test_att10797_corpus_slow_suite_selection_and_batch_isolation(self):
+        """ATT-10797: Synthetic replay edits skip OfflineTelemetryCorpusSlowReplayTest, odometry/replay prod edits select both suites, and partition_test_batches isolates slow corpus."""
+        fast_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest"
+        slow_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
+
+        # 1. Editing only OfflineTelemetryReplayHarnessTest.kt must NOT pull in OfflineTelemetryCorpusSlowReplayTest
+        sel_fast = auto_gate.select_dependent_tests(
+            ["app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineTelemetryReplayHarnessTest.kt"]
+        )
+        self.assertIn(fast_fqcn, sel_fast["android_tests"])
+        self.assertNotIn(slow_fqcn, sel_fast["android_tests"])
+
+        # 2. Editing odometry or replay production files MUST select both fast and slow-corpus replay suites
+        for prod_path in (
+            "app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt",
+            "app/src/main/java/com/atrainingtracker/banalservice/devices/raw/PhoneRawTelemetryReader.kt",
+        ):
+            sel_prod = auto_gate.select_dependent_tests([prod_path], max_android_suites=0)
+            self.assertIn(fast_fqcn, sel_prod["android_tests"], prod_path)
+            self.assertIn(slow_fqcn, sel_prod["android_tests"], prod_path)
+
+        # 3. partition_test_batches isolates OfflineTelemetryCorpusSlowReplayTest into its own dedicated batch
+        batches = auto_gate.partition_test_batches(
+            ["com.example.AlphaTest", slow_fqcn, "com.example.BetaTest"],
+            batch_size=10,
+        )
+        self.assertEqual(
+            batches,
+            [["com.example.AlphaTest", "com.example.BetaTest"], [slow_fqcn]],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

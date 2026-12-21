@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3bb2983feb734be58c5a8ebdd67443664d437144",
+  "files": {
+    "evidence_summary.json": "9622528a349ff48f1f75da314921e32a661193829b31b4e9216090166f2bc7ad",
+    "junit_summary.json": "b7115f052caa767b4634777a20ba9465830b8fac1da6b21a311468a7e14fdb1c",
+    "python_junit_summary.json": "d35e73a97c2d74701d4620c1c8aac858d0c857320825d32ad6df7662a7b224cf",
+    "screenshots/ATT-6077_de_dark_quick_cal_card.png": "05ea7b0d6c7f84b38f9f7687853f10852e3b4b150abeb595cd5d0b44c48c01ab",
+    "screenshots/ATT-6077_de_light_pedal_130pct.png": "bb76c32988b7486cb85b90103e48495b9a508d7bcc6a53e15dac337f3c47e94c",
+    "screenshots/ATT-6077_emulator_live.png": "c0ae436337f07d54c060b598e653b1b18271935feeb4d26d13be5246016daad8",
+    "screenshots/ATT-6077_en_amoled_spider_and_calibrating.png": "f7305c2e8149adab291df107ae7ddadb2f555a0f5cec18ba8c9c63df1ec3f832"
+  },
+  "generated_by": {
+    "script_sha256": "dc7a868c57db9b1b6cb00396fb7574c2a9fd229c546285da50f3efbda8cfa7e3",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "b89d126dd904c6f049a66e6db525780bc9f218f3",
+  "integrated_source_tree_sha": "d8d14037fa0a42a750d99e8f610755885923f0a6606b0e41c6b40d9b4f67b141",
+  "integrated_sprint": "sprint/2026-12-21_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "3bb2983feb734be58c5a8ebdd67443664d437144",
+  "run_started_utc": "2026-12-21T20:21:41.302320+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-6077"
+}

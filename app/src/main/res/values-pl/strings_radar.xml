@@ -52,10 +52,8 @@
     <string name="radar_overlay_edge_right">Prawa krawędź</string>
     <string name="radar_overlay_edge_smart_overlay_desc">Wyrównuje radary 1D (ANT+/V1) przy tej krawędzi z plakietką w przeciwległym rogu; radary 2D V2 używają pełnej szerokości pasów</string>
     <string name="radar_smart_overlay_vehicle_style_title">Styl pojazdu</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down">Widok z góry</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standard</string>
     <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down_desc">Nowoczesne pojazdy z góry z neonowym konturem w trybie ciemnym/AMOLED i światłami w nocy lub tunelu</string>
-    <string name="radar_smart_overlay_vehicle_style_retro_pixel_desc">Klasyczne pikselowe auta i ciężarówki 8-bit ze światłami w nocy lub tunelu w trybie ciemnym/AMOLED</string>
     <string name="radar_overlay_threats_format">%1$d zagrożeń</string>
     <string name="radar_overlay_threats_fast_format">%1$d zagrożeń (wysoka prędkość)</string>
 

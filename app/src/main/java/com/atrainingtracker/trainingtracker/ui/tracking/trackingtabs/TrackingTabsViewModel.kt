@@ -28,12 +28,14 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicy
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.audio.BikeBellAudioSynthesizer
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.LapEvent
+import com.atrainingtracker.trainingtracker.repositories.PowerMeterControlRepository
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
@@ -84,7 +86,8 @@ class TrackingTabsViewModel(
     private val timeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val bellSynthesizerFactory: (Application) -> BikeBellAudioSynthesizer = { BikeBellAudioSynthesizer(it) },
     private val bellPrewarmDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val powerMeterControlRepository: PowerMeterControlRepository? = null
 ) : AndroidViewModel(application) {
 
     private data class LocationCalibrationInput(
@@ -751,6 +754,23 @@ class TrackingTabsViewModel(
             if (matched != null && (dispatched || !banalServiceRepository.isAltimeterCalibrated.value)) {
                 lastCalibratedLocationId = matched.locationId
             }
+        }
+    }
+
+    private fun resolvePowerMeterControlRepository(): PowerMeterControlRepository? =
+        powerMeterControlRepository
+            ?: runCatching { PowerMeterControlRepository.getInstance(getApplication()) }.getOrNull()
+
+    /** Observes live calibration state for [deviceId] strictly while `SensorSourceDialog` is open (`REQ-UI-2813.2`). */
+    fun observePowerMeterControl(deviceId: Long): Flow<PowerMeterControlSnapshot> =
+        resolvePowerMeterControlRepository()?.observeDevice(deviceId)
+            ?: kotlinx.coroutines.flow.flowOf(PowerMeterControlSnapshot(deviceId = deviceId))
+
+    /** Triggers 1-tap manual zero-offset calibration from Cockpit `SensorSourceDialog` (`REQ-UI-2813.2`). */
+    fun calibratePowerMeter(deviceId: Long) {
+        val repo = resolvePowerMeterControlRepository() ?: return
+        viewModelScope.launch {
+            repo.requestManualZeroOffset(deviceId)
         }
     }
 }

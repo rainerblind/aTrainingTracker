@@ -714,6 +714,45 @@ def ensure_emulator(
     return active_serial
 
 
+def wait_for_emulators_detached(
+    serials: Sequence[str],
+    adb_bin: str = "adb",
+    timeout_sec: float = 15.0,
+    poll_interval_sec: float = 0.25,
+    devices_fn: Optional[Callable] = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> List[str]:
+    """
+    Polls `adb devices` until every serial in `serials` disappears or `timeout_sec` elapses.
+    Returns any serials still present in `adb devices` when the bounded wait finishes.
+    """
+    target_serials = [s for s in serials if s]
+    if not target_serials:
+        return []
+    get_devs = devices_fn or get_adb_devices
+    wait_budget = max(0.0, float(timeout_sec))
+    step = max(0.05, float(poll_interval_sec))
+    elapsed = 0.0
+    remaining = list(target_serials)
+
+    while True:
+        try:
+            current_serials = {d.serial for d in get_devs(adb_bin)}
+            remaining = [s for s in target_serials if s in current_serials]
+        except Exception:
+            remaining = []
+            break
+        if not remaining or elapsed >= wait_budget:
+            break
+        iter_start = time.monotonic()
+        sleep_dt = min(step, max(0.0, wait_budget - elapsed))
+        sleep_fn(sleep_dt)
+        actual_dt = time.monotonic() - iter_start
+        elapsed += max(actual_dt, sleep_dt)
+
+    return remaining
+
+
 def shutdown_emulators(
     serial: Optional[str] = None,
     adb_bin: str = "adb",
@@ -721,10 +760,13 @@ def shutdown_emulators(
     runner: Optional[Callable] = None,
     devices_fn: Optional[Callable] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    detach_timeout_sec: Optional[float] = None,
+    poll_interval_sec: float = 0.25,
 ) -> Dict[str, object]:
     """
     Cleanly shuts down running Android emulator instances (`emulator-*`) via
-    `adb -s <emu> emu kill` (with `adb -s <emu> shell reboot -p` fallback).
+    `adb -s <emu> emu kill` (with `adb -s <emu> shell reboot -p` fallback) and
+    waits with a bounded timeout for stopped serials to detach from `adb devices`.
 
     Safety invariants (ATT-10241 / REQ-PRO-150.1):
     - Strictly refuses any non-emulator (physical USB) serial.
@@ -750,6 +792,7 @@ def shutdown_emulators(
             "status": "noop_adb_unavailable",
             "stopped": [],
             "failed": [],
+            "still_attached": [],
             "skipped_physical": [],
             "warning": str(exc),
         }
@@ -765,6 +808,7 @@ def shutdown_emulators(
             "status": "noop",
             "stopped": [],
             "failed": [],
+            "still_attached": [],
             "skipped_physical": skipped_physical,
         }
 
@@ -812,14 +856,32 @@ def shutdown_emulators(
         else:
             failed.append({"serial": emu_serial, "error": last_err or "emu kill failed"})
 
-    if stopped:
-        sleep_fn(0.2)
+    wait_budget = max(0.0, float(timeout_sec if detach_timeout_sec is None else detach_timeout_sec))
+    still_attached = wait_for_emulators_detached(
+        stopped,
+        adb_bin=adb_bin,
+        timeout_sec=wait_budget,
+        poll_interval_sec=poll_interval_sec,
+        devices_fn=get_devs,
+        sleep_fn=sleep_fn,
+    )
+    if still_attached:
+        still_set = set(still_attached)
+        stopped = [s for s in stopped if s not in still_set]
+        for emu_serial in still_attached:
+            failed.append(
+                {
+                    "serial": emu_serial,
+                    "error": f"timed out waiting for '{emu_serial}' to detach from adb devices after {wait_budget:.1f}s",
+                }
+            )
 
     status = "ok" if not failed else ("partial_error" if stopped else "error")
     return {
         "status": status,
         "stopped": stopped,
         "failed": failed,
+        "still_attached": still_attached,
         "skipped_physical": skipped_physical,
     }
 
@@ -1282,13 +1344,17 @@ def dismiss_system_anr_dialogs(
     sleep = sleep_fn or time.sleep
     actions: List[str] = []
 
-    run_fn(
-        [adb_bin, "-s", serial, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    actions.append("close_system_dialogs")
+    try:
+        run_fn(
+            [adb_bin, "-s", serial, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        actions.append("close_system_dialogs")
+    except (subprocess.TimeoutExpired, TimeoutError):
+        # Cold-boot ActivityManager broadcast queues (e.g. API 31) can transiently time out CLOSE_SYSTEM_DIALOGS.
+        actions.append("close_system_dialogs_timeout")
 
     win_res = run_fn(
         [adb_bin, "-s", serial, "shell", "dumpsys", "window", "windows"],
@@ -1609,8 +1675,14 @@ def execute_multi_screen_sweep_steps(
                     last_dark = dark_mode
 
                 run_fn([adb_bin, "-s", serial, "logcat", "-c"], capture_output=True, text=True, timeout=15)
+                run_fn(
+                    [adb_bin, "-s", serial, "shell", "am", "force-stop", package],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
                 start_res = run_fn(
-                    [adb_bin, "-s", serial, "shell", "am", "start", "-W", "-n", f"{package}/{DEFAULT_MAIN_ACTIVITY}"],
+                    [adb_bin, "-s", serial, "shell", "am", "start", "-W", "-S", "-n", f"{package}/{DEFAULT_MAIN_ACTIVITY}"],
                     capture_output=True,
                     text=True,
                     timeout=30,

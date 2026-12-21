@@ -152,4 +152,76 @@ class RadarOverlayMathTest {
         assertEquals(RadarExitStyle.LATERAL_FADE_OUT, byId[167]!!.exitStyle)
         assertEquals(RadarExitStyle.PASS_OUT_TOP, byId[169]!!.exitStyle)
     }
+
+    @Test
+    @Tst("TST-TRK-062.1")
+    fun compactStripMarkerScale_followsSharedLogCurveWithRailFitAndSafeBounds_tstTrk062_1() {
+        // 1. Exact checkpoints on 175 m (V2) & 140 m (V1) matching shared u(d) derivative curve (0.50x..1.20x)
+        assertEquals(0.500f, RadarOverlayMath.calculateCompactStripMarkerScale(175f, 175f), 0.001f)
+        assertEquals(0.560f, RadarOverlayMath.calculateCompactStripMarkerScale(100f, 175f), 0.005f)
+        assertEquals(0.635f, RadarOverlayMath.calculateCompactStripMarkerScale(60f, 175f), 0.005f)
+        assertEquals(0.800f, RadarOverlayMath.calculateCompactStripMarkerScale(25f, 175f), 0.005f)
+        assertEquals(0.844f, RadarOverlayMath.calculateCompactStripMarkerScale(20f, 175f), 0.005f)
+        assertEquals(0.971f, RadarOverlayMath.calculateCompactStripMarkerScale(10f, 175f), 0.005f)
+        assertEquals(1.067f, RadarOverlayMath.calculateCompactStripMarkerScale(5f, 175f), 0.005f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(0f, 175f), 0.001f)
+
+        assertEquals(0.500f, RadarOverlayMath.calculateCompactStripMarkerScale(140f, 140f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(0f, 140f), 0.001f)
+
+        // 2. Strict monotonicity across every integer meter [0..140] and [0..175] + range/fraction equivalence
+        for (maxRange in listOf(140f, 175f)) {
+            var prev = Float.POSITIVE_INFINITY
+            for (d in 0..maxRange.toInt()) {
+                val byRange = RadarOverlayMath.calculateCompactStripMarkerScale(d.toFloat(), maxRange)
+                val fraction = RadarOverlayMath.normalizeRadarRange(d.toFloat(), maxRange)
+                val byFraction = resolveCompactStripMarkerScale(fraction, maxRange)
+                assertTrue("Scale at ${d}m/$maxRange must be in [0.50, 1.20], got $byRange", byRange in 0.50f..1.20f)
+                assertTrue("Scale must decrease strictly with distance at ${d}m/$maxRange ($byRange < $prev)", byRange < prev)
+                assertEquals("Fraction-based scale must match range-based scale at ${d}m/$maxRange", byRange, byFraction, 1e-4f)
+                prev = byRange
+            }
+        }
+
+        // 3. Clamping & non-finite safety (<= 0 m, > maxRange, maxRange <= 0, NaN, +/-Infinity)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(-12f, 175f), 0.001f)
+        assertEquals(0.500f, RadarOverlayMath.calculateCompactStripMarkerScale(250f, 175f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(30f, 0f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(30f, -10f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(Float.NaN, 175f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(Float.POSITIVE_INFINITY, 175f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(Float.NEGATIVE_INFINITY, 175f), 0.001f)
+        assertEquals(1.200f, RadarOverlayMath.calculateCompactStripMarkerScale(30f, Float.NaN), 0.001f)
+
+        // 4. V1/V2 category sizing: >= 5.0 dp min visible diameter, rail-fit <= inner width, strict category order
+        val track1D = RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_1D_DP // 22 dp -> 18 dp inner (1 dp border + 1 dp gap)
+        val track2D = RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_2D_DP // 28 dp -> 24 dp inner (1 dp border + 1 dp gap)
+        val inner1D = track1D - 2f * RadarOverlayMath.COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP
+        val inner2D = track2D - 2f * RadarOverlayMath.COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP
+
+        for (d in listOf(0f, 5f, 20f, 60f, 100f, 175f)) {
+            val lightW = 10f * RadarOverlayMath.calculateCompactStripMarkerScale(d, 175f, 10f, track2D)
+            val carW = 14f * RadarOverlayMath.calculateCompactStripMarkerScale(d, 175f, 14f, track2D)
+            val truckW = 20f * RadarOverlayMath.calculateCompactStripMarkerScale(d, 175f, 20f, track2D)
+            assertTrue("UNKNOWN_OR_LIGHT at ${d}m must stay >= 5.0 dp (got $lightW)", lightW >= 5.0f - 1e-3f)
+            assertTrue("Strict V2 category ordering at ${d}m: $lightW < $carW < $truckW", lightW < carW && carW < truckW)
+            assertTrue("TRUCK_OR_BUS width at ${d}m must fit inside 2D inner rail ($truckW <= $inner2D)", truckW <= inner2D + 1e-3f)
+        }
+        val v1CloseW = 10f * RadarOverlayMath.calculateCompactStripMarkerScale(0f, 140f, 10f, track1D)
+        assertEquals(12.0f, v1CloseW, 0.01f)
+        assertTrue("1D V1 peak width must fit inside 1D inner rail ($v1CloseW <= $inner1D)", v1CloseW <= inner1D)
+
+        // Defensive rail-fit cap: a wide 20 dp marker on a narrower 22 dp rail caps strictly to 18 dp inner width
+        val defensiveTruckScale = RadarOverlayMath.calculateCompactStripMarkerScale(0f, 140f, 20f, track1D)
+        assertEquals(0.90f, defensiveTruckScale, 0.001f)
+        assertTrue(20f * defensiveTruckScale <= inner1D + 1e-3f)
+
+        // 5. Dynamic horizontal lateral offset clamping keeps scaled markers strictly inside rail borders
+        assertEquals(-6.0f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(-6.0f, 9.0f, track2D), 0.001f)
+        assertEquals(-3.60f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(-6.0f, 16.8f, track2D), 0.001f)
+        assertEquals(3.60f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(6.0f, 16.8f, track2D), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(-6.0f, 24.0f, track2D), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(Float.NaN, 12.0f, track2D), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.clampCompactStripHorizontalOffsetDp(-4.0f, Float.NaN, track2D), 0.001f)
+    }
 }
