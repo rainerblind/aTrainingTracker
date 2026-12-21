@@ -1,11 +1,11 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.461  
-**Status**: Approved  
+**Version**: 1.0.463  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 This master index links to the 20 domain-sharded requirement files under `docs/requirements/`.
 Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Status]`) to eliminate single-line table bloat (ATT-4594, `REQ-PRO-028`) and adhere to the `<= 4,000`-line shard cap (`REQ-PRO-093.3`, `REQ-PRO-127.3`).
@@ -181,3 +181,5 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.418` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Promoted `REQ-SEN-044` (`.1`–`.6`) to `[Verified]` in `req_tracking_cockpit_part2.md` (`v1.0.139`, `56/56` Tier-1 targeted & contract PASS) and synchronized master index (`Part2=56/42/0/0`, `Total=1594`). |
 | `1.0.454` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Synchronized master index for amended `[Planned]` `REQ-CON-030` (`.3.3`, `.3.5`) in `req_tracking_cockpit_part2.md` (`v1.0.160`, `56/41/0/1`) and `REQ-SIM-002` (`.5`) in `req_process_stability_part2.md` (`v1.0.127`, `117/113/1/2`). |
 | `1.0.455` | 2026-12-20 | Lane 1 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Synchronized master index for verified `REQ-DAT-054` (`.1`–`.4`) in `req_data_migration_export_part2.md` (`Part2=61/61/0/0`, `Total=1624`). |
+| `1.0.462` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Synchronized master index for amended `[Planned]` `REQ-CON-030` (`.4.3`, `.4.4`) & `REQ-CON-032` (`.22`) in `req_tracking_cockpit_part2.md` (`v1.0.168`, `56/40/0/2`). |
+| `1.0.463` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Promoted `REQ-CON-030` & `REQ-CON-032` to `[Verified]` in `req_tracking_cockpit_part2.md` (`v1.0.169`, `169/169` targeted & contract PASS, `:app:detekt` `0` issues) and synchronized master index (`56/42/0/0`). |

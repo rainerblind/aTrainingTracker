@@ -1,11 +1,11 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.460  
-**Status**: Approved  
+**Version**: 1.0.462  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 This master index links to the 14 domain-sharded test specification files under `docs/tests/`.
 Living test specifications use multi-line Markdown headings (`### TST-XXX: Title [Status]`) (ATT-4594, `REQ-PRO-028`) and adhere to the `<= 4,000`-line shard cap (`REQ-PRO-093.3`, `REQ-PRO-127.3`).
@@ -171,3 +171,5 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.419` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Promoted `TST-SEN-044` (`.1`–`.6`) to `[Verified]` in `tst_tracking_cockpit_part1.md` (`v1.0.149`, `56/56` Tier-1 targeted & contract PASS, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10541/`) and synchronized master index (`Part1=93/93/0/0`, `Total=1607`). |
 | `1.0.453` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Synchronized master index for amended `[Planned]` `TST-CON-030` (`.3`, `.6`) in `tst_tracking_cockpit_part2.md` (`v1.0.287`, `171/170/0/1`) and `TST-SIM-002`/`TST-SIM-003` in `tst_process_stability_part2.md` (`v1.0.222`, `163/153/0/10`). |
 | `1.0.454` | 2026-12-20 | Lane 1 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Synchronized master index for verified `TST-DAT-054` (`.1`–`.3`) in `tst_data_migration_export.md` (`Migration=162/162/0/0`, `Total=1637`). |
+| `1.0.461` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Synchronized master index for amended `[Planned]` `TST-CON-030` (`.4`) in `tst_tracking_cockpit_part2.md` (`v1.0.295`, `171/170/0/1`). |
+| `1.0.462` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Promoted `TST-CON-030` to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.296`, `169/169` targeted & contract PASS, `:app:detekt` `0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10719/`) and synchronized master index (`171/171/0/0`). |
