@@ -31,6 +31,7 @@ private const val CLUSTER_MERGE_RATIO = 0.18
 private const val CLUSTER_MIN_MERGE_KM = 2.0
 private const val CLUSTER_MAX_MERGE_KM = 250.0
 private const val MAX_CLUSTERS_PER_ZONE = 40
+private const val NO_CLUSTER_ID = -1L
 private const val RANK_HC = 0
 private const val RANK_CAT_1 = 1
 private const val RANK_CAT_2 = 2
@@ -45,7 +46,8 @@ internal data class WorkoutSpatialEnvelope(
     val minLat: Double,
     val minLng: Double,
     val maxLat: Double,
-    val maxLng: Double
+    val maxLng: Double,
+    val clusterId: Long = NO_CLUSTER_ID
 ) {
     val centerLat: Double get() = (minLat + maxLat) / 2.0
     val centerLng: Double get() = (minLng + maxLng) / 2.0
@@ -102,7 +104,8 @@ internal object SportingJourneySpatialQueries {
                    ${schema.boundMinLatCol},
                    ${schema.boundMinLngCol},
                    ${schema.boundMaxLatCol},
-                   ${schema.boundMaxLngCol}
+                   ${schema.boundMaxLngCol},
+                   ${schema.clusterIdCol}
             FROM ${schema.table}
             WHERE ${filter.whereSql}
               AND ${schema.boundMinLatCol} IS NOT NULL
@@ -130,6 +133,7 @@ internal object SportingJourneySpatialQueries {
         val minLngIdx = cursor.getColumnIndexOrThrow(schema.boundMinLngCol)
         val maxLatIdx = cursor.getColumnIndexOrThrow(schema.boundMaxLatCol)
         val maxLngIdx = cursor.getColumnIndexOrThrow(schema.boundMaxLngCol)
+        val clusterIdIdx = cursor.getColumnIndex(schema.clusterIdCol)
         while (cursor.moveToNext()) {
             val minLat = cursor.getDouble(minLatIdx)
             val minLng = cursor.getDouble(minLngIdx)
@@ -137,6 +141,11 @@ internal object SportingJourneySpatialQueries {
             val maxLng = cursor.getDouble(maxLngIdx)
             if (isValidEnvelope(minLat, minLng, maxLat, maxLng)) {
                 val rawName = if (!cursor.isNull(nameIdx)) cursor.getString(nameIdx).orEmpty().trim() else ""
+                val clusterId = if (clusterIdIdx >= 0 && !cursor.isNull(clusterIdIdx)) {
+                    cursor.getLong(clusterIdIdx)
+                } else {
+                    NO_CLUSTER_ID
+                }
                 result.add(
                     WorkoutSpatialEnvelope(
                         workoutId = cursor.getLong(idIdx),
@@ -145,7 +154,8 @@ internal object SportingJourneySpatialQueries {
                         minLat = minOf(minLat, maxLat),
                         minLng = minOf(minLng, maxLng),
                         maxLat = maxOf(minLat, maxLat),
-                        maxLng = maxOf(minLng, maxLng)
+                        maxLng = maxOf(minLng, maxLng),
+                        clusterId = clusterId
                     )
                 )
             }
@@ -239,7 +249,7 @@ internal object SportingJourneySpatialQueries {
         if (totalWorkouts <= 0) return null
         val topLocations = rankTopKnownLocations(knownLocations, envelopes, filter)
         val favoriteRoute = queryFavoriteRouteCluster(db, schema, filter, clusterLookup)
-        val radarResult = buildAdaptiveFootprintClusters(envelopes, knownLocations)
+        val radarResult = buildAdaptiveFootprintClusters(envelopes, knownLocations, clusterLookup)
 
         val footprint = SportingGeographicFootprint(
             topLocations = topLocations,
@@ -367,13 +377,17 @@ internal object SportingJourneySpatialQueries {
 
     internal fun buildAdaptiveFootprintClusters(
         envelopes: List<WorkoutSpatialEnvelope>,
-        knownLocations: List<KnownLocationMeta>
+        knownLocations: List<KnownLocationMeta>,
+        clusterLookup: (Long) -> ClusterMeta? = { null }
     ): FootprintClusterResult {
         val validEnvelopes = envelopes.filter { GeoUtils.isValidGpsCoordinate(it.centerLat, it.centerLng) }
         if (validEnvelopes.isEmpty()) return FootprintClusterResult()
 
         val origin = resolveOriginAnchor(knownLocations, validEnvelopes)
-        val bucketsByZone = FootprintDistanceZone.entries.associateWith { mutableListOf<MutableFootprintCluster>() }
+        val routeClusterBuckets = LinkedHashMap<Long, MutableFootprintCluster>()
+        val unlinkedBucketsByZone = FootprintDistanceZone.entries.associateWith {
+            mutableListOf<MutableFootprintCluster>()
+        }
         var maxRadiusKm = 0.0
 
         for (env in validEnvelopes) {
@@ -386,20 +400,50 @@ internal object SportingJourneySpatialQueries {
             if (distFromOriginKm > maxRadiusKm) {
                 maxRadiusKm = distFromOriginKm
             }
-            val zone = SportingJourneyPolarRadarMath.classifyFootprintZone(distFromOriginKm)
-            val zoneBuckets = bucketsByZone.getValue(zone)
-            val mergeRadiusKm = (distFromOriginKm * CLUSTER_MERGE_RATIO)
-                .coerceIn(CLUSTER_MIN_MERGE_KM, CLUSTER_MAX_MERGE_KM)
-            mergeEnvelopeIntoZone(env, zoneBuckets, mergeRadiusKm)
+            val linkedMeta = resolveValidClusterMeta(env.clusterId, clusterLookup)
+            if (linkedMeta != null) {
+                addEnvelopeToRouteCluster(env, linkedMeta, routeClusterBuckets)
+            } else {
+                val zone = SportingJourneyPolarRadarMath.classifyFootprintZone(distFromOriginKm)
+                val mergeRadiusKm = (distFromOriginKm * CLUSTER_MERGE_RATIO)
+                    .coerceIn(CLUSTER_MIN_MERGE_KM, CLUSTER_MAX_MERGE_KM)
+                mergeEnvelopeIntoZone(env, unlinkedBucketsByZone.getValue(zone), mergeRadiusKm)
+            }
         }
 
-        val clusters = finalizeFootprintClusters(bucketsByZone, origin)
+        val clusters = finalizeFootprintClusters(routeClusterBuckets, unlinkedBucketsByZone, origin)
         return FootprintClusterResult(
             clusters = clusters,
             maxRadiusKm = maxRadiusKm,
             isHomeAnchor = origin.isHome,
             anchorLabel = origin.label
         )
+    }
+
+    private fun resolveValidClusterMeta(
+        clusterId: Long,
+        clusterLookup: (Long) -> ClusterMeta?
+    ): ClusterMeta? = if (clusterId > 0L) {
+        clusterLookup(clusterId)?.takeIf { it.name.isNotBlank() }
+    } else {
+        null
+    }
+
+    private fun addEnvelopeToRouteCluster(
+        env: WorkoutSpatialEnvelope,
+        meta: ClusterMeta,
+        routeClusterBuckets: MutableMap<Long, MutableFootprintCluster>
+    ) {
+        val existing = routeClusterBuckets[env.clusterId]
+        if (existing != null) {
+            existing.addEnvelope(env)
+        } else {
+            routeClusterBuckets[env.clusterId] = MutableFootprintCluster(
+                first = env,
+                routeClusterId = env.clusterId,
+                fixedLabel = meta.name.trim()
+            )
+        }
     }
 
     private fun resolveOriginAnchor(
@@ -464,45 +508,59 @@ internal object SportingJourneySpatialQueries {
     }
 
     private fun finalizeFootprintClusters(
-        bucketsByZone: Map<FootprintDistanceZone, MutableList<MutableFootprintCluster>>,
+        routeClusterBuckets: Map<Long, MutableFootprintCluster>,
+        unlinkedBucketsByZone: Map<FootprintDistanceZone, MutableList<MutableFootprintCluster>>,
         origin: FootprintOriginAnchor
     ): List<SportingFootprintCluster> {
         val finalized = mutableListOf<SportingFootprintCluster>()
         var nextId = 1
+        for (bucket in routeClusterBuckets.values) {
+            finalized.add(buildFinalizedCluster(nextId++, bucket, forcedZone = null, origin = origin))
+        }
         for (zone in FootprintDistanceZone.entries) {
-            val buckets = bucketsByZone[zone].orEmpty()
-            for (bucket in buckets) {
-                val cLat = bucket.centroidLat
-                val cLng = bucket.centroidLng
-                val distKm = SportingJourneyCalculator.calculateHaversineKm(
-                    origin.latitude,
-                    origin.longitude,
-                    cLat,
-                    cLng
-                )
-                val bearingDeg = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(
-                    origin.latitude,
-                    origin.longitude,
-                    cLat,
-                    cLng
-                )
-                finalized.add(
-                    SportingFootprintCluster(
-                        id = nextId++,
-                        workoutCount = bucket.workoutCount,
-                        distanceKm = distKm,
-                        bearingDeg = bearingDeg,
-                        zone = zone,
-                        label = bucket.resolveRepresentativeLabel(),
-                        latestWorkoutId = bucket.latestWorkoutId,
-                        workoutIds = bucket.workoutIds
-                    )
-                )
+            for (bucket in unlinkedBucketsByZone[zone].orEmpty()) {
+                finalized.add(buildFinalizedCluster(nextId++, bucket, forcedZone = zone, origin = origin))
             }
         }
         return finalized.sortedWith(
             compareByDescending<SportingFootprintCluster> { it.distanceKm }
                 .thenByDescending { it.workoutCount }
+                .thenByDescending { it.isRouteCluster }
+                .thenBy { it.label }
+        )
+    }
+
+    private fun buildFinalizedCluster(
+        id: Int,
+        bucket: MutableFootprintCluster,
+        forcedZone: FootprintDistanceZone?,
+        origin: FootprintOriginAnchor
+    ): SportingFootprintCluster {
+        val cLat = bucket.centroidLat
+        val cLng = bucket.centroidLng
+        val distKm = SportingJourneyCalculator.calculateHaversineKm(
+            origin.latitude,
+            origin.longitude,
+            cLat,
+            cLng
+        )
+        val bearingDeg = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(
+            origin.latitude,
+            origin.longitude,
+            cLat,
+            cLng
+        )
+        val resolvedZone = forcedZone ?: SportingJourneyPolarRadarMath.classifyFootprintZone(distKm)
+        return SportingFootprintCluster(
+            id = id,
+            workoutCount = bucket.workoutCount,
+            distanceKm = distKm,
+            bearingDeg = bearingDeg,
+            zone = resolvedZone,
+            label = bucket.fixedLabel ?: bucket.resolveRepresentativeLabel(),
+            latestWorkoutId = bucket.latestWorkoutId,
+            workoutIds = bucket.workoutIds,
+            routeClusterId = bucket.routeClusterId
         )
     }
 
@@ -533,7 +591,11 @@ private data class FootprintOriginAnchor(
     val label: String?
 )
 
-private class MutableFootprintCluster(first: WorkoutSpatialEnvelope) {
+private class MutableFootprintCluster(
+    first: WorkoutSpatialEnvelope,
+    val routeClusterId: Long? = null,
+    val fixedLabel: String? = null
+) {
     var workoutCount: Int = 1
         private set
     private var sumLat: Double = first.centerLat

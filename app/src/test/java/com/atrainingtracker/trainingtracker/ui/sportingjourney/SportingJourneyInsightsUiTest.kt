@@ -40,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
@@ -317,7 +318,7 @@ class SportingJourneyInsightsUiTest {
         composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("hometurf")
         composeRule.onNodeWithTag("sporting_journey_hometurf_card").assertIsDisplayed()
         composeRule.onNodeWithTag("sporting_journey_footprint_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("sporting_journey_favorite_route_row").performClick()
+        composeRule.onNodeWithTag("sporting_journey_favorite_route_row").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("photos")
         composeRule.onNodeWithTag("sporting_journey_photos_section").assertIsDisplayed()

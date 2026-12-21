@@ -218,7 +218,19 @@
     <string name="sporting_journey_radar_farthest_prefix">最遠: %1$s</string>
     <string name="sporting_journey_radar_explore_hint">レーダーか矢印で探索</string>
     <string name="sporting_journey_radar_unnamed_destination">目的地</string>
+    <string name="sporting_journey_radar_unnamed_unlinked">未紐付けワークアウト</string>
     <string name="sporting_journey_radar_cluster_meta">%1$d回 · %2$s %3$s</string>
+    <string name="sporting_journey_radar_cluster_meta_typed">%1$s · %2$d回 · %3$s %4$s</string>
+    <string name="sporting_journey_radar_tag_route">コース</string>
+    <string name="sporting_journey_radar_tag_unlinked">未紐付け</string>
+    <string name="sporting_journey_radar_source_routes">お気に入りコース</string>
+    <string name="sporting_journey_radar_source_unlinked">未紐付け</string>
+    <plurals name="sporting_journey_radar_source_route_groups">
+        <item quantity="other">%1$d コース</item>
+    </plurals>
+    <plurals name="sporting_journey_radar_source_unlinked_groups">
+        <item quantity="other">%1$d エリア</item>
+    </plurals>
     <string name="sporting_journey_radar_prev_cd">前の目的地</string>
     <string name="sporting_journey_radar_next_cd">次の目的地</string>
     <string name="sporting_journey_radar_open_workout_cd">ワークアウトを開く</string>

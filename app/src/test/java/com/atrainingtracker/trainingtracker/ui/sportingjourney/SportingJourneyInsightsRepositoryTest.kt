@@ -608,6 +608,187 @@ class SportingJourneyInsightsRepositoryTest {
         assertEquals(listOf(501L, 402L, 303L), travelCluster.workoutIds)
     }
 
+    @Tst("TST-SPT-009")
+    @Test
+    fun testPolarRadarClustering_groupsByLieblingsstreckenAndIsolatesUnlinkedAndOrphanedWorkouts() {
+        val homeKnownLocations = listOf(
+            KnownLocationMeta(
+                name = "Home Munich",
+                latitude = 48.1351,
+                longitude = 11.5820,
+                radiusMeters = 300,
+                hitCount = 100,
+                isHome = true
+            )
+        )
+        val routeCatalog = mapOf(
+            10L to ClusterMeta(id = 10L, name = "#bike2work direkt", refDistanceMeters = 9_600.0),
+            20L to ClusterMeta(id = 20L, name = "Isarrunde Classic", refDistanceMeters = 32_000.0),
+            30L to ClusterMeta(id = 30L, name = "Starnberger See Loop", refDistanceMeters = 58_000.0),
+            40L to ClusterMeta(id = 40L, name = "   ", refDistanceMeters = 5_000.0) // blank name -> treated as unlinked
+        )
+        // Ordered newest-first (matching ORDER BY time_start DESC)
+        val envelopes = listOf(
+            // Two distinct Lieblingsstrecken sharing nearly identical Home Turf centroids (< 0.3 km apart)
+            WorkoutSpatialEnvelope(101L, "Rainy Commute", 80, 48.135, 11.580, 48.145, 11.590, clusterId = 10L),
+            WorkoutSpatialEnvelope(102L, "Morning Ride", 75, 48.136, 11.581, 48.146, 11.591, clusterId = 10L),
+            WorkoutSpatialEnvelope(201L, "Evening Spin", 210, 48.135, 11.580, 48.145, 11.590, clusterId = 20L),
+            WorkoutSpatialEnvelope(202L, "Sunny Isar", 205, 48.134, 11.579, 48.144, 11.589, clusterId = 20L),
+            // Co-located unlinked + orphaned cluster + blank-name cluster workouts at the exact same Home Turf coords
+            WorkoutSpatialEnvelope(301L, "Gravel Explore", 90, 48.135, 11.580, 48.145, 11.590, clusterId = -1L),
+            WorkoutSpatialEnvelope(302L, "Gravel Explore", 95, 48.136, 11.581, 48.144, 11.589, clusterId = 999L),
+            WorkoutSpatialEnvelope(303L, "City Errand", 20, 48.135, 11.580, 48.145, 11.590, clusterId = 40L),
+            // Single Lieblingsstrecke straddling the 10 km HOME_TURF/REGION boundary (~8.5 km and ~13.5 km South)
+            WorkoutSpatialEnvelope(401L, "Lake Fast", 380, 48.055, 11.578, 48.062, 11.586, clusterId = 30L),
+            WorkoutSpatialEnvelope(402L, "Lake Easy", 360, 48.010, 11.578, 48.018, 11.586, clusterId = 30L),
+            // Distant unlinked outlier (~9,420 km away)
+            WorkoutSpatialEnvelope(901L, "Marin Headlands Solo", 620, 37.76, -122.44, 37.79, -122.40, clusterId = -1L)
+        )
+
+        val result = SportingJourneySpatialQueries.buildAdaptiveFootprintClusters(
+            envelopes = envelopes,
+            knownLocations = homeKnownLocations,
+            clusterLookup = { id -> routeCatalog[id] }
+        )
+
+        assertEquals("Every valid workout must be accounted for", 10, result.clusters.sumOf { it.workoutCount })
+        assertTrue("True max radius must include SF outlier", result.maxRadiusKm > 9_000.0)
+
+        val routeBubbles = result.clusters.filter { it.isRouteCluster }
+        val unlinkedBubbles = result.clusters.filter { !it.isRouteCluster }
+        assertEquals("3 distinct valid Lieblingsstrecken must remain separate bubbles", 3, routeBubbles.size)
+        assertEquals("Unlinked local + SF outlier must form 2 separate unlinked bubbles", 2, unlinkedBubbles.size)
+
+        val bike2work = routeBubbles.first { it.routeClusterId == 10L }
+        assertEquals("#bike2work direkt", bike2work.label)
+        assertEquals(2, bike2work.workoutCount)
+        assertEquals(listOf(101L, 102L), bike2work.workoutIds)
+        assertEquals(FootprintClusterSource.ROUTE_CLUSTER, bike2work.source)
+
+        val isarrunde = routeBubbles.first { it.routeClusterId == 20L }
+        assertEquals("Isarrunde Classic", isarrunde.label)
+        assertEquals(2, isarrunde.workoutCount)
+        assertEquals(listOf(201L, 202L), isarrunde.workoutIds)
+
+        val starnberg = routeBubbles.first { it.routeClusterId == 30L }
+        assertEquals("Starnberger See Loop", starnberg.label)
+        assertEquals("Zone-boundary-spanning Lieblingsstrecke must not split", 2, starnberg.workoutCount)
+        assertEquals(listOf(401L, 402L), starnberg.workoutIds)
+
+        val unlinkedLocal = unlinkedBubbles.first { it.zone == FootprintDistanceZone.HOME_TURF }
+        assertNull(unlinkedLocal.routeClusterId)
+        assertEquals(FootprintClusterSource.UNLINKED, unlinkedLocal.source)
+        assertEquals(3, unlinkedLocal.workoutCount)
+        assertEquals("Gravel Explore", unlinkedLocal.label)
+        assertEquals(listOf(301L, 302L, 303L), unlinkedLocal.workoutIds)
+
+        val unlinkedWorld = unlinkedBubbles.first { it.zone == FootprintDistanceZone.WORLDWIDE }
+        assertNull(unlinkedWorld.routeClusterId)
+        assertEquals(1, unlinkedWorld.workoutCount)
+        assertEquals(listOf(901L), unlinkedWorld.workoutIds)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testBuildGeographicFootprint_readsClusterIdFromSqlAndSeparatesRoutesFromUnlinked() = runTest {
+        val clusterDb = WorkoutClusterDatabaseManager.getInstance(context)
+        val commuteClusterId = clusterDb.insertCluster(
+            WorkoutCluster(
+                name = "#bike2work",
+                probableSportId = 1L,
+                startLat = 48.135,
+                startLng = 11.582,
+                endLat = 48.145,
+                endLng = 11.590,
+                maxDispLat = 48.145,
+                maxDispLng = 11.590,
+                refDistance = 9_600.0,
+                hitCount = 2,
+                bSportType = BSportType.BIKE
+            )
+        )
+        val loopClusterId = clusterDb.insertCluster(
+            WorkoutCluster(
+                name = "Isar Evening Loop",
+                probableSportId = 1L,
+                startLat = 48.135,
+                startLng = 11.582,
+                endLat = 48.135,
+                endLng = 11.582,
+                maxDispLat = 48.145,
+                maxDispLng = 11.590,
+                refDistance = 24_000.0,
+                hitCount = 1,
+                bSportType = BSportType.BIKE
+            )
+        )
+        KnownLocationsDatabaseManager.getInstance(context).addNewLocation(
+            "Home Munich",
+            520,
+            300,
+            48.1351,
+            11.5820,
+            ExtremaType.START
+        )
+
+        val wRoute1 = insertWorkout(
+            name = "Commute Mon",
+            sport = BSportType.BIKE.name,
+            timeStart = "2026-06-10 08:00:00",
+            distanceM = 9_600.0,
+            activeS = 1_500L,
+            clusterId = commuteClusterId,
+            bounds = listOf(48.135, 11.580, 48.145, 11.590)
+        )
+        val wRoute2 = insertWorkout(
+            name = "Commute Tue",
+            sport = BSportType.BIKE.name,
+            timeStart = "2026-06-11 08:00:00",
+            distanceM = 9_650.0,
+            activeS = 1_480L,
+            clusterId = commuteClusterId,
+            bounds = listOf(48.135, 11.580, 48.145, 11.590)
+        )
+        val wLoop = insertWorkout(
+            name = "Evening Spin",
+            sport = BSportType.BIKE.name,
+            timeStart = "2026-06-11 18:00:00",
+            distanceM = 24_000.0,
+            activeS = 3_600L,
+            clusterId = loopClusterId,
+            bounds = listOf(48.135, 11.580, 48.145, 11.590)
+        )
+        val wUnlinked = insertWorkout(
+            name = "Exploratory Loop",
+            sport = BSportType.BIKE.name,
+            timeStart = "2026-06-12 09:00:00",
+            distanceM = 12_000.0,
+            activeS = 2_100L,
+            clusterId = -1L,
+            bounds = listOf(48.135, 11.580, 48.145, 11.590)
+        )
+
+        val data = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val footprint = requireNotNull(data.personalInsights.geographicFootprint)
+
+        assertEquals(2, footprint.routeClusterCount)
+        assertEquals(3, footprint.routeClusterWorkoutCount)
+        assertEquals(1, footprint.unlinkedClusterCount)
+        assertEquals(1, footprint.unlinkedWorkoutCount)
+
+        val commuteBubble = footprint.clusters.first { it.routeClusterId == commuteClusterId }
+        assertEquals("#bike2work", commuteBubble.label)
+        assertEquals(listOf(wRoute2, wRoute1), commuteBubble.workoutIds)
+
+        val loopBubble = footprint.clusters.first { it.routeClusterId == loopClusterId }
+        assertEquals("Isar Evening Loop", loopBubble.label)
+        assertEquals(listOf(wLoop), loopBubble.workoutIds)
+
+        val unlinkedBubble = footprint.clusters.first { !it.isRouteCluster }
+        assertEquals("Exploratory Loop", unlinkedBubble.label)
+        assertEquals(listOf(wUnlinked), unlinkedBubble.workoutIds)
+    }
+
     private fun insertWorkout(
         name: String,
         sport: String,

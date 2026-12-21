@@ -227,8 +227,19 @@ enum class CompassSector {
 }
 
 /**
- * Adaptively clustered group of valid GPS workouts plotted on the Home-Turf Polar Radar
- * (`REQ-SPT-007.5`, `ATT-10473`, `ATT-10558`).
+ * Grouping origin of a [SportingFootprintCluster] on the Home-Turf Polar Radar
+ * (`REQ-SPT-007.5`, `ATT-10634`):
+ * - [ROUTE_CLUSTER]: Workouts explicitly linked to a named *Lieblingsstrecke* (`RouteCluster`).
+ * - [UNLINKED]: Unlinked (or orphaned) workouts grouped separately by spatial proximity.
+ */
+enum class FootprintClusterSource {
+    ROUTE_CLUSTER,
+    UNLINKED
+}
+
+/**
+ * Grouped cluster of valid GPS workouts plotted on the Home-Turf Polar Radar
+ * (`REQ-SPT-007.5`, `ATT-10473`, `ATT-10558`, `ATT-10634`).
  */
 data class SportingFootprintCluster(
     val id: Int,
@@ -238,8 +249,15 @@ data class SportingFootprintCluster(
     val zone: FootprintDistanceZone,
     val label: String,
     val latestWorkoutId: Long,
-    val workoutIds: List<Long> = listOf(latestWorkoutId)
+    val workoutIds: List<Long> = listOf(latestWorkoutId),
+    val routeClusterId: Long? = null
 ) {
+    val isRouteCluster: Boolean
+        get() = routeClusterId != null && routeClusterId > 0L
+
+    val source: FootprintClusterSource
+        get() = if (isRouteCluster) FootprintClusterSource.ROUTE_CLUSTER else FootprintClusterSource.UNLINKED
+
     val isMultiWorkout: Boolean
         get() = workoutCount > 1 || workoutIds.size > 1
 
@@ -248,7 +266,7 @@ data class SportingFootprintCluster(
 }
 
 /**
- * Geographic footprint & Home-Turf Polar Radar spotlight (`REQ-SPT-007.5`, `ATT-9840`, `ATT-10473`).
+ * Geographic footprint & Home-Turf Polar Radar spotlight (`REQ-SPT-007.5`, `ATT-9840`, `ATT-10473`, `ATT-10634`).
  */
 data class SportingGeographicFootprint(
     val topLocations: List<SportingLocationSpotlight> = emptyList(),
@@ -262,6 +280,18 @@ data class SportingGeographicFootprint(
 ) {
     val hasRadarData: Boolean
         get() = clusters.isNotEmpty()
+
+    val routeClusterCount: Int
+        get() = clusters.count { it.isRouteCluster }
+
+    val routeClusterWorkoutCount: Int
+        get() = clusters.filter { it.isRouteCluster }.sumOf { it.workoutCount }
+
+    val unlinkedClusterCount: Int
+        get() = clusters.count { !it.isRouteCluster }
+
+    val unlinkedWorkoutCount: Int
+        get() = clusters.filter { !it.isRouteCluster }.sumOf { it.workoutCount }
 
     val hasContent: Boolean
         get() = topLocations.isNotEmpty() || favoriteRoute != null || hasRadarData

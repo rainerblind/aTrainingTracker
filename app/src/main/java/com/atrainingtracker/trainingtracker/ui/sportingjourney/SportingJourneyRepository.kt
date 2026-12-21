@@ -941,6 +941,7 @@ private fun loadPersonalInsights(
 ): SportingPersonalInsights {
     val schema = buildInsightQuerySchema()
     val equipmentById = loadEquipmentMetaMap(context)
+    val clusterMetaById = loadClusterMetaMap(context)
     val envelopes = SportingJourneySpatialQueries.queryWorkoutEnvelopes(db, schema, filter)
 
     return SportingPersonalInsights(
@@ -977,7 +978,7 @@ private fun loadPersonalInsights(
             filter = filter,
             envelopes = envelopes,
             knownLocations = loadKnownLocationsMeta(context),
-            clusterLookup = { clusterId -> loadClusterMeta(context, clusterId) },
+            clusterLookup = { clusterId -> clusterMetaById[clusterId] },
             totalWorkouts = totalWorkouts
         ),
         photoMemories = SportingJourneyInsightQueries.queryPhotoMemories(
@@ -1084,18 +1085,18 @@ private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = 
     emptyList()
 }
 
-private fun loadClusterMeta(context: Context, clusterId: Long): ClusterMeta? = try {
+private fun loadClusterMetaMap(context: Context): Map<Long, ClusterMeta> = try {
     WorkoutClusterDatabaseManager.getInstance(context)
-        .getClusterById(clusterId)
-        ?.let { cluster ->
-            ClusterMeta(
+        .getAllClusters()
+        .associate { cluster ->
+            cluster.id to ClusterMeta(
                 id = cluster.id,
                 name = cluster.name,
                 refDistanceMeters = cluster.refDistance
             )
         }
 } catch (_: Throwable) {
-    null
+    emptyMap()
 }
 
 private fun loadSensorTelemetrySection(
