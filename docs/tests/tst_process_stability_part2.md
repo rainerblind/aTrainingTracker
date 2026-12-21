@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.231  
+**Version**: 1.0.233  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 166
+**Total Tests**: 167
 
 ---
 
@@ -3051,10 +3051,30 @@
 
 ---
 
+### TST-PRO-172: **Platform State-Machine Testing Standards, Queue `P0` Re-Prioritization & `method_scorecard.py` Escaped-Regression Counter Suite (`ATT-10788`, Finding `Q51-01`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-172` (`REQ-PRO-172.1`–`REQ-PRO-172.3`)
+- **Component**: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `docs/coding_standards.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/method_scorecard.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10788`
+- **Test Description**:
+  1. *Queue `P0` Re-Prioritization Verification (`TST-PRO-172.1`, `tools/test_method_scorecard.py`)*:
+     • Verify `read_post_hoc_rereview_queue()` and `jira_util.get_next_post_hoc_rereview_items()` against live `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` classify `ATT-10218` and all `PENDING` rows with linked `Follow-up` / `po-review-followup` `Bug`s (`ATT-10167`, `ATT-10478`, `ATT-10483`, `ATT-10551`, `ATT-10606`, `ATT-10705`) as `P0` ahead of `P1`/`P2` rows with zero duplicate ticket keys. Tag `@tst("TST-PRO-172.1")`.
+  2. *Coding Standards & Stage 6 State-Machine Checklist Verification (`TST-PRO-172.2`, `tools/test_method_scorecard.py`, `tools/verify_skills.py`)*:
+     • Verify `docs/coding_standards.md` (`Status: Reviewed`, bumped `Version`) and `.agents/skills/stage6-final-review/SKILL.md` explicitly require real platform state-machine tests or explicit on-device smoke verification for `AudioTrack`, `BluetoothGatt`, and `Sensor`/`SensorManager` validators, and verify `tools/verify_skills.py` exits `0`. Tag `@tst("TST-PRO-172.2")`.
+  3. *`method_scorecard.py` Escaped-Regression Counter Suite (`TST-PRO-172.3`, `tools/test_method_scorecard.py`)*:
+     • Verify `collect_escaped_regressions()`, `collect_jira_metrics()`, `compute_scorecard()`, and `render_scorecard_markdown()` detect `ATT-10647`-style `'Regression from ATT-xxxx'` markers (in Jira summary, ADF description, and local `docs/engineering/analysis/*_analysis.md`) plus linked `po-review-followup` / `Follow-up` `Bug` tickets, deduplicate multi-signal matches and overlapping `process-escape` keys, report `escaped_regressions_count`, `escaped_regression_bug_keys`, `escaped_regression_source_keys`, and `total_process_escapes_count` in JSONL & Markdown, and preserve existing 4-query `paged_jql_search` mocks. Tag `@tst("TST-PRO-172.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.233` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `TST-PRO-172` (`TST-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS and `verify_skills.py` (`12/12`) PASS. |
+| `1.0.232` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `TST-PRO-172` (`TST-PRO-172.1`–`.3`) covering `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, `docs/coding_standards.md` & `stage6-final-review/SKILL.md` real platform state-machine testing checks, and `tools/method_scorecard.py` escaped-regression tracking (`Q51-01`). |
 | `1.0.231` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `TST-PRO-171` (`TST-PRO-171.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) covering first-parent sign-off lineage regression, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition. |
 | `1.0.229` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `TST-PRO-170` (`TST-PRO-170.1`–`.3`) to `[Verified]` following `147/147` PASS (`test_jira_util.py`, `test_baseline_manager.py`, `test_generate_release_verification_summary.py`), `test_verify_requirement_governance.py` `TestSysVerificationRecordSyncGuard` + `test_scenario_5` PASS, and live `verify_sys_verification_record_sync()` PASS. |
 | `1.0.228` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `TST-PRO-170` (`TST-PRO-170.1`–`.3`) covering V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation parity, offline-safe `verify_sys_verification_record_sync()` positive/negative/offline cases, and `check-release-acceptance` integration (`Q51-05`/`Q51-06`). |

@@ -52,6 +52,10 @@ SPRINT_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 STAGE6_PROVENANCE_RE = re.compile(r"\[STAGE6-PROVENANCE\s+([^\]]+)\]")
 RELEASE_MARKER_RE = re.compile(r"^\s*--\s*Release\s+V?([0-9]+(?:\.[0-9]+)*)\s*--\s*$", re.IGNORECASE)
 SEPARATOR_MARKER_RE = re.compile(r"^\s*--\s*.+\s*--\s*$")
+REGRESSION_FROM_ATT_RE = re.compile(
+    r"\bregression\s+(?:from|of|in|introduced\s+by)\s+`?(ATT-\d+)`?",
+    re.IGNORECASE,
+)
 V5_MILESTONES = (
     {"id": "M1", "label": "M1: Big Feature Freeze", "kind": "milestone", "start": "2026-11-29", "end": "2026-11-29", "note": "Nov 29 · Frozen", "color": "#10B981"},
     {"id": "M2", "label": "M2: Stabilization & Audit Fixes", "kind": "phase", "start": "2026-11-30", "end": "2026-12-13", "note": "KW49–KW50 (2w)", "color": "#2563EB"},
@@ -767,13 +771,127 @@ def _classify_issue_schicht_cohort(issue, start_date, end_date):
     return "later_schicht_updated_in_window"
 
 
+def _extract_regression_sources_from_issue(issue, repo_root=REPO_ROOT):
+    """Extract referenced ATT-xxxx source keys from 'Regression from ATT-xxxx' text and local analysis/ticket docs."""
+    key = str((issue or {}).get("key") or "").strip().upper()
+    fields = (issue or {}).get("fields") or {}
+    sources = []
+    seen = set()
+
+    def _scan_text(txt):
+        if not txt:
+            return
+        for m in REGRESSION_FROM_ATT_RE.finditer(txt):
+            src = m.group(1).upper()
+            if src != key and src not in seen:
+                seen.add(src)
+                sources.append(src)
+
+    _scan_text(str(fields.get("summary") or ""))
+    raw_desc = fields.get("description")
+    if raw_desc:
+        _scan_text(_extract_comment_text(raw_desc))
+    if repo_root and key:
+        for rel in (
+            os.path.join("docs", "engineering", "analysis", f"{key}_analysis.md"),
+            os.path.join("docs", "engineering", "tickets", f"{key}.md"),
+        ):
+            cand = os.path.join(repo_root, rel)
+            if os.path.isfile(cand):
+                try:
+                    with open(cand, "r", encoding="utf-8", errors="replace") as fh:
+                        _scan_text(fh.read())
+                except OSError:
+                    pass
+    return sources
+
+
+def collect_escaped_regressions(
+    in_window_bugs,
+    followups=None,
+    po_bug_details=None,
+    repo_root=REPO_ROOT,
+    start_date=None,
+    end_date=None,
+):
+    """
+    Detect escaped regression Bugs (ATT-10788 / Q51-01):
+      1. Bugs carrying 'Regression from ATT-xxxx' in Jira summary/description or local analysis/ticket doc, OR
+      2. Bugs linked as po-review-followup / Follow-up Bugs (including cross-week parent regressions).
+    Deduplicates multi-signal hits and returns bug keys + referenced source ATT-xxxx keys.
+    """
+    bug_keys = []
+    seen_bugs = set()
+    source_keys = []
+    seen_sources = set()
+
+    def _add_bug(bkey, srcs):
+        if not bkey:
+            return
+        norm_b = str(bkey).strip().upper()
+        if norm_b not in seen_bugs:
+            seen_bugs.add(norm_b)
+            bug_keys.append(norm_b)
+        for src in srcs:
+            norm_s = str(src).strip().upper()
+            if norm_s and norm_s != norm_b and norm_s not in seen_sources:
+                seen_sources.add(norm_s)
+                source_keys.append(norm_s)
+
+    candidates = list(in_window_bugs or [])
+    if followups:
+        for iss in followups:
+            fields = (iss or {}).get("fields") or {}
+            if ((fields.get("issuetype") or {}).get("name") or "").strip().lower() != "bug":
+                continue
+            created = str(fields.get("created") or "")[:10]
+            if start_date and end_date and len(created) == 10:
+                try:
+                    cdate = dt.date.fromisoformat(created)
+                    if not (start_date <= cdate <= end_date):
+                        continue
+                except ValueError:
+                    continue
+            elif start_date and end_date and not created:
+                continue
+            candidates.append(iss)
+
+    for iss in candidates:
+        if _is_excluded_scorecard_issue(iss):
+            continue
+        fields = (iss or {}).get("fields") or {}
+        if ((fields.get("issuetype") or {}).get("name") or "").strip().lower() != "bug":
+            continue
+        labels = {str(l).strip().lower() for l in (fields.get("labels") or [])}
+        reg_sources = _extract_regression_sources_from_issue(iss, repo_root=repo_root)
+        followup_parents = []
+        for lk in (fields.get("issuelinks") or []):
+            if str((lk.get("type") or {}).get("name") or "").strip().lower() == "follow-up":
+                outw = (lk.get("outwardIssue") or {}).get("key")
+                if outw:
+                    followup_parents.append(outw.upper())
+        if reg_sources or ("po-review-followup" in labels) or followup_parents:
+            _add_bug(iss.get("key"), reg_sources + followup_parents)
+
+    if po_bug_details:
+        for bkey in (po_bug_details.get("bug_keys") or []):
+            _add_bug(bkey, [])
+
+    return {
+        "escaped_regressions_count": len(bug_keys),
+        "escaped_regression_bug_keys": bug_keys,
+        "escaped_regression_source_keys": source_keys,
+    }
+
+
 def collect_jira_metrics(
     start_date,
     end_date,
     role="coordinator",
     post_hoc_rereview_queue_path=DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH,
+    repo_root=REPO_ROOT,
 ):
-    """Query Jira for process-escape bugs, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
+    """Query Jira for process-escape bugs, escaped regressions, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
@@ -784,8 +902,23 @@ def collect_jira_metrics(
     end_plus_one = (end_date + dt.timedelta(days=1)).isoformat()
     start_s = start_date.isoformat()
 
-    escape_jql = f"project = ATT AND labels = process-escape AND created >= '{start_s}' AND created < '{end_plus_one}'"
-    escapes = jira_util.paged_jql_search(escape_jql, ["summary", "status", "labels"], role=role, config=config)
+    escape_jql = f"project = ATT AND (labels = process-escape OR issuetype = Bug) AND created >= '{start_s}' AND created < '{end_plus_one}'"
+    escape_candidates = jira_util.paged_jql_search(
+        escape_jql,
+        ["summary", "status", "labels", "issuetype", "description", "issuelinks"],
+        role=role,
+        config=config,
+    )
+    escapes = []
+    in_window_bugs = []
+    for iss in (escape_candidates or []):
+        fields = (iss or {}).get("fields") or {}
+        labels_present = "labels" in fields
+        labels_norm = {str(l).strip().lower() for l in (fields.get("labels") or [])}
+        if (not labels_present) or ("process-escape" in labels_norm):
+            escapes.append(iss)
+        if ((fields.get("issuetype") or {}).get("name") or "").strip().lower() == "bug":
+            in_window_bugs.append(iss)
 
     field_jql = f"project = ATT AND issuetype = Bug AND labels = field-escape AND created >= '{start_s}' AND created < '{end_plus_one}'"
     field_bugs = jira_util.paged_jql_search(field_jql, ["summary", "status", "labels"], role=role, config=config)
@@ -830,13 +963,33 @@ def collect_jira_metrics(
             tier_status_breakdown["final_review_human"] += 1
 
     followup_jql = "project = ATT AND labels = po-review-followup"
-    followups = jira_util.paged_jql_search(followup_jql, ["issuetype"], role=role, config=config)
+    followups = jira_util.paged_jql_search(
+        followup_jql,
+        ["issuetype", "labels", "summary", "description", "issuelinks", "created"],
+        role=role,
+        config=config,
+    )
     followup_types = {
         i["key"]: ((i.get("fields") or {}).get("issuetype") or {}).get("name", "")
         for i in followups
     }
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
     po_bug_details = sprint_metrics.collect_po_review_bug_followup_details(accepted_issues, followup_types)
+    escaped_regressions = collect_escaped_regressions(
+        in_window_bugs,
+        followups=followups,
+        po_bug_details=po_bug_details,
+        repo_root=repo_root,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    escape_bug_keys = [i["key"] for i in escapes]
+    combined_escape_keys = list(escape_bug_keys)
+    seen_combined = {k.upper() for k in combined_escape_keys}
+    for ek in escaped_regressions["escaped_regression_bug_keys"]:
+        if ek.upper() not in seen_combined:
+            seen_combined.add(ek.upper())
+            combined_escape_keys.append(ek)
     stage6_provenance = compute_independent_stage6_metrics(
         parent_issues,
         queue_path=post_hoc_rereview_queue_path,
@@ -844,7 +997,11 @@ def collect_jira_metrics(
 
     return {
         "process_escape_bugs_count": len(escapes),
-        "process_escape_bug_keys": [i["key"] for i in escapes],
+        "process_escape_bug_keys": escape_bug_keys,
+        "escaped_regressions_count": escaped_regressions["escaped_regressions_count"],
+        "escaped_regression_bug_keys": escaped_regressions["escaped_regression_bug_keys"],
+        "escaped_regression_source_keys": escaped_regressions["escaped_regression_source_keys"],
+        "total_process_escapes_count": len(combined_escape_keys),
         "field_escape_bugs_count": len(field_bugs),
         "field_escape_bug_keys": [i["key"] for i in field_bugs],
         "po_review_bug_followup_parent_keys": po_bug_details["parent_keys"],
@@ -1147,11 +1304,16 @@ def compute_scorecard(
             end_date,
             role=role,
             post_hoc_rereview_queue_path=post_hoc_rereview_queue_path,
+            repo_root=repo_root,
         )
     else:
         jira_stats = {
             "process_escape_bugs_count": None,
             "process_escape_bug_keys": [],
+            "escaped_regressions_count": None,
+            "escaped_regression_bug_keys": [],
+            "escaped_regression_source_keys": [],
+            "total_process_escapes_count": None,
             "field_escape_bugs_count": None,
             "field_escape_bug_keys": [],
             "po_review_bug_followup_parent_keys": [],
@@ -1286,6 +1448,14 @@ def compute_scorecard(
         "escapes": {
             "process_escape_bugs_count": jira_stats["process_escape_bugs_count"],
             "process_escape_bug_keys": jira_stats["process_escape_bug_keys"],
+            "escaped_regressions_count": jira_stats.get("escaped_regressions_count"),
+            "escaped_regression_bug_keys": jira_stats.get("escaped_regression_bug_keys", []),
+            "escaped_regression_source_keys": jira_stats.get("escaped_regression_source_keys", []),
+            "total_process_escapes_count": jira_stats.get("total_process_escapes_count"),
+            "escaped_regressions_definition": (
+                "In-window Bugs carrying 'Regression from ATT-xxxx' (Jira text or local analysis/ticket doc) "
+                "or linked po-review-followup / Follow-up Bug escapes"
+            ),
             "field_escape_bugs_count": jira_stats["field_escape_bugs_count"],
             "field_escape_bug_keys": jira_stats["field_escape_bug_keys"],
             "field_escape_definition": "Post-release Bugs carrying label 'field-escape' created within [window_start, window_end]",
@@ -1356,6 +1526,15 @@ def render_scorecard_markdown(card):
         f"| Stage 6 ticket bounce rate | {_fmt(c['stage_6_ticket_bounce_rate_percent']['baseline'], '%')} | {_fmt(c['stage_6_ticket_bounce_rate_percent']['current'], '%')} | {_fmt_delta(c['stage_6_ticket_bounce_rate_percent']['delta'], ' pp')} |",
         f"| Stage 6 second-vendor independence (`Tier A`) | {_fmt((c.get('independent_stage6_rate') or {}).get('baseline'), '%')} | {_fmt((c.get('independent_stage6_rate') or {}).get('current'), '%')} | {_fmt_delta((c.get('independent_stage6_rate') or {}).get('delta'), ' pp')} |",
         f"| `process-escape` bugs | {_fmt(c['process_escape_bugs_count']['baseline'])} | {_fmt(c['process_escape_bugs_count']['current'])} | {_fmt_delta(c['process_escape_bugs_count']['delta'])} |",
+    ]
+    esc_tbl = card.get("escapes") or {}
+    if esc_tbl.get("escaped_regressions_count") is not None:
+        lines.append(
+            f"| Escaped regressions (`Regression from` / PO Bug follow-up) | n/a | "
+            f"{esc_tbl['escaped_regressions_count']} (combined unique process escapes: "
+            f"{esc_tbl.get('total_process_escapes_count', esc_tbl['escaped_regressions_count'])}) | n/a |"
+        )
+    lines.extend([
         f"| Completed tickets / SP | {_fmt(c['completed_tickets']['baseline'])} / {_fmt(c['completed_story_points']['baseline'])} | {_fmt(c['completed_tickets']['current'])} / {_fmt(c['completed_story_points']['current'])} | {_fmt_delta(c['completed_tickets']['delta'])} / {_fmt_delta(c['completed_story_points']['delta'])} |",
         f"| Mean wall min / ticket | {_fmt(c['mean_wall_minutes_per_ticket']['baseline'], ' min')} | {_fmt(c['mean_wall_minutes_per_ticket']['current'], ' min')} | {_fmt_delta(c['mean_wall_minutes_per_ticket']['delta'], ' min')} |",
         f"| Measured human PO minutes | {_fmt(c['po_minutes_weekly']['baseline'], ' min')} | {_fmt(c['po_minutes_weekly']['current'], ' min')} | {_fmt_delta(c['po_minutes_weekly']['delta'], ' min')} |",
@@ -1364,7 +1543,7 @@ def render_scorecard_markdown(card):
             f"`{t}`: {v['tickets']} tickets ({v['story_points']} SP)"
             for t, v in card["tiers"].items()
         ),
-    ]
+    ])
     pop_rec = card.get("tier_population_reconciliation") or {}
     if pop_rec and (pop_rec.get("jira_tier_updated_tickets", 0) > 0 or pop_rec.get("throughput_completed_tickets", 0) > 0):
         cohorts = pop_rec.get("cohort_breakdown") or {}
@@ -1413,9 +1592,16 @@ def render_scorecard_markdown(card):
             f"(total accepted: {po_split['total_accepted']}{cov_str})"
         )
     esc = card.get("escapes") or {}
-    if esc and esc.get("field_escape_bugs_count") is not None:
+    if esc and (esc.get("field_escape_bugs_count") is not None or esc.get("escaped_regressions_count") is not None):
+        reg_part = ""
+        if esc.get("escaped_regressions_count") is not None:
+            reg_part = (
+                f" | `escaped-regressions`: {_fmt(esc.get('escaped_regressions_count'))} "
+                f"(combined unique process escapes: {_fmt(esc.get('total_process_escapes_count'))})"
+            )
         lines.append(
-            f"**Escape Reconciliation**: `process-escape`: {_fmt(esc.get('process_escape_bugs_count'))} | "
+            f"**Escape Reconciliation**: `process-escape`: {_fmt(esc.get('process_escape_bugs_count'))}"
+            f"{reg_part} | "
             f"`field-escape` (post-release): {_fmt(esc.get('field_escape_bugs_count'))} | "
             f"`po_review_bug_followups` (pre-release PO Abnahme): {_fmt(esc.get('po_review_bug_followups_count'))}"
         )
