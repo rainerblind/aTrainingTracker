@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.95  
+**Version**: 1.0.96  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -572,7 +572,7 @@
   - `ExtendedRtsAltitudeSlopeSmootherTest#unanchoredBaroBeforeRefWithLeadingStandstill_convergesImmediatelyWithout35PctSlopeSpikes_tstFil077_2`
   - `ExtendedRtsAltitudeSlopeSmootherTest#tick0NaNFollowedByUnanchoredStandstillBaro_preservesInitialBaroLockAndResetsJitterTracker_tstFil077_2`
   - `ExtendedRtsAltitudeSlopeSmootherTest#pocketExtractionBaroBurstAroundStandstillAndCyclicJitter_suppressesSpikesWhilePreservingClimbs_tstFil077_2`
-  - `OfflineTelemetryReplayHarnessTest#replay_archivedRauskommen8AndIndoorMultiStopErrands_passGroundTruthWithoutFreezeOrInflation_tstFil077_3`
+  - `OfflineTelemetryCorpusSlowReplayTest#replay_archivedRauskommen8AndIndoorMultiStopErrands_passGroundTruthWithoutFreezeOrInflation_tstFil077_3`
   - `OfflineTelemetryReplayHarnessTest#replay_staleGnssAndWheelOutage_emitsNullInsteadOfStaleHeldSpeedAndTagsGpsReference_tstFil077_3`
 - **Test Description**:
   1. *Canopy Velocity-Collapse Immunity & Indoor-Stop Multipath Pinning (`TST-FIL-077.1` — `ExtendedRtsOdometrySmootherTest`)*:
@@ -584,7 +584,7 @@
      • Simulate `70 s` Baro-before-Ref startup (`rawBaro ≈ 235 m`, `35 s` leading standstill + `30 s` moving) before first GPS reference (`491 m`, `+255 m` ISA offset, `referenceIsGps = true`, `acc = 14 m`): verify `p[2][2]`/`p[0][0]` do not collapse during unanchored standstill, first reference lock converges without `17 min` ramp, `|slopePercent| < 18%` (zero `±35%` clamp spikes), and flat-terrain ascent stays `< 5 m`.
      • Simulate tick-0 `rawAltitudeM = NaN` followed by unanchored standstill finite baro (`!hasSeenReference`) and then moving ticks with a `-255 m` QNH offset (plus multi-tick baro `NaN` dropout and `Long.MAX_VALUE - 5000` timestamps): verify `hasSeenBarometer` is NOT consumed during skipped unanchored standstill, `isInitialBaroLock` absorbs the QNH offset cleanly without Huber truncation or `-35%` spike, the jitter tracker resets cleanly on `isInitialBaroLock` and `!rawAltitudeM.isFinite()`, and the `O(N)` `!exceedsWindowMs` sweep never overflows.
      • Simulate `±15 m` pocket-extraction pressure bursts within `±5 s` of `STATIONARY <-> RUN_WAIST_HIP` boundaries and cyclic `±1.5 m` running stride jitter alongside a monotonic `+8%` / `+12%` climb: verify extraction/jitter spikes remain damped (`|slopePercent| < 15%`, zero phantom climb) while monotonic climb ascent/slope remain unattenuated (`adaptiveBaroJitterVar == 0.0`).
-  3. *Offline Replay Harness Freshness, GPS Reference Parity & Archived Field Regression (`TST-FIL-077.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+  3. *Offline Replay Harness Freshness, GPS Reference Parity & Archived Field Regression (`TST-FIL-077.3` — `OfflineTelemetryReplayHarnessTest`, `OfflineTelemetryCorpusSlowReplayTest`, Contract Suites)*:
      • Verify synthetic multi-minute indoor GNSS & wheel dropouts emit `null` GNSS / `wheelStoppedConfirmed` into `RawOdometrySample`, use `freshRef` (not stale `lastGnssAlt`) for baro-free `altInput` fallback, and emit fresh `referenceIsGps = true` + `referenceAccuracyMeters` into `RawAltitudeSample` without stale speed inflation.
      • Conditionally replay archived Pixel 10 sessions (`2026-12-07_173436`, `2026-12-05_090645`, `2026-12-06_094746` when present in `../aTrainingTracker_raw_telemetry/`) and assert `OfflineReplayGroundTruth.verify()` `PASS` on all three, zero `> 5 s` `0.0 m/s` running plateaus (`cad > 70` spm) on `t = 2266..2306 s`, and zero `±35%` slope spikes on `t = 2195..2320 s`, plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
 
@@ -604,7 +604,7 @@
   - `SpeedAndLocationDevice_ATTFusedTest#canopyDegradedRawGpsAbove3Mps_ignoresBogusDopplerBearingAndPreservesCanopyChord_tstFil078_2`
   - `AttFusedDeviceTest#fallbackFusedLocationUnderCanopy_bridgesCleanPositionDuringCadenceBackedRunAndIgnoresIndoor_tstFil078_2`
   - `OfflineTelemetryReplayHarnessTest#replay_syntheticPostStop150DegCanopyTurn_maintainsSpeedAndSmoothSeRealignment_tstFil078_3`
-  - `OfflineTelemetryReplayHarnessTest#replay_archivedRauskommen8LiveEkfAndIndoorMultiStopErrands_noStallNoSnapNoIndoorRegression_tstFil078_3`
+  - `OfflineTelemetryCorpusSlowReplayTest#replay_archivedRauskommen8LiveEkfAndIndoorMultiStopErrands_noStallNoSnapNoIndoorRegression_tstFil078_3`
 - **Test Description**:
   1. *Post-Stop & Pocket-Shift EKF Heading Covariance Unlock (`TST-FIL-078.1` — `UnicycleOdometryEkfTest`, `CanopyHeadingRecoveryHelperTest`)*:
      • Verify `UnicycleOdometryEkf.unlockHeadingCovariance()` sanitizes `NaN`/`<= 0` `headingVarRad2`, inflates `p[3][3] >= 2.5 rad²`, zeroes all off-diagonal `p[i][3]`/`p[3][i]` (incl. `p[3][4]`/`p[4][3]` gyro bias), preserves `p[0][0]`/`p[1][1]`, arms `postPauseDecoupleRemainingFixes`, and enables 1-step `~150°` heading realignment without crashing `x[2]`.
@@ -614,7 +614,7 @@
      • Verify `AttFusedTimestampNormalizer.resolveExternalLocationTimestampMs()` returns authentic older timestamps for stale `GNSS_FUSED` fixes without clamping to `lastResolvedLocationMs` or mutating primary GPS monotonicity.
      • Verify `CanopyHeadingRecoveryHelper` requires `>= 3` degraded raw fixes (`acc > 20 m`) + `activeMode.isRunningMode()` + (`cadence >= 65.0` OR `hasActiveRunFootstrike`) + non-stationary/non-indoor/non-rest/non-wheel-stopped before selecting Tier 1 (`GNSS_FUSED` `acc <= 10 m`, `age <= 2.5 s`, `effAcc = max(12.0, 2*acc)`, including on `acc = 56.6 m > 50 m` raw GPS spikes!) or Tier 2 (raw GPS `acc <= 50 m`), ingests measured ENU `(effEastM, effNorthM)` pre-EKF into its `16`-slot canopy chord ring (clearing on gap `> 5 s`, `ts <= lastTs`, stationary/indoor/unlock, pruning `> 12 s`), and stays dormant on indoor stops, walking, and open-sky runs.
      • Verify live `SpeedAndLocationDevice_ATTFused` and `AttFusedDevice` (via `BANALService.forwardGoogleFusedLocationToAttFused()` + `onFallbackFusedLocation()` + `ingestImuMeasurement()` ROTVEC shift) survive a `45 s` post-stop `150°` SE turn under `35–56 m` canopy GPS with propagated `effAcc` (no `> 50 m` drop, `0.00 m/s` decay, or `> 25 m` snap), while ignoring fallback fixes when indoor/stationary/stale.
-  3. *Offline Replay Parity, Archived Field Runs & Governance Contracts (`TST-FIL-078.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+  3. *Offline Replay Parity, Archived Field Runs & Governance Contracts (`TST-FIL-078.3` — `OfflineTelemetryReplayHarnessTest`, `OfflineTelemetryCorpusSlowReplayTest`, Contract Suites)*:
      • Verify deterministic synthetic `50 s` canopy post-stop `150°` turn replay (including `acc = 56.6 m` raw GPS ticks) in both `AUTO` (Tier-1 `GNSS_FUSED`) and pure `GPS` (Tier 2) maintains live EKF speed `> 1.0 m/s` and `ekfStepJumpM <= 25 m`, while preserving open-sky `AUTO == GPS` parity (`TST-EXP-047.3`) and `OneHzReplayRow.CSV_HEADER` `17`-column format.
      • Conditionally replay archived Pixel 10 `2026-12-07_173436` (asserting live EKF speed `> 1.0 m/s` across `t = 2270..2308 s`, `ekfStepJumpM <= 25 m` at `t = 2306..2308 s`, `GROUND TRUTH: PASS`) and indoor-stop captures `2026-12-05_090645` & `2026-12-06_094746` (`GROUND TRUTH: PASS`, zero indoor regression), plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
 
@@ -1514,3 +1514,4 @@
 | `1.0.93` | 2026-12-21 | Lane 2 Author (`ATT-10751`, `--as agent1`) | `ATT-10751` | Gate 3 (`ATT-10814`) Rev 1 alignment on `[Planned]` `TST-FIL-096` (`.1`–`.4`, symmetric with `REQ-FIL-096` `v1.0.78`): added `BIKE_FRONT_POCKET` `40 s` `+12 m` urban DEM plateau & `-15 m` smooth bridge checks, fail-closed `null` accuracy rejection + multi-match tie-break + unconditional Pass 3 on 100% `.hgt`, 2-step `ElevationCache` lookup, tick-0 suppressed GPS + mixed DEM/GPS pause guard + 3-segment transitive `hasNonGpsAnchor` + `!next.hasBaroResetStep` checks, and explicit Robolectric `KnownLocationsDatabaseManager.cInstance` cleanup (`N/A - 0 string changes`). |
 | `1.0.94` | 2026-12-21 | Lane 2 Author (`ATT-10751`, `--as agent1`) | `ATT-10751` | Promoted `TST-FIL-096` (`.1`–`.4`, symmetric with `REQ-FIL-096` `v1.0.79`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-096.*")` methods (`157/157 PASS` across `9` targeted suites: `ElevationCacheDatabaseManagerTest 15/15`, `ErtsDemReferenceResolverTest 2/2`, `ExtendedRtsAltitudeSlopeSmootherTest 34/34`, `ErtsPostWorkoutRecomputerTest 39/39`, `PhoneCarriageClassifierTest 42/42`, `OfflineTelemetryReplayHarnessTest 3/3` [`TST-FIL-085.4`, `TST-FIL-093.4`, `TST-FIL-094.4`], `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` (`0`), `check_static_analysis_baselines.py --require-pmd` PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10751/`; `N/A - 0 string changes`). |
 | `1.0.95` | 2026-12-21 | Lane 2 Author (`ATT-10820`, `--as agent1`) | `ATT-10820` | Rebalanced from `tst_tracking_cockpit_part2.md` by prepending 37 tail TST blocks (`TST-FIL-068`–`TST-FIL-082`, 858 lines; `65` tests total, `TST-TRK-062` untouched in `part2`). |
+| `1.0.96` | 2026-12-21 | Lane 2 Author (`ATT-10797`, `--as agent1`) | `ATT-10797` | Updated `TST-FIL-077.3` and `TST-FIL-078.3` test class references to `OfflineTelemetryCorpusSlowReplayTest` after partitioning slow external gzip corpus replays out of `OfflineTelemetryReplayHarnessTest`. |

@@ -230,6 +230,23 @@ WALL_CLOCK_BENCHMARK_METHODS = {
         "testPerformanceBenchmark_14400Samples_executesUnder100Ms",
     }),
 }
+# Heavy external-corpus suites isolated into their own Gradle executor JVM batch
+# so ByteBuddy Enum.ordinal() mock advice from MockK suites cannot degrade replay throughput (ATT-10797).
+ISOLATED_HEAVY_SUITES = frozenset({
+    "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",
+})
+ODOMETRY_REPLAY_SUITES = (
+    "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",
+    "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",
+)
+_ODOMETRY_REPLAY_PATH_RE = re.compile(
+    r"^app/src/(?:main|play|opensource)/(?:java|kotlin)/com/atrainingtracker/banalservice/"
+    r"(?:odometry/|devices/raw/(?:PhoneRaw|SmartphoneRaw|RawSidecar|RawSensorSidecarFiles)|"
+    r"devices/bluetooth_le/polar/(?:PolarRaw|RawTelemetryRow|PolarH10RunningDynamicsEstimator|PolarLiveRunningCadenceEstimator)|"
+    r"devices/(?:AttFused|BarometricAltitudeFilter))|"
+    r"^app/src/test/(?:java|kotlin)/com/atrainingtracker/banalservice/replay/"
+    r"(?:OfflineTelemetryReplayHarness|OfflineReplayModels|OfflineReplayGroundTruth)\.kt$"
+)
 BUILD_CONFIG_FILES = frozenset({
     "app/build.gradle",
     "app/build.gradle.kts",
@@ -594,11 +611,14 @@ def select_dependent_tests(
     sensor_type_touched = False
     db_infra_touched = False
     shared_infra_touched = False
+    odometry_or_replay_touched = False
 
     norm_files = [_normalize_repo_rel_path(f, repo_root=repo_root) for f in (changed_files or [])]
     norm_files = [f for f in norm_files if f]
 
     for f in norm_files:
+        if _ODOMETRY_REPLAY_PATH_RE.search(f):
+            odometry_or_replay_touched = True
         if f == "docs/architecture.md" or f.startswith("docs/architecture/"):
             arch_touched = True
         elif f.startswith("docs/system/") and f.endswith(".md"):
@@ -753,6 +773,10 @@ def select_dependent_tests(
                     fqcn = _path_to_fqcn(rel)
                     if fqcn:
                         tier0_tests.add(fqcn)
+
+    if odometry_or_replay_touched:
+        for fqcn in ODOMETRY_REPLAY_SUITES:
+            _add_android_test_if_exists(fqcn, repo_root, tier1_tests)
 
     # Discover 1-hop transitive production dependents in app/src/main/java/
     transitive_specs = []
@@ -1724,13 +1748,24 @@ def run_python_tests(test_files, repo_root=REPO_ROOT):
 
 
 def partition_test_batches(test_classes, batch_size=DEFAULT_BATCH_SIZE):
-    """Partition test_classes deterministically into sequential chunks of at most batch_size."""
+    """
+    Partition test_classes deterministically into sequential chunks of at most batch_size,
+    isolating ISOLATED_HEAVY_SUITES into dedicated single-class batches (ATT-10797).
+    """
     if batch_size is None:
         batch_size = DEFAULT_BATCH_SIZE
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
-    items = list(test_classes)
-    return [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
+    regular = []
+    isolated = []
+    for fqcn in test_classes:
+        if fqcn in ISOLATED_HEAVY_SUITES:
+            isolated.append([fqcn])
+        else:
+            regular.append(fqcn)
+    batches = [regular[i : i + batch_size] for i in range(0, len(regular), batch_size)]
+    batches.extend(isolated)
+    return batches
 
 
 def _is_android_build_input(rel_path):

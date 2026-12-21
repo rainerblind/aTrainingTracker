@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.121  
+**Version**: 1.0.122  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -2763,7 +2763,7 @@
 - **Test Description**:
   1. *Gradle Runtime Jar Task Dependency & Live CLI Smoke (`TST-EXP-052.1` — `OfflineReplayCliTest.kt`)*: Verify `app/build.gradle` `replayRawTelemetry` `dependsOn` includes `bundleDebugClassesToRuntimeJar` and never depends on `testDebugUnitTest`; execute live `./gradlew :app:replayRawTelemetry` against all 4 archived Pixel 10 sidecars confirming `:app:bundleDebugClassesToRuntimeJar` executes and CLI exits `0`.
   2. *13-Hz Barometric Bucketing, Slew Clamping, Standstill Pinning & Coarse-GNSS Gate (`TST-EXP-052.2` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic 13-Hz pocket-compression flat walk (±1.2 m jitter), stationary indoor stop, `>3 s` baro gap, custom `ReplayConfig.altitudeRBaro`, and coarse `acc > 20 m` GNSS altitude spikes on pure JVM; assert `0.0 m` phantom EKF/ERTS ascent, slew clamping, zero coarse-altitude leak into ERTS, and bit-exact determinism.
-  3. *2.0 m Hysteresis, Startup Re-Anchor Reset & Archived Pixel 10 Ground-Truth Bounds (`TST-EXP-052.3` — `OfflineTelemetryReplayHarnessTest.kt`)*: Replay synthetic startup `+25 m` QNH offset + `t = 3 s` GNSS re-anchor + ±0.8 m ripples + `+12 m` climb asserting `0.0 m` startup/ripple ascent and accurate climb accumulation; conditionally replay all 4 archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`) verifying `ertsAscentM` within `.truth.json` bounds and causal `ekfAscentM` free of micro-delta inflation.
+  3. *2.0 m Hysteresis, Startup Re-Anchor Reset & Archived Pixel 10 Ground-Truth Bounds (`TST-EXP-052.3` — `OfflineTelemetryReplayHarnessTest.kt`, `OfflineTelemetryCorpusSlowReplayTest.kt`)*: Replay synthetic startup `+25 m` QNH offset + `t = 3 s` GNSS re-anchor + ±0.8 m ripples + `+12 m` climb asserting `0.0 m` startup/ripple ascent and accurate climb accumulation; conditionally replay all 4 archived Pixel 10 sessions (`2026-11-22_081402`, `2026-11-23_093732`, `2026-11-23_171814`, `2026-11-23_182416`) verifying `ertsAscentM` within `.truth.json` bounds and causal `ekfAscentM` free of micro-delta inflation.
 
 ---
 
@@ -3061,6 +3061,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.122` | 2026-12-21 | Lane 2 Author (`ATT-10797`, `--as agent1`) | `ATT-10797` | Documented `OfflineTelemetryCorpusSlowReplayTest.kt` alongside `OfflineTelemetryReplayHarnessTest.kt` for `TST-EXP-052.3` archived Pixel 10 corpus assertions after partitioning slow multi-hour gzip corpus replays into `OfflineTelemetryCorpusSlowReplayTest`. |
 | `1.0.121` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Promoted `TST-MIG-069` (`TST-MIG-069.1`–`.3`, `@Tst`-tagged in `BackupAndRestoreSdkDbFilteringTest.kt` `4/4` + aligned `BackupManagerWalAndIntegrityTest.kt` `4/4`) to `[Verified]` (`98/98` Tier-1 targeted & contract tests PASS across `23` suites, `0` fail/err/skip, `0` warnings on modified files, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10678/`). |
 | `1.0.120` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Added `[Planned]` `TST-MIG-069` (`TST-MIG-069.1`–`.3`, `@Tst`-tagged, symmetric with `REQ-MIG-069`) covering app-owned `.attbackup` database allowlist & SDK sidecar exclusion (primary + API 26–29 fallback + size check), backward-compatible legacy SDK DB + sidecar ignore/purge on full restore, and preserved fail-closed rejection of unknown/SDK-only/forward-version archives. |
 | `1.0.119` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `TST-DAT-054` (`TST-DAT-054.1`–`.3`, symmetric with `REQ-DAT-054`, `@Tst`-tagged in `WorkoutSamplesColumnCacheTest.kt` `6/6`) to `[Verified]` (`99/99` Tier-1 targeted & contract tests PASS across `15` suites, `0` fail/err/skip, `0` compiler warnings on modified files; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/`). |

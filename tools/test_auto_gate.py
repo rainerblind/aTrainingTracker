@@ -5156,6 +5156,37 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
                     self.assertIn("[ACTOR-PROVENANCE role=agent1 model=gemini-4-flash vendor=google conv_id=conv-author-c plan_model=MODEL_PLACEHOLDER_M530]", posted)
                     mock_trans.assert_called_once()
 
+    def test_att10797_corpus_slow_suite_selection_and_batch_isolation(self):
+        """ATT-10797: Synthetic replay edits skip OfflineTelemetryCorpusSlowReplayTest, odometry/replay prod edits select both suites, and partition_test_batches isolates slow corpus."""
+        fast_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest"
+        slow_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
+
+        # 1. Editing only OfflineTelemetryReplayHarnessTest.kt must NOT pull in OfflineTelemetryCorpusSlowReplayTest
+        sel_fast = auto_gate.select_dependent_tests(
+            ["app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineTelemetryReplayHarnessTest.kt"]
+        )
+        self.assertIn(fast_fqcn, sel_fast["android_tests"])
+        self.assertNotIn(slow_fqcn, sel_fast["android_tests"])
+
+        # 2. Editing odometry or replay production files MUST select both fast and slow-corpus replay suites
+        for prod_path in (
+            "app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt",
+            "app/src/main/java/com/atrainingtracker/banalservice/devices/raw/PhoneRawTelemetryReader.kt",
+        ):
+            sel_prod = auto_gate.select_dependent_tests([prod_path], max_android_suites=0)
+            self.assertIn(fast_fqcn, sel_prod["android_tests"], prod_path)
+            self.assertIn(slow_fqcn, sel_prod["android_tests"], prod_path)
+
+        # 3. partition_test_batches isolates OfflineTelemetryCorpusSlowReplayTest into its own dedicated batch
+        batches = auto_gate.partition_test_batches(
+            ["com.example.AlphaTest", slow_fqcn, "com.example.BetaTest"],
+            batch_size=10,
+        )
+        self.assertEqual(
+            batches,
+            [["com.example.AlphaTest", "com.example.BetaTest"], [slow_fqcn]],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
