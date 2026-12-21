@@ -74,6 +74,20 @@ Your workout data leaves your device only when you explicitly enable an integrat
 
 When an unexpected error occurs, standalone Firebase Crashlytics may collect anonymized diagnostic log data (such as device model, Android OS version, app version, and stack trace). **aTrainingTracker** does not set tracking cookies; third-party web pages or OAuth sign-in flows opened in your browser follow their own respective privacy policies.
 
+## Data Retention and Deletion
+
+**aTrainingTracker** does not create developer-managed user accounts and does not store your workouts, location tracks, photos, or Health Connect data on developer-operated servers. Because all personal training data remains on your device, you have direct control over its retention and deletion:
+
+* **Local App Data (Workouts, Routes, Photos, Sensors, Settings, Readiness History)**: Stored locally on your device for as long as you keep it. You can delete individual workouts, photos, equipment profiles, or sensor configurations directly inside **aTrainingTracker**, or delete all local app data permanently at any time via Android **Settings → Apps → aTrainingTracker → Storage & cache → Clear storage**, or by uninstalling the app.
+* **Exported & Backed-Up Files**: Any FIT, TCX, GPX, CSV, or `.attbackup` files you manually exported to shared device storage or synced to third-party cloud storage remain under your control and can be deleted directly using your device's file manager or the respective cloud service.
+* **Android Health Connect Data**: You can revoke **aTrainingTracker**'s read/write permissions or delete workouts previously written to Health Connect at any time via **Android Settings → Security & privacy → Privacy controls → Health Connect**.
+* **Optional Third-Party Integrations (Strava, Dropbox, Google Drive)**: You can disconnect an integration in **aTrainingTracker** Settings (which deletes locally stored OAuth tokens) and revoke app access or delete uploaded activities/files directly in your Strava, Dropbox, or Google Drive account settings.
+* **Firebase Crashlytics Diagnostics**: Standalone Crashlytics collects anonymized crash stack traces and basic device diagnostics that are not linked to user accounts or personal identities. These crash reports are automatically deleted according to Google Firebase's standard retention period (typically 90 days). Because crash logs cannot be linked to an individual user, there is no manual user-specific deletion process for anonymized crash diagnostics.
+* **Google Play Billing**: Optional Supporter subscription and purchase records are retained and managed directly by Google Play under Google's Privacy Policy.
+
+### How to Submit a Data Deletion Request
+Because **aTrainingTracker** does not operate external user accounts or store your personal training data on developer servers, there is no server-side user account or workout database for the developer to delete. However, if you have previously contacted the developer via email (for example, for support or bug reports) and would like your correspondence or any personal information contained in it deleted—or if you need assistance deleting your data—please send a deletion request to **rainer.blind@gmail.com** with the subject **"Data Deletion Request – aTrainingTracker"**. Verified requests are processed within **30 days**.
+
 ## Security
 
 I strive to protect your local data and OAuth tokens using Android app-private storage, encrypted/excluded credential storage, and HTTPS/TLS transport for optional integrations. However, no method of electronic storage or internet transmission is 100% secure.

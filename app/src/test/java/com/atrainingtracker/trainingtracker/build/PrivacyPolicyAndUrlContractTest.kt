@@ -28,8 +28,9 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Contract test suite verifying V5.0.0 `privacy.md` completeness and 9-locale `url_privacy`
- * master-branch unification (REQ-PRI-008, TST-PRI-007, ATT-10167).
+ * Contract test suite verifying V5.0.0 `privacy.md` completeness (including Google Play User Data
+ * retention & deletion disclosures) and 9-locale `url_privacy` master-branch unification
+ * (REQ-PRI-008, TST-PRI-007, ATT-10167, ATT-10813).
  */
 class PrivacyPolicyAndUrlContractTest {
 
@@ -158,6 +159,32 @@ class PrivacyPolicyAndUrlContractTest {
                 "$localeDir/strings.xml url_privacy must point to master branch (REQ-PRI-008.2)",
                 EXPECTED_PRIVACY_URL,
                 resolvedUrl
+            )
+        }
+    }
+
+    @Tst("TST-PRI-007.3")
+    @Test
+    fun privacyMd_disclosesDataRetentionAndDeletionProcess_tstPri007_3() {
+        val privacyText = findRepoFile("privacy.md", "../privacy.md").readText()
+
+        val requiredDeletionTokens = listOf(
+            "## Data Retention and Deletion",
+            "### How to Submit a Data Deletion Request",
+            "Clear storage",
+            "uninstalling the app",
+            "Android Health Connect Data",
+            "Optional Third-Party Integrations",
+            "Firebase Crashlytics Diagnostics",
+            "no manual user-specific deletion process",
+            "rainer.blind@gmail.com",
+            "Data Deletion Request",
+            "30 days"
+        )
+        for (token in requiredDeletionTokens) {
+            assertTrue(
+                "privacy.md must disclose data retention & deletion requirement '$token' (REQ-PRI-008.5)",
+                privacyText.contains(token)
             )
         }
     }

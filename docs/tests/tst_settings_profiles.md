@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.146  
+**Version**: 1.0.147  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -841,9 +841,9 @@
 ### TST-PRI-007: **V5.0.0 Privacy Policy Completeness & 9-Locale `url_privacy` Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PRI-008`
 - **Component**: `privacy.md`, `res/values*/strings.xml`, `PrivacyPolicyAndUrlContractTest.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-10167`
+- **Jira**: `ATT-10167`, `ATT-10813`
 - **Status**: Verified
-- **Verification Evidence**: Verified (`ATT-10167` @ `8192729c`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`): `PrivacyPolicyAndUrlContractTest` (`3/3`: `privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1`, `privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1`, `urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2`) and `TranslationParityTest` (`12/12`), `0` failures/errors/skips.
+- **Verification Evidence**: Verified (`ATT-10813`, `PrivacyPolicyAndUrlContractTest` `4/4`: `privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1`, `privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1`, `urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2`, `privacyMd_disclosesDataRetentionAndDeletionProcess_tstPri007_3`, `0` failures/errors/skips; prior `ATT-10167` @ `8192729c`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/` incl. `TranslationParityTest` `12/12`).
 - **Test Description**:
   1. *V5.0.0 `privacy.md` Completeness & Truthfulness Contract (`TST-PRI-007.1`, `PrivacyPolicyAndUrlContractTest.kt`)*:
   • Parse `AndroidManifest.xml` for all `android.permission.health.*` permissions (`12` total: `9 WRITE_*` + `3 READ_*`) and assert every permission/data category is explicitly documented in `privacy.md` with write/read purpose mapping and local-only storage guarantees.
@@ -851,6 +851,8 @@
   • Assert `privacy.md` reflects optional Google Play Billing Supporter tiers (removing sole *"at no cost"* claim) and discloses Strava, Dropbox, Google Drive (`drive.file`), Google Play Services, standalone Firebase Crashlytics (explicitly zero behavioral/marketing analytics or AdServices tracking), Open-Meteo / AWS `skadi` DEM elevation, Mapsforge / Freizeitkarte offline maps, and local System Photo Picker workout photos.
   2. *9-Locale `url_privacy` Master Unification Contract (`TST-PRI-007.2`, `PrivacyPolicyAndUrlContractTest.kt`, `TranslationParityTest.kt`)*:
   • Parse all 9 `app/src/main/res/values*/strings.xml` files via XML DOM and assert every locale resolves `url_privacy` identically to `https://github.com/rainerblind/aTrainingTracker/blob/master/privacy.md` with zero residual `blob/develop/privacy.md` references.
+  3. *Data Retention & Deletion Process Contract (`TST-PRI-007.3`, `PrivacyPolicyAndUrlContractTest.kt`, `ATT-10813`)*:
+  • Assert `privacy.md` contains `## Data Retention and Deletion` and `### How to Submit a Data Deletion Request`, covering local data deletion (`Clear storage`, uninstall), Health Connect revocation/deletion, third-party integration disconnection, anonymized Crashlytics retention & explicit no-manual-deletion statement, and `rainer.blind@gmail.com` deletion request instructions (`30 days`).
 
 ---
 
@@ -2381,3 +2383,4 @@
 | `1.0.144` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Refined `TST-SET-021` (`[Planned]`, symmetric `REQ-SET-030`) and `TST-SET-056` (`[Planned]`, symmetric `REQ-SET-064`) for multi-sport equipment x cluster intersection, explicit/single-sport/disjoint vetoes, 3-tier `EditWorkoutViewModel.updateSuggestedSportTypeNames()` dropdown rules, and post-processing/cluster refresh triggers (`N/A - 0 string changes`). |
 | `1.0.145` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Promoted `TST-SET-021` and `TST-SET-056` to `[Verified]` with verbatim passing `TestClass#method` citations (`150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`). |
 | `1.0.146` | 2026-12-20 | Lane 3 Author (`ATT-10632`, `--as agent1`) | `ATT-10632` | Updated `[Verified]` `TST-SET-080` (`TST-SET-080.4`/`.7`): added `AutoPauseTabsScreenContractTest#testAutoPauseRedundantTopSubtitleString_isRemovedAcrossAllLocales` (9/9 locales) and `AutoPauseTabsScreenUiTest#sportTabContent_omitsRedundantTopSubtitle_andStartsCardCleanlyBelowTabRow` (`16.dp` top spacing directly below tab row across Bike/Running/Other); verified `35/35 PASS` across 6 targeted suites + 4 Robolectric `de`/`en` Light/Dark PNGs visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10632/`. |
+| `1.0.147` | 2026-12-21 | Interactive Fix (`ATT-10813`) | `ATT-10813` | Extended `[Verified]` `TST-PRI-007` (`TST-PRI-007.3`, symmetric with `REQ-PRI-008.5` `v1.0.144`): added `PrivacyPolicyAndUrlContractTest#privacyMd_disclosesDataRetentionAndDeletionProcess_tstPri007_3` (`4/4 PASS`) verifying Play Store User Data retention/deletion disclosures in `privacy.md`. |
