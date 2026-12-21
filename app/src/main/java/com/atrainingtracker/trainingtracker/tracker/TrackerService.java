@@ -788,6 +788,7 @@ public class TrackerService extends Service {
             syncRadarLightCyclingState(mBanalService);
         }
     };
+    final BroadcastReceiver mColdStartSportEstablishedReceiver = new BroadcastReceiver() { public void onReceive(Context c, @NonNull Intent i) { onColdStartSportEstablished(); } };
     private volatile String mBaseFileName;
 
     // private String mSport;  
@@ -1070,13 +1071,13 @@ public class TrackerService extends Service {
     }
 
     private BroadcastReceiver[] transientReceivers() {
-        return new BroadcastReceiver[]{mSearchingFinishedReceiver, mAltitudeCorrectionReceiver, mLapSummaryReceiver, mMultisportTransitionReceiver, mUserSelectedSportTypeChangedReceiver};
+        return new BroadcastReceiver[]{mSearchingFinishedReceiver, mAltitudeCorrectionReceiver, mLapSummaryReceiver, mMultisportTransitionReceiver, mUserSelectedSportTypeChangedReceiver, mColdStartSportEstablishedReceiver};
     }
 
     protected synchronized void registerTransientReceivers() {
         if (!mReceiversRegistered) {
             try {
-                IntentFilter[] filters = {mSearchingFinishedFilter, mAltitudeCorrectionFilter, mLapSummaryFilter, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT)};
+                IntentFilter[] filters = {mSearchingFinishedFilter, mAltitudeCorrectionFilter, mLapSummaryFilter, new IntentFilter(BANALService.MULTISPORT_TRANSITION_INTENT), new IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT), new IntentFilter(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT)};
                 mReceiversRegistered = TrackerServiceLifecycleHelper.registerReceiversAtomically(this, transientReceivers(), filters, TAG);
             } catch (Throwable t) { Log.w(TAG, "Error registering transient receivers", t); }
         }
@@ -2350,39 +2351,40 @@ public class TrackerService extends Service {
         final BANALServiceComm banalService = mBanalService;
         if (banalService == null) return;
         syncRadarLightCyclingState(banalService);
-        final String gcData = banalService.getGCDataString();
+        enqueueSportMetadataSync(banalService, banalService.getGCDataString(), false, false, "Failed to update summaries DB on searching finished", "Skipped searching-finished sport update: ");
+    }
+
+    private void enqueueSportMetadataSync(@Nullable BANALServiceComm banalService, @Nullable String gcData, boolean updateIndoor, boolean coldStartOnly, @NonNull String errorMsg, @NonNull String skipPrefix) {
         mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
+                if (coldStartOnly && (mIsStopping || mWorkoutID <= 0 || banalService == null || banalService.isUserSportLocked())) return;
                 long sportTypeId = getSportTypeId();
                 BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
-                propagateResolvedBSportType(bSport);
-                syncRadarLightCyclingState(banalService);
+                if (gcData != null || coldStartOnly) propagateResolvedBSportType(bSport);
                 try { com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportTypeId, bSport); } catch (Throwable t) { Log.w(TAG, "Error syncing raw sidecar sport metadata: " + t.getMessage()); }
-                getWorkoutRepository().updateWorkoutSportAndGcData(mWorkoutID, sportTypeId, bSport, gcData);
+                Boolean trainerUpdate = null;
+                if (updateIndoor && (!coldStartOnly || mExplicitIndoorOverride == null)) {
+                    boolean isIndoor = false;
+                    try { isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId); } catch (Throwable ignored) {}
+                    if (banalService != null) banalService.setIndoorMode(isIndoor); else BANALService.setStaticIndoorMode(isIndoor);
+                    trainerUpdate = isIndoor;
+                }
+                syncRadarLightCyclingState(banalService);
+                if (gcData != null) getWorkoutRepository().updateWorkoutSportAndGcData(mWorkoutID, sportTypeId, bSport, gcData);
+                else getWorkoutRepository().updateWorkoutSport(mWorkoutID, sportTypeId, bSport, trainerUpdate);
                 if (!mIsStopping && mWorkoutID > 0) mBroadcastTracker.onDiscreteEdge(mWorkoutID);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to update summaries DB on searching finished", e);
-            }
-        }, ex -> Log.w(TAG, "Skipped searching-finished sport update: " + ex.getMessage()));
+            } catch (Exception e) { Log.e(TAG, errorMsg, e); }
+        }, ex -> Log.w(TAG, skipPrefix + ex.getMessage()));
+    }
+
+    private void onColdStartSportEstablished() {
+        final BANALServiceComm banalService = mBanalService;
+        if (banalService == null || mIsStopping || banalService.isUserSportLocked()) return;
+        enqueueSportMetadataSync(banalService, null, true, true, "Failed to update cold-start sport type in summaries DB", "Skipped cold-start sport update: ");
     }
 
     private void onUserSelectedSportTypeChanged() {
-        final BANALServiceComm banalService = mBanalService;
-        mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
-            try {
-                long sportTypeId = getSportTypeId();
-                BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
-                try { com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportTypeId, bSport); } catch (Throwable t) { Log.w(TAG, "Error syncing raw sidecar sport metadata: " + t.getMessage()); }
-                boolean isIndoor = false;
-                try { isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId); } catch (Throwable ignored) {}
-                if (banalService != null) { banalService.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
-                syncRadarLightCyclingState(banalService);
-                getWorkoutRepository().updateWorkoutSport(mWorkoutID, sportTypeId, bSport, isIndoor);
-                if (!mIsStopping && mWorkoutID > 0) mBroadcastTracker.onDiscreteEdge(mWorkoutID);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed to update sport type in summaries DB", e);
-            }
-        }, ex -> Log.w(TAG, "Skipped user sport-type update: " + ex.getMessage()));
+        enqueueSportMetadataSync(mBanalService, null, true, false, "Failed to update sport type in summaries DB", "Skipped user sport-type update: ");
     }
 
     // TODO: the database entries should be correct even when this method is not called due to a crash

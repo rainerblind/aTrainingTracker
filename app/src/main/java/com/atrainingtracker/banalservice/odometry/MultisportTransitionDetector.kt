@@ -39,7 +39,8 @@ data class MultisportTelemetryAnchor(
 data class MultisportHardwareSignals(
     val hasActiveBikeHardware: Boolean = false,
     val hasActiveRunHardware: Boolean = false,
-    val hardwareSportType: BSportType = BSportType.UNKNOWN
+    val hardwareSportType: BSportType = BSportType.UNKNOWN,
+    val hasActiveBikeExclusiveHardware: Boolean = false
 )
 
 /**
@@ -84,10 +85,12 @@ class MultisportTransitionDetector @JvmOverloads constructor(
 ) {
     companion object {
         const val DEFAULT_CONFIRMATION_WINDOW_MS = 15_000L
-        const val DEFAULT_ESTABLISH_WINDOW_MS = 3_000L
+        const val DEFAULT_COLD_START_CONFIRMATION_WINDOW_MS = 3_000L
+        const val DEFAULT_ESTABLISH_WINDOW_MS = DEFAULT_COLD_START_CONFIRMATION_WINDOW_MS
         const val MIN_TRANSITION_LAP_DURATION_MS = 10_000L
         const val DEFAULT_MAX_ANCHOR_HISTORY = 600
         const val MIN_RUN_SPEED_MPS = 1.60
+        const val COLD_START_MIN_BIKE_HW_SPEED_MPS = 2.0
         private const val MAX_TICK_DT_MS = 5_000L
     }
 
@@ -255,7 +258,10 @@ class MultisportTransitionDetector @JvmOverloads constructor(
                         currentActiveMs = pendingInitialActiveMs,
                         currentAnchor = anchor,
                         spanMs = establishWindowMs,
-                        hasActiveBikeHardware = hardwareSignals.hasActiveBikeHardware
+                        hasActiveBikeHardware = hardwareSignals.hasActiveBikeHardware,
+                        hasActiveBikeExclusiveHardware = hardwareSignals.hasActiveBikeExclusiveHardware,
+                        isColdStart = true,
+                        hasCyclingCorroboration = carriageMode.isCyclingMode() && kinematicSport == BSportType.BIKE
                     ) != null
                 ) {
                     establishedSport = BSportType.BIKE
@@ -348,7 +354,8 @@ class MultisportTransitionDetector @JvmOverloads constructor(
                         currentActiveMs = candidateConfirmedActiveMs,
                         currentAnchor = anchor,
                         spanMs = confirmationWindowMs,
-                        hasActiveBikeHardware = hardwareSignals.hasActiveBikeHardware
+                        hasActiveBikeHardware = hardwareSignals.hasActiveBikeHardware,
+                        hasActiveBikeExclusiveHardware = hardwareSignals.hasActiveBikeExclusiveHardware
                     )
                     if (qualifyingEnter != null) {
                         val confirmedExit = exitAnchor ?: qualifyingEnter
@@ -385,11 +392,12 @@ class MultisportTransitionDetector @JvmOverloads constructor(
         kinematicSport: BSportType,
         hw: MultisportHardwareSignals
     ): TickClassification {
+        val hasAnyActiveBikeHw = hw.hasActiveBikeHardware || hw.hasActiveBikeExclusiveHardware
         // 1. Live non-zero hardware telemetry takes top priority when unambiguous.
-        if (hw.hasActiveBikeHardware && !hw.hasActiveRunHardware) {
+        if (hasAnyActiveBikeHw && !hw.hasActiveRunHardware) {
             return TickClassification.BIKE
         }
-        if (hw.hasActiveRunHardware && !hw.hasActiveBikeHardware) {
+        if (hw.hasActiveRunHardware && !hasAnyActiveBikeHw) {
             return TickClassification.RUN
         }
 
@@ -399,12 +407,11 @@ class MultisportTransitionDetector @JvmOverloads constructor(
         }
 
         // 3. Cycling carriage modes signal BIKE unless a silent/parked bike sensor
-        //    (hardwareSportType == BIKE, !hasActiveBikeHardware) biased PhoneCarriageClassifier
+        //    (hardwareSportType == BIKE, !hasAnyActiveBikeHw) biased PhoneCarriageClassifier
         //    (cyclingPrior += 2.5) while permission-free 50-Hz accel footstrikes confirmed RUN.
         if (carriageMode.isCyclingMode()) {
             if (hw.hardwareSportType == BSportType.BIKE &&
-                !hw.hasActiveBikeHardware &&
-                kinematicSport == BSportType.RUN
+                isSilentBikeFootstrikeRunOverride(hasAnyActiveBikeHw, kinematicSport)
             ) {
                 return TickClassification.RUN
             }
@@ -417,8 +424,7 @@ class MultisportTransitionDetector @JvmOverloads constructor(
         if (carriageMode.isWalkingOrStationary()) {
             if (carriageMode == PhoneCarriageMode.WALKING_TRANSITION &&
                 establishedSport == BSportType.BIKE &&
-                !hw.hasActiveBikeHardware &&
-                kinematicSport == BSportType.RUN
+                isSilentBikeFootstrikeRunOverride(hasAnyActiveBikeHw, kinematicSport)
             ) {
                 return TickClassification.RUN
             }
@@ -432,6 +438,11 @@ class MultisportTransitionDetector @JvmOverloads constructor(
             else -> TickClassification.UNKNOWN
         }
     }
+
+    private fun isSilentBikeFootstrikeRunOverride(
+        hasAnyActiveBikeHw: Boolean,
+        kinematicSport: BSportType
+    ): Boolean = !hasAnyActiveBikeHw && kinematicSport == BSportType.RUN
 
     private fun recordAnchor(anchor: MultisportTelemetryAnchor) {
         if (anchorHistory.size >= maxAnchorHistory) {
@@ -482,29 +493,56 @@ class MultisportTransitionDetector @JvmOverloads constructor(
     }
 
     /**
-     * Symmetric sliding-window `BIKE` speed/displacement guardrail (`REQ-FIL-047.3`, `ATT-9694`):
-     * bypassed strictly when active bike hardware telemetry is present or `spanMs <= 0L`; otherwise
-     * requires bounded active-unpaused displacement and mean speed `>= sportSpeedPriors.minBikeSpeedMps`.
+     * Symmetric sliding-window `BIKE` speed/displacement guardrail (`REQ-FIL-047.3`, `REQ-FIL-031.6`):
+     * cold-start active bike hardware requires sustained speed `> 2.0 m/s` unless cycling carriage
+     * and kinematic `BIKE` already corroborate; Phase 2 active bike hardware bypasses speed floors.
      */
     private fun evaluateBikeWindow(
         window: ArrayDeque<CandidateWindowSample>,
         currentActiveMs: Long,
         currentAnchor: MultisportTelemetryAnchor,
         spanMs: Long,
-        hasActiveBikeHardware: Boolean
+        hasActiveBikeHardware: Boolean,
+        hasActiveBikeExclusiveHardware: Boolean = false,
+        isColdStart: Boolean = false,
+        hasCyclingCorroboration: Boolean = false
     ): MultisportTelemetryAnchor? {
         val head = window.peekFirst() ?: return null
         val windowActiveMs = currentActiveMs - head.activeMs
         if (windowActiveMs < spanMs) return null
-        if (hasActiveBikeHardware || spanMs <= 0L) return head.anchor
+        if (spanMs <= 0L) return head.anchor
 
         val windowActiveSec = windowActiveMs / 1000.0
         if (windowActiveSec <= 0.0) return null
-        val minBikeSpeedMps = sportSpeedPriors.minBikeSpeedMps
         val windowDistM = safeDistanceDeltaM(head.totalDistanceM, currentAnchor.totalDistanceM)
-        val minWindowDistM = minBikeSpeedMps * (spanMs / 1000.0)
         val windowAvgSpeedMps = windowDistM / windowActiveSec
+
+        if (isColdStartHardwareSpeedGated(
+                isColdStart, hasActiveBikeHardware, hasActiveBikeExclusiveHardware, hasCyclingCorroboration
+            )
+        ) {
+            val minColdStartDistM = COLD_START_MIN_BIKE_HW_SPEED_MPS * (spanMs / 1000.0)
+            return if (windowDistM > minColdStartDistM && windowAvgSpeedMps > COLD_START_MIN_BIKE_HW_SPEED_MPS) {
+                head.anchor
+            } else {
+                null
+            }
+        }
+        if (hasActiveBikeHardware || hasActiveBikeExclusiveHardware) return head.anchor
+
+        val minBikeSpeedMps = sportSpeedPriors.minBikeSpeedMps
+        val minWindowDistM = minBikeSpeedMps * (spanMs / 1000.0)
         return if (windowDistM >= minWindowDistM && windowAvgSpeedMps >= minBikeSpeedMps) head.anchor else null
+    }
+
+    private fun isColdStartHardwareSpeedGated(
+        isColdStart: Boolean,
+        hasActiveBikeHardware: Boolean,
+        hasActiveBikeExclusiveHardware: Boolean,
+        hasCyclingCorroboration: Boolean
+    ): Boolean {
+        if (!isColdStart) return false
+        return hasActiveBikeExclusiveHardware || (hasActiveBikeHardware && !hasCyclingCorroboration)
     }
 
     private fun safeDistanceDeltaM(fromDistanceM: Double, toDistanceM: Double): Double {

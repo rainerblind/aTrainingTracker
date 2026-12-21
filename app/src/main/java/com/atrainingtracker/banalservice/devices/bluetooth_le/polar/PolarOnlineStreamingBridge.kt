@@ -266,6 +266,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         try {
             val sportFilter = IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT).apply {
                 addAction(BANALService.MULTISPORT_TRANSITION_INTENT)
+                addAction(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT)
                 addAction(TrainingApplication.TRACKING_STATE_CHANGED)
             }
             ContextCompat.registerReceiver(mContext, sportChangedReceiver, sportFilter, ContextCompat.RECEIVER_NOT_EXPORTED)

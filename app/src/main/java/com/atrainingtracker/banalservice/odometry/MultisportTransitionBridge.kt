@@ -22,6 +22,7 @@ import android.content.Intent
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceManager
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -49,6 +50,7 @@ object MultisportTransitionBridge {
 
     private const val ACTIVE_BIKE_SPEED_THRESHOLD_MPS = 0.3
     private const val ACTIVE_RUN_SPEED_THRESHOLD_MPS = 0.5
+    private const val HARDWARE_TELEMETRY_STALE_MS = 5_000L
 
     /**
      * Serializes a confirmed [MultisportTransitionEvent] into a package-scoped
@@ -145,33 +147,62 @@ object MultisportTransitionBridge {
         hardwareSportType: BSportType
     ): MultisportHardwareSignals {
         var hasActiveBike = false
+        var hasActiveBikeExclusive = false
         var hasActiveRun = false
+        val nowMs = System.currentTimeMillis()
         for (device in activeDevices) {
             if (!device.isReceivingData) continue
-            when (device.deviceType.sportType) {
-                BSportType.BIKE -> {
-                    val power = readDoubleSensor(device, SensorType.POWER)
-                    val cadence = readDoubleSensor(device, SensorType.CADENCE)
-                    val speed = readDoubleSensor(device, SensorType.SPEED_mps)
-                    if (power > 0.0 || cadence > 0.0 || speed > ACTIVE_BIKE_SPEED_THRESHOLD_MPS) {
-                        hasActiveBike = true
-                    }
+            val deviceSport = device.deviceType.sportType
+            when {
+                deviceSport == BSportType.BIKE && hasActiveBikeTelemetry(device, nowMs) -> {
+                    hasActiveBike = true
+                    hasActiveBikeExclusive =
+                        hasActiveBikeExclusive || isBikeExclusiveTelemetryDevice(device.deviceType)
                 }
-                BSportType.RUN -> {
-                    val speed = readDoubleSensor(device, SensorType.SPEED_mps)
-                    val cadence = readDoubleSensor(device, SensorType.CADENCE)
-                    if (speed > ACTIVE_RUN_SPEED_THRESHOLD_MPS || cadence > 0.0) {
-                        hasActiveRun = true
-                    }
+                deviceSport == BSportType.RUN && hasActiveRunTelemetry(device) -> {
+                    hasActiveRun = true
                 }
-                else -> Unit
             }
         }
         return MultisportHardwareSignals(
             hasActiveBikeHardware = hasActiveBike,
             hasActiveRunHardware = hasActiveRun,
-            hardwareSportType = hardwareSportType
+            hardwareSportType = hardwareSportType,
+            hasActiveBikeExclusiveHardware = hasActiveBikeExclusive
         )
+    }
+
+    private fun hasActiveRunTelemetry(device: MyRemoteDevice): Boolean =
+        readDoubleSensor(device, SensorType.SPEED_mps) > ACTIVE_RUN_SPEED_THRESHOLD_MPS ||
+            readDoubleSensor(device, SensorType.CADENCE) > 0.0
+
+    private fun isBikeExclusiveTelemetryDevice(deviceType: DeviceType?): Boolean =
+        deviceType == DeviceType.BIKE_POWER || deviceType == DeviceType.BIKE_SPEED_AND_CADENCE
+
+    private fun hasActiveBikeTelemetry(device: MyRemoteDevice, nowMs: Long): Boolean {
+        val powerFresh = isFreshNonZeroSensor(device, SensorType.POWER, 0.0, nowMs)
+        val cadenceFresh = isFreshNonZeroSensor(device, SensorType.CADENCE, 0.0, nowMs)
+        val speedFresh = isFreshNonZeroSensor(device, SensorType.SPEED_mps, ACTIVE_BIKE_SPEED_THRESHOLD_MPS, nowMs)
+        return powerFresh || cadenceFresh || speedFresh
+    }
+
+    private fun isFreshNonZeroSensor(
+        device: MyRemoteDevice,
+        sensorType: SensorType,
+        minExclusiveValue: Double,
+        nowMs: Long
+    ): Boolean {
+        val sensor = try {
+            device.getSensor(sensorType)
+        } catch (_: Throwable) {
+            null
+        }
+        val v = (sensor?.value as? Number)?.toDouble()
+        val updatedAt = sensor?.lastUpdateTimestamp ?: 0L
+        return v != null &&
+            v.isFinite() &&
+            v > minExclusiveValue &&
+            (updatedAt <= 0L || (nowMs - updatedAt) <= HARDWARE_TELEMETRY_STALE_MS)
     }
 
     @JvmStatic
@@ -217,15 +248,37 @@ object MultisportTransitionBridge {
             totalTimeData = BANALService.getActiveSensorData(SensorType.TIME_TOTAL),
             distanceData = BANALService.getActiveSensorData(SensorType.DISTANCE_m)
         )
+        val prevEstablished = detector.currentEstablishedSport
         val event = detector.onTick(
             mode, kinematicSport, hw, anchor, isTracking, isPaused, isLocked, hasActiveRunFootstrike
-        ) ?: return null
+        )
+        if (event != null) {
+            dispatchConfirmedTransition(service, event)
+            return event
+        }
+        val newlyEstablished = detector.currentEstablishedSport
+        if (prevEstablished == BSportType.UNKNOWN &&
+            (newlyEstablished == BSportType.BIKE || newlyEstablished == BSportType.RUN)
+        ) {
+            dispatchColdStartEstablished(service, newlyEstablished)
+        }
+        return null
+    }
+
+    private fun dispatchColdStartEstablished(service: BANALService?, sport: BSportType) {
+        try {
+            if (service != null) service.onColdStartSportEstablished(sport)
+            else BANALService.notifyActiveColdStartSportEstablished(sport)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun dispatchConfirmedTransition(service: BANALService?, event: MultisportTransitionEvent) {
         try {
             if (service != null) service.onConfirmedMultisportTransition(event)
             else BANALService.notifyActiveMultisportTransition(event)
         } catch (_: Throwable) {
         }
-        return event
     }
 
     private fun readDoubleSensor(device: MyRemoteDevice, sensorType: SensorType): Double {
