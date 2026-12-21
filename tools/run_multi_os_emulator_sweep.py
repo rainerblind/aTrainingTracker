@@ -540,8 +540,11 @@ def shutdown_emulator(
     proc: Optional[subprocess.Popen] = None,
     adb_bin: str = "adb",
     runner: Callable = subprocess.run,
+    devices_fn: Optional[Callable] = agent_emulator.get_adb_devices,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    detach_timeout_sec: float = 15.0,
 ) -> None:
-    """Cleanly terminates a single booted emulator instance via `adb emu kill` + Popen fallback."""
+    """Cleanly terminates a single booted emulator instance via `adb emu kill` + Popen fallback and waits for ADB detach."""
     assert_emulator_only_serial(serial)
     try:
         runner([adb_bin, "-s", serial, "emu", "kill"], capture_output=True, text=True, timeout=15)
@@ -556,6 +559,14 @@ def shutdown_emulator(
                 proc.kill()
             except Exception:
                 pass
+    if devices_fn is not None:
+        agent_emulator.wait_for_emulators_detached(
+            [serial],
+            adb_bin=adb_bin,
+            timeout_sec=detach_timeout_sec,
+            devices_fn=devices_fn,
+            sleep_fn=sleep_fn,
+        )
 
 
 def boot_single_avd(
@@ -594,7 +605,13 @@ def boot_single_avd(
             sleep_fn(2)
         raise TimeoutError(f"AVD '{avd_name}' ({target_serial}) did not finish booting within {timeout_sec}s.")
     except Exception:
-        shutdown_emulator(target_serial, proc=proc, adb_bin=adb_bin)
+        shutdown_emulator(
+            target_serial,
+            proc=proc,
+            adb_bin=adb_bin,
+            devices_fn=devices_fn,
+            sleep_fn=sleep_fn,
+        )
         raise
 
 
@@ -1070,6 +1087,8 @@ def run_sweep(
                 install_apk(serial, apk_path, adb_bin=adb_bin, runner=runner)
             if test_apk_path:
                 install_apk(serial, test_apk_path, adb_bin=adb_bin, runner=runner)
+            sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
+            sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
             if pre_test_hygiene:
                 agent_emulator.prepare_emulator_pre_test_hygiene(
                     serial=serial,
@@ -1082,8 +1101,6 @@ def run_sweep(
                     sleep_fn=sleep_fn,
                 )
             configure_fn(serial, package=package, adb_bin=adb_bin)
-            sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
-            sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
             set_app_locale(
                 serial,
                 package,
@@ -1210,7 +1227,14 @@ def run_sweep(
             )
         finally:
             cleanup_serial = serial or f"emulator-{port}"
-            shutdown_emulator(cleanup_serial, proc=proc, adb_bin=adb_bin, runner=runner)
+            shutdown_emulator(
+                cleanup_serial,
+                proc=proc,
+                adb_bin=adb_bin,
+                runner=runner,
+                devices_fn=devices_fn,
+                sleep_fn=sleep_fn,
+            )
 
     sweep_date = datetime.now().strftime("%Y-%m-%d")
     report_path = write_sweep_report(
