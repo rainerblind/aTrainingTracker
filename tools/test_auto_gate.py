@@ -5115,5 +5115,47 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
             self.assertEqual([t for t, _ in invoked_tasks], [":app:testDebugUnitTest", ":app:testOpensourceDebugUnitTest"])
 
 
+    def test_evidence_bundle_and_advance_jira_record_actor_agentapi_provenance(self):
+        """ATT-10510 / Q50-12: build_evidence_bundle and advance_jira_after_auto_gate record actor agentapi provenance."""
+        with tempfile.TemporaryDirectory() as tmp:
+            res = {
+                "ticket_key": "ATT-10510",
+                "risk_tier": "tier-c",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-12-21T15:40:00+00:00",
+                "ui_touching": False,
+                "run_tests": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 1},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "1 passed"}],
+            }
+            fake_meta = {
+                "conv_id": "conv-author-c",
+                "plan_model": "MODEL_PLACEHOLDER_M530",
+                "requested_model": None,
+                "model": "gemini-4-flash",
+                "vendor": "google",
+            }
+            with patch("jira_util.resolve_actor_agentapi_metadata", return_value=fake_meta):
+                ok_b, rel_b, msgs_b = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+                self.assertTrue(ok_b, msgs_b)
+                with open(os.path.join(tmp, rel_b, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                    es = json.load(sf)
+                self.assertEqual(es.get("author_model"), "gemini-4-flash")
+                self.assertEqual(es.get("author_vendor"), "google")
+                self.assertEqual(es.get("author_plan_model"), "MODEL_PLACEHOLDER_M530")
+                self.assertEqual(es.get("author_conv_id"), "conv-author-c")
+
+                with patch("jira_util.add_comment") as mock_comment, \
+                     patch("jira_util.transition_issue") as mock_trans:
+                    adv = auto_gate.advance_jira_after_auto_gate(res, bundle_rel_dir=rel_b, role="agent1")
+                    self.assertTrue(adv)
+                    posted = mock_comment.call_args[0][1]
+                    self.assertIn("[ACTOR-PROVENANCE role=agent1 model=gemini-4-flash vendor=google conv_id=conv-author-c plan_model=MODEL_PLACEHOLDER_M530]", posted)
+                    mock_trans.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

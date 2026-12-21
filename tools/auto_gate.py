@@ -4812,6 +4812,12 @@ def build_evidence_bundle(
     }
     if resolved_integrated:
         summary["integrated_commit"] = resolved_integrated
+    # ATT-10510 / Q50-12: Record producing actor's agentapi / env model provenance when available
+    actor_meta = _resolve_actor_provenance_for_bundle(result)
+    for k_meta in ("author_model", "author_vendor", "author_plan_model", "author_conv_id"):
+        if actor_meta.get(k_meta):
+            summary[k_meta] = actor_meta[k_meta]
+
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2, sort_keys=True)
@@ -4915,6 +4921,41 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
     return "\n".join(lines)
 
 
+def _resolve_actor_provenance_for_bundle(result=None):
+    """Best-effort resolution of the active actor's model/vendor/conv_id for evidence bundles and Jira comments."""
+    res_dict = result if isinstance(result, dict) else {}
+    out = {}
+    explicit_model = (
+        str(res_dict.get("author_model") or "").strip()
+        or (os.environ.get("AGENT_MODEL") or "").strip()
+        or (os.environ.get("ATT_AGENT_MODEL") or "").strip()
+    )
+    if explicit_model and explicit_model.lower() not in ("none", "null", "unspecified"):
+        out["author_model"] = explicit_model
+    try:
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import jira_util
+        if hasattr(jira_util, "resolve_actor_agentapi_metadata"):
+            meta = jira_util.resolve_actor_agentapi_metadata() or {}
+            if not out.get("author_model") and meta.get("model"):
+                out["author_model"] = meta["model"]
+            if meta.get("vendor"):
+                out["author_vendor"] = meta["vendor"]
+            elif out.get("author_model") and hasattr(jira_util, "infer_vendor_for_model"):
+                v_inf = jira_util.infer_vendor_for_model(out["author_model"])
+                if v_inf:
+                    out["author_vendor"] = v_inf
+            if meta.get("plan_model"):
+                out["author_plan_model"] = meta["plan_model"]
+            if meta.get("conv_id"):
+                out["author_conv_id"] = meta["conv_id"]
+    except Exception:
+        pass
+    return out
+
+
 def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
     """Post structured gate table to Jira and advance Tier B/C to Final Review (Agent) on PASS."""
     if result.get("skip_tests_blocked") or result.get("tier_mismatch_blocked"):
@@ -4925,6 +4966,17 @@ def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
     import jira_util
 
     report = render_gate_report_markdown(result, bundle_rel_dir=bundle_rel_dir)
+    if role == "agent1":
+        actor_meta = _resolve_actor_provenance_for_bundle(result)
+        if actor_meta.get("author_model"):
+            prov_parts = [f"role={role}", f"model={actor_meta['author_model']}"]
+            if actor_meta.get("author_vendor"):
+                prov_parts.append(f"vendor={actor_meta['author_vendor']}")
+            if actor_meta.get("author_conv_id"):
+                prov_parts.append(f"conv_id={actor_meta['author_conv_id']}")
+            if actor_meta.get("author_plan_model"):
+                prov_parts.append(f"plan_model={actor_meta['author_plan_model']}")
+            report = f"{report}\n[ACTOR-PROVENANCE {' '.join(prov_parts)}]"
     jira_util.add_comment(result["ticket_key"], report, role=role)
     if result["verdict"] == "PASS" and result["risk_tier"] in ("tier-b", "tier-c"):
         jira_util.transition_issue(result["ticket_key"], "final review (agent)", role=role, inject_context=False)

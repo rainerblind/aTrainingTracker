@@ -9522,6 +9522,7 @@ PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671  # 9341a99f (2026-12-07); enforces
 PNG_CAP_MAX_BYTES = 250 * 1024  # 250 KB cap aligned with ATT-10129
 PNG_CAP_EXTENSION_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 PNG cap on walkthroughs/img & emulator_sweeps/img
 INTERACTIVE_PO_LANE_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 Interactive-PO direct-commit lane trailers
+TIER_A_EXPLICIT_MODEL_CUTOFF_TS = 1797867200  # 2026-12-21T15:33:20Z (post ATT-10820); enforces explicit Agent-Model & vendor-qualified Reviewed-by on tier-a commits (ATT-10510 / Q50-12)
 PNG_CAP_GOVERNED_PREFIXES = (
     "docs/engineering/walkthroughs/img/",
     "docs/engineering/emulator_sweeps/img/",
@@ -9545,6 +9546,12 @@ _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
 _PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
 _COMMIT_TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+_REVIEWED_BY_VENDOR_MODEL_RE = re.compile(
+    r"\b([a-z][a-z0-9_-]*)/([a-z0-9][a-z0-9._-]*)\b",
+    re.IGNORECASE,
+)
+_UNSPECIFIED_MODEL_TOKENS = frozenset({"", "unspecified", "none", "null", "unknown", "n/a", "tbd", "pending"})
+_RISK_TIER_TRAILER_RE = re.compile(r"^\s*Risk-Tier\s*:\s*(tier-[abc])\b", re.MULTILINE | re.IGNORECASE)
 _TRAILER_CONTAINER_RE = re.compile(r"^\s*[\[\{].*[\]\}]\s*$")
 _TRAILER_TICKET_OR_SPEC_RE = re.compile(r"\b(?:ATT-\d+|REQ-[A-Z]+-\d+|TST-[A-Z]+-\d+)\b", re.IGNORECASE)
 _KNOWN_MODEL_IN_ROLE_RE = re.compile(
@@ -11368,6 +11375,146 @@ def verify_engineering_png_caps(
     return True, [f"PASS: Engineering PNG size cap verified ({checked} new/modified governed PNG(s) <= {max_bytes // 1024} KB)."]
 
 
+def _is_unspecified_model_value(raw_val):
+    """Return True if a model trailer value is missing, unspecified, or contains an unspecified token."""
+    cleaned = (raw_val or "").strip().lower()
+    if cleaned in _UNSPECIFIED_MODEL_TOKENS:
+        return True
+    if "/" in cleaned:
+        parts = [p.strip() for p in cleaned.split("/", 1)]
+        if any(p in _UNSPECIFIED_MODEL_TOKENS for p in parts):
+            return True
+    return False
+
+
+def _has_vendor_qualified_reviewed_by(raw_val):
+    """Return True iff Reviewed-by carries a non-unspecified '<vendor>/<model>' token (ATT-10510 / Q50-12)."""
+    cleaned = (raw_val or "").strip()
+    if not cleaned or cleaned.lower() in _UNSPECIFIED_MODEL_TOKENS:
+        return False
+    for m in _REVIEWED_BY_VENDOR_MODEL_RE.finditer(cleaned):
+        vendor = m.group(1).strip().lower()
+        model = m.group(2).strip().lower()
+        if (
+            len(vendor) >= 2
+            and len(model) >= 2
+            and m.group(0).lower() != "n/a"
+            and vendor not in _UNSPECIFIED_MODEL_TOKENS
+            and model not in _UNSPECIFIED_MODEL_TOKENS
+        ):
+            return True
+    return False
+
+
+def _load_tier_changes_map(repo_root):
+    """Load latest recorded risk tier per ticket key from docs/engineering/metrics/tier_changes.jsonl."""
+    tier_map = {}
+    tier_log = os.path.join(repo_root, "docs", "engineering", "metrics", "tier_changes.jsonl")
+    if not os.path.isfile(tier_log):
+        return tier_map
+    try:
+        with open(tier_log, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                key = str(rec.get("issue_key") or "").strip().upper()
+                nt = str(rec.get("new_tier") or "").strip().lower()
+                if key and nt in ("tier-a", "tier-b", "tier-c"):
+                    tier_map[key] = nt
+    except Exception:
+        pass
+    return tier_map
+
+
+def _load_gate3_keys(repo_root):
+    """Load ticket keys that recorded a Gate 3 row in docs/engineering/gates/sprint_*.md."""
+    gate3_keys = set()
+    gates_dir = os.path.join(repo_root, "docs", "engineering", "gates")
+    if not os.path.isdir(gates_dir):
+        return gate3_keys
+    try:
+        for fname in os.listdir(gates_dir):
+            if not _SPRINT_GATE_FILE_DATE_RE.match(fname):
+                continue
+            fpath = os.path.join(gates_dir, fname)
+            if not os.path.isfile(fpath):
+                continue
+            with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not line.lstrip().startswith("|"):
+                        continue
+                    cols = [c.strip() for c in line.split("|")[1:-1]]
+                    if len(cols) >= 3 and cols[2].strip() == "Gate 3":
+                        key = cols[0].strip("` ").upper()
+                        if re.match(r"^ATT-\d+$", key):
+                            gate3_keys.add(key)
+    except Exception:
+        pass
+    return gate3_keys
+
+
+def _classify_commit_ticket_tier_offline(
+    repo_root,
+    msg,
+    changed_files=None,
+    *,
+    tier_changes_map=None,
+    gate3_keys=None,
+):
+    """
+    Deterministically classify a commit's primary Jira ticket tier ('tier-a', 'tier-b', 'tier-c', or None)
+    offline from evidence_summary.json, ticket deliverables, tier_changes.jsonl, and Gate 3 records.
+    """
+    lines = (msg or "").strip().splitlines()
+    first_line = (lines[0] if lines else "").strip()
+    m_key = _COMMIT_TICKET_KEY_RE.search(first_line) or _COMMIT_TICKET_KEY_RE.search(msg or "")
+    if not m_key:
+        return None
+    ticket_key = m_key.group(0).upper()
+
+    if repo_root:
+        ev_path = os.path.join(
+            repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key, "evidence_summary.json"
+        )
+        if os.path.isfile(ev_path):
+            try:
+                with open(ev_path, "r", encoding="utf-8") as sf:
+                    rt = str((json.load(sf) or {}).get("risk_tier") or "").strip().lower()
+                if rt in ("tier-a", "tier-b", "tier-c"):
+                    return rt
+            except Exception:
+                pass
+
+    norm_files = {_normalize_repo_rel_path(p) for p in (changed_files or []) if str(p).strip()}
+    combined_doc_rel = f"docs/engineering/tickets/{ticket_key}.md"
+    if combined_doc_rel in norm_files or (repo_root and os.path.isfile(os.path.join(repo_root, combined_doc_rel))):
+        return "tier-b"
+
+    tier_a_rels = (
+        f"docs/engineering/analysis/{ticket_key}_analysis.md",
+        f"docs/engineering/plans/{ticket_key}_plan.md",
+        f"docs/engineering/test_specs/{ticket_key}_test_spec.md",
+    )
+    for rel in tier_a_rels:
+        if rel in norm_files or (repo_root and os.path.isfile(os.path.join(repo_root, rel))):
+            return "tier-a"
+
+    if tier_changes_map and ticket_key in tier_changes_map:
+        return tier_changes_map[ticket_key]
+    if gate3_keys and ticket_key in gate3_keys:
+        return "tier-a"
+
+    m_rt = _RISK_TIER_TRAILER_RE.search(msg or "")
+    if m_rt:
+        return m_rt.group(1).strip().lower()
+    return None
+
+
 def _evaluate_commit_hygiene_entry(
     full_sha,
     msg,
@@ -11376,6 +11523,8 @@ def _evaluate_commit_hygiene_entry(
     commit_ts=None,
     trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
     enforce_trailers=False,
+    is_tier_a=False,
+    tier_a_cutoff_ts=TIER_A_EXPLICIT_MODEL_CUTOFF_TS,
 ):
     """
     Validate a single post-cutoff commit against ticket-key, chore-smuggling, and
@@ -11453,6 +11602,21 @@ def _evaluate_commit_hygiene_entry(
                         f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
                         f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
                     )
+            if is_tier_a and (commit_ts is None or tier_a_cutoff_ts is None or commit_ts > tier_a_cutoff_ts):
+                am_val = (found_trailers.get("Agent-Model") or "").strip()
+                if _is_unspecified_model_value(am_val):
+                    return (
+                        f"ERROR: Tier-A commit {full_sha[:8]} ('{first_line}') rejects unspecified "
+                        f"'Agent-Model' trailer '{am_val}' (ATT-10510 / Q50-12)."
+                    )
+                if not has_interactive_po:
+                    rb_val = (found_trailers.get("Reviewed-by") or "").strip()
+                    if not _has_vendor_qualified_reviewed_by(rb_val):
+                        return (
+                            f"ERROR: Tier-A commit {full_sha[:8]} ('{first_line}') has vendorless "
+                            f"'Reviewed-by' trailer '{rb_val}' (requires '<vendor>/<model>', e.g. "
+                            f"'anthropic/claude-sonnet-5-5-high') (ATT-10510 / Q50-12)."
+                        )
         elif has_interactive_po and (commit_ts is None or commit_ts > INTERACTIVE_PO_LANE_CUTOFF_TS):
             has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
             if has_ipo and not ipo_ok:
@@ -11620,6 +11784,7 @@ def verify_commit_hygiene(
     refs_to_check=None,
     trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
     require_trailers=None,
+    tier_a_cutoff_ts=TIER_A_EXPLICIT_MODEL_CUTOFF_TS,
 ):
     """
     REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2 / ATT-9525 (C-11):
@@ -11662,6 +11827,8 @@ def verify_commit_hygiene(
     errors = []
     checked = 0
     exempted = 0
+    tier_changes_map = _load_tier_changes_map(repo_root)
+    gate3_keys = _load_gate3_keys(repo_root)
     for sha in revs:
         try:
             meta = subprocess.check_output(
@@ -11687,6 +11854,13 @@ def verify_commit_hygiene(
             continue
         checked += 1
         changed_files = _get_commit_changed_files(repo_root, full_sha)
+        commit_tier = _classify_commit_ticket_tier_offline(
+            repo_root,
+            msg,
+            changed_files,
+            tier_changes_map=tier_changes_map,
+            gate3_keys=gate3_keys,
+        )
         err = _evaluate_commit_hygiene_entry(
             full_sha,
             msg,
@@ -11694,6 +11868,8 @@ def verify_commit_hygiene(
             commit_ts=ts,
             trailer_cutoff_ts=trailer_cutoff_ts,
             enforce_trailers=enforce_trailers,
+            is_tier_a=(commit_tier == "tier-a"),
+            tier_a_cutoff_ts=tier_a_cutoff_ts,
         )
         if err:
             errors.append(err)

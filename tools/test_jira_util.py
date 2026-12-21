@@ -4506,5 +4506,112 @@ class TestCheckReleaseAcceptanceSys5Sync(unittest.TestCase):
             self.assertTrue(rep_off["sys_verification_sync"]["passed"])
 
 
+class TestATT10510ActorAgentApiMetadata(unittest.TestCase):
+    """ATT-10510 / Q50-12: Actor agentapi metadata resolution, vendor inference, and Stage 6 non-tier-a defaulting."""
+
+    def test_resolve_actor_agentapi_metadata_placeholders_transcript_and_offline(self):
+        # 1. Placeholder resolution from ANTIGRAVITY_CONVERSATION_ID
+        meta_neon = jira_util.resolve_actor_agentapi_metadata(
+            env={"ANTIGRAVITY_CONVERSATION_ID": "conv-neon-1"},
+            metadata_resolver=lambda _cid: {"conv_id": _cid, "plan_model": "MODEL_PLACEHOLDER_M532", "requested_model": None},
+            include_transcript=False,
+        )
+        self.assertEqual(meta_neon["model"], "gemini-4-neon-high")
+        self.assertEqual(meta_neon["vendor"], "google")
+        self.assertEqual(meta_neon["plan_model"], "MODEL_PLACEHOLDER_M532")
+
+        meta_claude = jira_util.resolve_actor_agentapi_metadata(
+            env={"ANTIGRAVITY_SOURCE_METADATA": json.dumps({"conversationId": "conv-claude-1"})},
+            metadata_resolver=lambda _cid: {"conv_id": _cid, "plan_model": "MODEL_PLACEHOLDER_M405", "requested_model": None},
+            include_transcript=False,
+        )
+        self.assertEqual(meta_claude["model"], "claude-sonnet-5-5-high")
+        self.assertEqual(meta_claude["vendor"], "anthropic")
+
+        # 2. Explicit requestedModel overrides generic placeholder
+        meta_req = jira_util.resolve_actor_agentapi_metadata(
+            conv_id="conv-flash-req",
+            metadata_resolver=lambda _cid: {"conv_id": _cid, "plan_model": "MODEL_PLACEHOLDER_M530", "requested_model": "gemini-3-flash"},
+            include_transcript=False,
+        )
+        self.assertEqual(meta_req["model"], "gemini-3-flash")
+        self.assertEqual(meta_req["vendor"], "google")
+
+        # 3. Transcript fallback when agentapi returns no model/placeholder
+        with tempfile.TemporaryDirectory() as brain_dir:
+            log_dir = os.path.join(brain_dir, "conv-tr-1", ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                tf.write(json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen-tiered-high"}) + "\n")
+            meta_tr = jira_util.resolve_actor_agentapi_metadata(
+                conv_id="conv-tr-1",
+                metadata_resolver=lambda _cid: {},
+                include_transcript=True,
+                brain_dir=brain_dir,
+            )
+            self.assertEqual(meta_tr["model"], "gemini-4-hydrogen-tiered-high")
+            self.assertEqual(meta_tr["vendor"], "google")
+
+        # 4. Offline / missing env returns clean empty metadata without raising
+        meta_off = jira_util.resolve_actor_agentapi_metadata(env={}, include_transcript=False)
+        self.assertIsNone(meta_off["model"])
+        self.assertIsNone(meta_off["vendor"])
+        self.assertIsNone(meta_off["conv_id"])
+
+        # 5. Vendor inference edge cases
+        self.assertEqual(jira_util.infer_vendor_for_model("claude-opus-5-5-high"), "anthropic")
+        self.assertEqual(jira_util.infer_vendor_for_model("gemini-4-flash"), "google")
+        self.assertEqual(jira_util.infer_vendor_for_model("MODEL_PLACEHOLDER_M402"), "anthropic")
+        self.assertEqual(jira_util.infer_vendor_for_model("human-only"), "human")
+        self.assertIsNone(jira_util.infer_vendor_for_model("unspecified"))
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_final_review_verdict_defaults_non_tier_a_from_agentapi_and_extracts_actor_provenance(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        report = (
+            "* *Pros (Was ist gut/gelungen?)*:\n  - Clean.\n"
+            "* *Cons / Auffälligkeiten / Defects Identified (Was ist kritisch/unvollständig?)*:\n  - None.\n"
+            "* *Würdest du das freigeben? (Freigabe-Empfehlung)*:\n  - JA — Freigabe empfohlen."
+        )
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-C tooling fix",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-c"],
+                "comment": {
+                    "comments": [
+                        {
+                            "body": (
+                                "*Tier C Fast Lane Submission*\n\n"
+                                "[ACTOR-PROVENANCE role=agent1 model=gemini-4-flash vendor=google conv_id=conv-a1 plan_model=MODEL_PLACEHOLDER_M530]"
+                            )
+                        },
+                        {"body": "Marker: `[auto-gate:ATT-10510:1234abcd:PASS]`"},
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "conv-rev-c"}, clear=False):
+            res = jira_util.final_review_verdict(
+                "ATT-10510",
+                "PASS",
+                report,
+                config={"JIRA_URL": "https://mock.atlassian.net"},
+                metadata_resolver=lambda _cid: {"conv_id": _cid, "plan_model": "MODEL_PLACEHOLDER_M530", "requested_model": None},
+            )
+        self.assertEqual(res, "PASS")
+        posted = mock_comment.call_args[0][1]
+        self.assertIn("vendor=google", posted)
+        self.assertIn("model=gemini-4-flash", posted)
+        self.assertIn("author_model=gemini-4-flash", posted)
+        self.assertIn("conv_id=conv-rev-c", posted)
+
+
 if __name__ == "__main__":
     unittest.main()

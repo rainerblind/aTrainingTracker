@@ -9714,5 +9714,119 @@ class TestSysVerificationRecordSyncGuard(unittest.TestCase):
             self.assertIn("app/src/testOpensource/java/com/example/OsOnlyTest.kt", scanned_paths)
 
 
+class TestATT10510TierACommitTrailerEnforcement(unittest.TestCase):
+    """ATT-10510 / Q50-12: Reject Agent-Model: unspecified & vendorless Reviewed-by on post-cutoff tier-a commits."""
+
+    def test_tier_a_commit_trailer_rejection_and_grandfather_compatibility(self):
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            post_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Rainer Blind",
+                GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+                GIT_COMMITTER_NAME="Rainer Blind",
+                GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            pre_env = dict(
+                post_env,
+                GIT_AUTHOR_DATE=f"{vrg.TIER_A_EXPLICIT_MODEL_CUTOFF_TS - 100} +0000",
+                GIT_COMMITTER_DATE=f"{vrg.TIER_A_EXPLICIT_MODEL_CUTOFF_TS - 100} +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-1000: base\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-21_02_Spät"], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 1. Pre-cutoff tier-a commit with Agent-Model: unspecified (ATT-10678/ATT-10819 pattern) -> grandfathered PASS
+            os.makedirs(os.path.join(tmp, "docs", "engineering", "analysis"), exist_ok=True)
+            with open(os.path.join(tmp, "docs", "engineering", "analysis", "ATT-10678_analysis.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Analysis\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-10678: pre-cutoff tier-a\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=pre_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_pre, msgs_pre = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_pre, msgs_pre)
+
+            # 2. Post-cutoff tier-b / tier-c commits with Agent-Model: unspecified -> PASS
+            os.makedirs(os.path.join(tmp, "docs", "engineering", "tickets"), exist_ok=True)
+            with open(os.path.join(tmp, "docs", "engineering", "tickets", "ATT-20001.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tier B\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-20001: tier-b offline fallback\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, unspecified)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_tb, msgs_tb = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_tb, msgs_tb)
+
+            # 3. Post-cutoff tier-a commit with Agent-Model: unspecified -> FAIL
+            with open(os.path.join(tmp, "docs", "engineering", "analysis", "ATT-20002_analysis.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Tier A Analysis\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-20002: tier-a missing model\n\nAgent-Role: agent1\nAgent-Model: unspecified\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_bad_am, errs_bad_am = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertFalse(ok_bad_am)
+            self.assertTrue(any("unspecified" in e and "ATT-20002" in e for e in errs_bad_am), errs_bad_am)
+
+            # 4. Post-cutoff tier-a commit with vendorless Reviewed-by (even with valid Agent-Model) -> FAIL
+            for bad_rb in (
+                "Agent 2 (Reviewer)",
+                "Agent 2 (Reviewer, unspecified)",
+                "Agent 2 (Reviewer, flash)",
+                "Agent 2 (Reviewer, n/a)",
+            ):
+                subprocess.run(
+                    [
+                        "git", "commit", "--amend", "-m",
+                        f"ATT-20002: tier-a vendorless rev\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: {bad_rb}",
+                    ],
+                    cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+                )
+                ok_bad_rb, errs_bad_rb = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+                self.assertFalse(ok_bad_rb, f"Expected rejection for Reviewed-by: {bad_rb}")
+                self.assertTrue(any("vendorless" in e and "ATT-20002" in e for e in errs_bad_rb), errs_bad_rb)
+
+            # 5. Valid explicit Agent-Model + vendor-qualified Reviewed-by on tier-a -> PASS
+            subprocess.run(
+                [
+                    "git", "commit", "--amend", "-m",
+                    "ATT-20002: tier-a compliant\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmp, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_good, msgs_good = vrg.verify_commit_hygiene(repo_root=tmp, base_ref="develop")
+            self.assertTrue(ok_good, msgs_good)
+
+        # 6. Live repository sprint/2026-12-21_02_Spät passes cleanly without breaking pre-ATT-10510 commits
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, msgs_live = vrg.verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+        self.assertTrue(ok_live, f"Live sprint branch commit hygiene must pass: {msgs_live}")
+
+
 if __name__ == "__main__":
     unittest.main()

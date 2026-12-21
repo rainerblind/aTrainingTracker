@@ -2225,9 +2225,24 @@ def submit_tier_c(parent_key, text_or_file, role="agent1", repo_root=None):
         exit_on_fail=True,
     )
 
+    actor_prov_line = ""
+    actor_meta = resolve_actor_agentapi_metadata()
+    env_model = (os.environ.get("AGENT_MODEL") or "").strip() or (os.environ.get("ATT_AGENT_MODEL") or "").strip()
+    eff_actor_model = env_model or actor_meta.get("model")
+    if eff_actor_model and eff_actor_model.lower() not in ("none", "null", "unspecified"):
+        prov_parts = [f"role={role}", f"model={_sanitize_provenance_token(eff_actor_model, max_len=128)}"]
+        eff_vendor = actor_meta.get("vendor") or infer_vendor_for_model(eff_actor_model)
+        if eff_vendor:
+            prov_parts.append(f"vendor={eff_vendor}")
+        if actor_meta.get("conv_id"):
+            prov_parts.append(f"conv_id={actor_meta['conv_id']}")
+        if actor_meta.get("plan_model"):
+            prov_parts.append(f"plan_model={actor_meta['plan_model']}")
+        actor_prov_line = f"\n\n[ACTOR-PROVENANCE {' '.join(prov_parts)}]"
+
     add_comment(
         parent_key,
-        f"*Tier C Fast Lane Submission (ATT-9542)* (tests + Stage 6 Flash review only; zero stage documents):\n\n{summary_text}",
+        f"*Tier C Fast Lane Submission (ATT-9542)* (tests + Stage 6 Flash review only; zero stage documents):\n\n{summary_text}{actor_prov_line}",
         role=role,
     )
     trans_kwargs = {"role": role, "inject_context": False}
@@ -3295,11 +3310,14 @@ STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
 STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
+KNOWN_PLAN_MODEL_METADATA = {
+    "MODEL_PLACEHOLDER_M402": {"vendor": "anthropic", "model": "claude-opus-5-5-high"},
+    "MODEL_PLACEHOLDER_M405": {"vendor": "anthropic", "model": "claude-sonnet-5-5-high"},
+    "MODEL_PLACEHOLDER_M532": {"vendor": "google", "model": "gemini-4-neon-high"},
+    "MODEL_PLACEHOLDER_M530": {"vendor": "google", "model": "gemini-4-flash"},
+}
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
-    "MODEL_PLACEHOLDER_M402": "anthropic",
-    "MODEL_PLACEHOLDER_M405": "anthropic",
-    "MODEL_PLACEHOLDER_M532": "google",
-    "MODEL_PLACEHOLDER_M530": "google",
+    k: v["vendor"] for k, v in KNOWN_PLAN_MODEL_METADATA.items()
 }
 STAGE6_PROBE_UUID_RE = re.compile(
     r"(?<![0-9a-f])([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])",
@@ -3424,6 +3442,182 @@ def normalize_stage6_quota_probe(quota_probe):
     except (ValueError, TypeError):
         pass
     return _sanitize_provenance_token(raw_text)
+
+
+def infer_vendor_for_model(model_name):
+    """
+    Deterministically infer canonical AI vendor ('anthropic', 'google', 'openai', 'human')
+    from a model ID, placeholder ID, or '<vendor>/<model>' string (ATT-10510 / Q50-12).
+    Returns None when unknown/unspecified.
+    """
+    raw = str(model_name or "").strip()
+    if not raw:
+        return None
+    if raw in KNOWN_PLAN_MODEL_METADATA:
+        return KNOWN_PLAN_MODEL_METADATA[raw]["vendor"]
+    low = raw.lower()
+    if low in ("unspecified", "none", "null", "unknown", "n/a", "tbd", "pending"):
+        return None
+    if "/" in low:
+        prefix = low.split("/", 1)[0].strip()
+        if prefix in ("anthropic", "google", "openai", "human"):
+            return prefix
+    if low.startswith(("claude-", "sonnet-", "opus-", "haiku-")):
+        return "anthropic"
+    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite"):
+        return "google"
+    if low.startswith("gpt-"):
+        return "openai"
+    if low == "human-only":
+        return "human"
+    return None
+
+
+def _resolve_transcript_model(conv_id, brain_dir=None):
+    """
+    Best-effort fallback to inspect the local Antigravity conversation transcript.jsonl
+    for the executed PLANNER_RESPONSE model when agentapi metadata only exposes a generic placeholder.
+    """
+    clean_cid = _sanitize_provenance_token(conv_id, max_len=128)
+    if not clean_cid or "/" in clean_cid or "\\" in clean_cid or ".." in clean_cid:
+        return None
+    base_dir = brain_dir or os.environ.get("ANTIGRAVITY_BRAIN_DIR") or os.path.expanduser("~/.gemini/antigravity/brain")
+    t_path = os.path.join(base_dir, clean_cid, ".system_generated", "logs", "transcript.jsonl")
+    if not os.path.isfile(t_path):
+        return None
+    latest_model = None
+    try:
+        with open(t_path, "r", encoding="utf-8", errors="replace") as fh:
+            for idx, line in enumerate(fh):
+                if idx > 200:
+                    break
+                if '"model"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(entry, dict) and entry.get("type") == "PLANNER_RESPONSE":
+                    cand = entry.get("model")
+                    if cand and isinstance(cand, str):
+                        tok = _sanitize_provenance_token(cand, max_len=128)
+                        if tok and not tok.startswith("MODEL_PLACEHOLDER_") and tok.lower() != "unspecified":
+                            latest_model = tok
+    except Exception:
+        return None
+    return latest_model
+
+
+def resolve_actor_agentapi_metadata(
+    conv_id=None,
+    timeout=5,
+    include_transcript=True,
+    env=None,
+    metadata_resolver=None,
+    brain_dir=None,
+):
+    """
+    Resolve the active actor's model, vendor, plan_model, requested_model, and conv_id
+    from `agentapi get-conversation-metadata` (and ANTIGRAVITY_CONVERSATION_ID /
+    ANTIGRAVITY_SOURCE_METADATA / transcript fallback) without failing offline tests (ATT-10510 / Q50-12).
+    """
+    env_map = os.environ if env is None else env
+    raw_cid = (conv_id or "").strip() if conv_id is not None else ""
+    if not raw_cid:
+        raw_cid = (env_map.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+    if not raw_cid:
+        src_meta = (env_map.get("ANTIGRAVITY_SOURCE_METADATA") or "").strip()
+        if src_meta:
+            try:
+                parsed_meta = json.loads(src_meta)
+                if isinstance(parsed_meta, dict):
+                    raw_cid = str(
+                        parsed_meta.get("conversationId")
+                        or (parsed_meta.get("tool") or {}).get("conversationId")
+                        or ""
+                    ).strip()
+            except Exception:
+                raw_cid = ""
+
+    clean_cid = _sanitize_provenance_token(raw_cid, max_len=128) if raw_cid else None
+    result = {
+        "conv_id": clean_cid,
+        "plan_model": None,
+        "requested_model": None,
+        "model": None,
+        "vendor": None,
+    }
+    if not clean_cid:
+        return result
+
+    resolver_fn = metadata_resolver or (lambda cid: resolve_agentapi_conversation_provenance(cid, timeout=timeout))
+    meta = {}
+    try:
+        meta = resolver_fn(clean_cid) or {}
+    except Exception:
+        meta = {}
+
+    plan_model = _sanitize_provenance_token(meta.get("plan_model"), max_len=128) if meta.get("plan_model") else None
+    req_model = _sanitize_provenance_token(meta.get("requested_model"), max_len=128) if meta.get("requested_model") else None
+    result["plan_model"] = plan_model
+    result["requested_model"] = req_model
+
+    resolved_model = None
+    if req_model and req_model.lower() not in ("none", "null", "unspecified") and not req_model.startswith("MODEL_PLACEHOLDER_"):
+        resolved_model = req_model
+    elif plan_model and plan_model in KNOWN_PLAN_MODEL_METADATA:
+        resolved_model = KNOWN_PLAN_MODEL_METADATA[plan_model]["model"]
+    elif include_transcript:
+        resolved_model = _resolve_transcript_model(clean_cid, brain_dir=brain_dir)
+
+    if not resolved_model and plan_model and plan_model.lower() not in ("none", "null", "unspecified"):
+        resolved_model = plan_model
+
+    resolved_vendor = None
+    if plan_model and plan_model in KNOWN_PLAN_MODEL_METADATA:
+        resolved_vendor = KNOWN_PLAN_MODEL_METADATA[plan_model]["vendor"]
+    if not resolved_vendor and resolved_model:
+        resolved_vendor = infer_vendor_for_model(resolved_model)
+
+    result["model"] = resolved_model
+    result["vendor"] = resolved_vendor
+    return result
+
+
+ACTOR_PROVENANCE_LINE_RE = re.compile(r"\[ACTOR-PROVENANCE\s+([^\]]+)\]")
+
+
+def parse_actor_provenance_from_comments(comments):
+    """Extract [ACTOR-PROVENANCE key=value ...] tag dicts from Jira comments in chronological order."""
+    records = []
+    for c in (comments or []):
+        body = extract_text_from_comment_body((c or {}).get("body", ""))
+        if not body:
+            continue
+        for match in ACTOR_PROVENANCE_LINE_RE.finditer(body):
+            fields = parse_stage6_provenance_fields(match.group(1))
+            if fields:
+                records.append(fields)
+    return records
+
+
+def get_actor_provenance(ticket_key, actor_role="agent1", role="agent2", config=None):
+    """Fetch the latest [ACTOR-PROVENANCE ...] metadata for ticket_key matching actor_role."""
+    if config is None:
+        config = get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    issue_info = jira_request(
+        f"{base}/rest/api/2/issue/{ticket_key}?fields=comment",
+        role=role,
+    )
+    comments = (issue_info.get("fields") or {}).get("comment", {}).get("comments", []) or []
+    records = parse_actor_provenance_from_comments(comments)
+    want_role = (actor_role or "").strip().lower()
+    for rec in reversed(records):
+        rec_role = (rec.get("role") or "").strip().lower()
+        if not want_role or not rec_role or rec_role == want_role:
+            return rec
+    return {}
 
 
 def resolve_agentapi_conversation_provenance(conv_id, timeout=5):
@@ -3786,6 +3980,24 @@ def final_review_verdict(
             sys.exit(1)
         norm_probe_ts = parsed_probe_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     norm_req_model = None
+    comments = issue_info.get("comments") or fields_data.get("comment", {}).get("comments", [])
+    ticket_tier = extract_risk_tier(fields_data)
+
+    if not norm_conv_id and ticket_tier != "tier-a" and not (norm_vendor and norm_model):
+        actor_meta = resolve_actor_agentapi_metadata(metadata_resolver=metadata_resolver)
+        if actor_meta.get("conv_id"):
+            actor_vendor = actor_meta.get("vendor")
+            if not norm_vendor or not actor_vendor or actor_vendor == norm_vendor:
+                norm_conv_id = actor_meta["conv_id"]
+                if not norm_plan_model and actor_meta.get("plan_model"):
+                    norm_plan_model = actor_meta["plan_model"]
+                if actor_meta.get("requested_model"):
+                    norm_req_model = actor_meta["requested_model"]
+                if not norm_model and actor_meta.get("model"):
+                    norm_model = _sanitize_provenance_token(actor_meta["model"], max_len=128)
+                if not norm_vendor and actor_vendor:
+                    norm_vendor = actor_vendor
+
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
         resolved_meta = resolver_fn(norm_conv_id) or {}
@@ -3793,6 +4005,33 @@ def final_review_verdict(
             norm_plan_model = _sanitize_provenance_token(resolved_meta["plan_model"], max_len=128)
         if resolved_meta.get("requested_model"):
             norm_req_model = _sanitize_provenance_token(resolved_meta["requested_model"], max_len=128)
+
+    if not norm_vendor and norm_model:
+        inferred_v = infer_vendor_for_model(norm_model)
+        if inferred_v in ALLOWED_STAGE6_VENDORS:
+            norm_vendor = inferred_v
+
+    if not norm_author_model:
+        actor_records = parse_actor_provenance_from_comments(comments)
+        for rec in reversed(actor_records):
+            if (rec.get("role") or "").strip().lower() in ("", "agent1") and rec.get("model") not in (None, "", "none", "unspecified"):
+                norm_author_model = _sanitize_provenance_token(rec.get("model"), max_len=128)
+                break
+    if not norm_author_model:
+        eff_root = _resolve_auto_gate_repo_root(repo_root=repo_root, config=config)
+        if eff_root:
+            ev_path = os.path.join(eff_root, "docs", "engineering", "test_evidence", "tickets", parent_key, "evidence_summary.json")
+            if os.path.isfile(ev_path):
+                try:
+                    with open(ev_path, "r", encoding="utf-8") as ef:
+                        ev_data = json.load(ef) or {}
+                    cand_am = str(ev_data.get("author_model") or "").strip()
+                    if not cand_am and ev_data.get("author_plan_model") in KNOWN_PLAN_MODEL_METADATA:
+                        cand_am = KNOWN_PLAN_MODEL_METADATA[ev_data["author_plan_model"]]["model"]
+                    if cand_am and cand_am.lower() not in ("none", "null", "unspecified"):
+                        norm_author_model = _sanitize_provenance_token(cand_am, max_len=128)
+                except Exception:
+                    pass
 
     if norm_plan_model and norm_vendor and norm_plan_model in KNOWN_STAGE6_PLAN_MODEL_VENDORS:
         expected_vendor = KNOWN_STAGE6_PLAN_MODEL_VENDORS[norm_plan_model]
@@ -3804,8 +4043,6 @@ def final_review_verdict(
             )
             sys.exit(1)
 
-    comments = issue_info.get("comments") or fields_data.get("comment", {}).get("comments", [])
-    ticket_tier = extract_risk_tier(fields_data)
     norm_fb_reason = None
     if ticket_tier == "tier-a":
         if not norm_vendor or not norm_model:

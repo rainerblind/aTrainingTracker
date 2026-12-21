@@ -533,6 +533,74 @@ _SYNTHETIC_HUMAN_APPROVED_RE = re.compile(
     re.IGNORECASE,
 )
 _TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+_INTERACTIVE_PO_LINE_RE = re.compile(r"^\s*Interactive-PO\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
+_REVIEWED_BY_VENDOR_MODEL_RE = re.compile(
+    r"\b([a-z][a-z0-9_-]*)/([a-z0-9][a-z0-9._-]*)\b",
+    re.IGNORECASE,
+)
+_UNSPECIFIED_MODEL_TOKENS = frozenset({"", "unspecified", "none", "null", "unknown", "n/a", "tbd", "pending"})
+_KNOWN_PLAN_MODEL_METADATA = {
+    "MODEL_PLACEHOLDER_M402": {"vendor": "anthropic", "model": "claude-opus-5-5-high"},
+    "MODEL_PLACEHOLDER_M405": {"vendor": "anthropic", "model": "claude-sonnet-5-5-high"},
+    "MODEL_PLACEHOLDER_M532": {"vendor": "google", "model": "gemini-4-neon-high"},
+    "MODEL_PLACEHOLDER_M530": {"vendor": "google", "model": "gemini-4-flash"},
+}
+
+
+def _infer_vendor_for_model(model_name):
+    """Infer canonical AI vendor ('anthropic', 'google', 'openai', 'human') from model ID or placeholder."""
+    raw = str(model_name or "").strip()
+    if not raw:
+        return None
+    if raw in _KNOWN_PLAN_MODEL_METADATA:
+        return _KNOWN_PLAN_MODEL_METADATA[raw]["vendor"]
+    low = raw.lower()
+    if low in _UNSPECIFIED_MODEL_TOKENS:
+        return None
+    if "/" in low:
+        prefix = low.split("/", 1)[0].strip()
+        if prefix in ("anthropic", "google", "openai", "human"):
+            return prefix
+    if low.startswith(("claude-", "sonnet-", "opus-", "haiku-")):
+        return "anthropic"
+    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite"):
+        return "google"
+    if low.startswith("gpt-"):
+        return "openai"
+    if low == "human-only":
+        return "human"
+    return None
+
+
+def _is_unspecified_model_value(raw_val):
+    """Return True if a model trailer value is missing, unspecified, or has an unspecified component."""
+    cleaned = (raw_val or "").strip().lower()
+    if cleaned in _UNSPECIFIED_MODEL_TOKENS:
+        return True
+    if "/" in cleaned:
+        parts = [p.strip() for p in cleaned.split("/", 1)]
+        if any(p in _UNSPECIFIED_MODEL_TOKENS for p in parts):
+            return True
+    return False
+
+
+def _has_vendor_qualified_reviewed_by(raw_val):
+    """Return True iff Reviewed-by carries a non-unspecified '<vendor>/<model>' token."""
+    cleaned = (raw_val or "").strip()
+    if not cleaned or cleaned.lower() in _UNSPECIFIED_MODEL_TOKENS:
+        return False
+    for m in _REVIEWED_BY_VENDOR_MODEL_RE.finditer(cleaned):
+        vendor = m.group(1).strip().lower()
+        model = m.group(2).strip().lower()
+        if (
+            len(vendor) >= 2
+            and len(model) >= 2
+            and m.group(0).lower() != "n/a"
+            and vendor not in _UNSPECIFIED_MODEL_TOKENS
+            and model not in _UNSPECIFIED_MODEL_TOKENS
+        ):
+            return True
+    return False
 
 
 def _validate_and_clean_trailer_value(field_name, value):
@@ -601,6 +669,13 @@ def _format_reviewed_by_value(reviewed_by=None, reviewer_vendor=None, reviewer_m
         vendor_clean = _validate_and_clean_trailer_value("reviewer_vendor", vendor_clean)
     if model_clean is not None:
         model_clean = _validate_and_clean_trailer_value("reviewer_model", model_clean)
+
+    if model_clean and model_clean.lower() not in _UNSPECIFIED_MODEL_TOKENS and (
+        not vendor_clean or vendor_clean.lower() in _UNSPECIFIED_MODEL_TOKENS
+    ):
+        inferred_vendor = _infer_vendor_for_model(model_clean)
+        if inferred_vendor:
+            vendor_clean = inferred_vendor
 
     prov_tag = None
     if vendor_clean and model_clean:
@@ -695,9 +770,11 @@ def format_commit_with_trailers(
     return msg
 
 
-def validate_commit_trailers(commit_message):
+def validate_commit_trailers(commit_message, *, require_explicit_models=False):
     """
     Validates presence and non-shifted formatting of mandatory ASPICE commit trailers (REQ-PRO-108.3, ATT-9525).
+    When require_explicit_models=True (tier-a commits per ATT-10510 / Q50-12), also rejects
+    'Agent-Model: unspecified' and vendorless 'Reviewed-by' trailers.
     Returns (is_valid: bool, missing_or_invalid: list[str]).
     """
     found = {}
@@ -721,6 +798,17 @@ def validate_commit_trailers(commit_message):
             _validate_and_clean_trailer_value("Human-Approved", found["Human-Approved"])
         except ValueError as exc:
             issues.append(f"Human-Approved: ({exc})")
+
+    if require_explicit_models:
+        has_ipo = bool(_INTERACTIVE_PO_LINE_RE.search(commit_message or ""))
+        if "Agent-Model" in found and _is_unspecified_model_value(found["Agent-Model"]):
+            issues.append(
+                f"Agent-Model: (tier-a commit rejects unspecified Agent-Model '{found['Agent-Model'].strip()}' per ATT-10510 / Q50-12)"
+            )
+        if not has_ipo and "Reviewed-by" in found and not _has_vendor_qualified_reviewed_by(found["Reviewed-by"]):
+            issues.append(
+                f"Reviewed-by: (tier-a commit requires '<vendor>/<model>' in Reviewed-by, got '{found['Reviewed-by'].strip()}' per ATT-10510 / Q50-12)"
+            )
 
     return (len(issues) == 0), issues
 
@@ -942,6 +1030,7 @@ def _resolve_jira_stage6_provenance(clean_key, current_wt, main_wt, verify_stage
     """
     Auto-extracts Stage 6 reviewer vendor/model and optional author_model from Jira
     [STAGE6-PROVENANCE ...] comments when Jira credentials are active (ATT-9525).
+    Also checks [ACTOR-PROVENANCE ...] comments for agent1 author_model (ATT-10510).
     Returns a dict (empty dict if unavailable).
     """
     if verify_stage6_verdict is False or not re.match(r"^ATT-\d+$", clean_key or ""):
@@ -968,9 +1057,193 @@ def _resolve_jira_stage6_provenance(clean_key, current_wt, main_wt, verify_stage
             prov = jira_util.get_stage6_provenance(clean_key, config=cfg)
         else:
             prov = jira_util.get_stage6_provenance(clean_key)
-        return prov if isinstance(prov, dict) else {}
+        prov_dict = dict(prov) if isinstance(prov, dict) else {}
+        if not prov_dict.get("author_model") and hasattr(jira_util, "get_actor_provenance"):
+            try:
+                actor_rec = (
+                    jira_util.get_actor_provenance(clean_key, actor_role="agent1", config=cfg)
+                    if cfg is not None
+                    else jira_util.get_actor_provenance(clean_key, actor_role="agent1")
+                )
+                if isinstance(actor_rec, dict) and actor_rec.get("model") not in (None, "", "none", "unspecified"):
+                    prov_dict["author_model"] = actor_rec["model"]
+            except Exception:
+                pass
+        return prov_dict
     except (Exception, SystemExit):
         return {}
+
+
+def _resolve_actor_agentapi_metadata_for_merge(conv_id=None):
+    """
+    Resolve actor's agentapi metadata (model, vendor, plan_model, requested_model, conv_id)
+    for --merge-ticket commit trailer defaulting without failing offline tests (ATT-10510 / Q50-12).
+    """
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    try:
+        import jira_util
+        if hasattr(jira_util, "resolve_actor_agentapi_metadata"):
+            meta = jira_util.resolve_actor_agentapi_metadata(conv_id=conv_id)
+            if isinstance(meta, dict):
+                return meta
+    except Exception:
+        pass
+
+    raw_cid = (conv_id or "").strip() if conv_id is not None else ""
+    if not raw_cid:
+        raw_cid = (os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+    if not raw_cid:
+        src_meta = (os.environ.get("ANTIGRAVITY_SOURCE_METADATA") or "").strip()
+        if src_meta:
+            try:
+                parsed = json.loads(src_meta)
+                if isinstance(parsed, dict):
+                    raw_cid = str(
+                        parsed.get("conversationId")
+                        or (parsed.get("tool") or {}).get("conversationId")
+                        or ""
+                    ).strip()
+            except Exception:
+                raw_cid = ""
+    if not raw_cid:
+        return {}
+    try:
+        proc = subprocess.run(
+            ["agentapi", "get-conversation-metadata", raw_cid],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return {}
+        payload = json.loads(proc.stdout)
+        meta = (payload.get("response") or {}).get("conversationMetadata", {}).get("metadata", {}) or {}
+        planner_cfg = (meta.get("staticConfig") or {}).get("cascadeConfig", {}).get("plannerConfig") or {}
+        if not planner_cfg:
+            planner_cfg = (meta.get("agentScript") or {}).get("config", {}).get("cascadeConfig", {}).get("plannerConfig") or {}
+        plan_model = str(planner_cfg.get("planModel") or "").strip() or None
+        req_model = str(planner_cfg.get("requestedModel") or "").strip() or None
+        resolved_model = None
+        if req_model and req_model.lower() not in _UNSPECIFIED_MODEL_TOKENS and not req_model.startswith("MODEL_PLACEHOLDER_"):
+            resolved_model = req_model
+        elif plan_model and plan_model in _KNOWN_PLAN_MODEL_METADATA:
+            resolved_model = _KNOWN_PLAN_MODEL_METADATA[plan_model]["model"]
+        elif plan_model and plan_model.lower() not in _UNSPECIFIED_MODEL_TOKENS:
+            resolved_model = plan_model
+        resolved_vendor = (
+            _KNOWN_PLAN_MODEL_METADATA[plan_model]["vendor"]
+            if plan_model in _KNOWN_PLAN_MODEL_METADATA
+            else _infer_vendor_for_model(resolved_model)
+        )
+        return {
+            "conv_id": raw_cid,
+            "plan_model": plan_model,
+            "requested_model": req_model,
+            "model": resolved_model,
+            "vendor": resolved_vendor,
+        }
+    except Exception:
+        return {}
+
+
+def _resolve_evidence_author_provenance(clean_key, current_wt):
+    """Read author_model / author_plan_model from per-ticket evidence_summary.json if present."""
+    if not clean_key or not current_wt:
+        return None
+    ev_path = os.path.join(
+        current_wt, "docs", "engineering", "test_evidence", "tickets", clean_key, "evidence_summary.json"
+    )
+    if not os.path.isfile(ev_path):
+        return None
+    try:
+        with open(ev_path, "r", encoding="utf-8") as sf:
+            data = json.load(sf) or {}
+        cand = str(data.get("author_model") or "").strip()
+        if not cand and data.get("author_plan_model") in _KNOWN_PLAN_MODEL_METADATA:
+            cand = _KNOWN_PLAN_MODEL_METADATA[data["author_plan_model"]]["model"]
+        if cand and not _is_unspecified_model_value(cand):
+            return cand
+    except Exception:
+        pass
+    return None
+
+
+def _extract_feature_branch_author_model(current_wt, sprint_ref, pre_squash_commit):
+    """Inspect pre-squash commits in sprint_ref..pre_squash_commit for an explicit Agent-Model trailer."""
+    if not current_wt or not sprint_ref or not pre_squash_commit:
+        return None
+    try:
+        res = git_cmd(
+            ["log", "--format=%B%x1e", f"{sprint_ref}..{pre_squash_commit}"],
+            cwd=current_wt,
+            check=False,
+        )
+        if res.returncode != 0:
+            return None
+        for msg in (res.stdout or "").split("\x1e"):
+            for line in msg.splitlines():
+                m = _TRAILER_LINE_RE.match(line.strip())
+                if m and m.group(1) == "Agent-Model":
+                    val = m.group(2).strip()
+                    if val and not _is_unspecified_model_value(val):
+                        return val
+    except Exception:
+        pass
+    return None
+
+
+def _is_tier_a_ticket_for_merge(clean_key, current_wt, main_wt, jira_prov=None, verify_stage6_verdict=None):
+    """Deterministically detect whether clean_key is tier-a using evidence, stage docs, tier log, or Jira."""
+    if not clean_key:
+        return False
+    for root in (current_wt, main_wt):
+        if not root:
+            continue
+        ev_path = os.path.join(root, "docs", "engineering", "test_evidence", "tickets", clean_key, "evidence_summary.json")
+        if os.path.isfile(ev_path):
+            try:
+                with open(ev_path, "r", encoding="utf-8") as sf:
+                    rt = str((json.load(sf) or {}).get("risk_tier") or "").strip().lower()
+                if rt in ("tier-a", "tier-b", "tier-c"):
+                    return rt == "tier-a"
+            except Exception:
+                pass
+        if os.path.isfile(os.path.join(root, "docs", "engineering", "tickets", f"{clean_key}.md")):
+            return False
+        for rel_dir, suffix in (
+            ("docs/engineering/analysis", f"{clean_key}_analysis.md"),
+            ("docs/engineering/plans", f"{clean_key}_plan.md"),
+            ("docs/engineering/test_specs", f"{clean_key}_test_spec.md"),
+        ):
+            if os.path.isfile(os.path.join(root, rel_dir, suffix)):
+                return True
+        tier_log = os.path.join(root, "docs", "engineering", "metrics", "tier_changes.jsonl")
+        if os.path.isfile(tier_log):
+            latest_tier = None
+            try:
+                with open(tier_log, "r", encoding="utf-8", errors="replace") as tf:
+                    for line in tf:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            rec = json.loads(line)
+                        except Exception:
+                            continue
+                        if str(rec.get("issue_key") or "").strip().upper() == clean_key:
+                            nt = str(rec.get("new_tier") or "").strip().lower()
+                            if nt in ("tier-a", "tier-b", "tier-c"):
+                                latest_tier = nt
+                if latest_tier in ("tier-a", "tier-b", "tier-c"):
+                    return latest_tier == "tier-a"
+            except Exception:
+                pass
+    if isinstance(jira_prov, dict) and str(jira_prov.get("fallback") or "").strip().lower() not in ("", "none"):
+        return True
+    return False
 
 
 def _get_staged_files(cwd):
@@ -1399,16 +1672,38 @@ def _merge_ticket_impl(
         clean_key, main_wt, verify_stage6_verdict=verify_stage6_verdict, current_wt=current_wt
     )
 
-    # ATT-9525: Auto-extract Stage 6 provenance from Jira when explicit flags/env vars are absent
-    resolved_agent_model = agent_model
-    resolved_rev_model = reviewer_model
-    resolved_rev_vendor = reviewer_vendor
+    # ATT-9525 / ATT-10510: Auto-extract Stage 6 provenance from Jira and actor agentapi metadata
+    resolved_role = (
+        (agent_role or "").strip()
+        or (os.environ.get("AGENT_ROLE") or "").strip()
+        or (os.environ.get("JIRA_ACTOR") or "").strip()
+        or "agent1"
+    )
+    resolved_agent_model = (
+        (agent_model or "").strip()
+        or (os.environ.get("AGENT_MODEL") or "").strip()
+        or (os.environ.get("ATT_AGENT_MODEL") or "").strip()
+        or None
+    )
+    resolved_rev_model = (
+        (reviewer_model or "").strip()
+        or (os.environ.get("REVIEWER_MODEL") or "").strip()
+        or (os.environ.get("STAGE6_REVIEWER_MODEL") or "").strip()
+        or None
+    )
+    resolved_rev_vendor = (
+        (reviewer_vendor or "").strip()
+        or (os.environ.get("REVIEWER_VENDOR") or "").strip()
+        or (os.environ.get("STAGE6_REVIEWER_VENDOR") or "").strip()
+        or None
+    )
+    jira_prov = {}
     if not (resolved_agent_model and resolved_rev_model and resolved_rev_vendor):
         jira_prov = _resolve_jira_stage6_provenance(
             clean_key, current_wt, main_wt, verify_stage6_verdict=verify_stage6_verdict
         )
         if jira_prov:
-            if not resolved_rev_vendor and jira_prov.get("vendor") not in (None, "", "none"):
+            if not resolved_rev_vendor and jira_prov.get("vendor") not in (None, "", "none", "unspecified"):
                 resolved_rev_vendor = jira_prov.get("vendor")
             if not resolved_rev_model:
                 cand_rev_model = (
@@ -1416,8 +1711,19 @@ def _merge_ticket_impl(
                     or jira_prov.get("requested_model")
                     or jira_prov.get("plan_model")
                 )
-                if cand_rev_model and cand_rev_model not in ("none", "null"):
-                    resolved_rev_model = cand_rev_model
+                if cand_rev_model and cand_rev_model not in ("none", "null", "unspecified"):
+                    if cand_rev_model in _KNOWN_PLAN_MODEL_METADATA:
+                        resolved_rev_model = _KNOWN_PLAN_MODEL_METADATA[cand_rev_model]["model"]
+                        if not resolved_rev_vendor:
+                            resolved_rev_vendor = _KNOWN_PLAN_MODEL_METADATA[cand_rev_model]["vendor"]
+                    else:
+                        resolved_rev_model = cand_rev_model
+            if (not resolved_rev_model or not resolved_rev_vendor) and jira_prov.get("conv_id"):
+                conv_meta = _resolve_actor_agentapi_metadata_for_merge(conv_id=jira_prov.get("conv_id"))
+                if not resolved_rev_model and conv_meta.get("model"):
+                    resolved_rev_model = conv_meta["model"]
+                if not resolved_rev_vendor and conv_meta.get("vendor"):
+                    resolved_rev_vendor = conv_meta["vendor"]
             if not resolved_agent_model and jira_prov.get("author_model") not in (None, "", "none", "unspecified"):
                 resolved_agent_model = jira_prov.get("author_model")
 
@@ -1548,6 +1854,26 @@ def _merge_ticket_impl(
             raise RuntimeError(smoke_msg)
         print(f"[merge-ticket] {smoke_msg}", file=sys.stderr)
 
+        # ATT-10510 / Q50-12: Default Agent-Model and Reviewed-by from evidence bundle, branch trailers, and actor agentapi metadata
+        if not resolved_agent_model:
+            resolved_agent_model = _resolve_evidence_author_provenance(clean_key, current_wt)
+        if not resolved_agent_model:
+            resolved_agent_model = _extract_feature_branch_author_model(current_wt, sprint_ref, pre_squash_commit)
+        if not resolved_agent_model or (
+            resolved_role.lower() == "agent2" and (not resolved_rev_model or not resolved_rev_vendor)
+        ):
+            actor_meta = _resolve_actor_agentapi_metadata_for_merge()
+            if actor_meta:
+                if resolved_role.lower() == "agent2":
+                    if not resolved_rev_model and actor_meta.get("model"):
+                        resolved_rev_model = actor_meta["model"]
+                    if not resolved_rev_vendor and actor_meta.get("vendor"):
+                        resolved_rev_vendor = actor_meta["vendor"]
+                elif not resolved_agent_model and actor_meta.get("model"):
+                    resolved_agent_model = actor_meta["model"]
+        if resolved_rev_model and not resolved_rev_vendor:
+            resolved_rev_vendor = _infer_vendor_for_model(resolved_rev_model)
+
         full_commit_msg = format_commit_with_trailers(
             summary,
             agent_role=agent_role,
@@ -1560,6 +1886,16 @@ def _merge_ticket_impl(
         hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
             _get_staged_files(current_wt), full_commit_msg, clean_key
         )
+        if hyg_ok and _is_tier_a_ticket_for_merge(
+            clean_key, current_wt, main_wt, jira_prov=jira_prov, verify_stage6_verdict=verify_stage6_verdict
+        ):
+            tr_ok, tr_issues = validate_commit_trailers(full_commit_msg, require_explicit_models=True)
+            if not tr_ok:
+                hyg_ok = False
+                hyg_msg = (
+                    f"Tier-A commit trailer check failed for {clean_key} (ATT-10510 / Q50-12): "
+                    + "; ".join(tr_issues)
+                )
         if not hyg_ok:
             _rollback_merge_ticket_state(
                 current_wt=current_wt,
