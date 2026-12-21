@@ -64,7 +64,8 @@ data class DeviceRawData(
     val linkedWheelPositions: Map<String, WheelPosition> = emptyMap(),
     val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
     val btAddress: String? = null,
-    val footPodAutoCalibrate: Boolean = true
+    val footPodAutoCalibrate: Boolean = true,
+    val crankLengthMm: Double? = null
 )
 
 /**
@@ -108,7 +109,8 @@ data class DeviceUiData(
     val btAddress: String? = null,
     val hrModality: HrModality? = null,
     val capabilitySubtitle: String? = null,
-    val footPodAutoCalibrate: Boolean = true
+    val footPodAutoCalibrate: Boolean = true,
+    val crankLengthMm: Double? = null
 )
 
 // --- THE NEW, SIMPLIFIED FACTORY ---
@@ -204,7 +206,8 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
         btAddress = rawData.btAddress,
         hrModality = hrModality,
         capabilitySubtitle = capabilitySubtitle,
-        footPodAutoCalibrate = rawData.footPodAutoCalibrate
+        footPodAutoCalibrate = rawData.footPodAutoCalibrate,
+        crankLengthMm = rawData.crankLengthMm
     )
 }
 
@@ -298,7 +301,10 @@ data class BikePowerFeatures(
     val wheelSpeedDataSupported: Boolean = false,
     val wheelDistanceDataSupported: Boolean = false,
     val pedalSmoothnessSupported: Boolean = false,
-    val torqueEffectivenessSupported: Boolean = false
+    val torqueEffectivenessSupported: Boolean = false,
+    val offsetCompensationSupported: Boolean = false,
+    val crankLengthAdjustmentSupported: Boolean = false,
+    val enhancedOffsetCompensationSupported: Boolean = false
 ) {
     /**
      * A companion object to hold the logic for creating an instance
@@ -327,7 +333,11 @@ data class BikePowerFeatures(
                 wheelSpeedDataSupported = BikePowerSensorsHelper.isWheelSpeedDataSupported(featureFlags),
                 wheelDistanceDataSupported = BikePowerSensorsHelper.isWheelDistanceDataSupported(featureFlags),
                 pedalSmoothnessSupported = BikePowerSensorsHelper.isPedalSmoothnessSupported(featureFlags),
-                torqueEffectivenessSupported = BikePowerSensorsHelper.isTorqueEffectivenessSupported(featureFlags)
+                torqueEffectivenessSupported = BikePowerSensorsHelper.isTorqueEffectivenessSupported(featureFlags),
+                offsetCompensationSupported = BikePowerSensorsHelper.isOffsetCompensationSupported(featureFlags),
+                crankLengthAdjustmentSupported = BikePowerSensorsHelper.isCrankLengthAdjustmentSupported(featureFlags),
+                enhancedOffsetCompensationSupported =
+                    BikePowerSensorsHelper.isEnhancedOffsetCompensationSupported(featureFlags)
             )
         }
     }

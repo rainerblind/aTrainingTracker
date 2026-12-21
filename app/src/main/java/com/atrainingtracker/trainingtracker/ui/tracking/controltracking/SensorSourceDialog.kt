@@ -48,6 +48,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.HrmSensorCapabilityHelper
 import com.atrainingtracker.banalservice.sensor.HrHealthTier
 import com.atrainingtracker.banalservice.sensor.HrModality
@@ -77,340 +78,471 @@ fun SensorSourceDialog(
     currentAltitude: Double? = null,
     matchedLocation: LocationCalibrationStatus? = null,
     onDeviceClick: (Long) -> Unit,
-    onCalibrateAltitude: ((referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -> Unit)? = null,
+    onCalibrateAltitude: (
+        (referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -> Unit
+    )? = null,
+    powerMeterControlSnapshot: PowerMeterControlSnapshot? = null,
+    onCalibratePowerMeter: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-
-    // Grouping Logic
     val potentialTypes = remember(sensorType) { DeviceType.getDeviceTypeList(sensorType) ?: emptySet() }
     val allActiveTelemetries = remember(allTelemetry, sensorType) {
         allTelemetry.filter { telemetry -> telemetry.allValues.any { it.sensor == sensorType } }
     }
     val activeDeviceIds = remember(allActiveTelemetries) { allActiveTelemetries.map { it.deviceId }.toSet() }
-    
     val activeBackups = remember(allActiveTelemetries, sourceDevice, allDevices, sensorType, context) {
-        sortActiveBackupTelemetries(
-            telemetries = allActiveTelemetries,
-            sensorType = sensorType,
-            sourceDeviceId = sourceDevice?.id,
-            allDevices = allDevices,
-            context = context
-        )
+        sortActiveBackupTelemetries(allActiveTelemetries, sensorType, sourceDevice?.id, allDevices, context)
     }
-
     val notConnected = remember(allDevices, activeDeviceIds, potentialTypes, sensorType, context) {
-        sortNotConnectedDevices(
-            allDevices = allDevices,
-            activeDeviceIds = activeDeviceIds,
-            potentialTypes = potentialTypes,
-            sensorType = sensorType,
-            context = context
-        )
+        sortNotConnectedDevices(allDevices, activeDeviceIds, potentialTypes, sensorType, context)
     }
-
     val unitRes = MyHelper.getUnitsId(sensorType)
     val unit = if (unitRes != 0 && unitRes != R.string.units_none) stringResource(id = unitRes) else ""
-
-    val dialogTitle = if (sensorType == SensorType.RADAR_THREAT_COUNT) {
-        stringResource(id = R.string.device_type_bike_radar).split(" ").joinToString(" ") { word ->
-            word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
-        }
-    } else {
-        sensorType.getFullName(context)
-    }
+    val dialogTitle = resolveSensorSourceDialogTitle(sensorType, context)
 
     AppModalBottomSheet(
         title = dialogTitle,
         iconPainter = safePainterResource(id = sensorType.getIconResId(), fallback = Icons.Default.Sensors),
         iconTint = MaterialTheme.colorScheme.onSurface,
         onDismissRequest = onDismiss,
-        actions = {
-            AppDialogActions.Confirm(
-                onConfirm = onDismiss
-            )
+        actions = { AppDialogActions.Confirm(onConfirm = onDismiss) }
+    ) {
+        SensorSourceDialogBody(
+            sensorType = sensorType,
+            sourceDevice = sourceDevice,
+            allActiveTelemetries = allActiveTelemetries,
+            activeBackups = activeBackups,
+            notConnected = notConnected,
+            allDevices = allDevices,
+            potentialTypes = potentialTypes,
+            unit = unit,
+            currentAltitude = currentAltitude,
+            matchedLocation = matchedLocation,
+            powerMeterControlSnapshot = powerMeterControlSnapshot,
+            onDeviceClick = onDeviceClick,
+            onCalibrateAltitude = onCalibrateAltitude,
+            onCalibratePowerMeter = onCalibratePowerMeter,
+            onDismiss = onDismiss
+        )
+    }
+}
+
+@Composable
+private fun resolveSensorSourceDialogTitle(
+    sensorType: SensorType,
+    context: android.content.Context
+): String {
+    if (sensorType != SensorType.RADAR_THREAT_COUNT) return sensorType.getFullName(context)
+    return stringResource(id = R.string.device_type_bike_radar)
+        .split(" ")
+        .joinToString(" ") { word ->
+            word.replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString()
+            }
         }
+}
+
+@Composable
+private fun SensorSourceDialogBody(
+    sensorType: SensorType,
+    sourceDevice: DeviceUiData?,
+    allActiveTelemetries: List<DeviceTelemetry>,
+    activeBackups: List<DeviceTelemetry>,
+    notConnected: List<DeviceUiData>,
+    allDevices: List<DeviceUiData>,
+    potentialTypes: Set<DeviceType>,
+    unit: String,
+    currentAltitude: Double?,
+    matchedLocation: LocationCalibrationStatus?,
+    powerMeterControlSnapshot: PowerMeterControlSnapshot?,
+    onDeviceClick: (Long) -> Unit,
+    onCalibrateAltitude: ((Double, String?, Boolean) -> Unit)?,
+    onCalibratePowerMeter: ((Long) -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val sections = buildList<@Composable () -> Unit> {
+        if (sensorType == SensorType.ALTITUDE && onCalibrateAltitude != null) {
+            add {
+                AltitudeCalibrationSection(
+                    currentAltitude = currentAltitude,
+                    matchedLocation = matchedLocation,
+                    unit = unit,
+                    onCalibrateAltitude = onCalibrateAltitude,
+                    onDismiss = onDismiss
+                )
+            }
+        }
+        if (shouldShowPowerQuickCalibration(sensorType, sourceDevice, onCalibratePowerMeter)) {
+            val powerSource = sourceDevice!!
+            add {
+                PowerMeterQuickCalibrationCard(
+                    snapshot = powerMeterControlSnapshot ?: PowerMeterControlSnapshot(
+                        deviceId = powerSource.id,
+                        isConnected = true,
+                        offsetCompensationSupported = true
+                    ),
+                    onCalibrateClick = { onCalibratePowerMeter!!(powerSource.id) }
+                )
+            }
+        }
+        if (sourceDevice != null) {
+            add { SourceDeviceSection(sensorType, sourceDevice, allActiveTelemetries, unit, onDeviceClick) }
+        }
+        if (activeBackups.isNotEmpty()) {
+            add { ActiveBackupsSection(sensorType, activeBackups, allDevices, unit, onDeviceClick) }
+        }
+        if (notConnected.isNotEmpty()) {
+            add { NotConnectedDevicesSection(notConnected, onDeviceClick) }
+        }
+        if (sourceDevice == null && activeBackups.isEmpty() && notConnected.isEmpty()) {
+            add { InternalFallbackSection(sensorType, potentialTypes) }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sensor_source_dialog_content"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        sections.forEachIndexed { index, renderSection ->
+            if (index > 0) SensorSourceDialogDivider()
+            renderSection()
+        }
+    }
+}
+
+private fun shouldShowPowerQuickCalibration(
+    sensorType: SensorType,
+    sourceDevice: DeviceUiData?,
+    onCalibratePowerMeter: ((Long) -> Unit)?
+): Boolean {
+    val isBikePower = sourceDevice?.deviceType == DeviceType.BIKE_POWER
+    return sensorType == SensorType.POWER && isBikePower && onCalibratePowerMeter != null
+}
+
+@Composable
+private fun SensorSourceDialogDivider() {
+    HorizontalDivider(
+        modifier = Modifier.testTag("sensor_source_dialog_divider"),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun AltitudeCalibrationSection(
+    currentAltitude: Double?,
+    matchedLocation: LocationCalibrationStatus?,
+    unit: String,
+    onCalibrateAltitude: (Double, String?, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var altitudeInput by remember {
+        mutableStateOf(formatInitialCalibrationAltitude(matchedLocation?.referenceAltitude, currentAltitude))
+    }
+    var isAltitudeDirty by remember { mutableStateOf(false) }
+    var lastSeededLocationKey by remember {
+        mutableStateOf(matchedLocation?.let { it.locationId to it.referenceAltitude })
+    }
+    LaunchedEffect(matchedLocation?.locationId, matchedLocation?.referenceAltitude, currentAltitude) {
+        if (!isAltitudeDirty) {
+            val newLocationKey = matchedLocation?.let { it.locationId to it.referenceAltitude }
+            if (newLocationKey != null && newLocationKey != lastSeededLocationKey) {
+                altitudeInput = formatInitialCalibrationAltitude(matchedLocation.referenceAltitude, null)
+                lastSeededLocationKey = newLocationKey
+            } else if (altitudeInput.isEmpty() && currentAltitude != null && currentAltitude.isFinite()) {
+                altitudeInput = formatInitialCalibrationAltitude(null, currentAltitude)
+            }
+        }
+    }
+    var locationNameInput by remember { mutableStateOf("") }
+    var saveLocation by remember { mutableStateOf(false) }
+    val parsedAltitudeMeters = parseAltitudeInputMeters(altitudeInput)
+
+    AltitudeCalibrationCard(
+        altitudeInput = altitudeInput,
+        onAltitudeInputChange = {
+            altitudeInput = it
+            isAltitudeDirty = true
+        },
+        matchedLocation = matchedLocation,
+        unit = unit,
+        saveLocation = saveLocation,
+        onSaveLocationChange = { saveLocation = it },
+        locationNameInput = locationNameInput,
+        onLocationNameChange = { locationNameInput = it },
+        parsedAltitudeMeters = parsedAltitudeMeters,
+        onCalibrateAltitude = onCalibrateAltitude,
+        onDismiss = onDismiss
+    )
+}
+
+private fun parseAltitudeInputMeters(altitudeInput: String): Double? {
+    val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
+    return LocaleNumberParser.parseFiniteDoubleOrNull(altitudeInput)
+        ?.let { if (isImperial) it * BANALService.METER_PER_FOOT else it }
+        ?.takeIf { it.isFinite() }
+}
+
+@Composable
+private fun AltitudeCalibrationCard(
+    altitudeInput: String,
+    onAltitudeInputChange: (String) -> Unit,
+    matchedLocation: LocationCalibrationStatus?,
+    unit: String,
+    saveLocation: Boolean,
+    onSaveLocationChange: (Boolean) -> Unit,
+    locationNameInput: String,
+    onLocationNameChange: (String) -> Unit,
+    parsedAltitudeMeters: Double?,
+    onCalibrateAltitude: (Double, String?, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("sensor_source_dialog_content"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            var hasPrecedingSection = false
-
-            // 0. Manual Altitude Calibration Section (ATT-4845, ATT-5072, ATT-10148 / REQ-TRK-047, REQ-TRK-101.1)
-            if (sensorType == SensorType.ALTITUDE && onCalibrateAltitude != null) {
-                var altitudeInput by remember {
-                    mutableStateOf(
-                        formatInitialCalibrationAltitude(matchedLocation?.referenceAltitude, currentAltitude)
-                    )
-                }
-                var isAltitudeDirty by remember { mutableStateOf(false) }
-                var lastSeededLocationKey by remember {
-                    mutableStateOf(matchedLocation?.let { it.locationId to it.referenceAltitude })
-                }
-                LaunchedEffect(matchedLocation?.locationId, matchedLocation?.referenceAltitude, currentAltitude) {
-                    if (!isAltitudeDirty) {
-                        val newLocationKey = matchedLocation?.let { it.locationId to it.referenceAltitude }
-                        if (newLocationKey != null && newLocationKey != lastSeededLocationKey) {
-                            altitudeInput = formatInitialCalibrationAltitude(matchedLocation.referenceAltitude, null)
-                            lastSeededLocationKey = newLocationKey
-                        } else if (altitudeInput.isEmpty() && currentAltitude != null && currentAltitude.isFinite()) {
-                            altitudeInput = formatInitialCalibrationAltitude(null, currentAltitude)
-                        }
-                    }
-                }
-                var locationNameInput by remember { mutableStateOf("") }
-                var saveLocation by remember { mutableStateOf(false) }
-                val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
-                val parsedAltitudeMeters = LocaleNumberParser.parseFiniteDoubleOrNull(altitudeInput)
-                    ?.let { if (isImperial) it * BANALService.METER_PER_FOOT else it }
-                    ?.takeIf { it.isFinite() }
-
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            Text(
+                text = stringResource(id = R.string.altitude_calibration_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (matchedLocation != null) {
+                Text(
+                    text = stringResource(
+                        id = R.string.altitude_calibration_matched_location,
+                        matchedLocation.locationName
                     ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.altitude_calibration_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
-                        if (matchedLocation != null) {
-                            Text(
-                                text = stringResource(
-                                    id = R.string.altitude_calibration_matched_location,
-                                    matchedLocation.locationName
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = altitudeInput,
-                            onValueChange = {
-                                altitudeInput = it
-                                isAltitudeDirty = true
-                            },
-                            label = { Text(stringResource(id = R.string.altitude_calibration_reference_label)) },
-                            trailingIcon = {
-                                if (unit.isNotEmpty()) {
-                                    Text(
-                                        text = unit,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(end = 12.dp)
-                                    )
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("altitude_calibration_input")
-                        )
-
-                        if (matchedLocation == null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { saveLocation = !saveLocation }
-                            ) {
-                                Checkbox(
-                                    checked = saveLocation,
-                                    onCheckedChange = { saveLocation = it }
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(id = R.string.altitude_calibration_save_location),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-
-                            if (saveLocation) {
-                                OutlinedTextField(
-                                    value = locationNameInput,
-                                    onValueChange = { locationNameInput = it },
-                                    label = { Text(stringResource(id = R.string.altitude_calibration_location_name)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                if (parsedAltitudeMeters != null) {
-                                    onCalibrateAltitude(
-                                        parsedAltitudeMeters,
-                                        locationNameInput.takeIf { it.isNotBlank() },
-                                        saveLocation && matchedLocation == null
-                                    )
-                                    onDismiss()
-                                }
-                            },
-                            enabled = parsedAltitudeMeters != null,
-                            modifier = Modifier
-                                .align(Alignment.End)
-                                .testTag("altitude_calibration_submit")
-                        ) {
-                            Text(stringResource(id = R.string.altitude_calibration_action))
-                        }
-                    }
-                }
-                hasPrecedingSection = true
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            // 1. Source Device
-            if (sourceDevice != null) {
-                if (hasPrecedingSection) {
-                    HorizontalDivider(
-                        modifier = Modifier.testTag("sensor_source_dialog_divider"),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-                hasPrecedingSection = true
-                val telemetry = allActiveTelemetries.find { it.deviceId == sourceDevice.id }
-                val value = telemetry?.allValues?.find { it.sensor == sensorType }?.value ?: "--"
-                val displayValue = if (sensorType == SensorType.RADAR_THREAT_COUNT) null
-                    else if (value != "--") "$value $unit" else value
-                
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(id = R.string.source_device),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TTColor.SensorSourceActive
-                    )
-                    DeviceIdentityBlock(
-                        device = sourceDevice, 
-                        isConnected = true, 
-                        valueWithUnit = displayValue,
-                        modifier = Modifier.clickable { 
-                            onDeviceClick(sourceDevice.id)
-                        }
-                    )
-                }
+            AltitudeCalibrationInputField(altitudeInput, onAltitudeInputChange, unit)
+            if (matchedLocation == null) {
+                AltitudeSaveLocationControls(
+                    saveLocation = saveLocation,
+                    onSaveLocationChange = onSaveLocationChange,
+                    locationNameInput = locationNameInput,
+                    onLocationNameChange = onLocationNameChange
+                )
             }
+            AltitudeCalibrationSubmitButton(
+                enabled = parsedAltitudeMeters != null,
+                modifier = Modifier.align(Alignment.End),
+                onClick = {
+                    val meters = parsedAltitudeMeters ?: return@AltitudeCalibrationSubmitButton
+                    onCalibrateAltitude(
+                        meters,
+                        locationNameInput.takeIf { it.isNotBlank() },
+                        saveLocation && matchedLocation == null
+                    )
+                    onDismiss()
+                }
+            )
+        }
+    }
+}
 
-            // 2. Active Backups
-            if (activeBackups.isNotEmpty()) {
-                if (hasPrecedingSection) {
-                    HorizontalDivider(
-                        modifier = Modifier.testTag("sensor_source_dialog_divider"),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-                hasPrecedingSection = true
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(id = R.string.source_active_backups),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TTColor.SensorBackupActive
-                    )
-                    activeBackups.forEach { telemetry ->
-                        val device = allDevices.find { it.id == telemetry.deviceId }
-                        if (device != null) {
-                            val value = telemetry.allValues.find { it.sensor == sensorType }?.value ?: "--"
-                            val displayValue = if (sensorType == SensorType.RADAR_THREAT_COUNT) null
-                                else if (value != "--") "$value $unit" else value
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                DeviceIdentityBlock(
-                                    device = device, 
-                                    isConnected = true,
-                                    valueWithUnit = displayValue,
-                                    modifier = Modifier.clickable {
-                                        onDeviceClick(device.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+@Composable
+private fun AltitudeCalibrationSubmitButton(
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.testTag("altitude_calibration_submit")
+    ) {
+        Text(stringResource(id = R.string.altitude_calibration_action))
+    }
+}
+
+@Composable
+private fun AltitudeCalibrationInputField(
+    altitudeInput: String,
+    onAltitudeInputChange: (String) -> Unit,
+    unit: String
+) {
+    OutlinedTextField(
+        value = altitudeInput,
+        onValueChange = onAltitudeInputChange,
+        label = { Text(stringResource(id = R.string.altitude_calibration_reference_label)) },
+        trailingIcon = {
+            if (unit.isNotEmpty()) {
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
             }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("altitude_calibration_input")
+    )
+}
 
-            // 3. Not connected devices
-            if (notConnected.isNotEmpty()) {
-                if (hasPrecedingSection) {
-                    HorizontalDivider(
-                        modifier = Modifier.testTag("sensor_source_dialog_divider"),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-                hasPrecedingSection = true
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(id = R.string.source_not_connected),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    notConnected.forEach { device ->
-                        DeviceIdentityBlock(
-                            device = device, 
-                            isConnected = false,
-                            modifier = Modifier.clickable {
-                                onDeviceClick(device.id)
-                            }
-                        )
-                    }
-                }
-            }
+@Composable
+private fun AltitudeSaveLocationControls(
+    saveLocation: Boolean,
+    onSaveLocationChange: (Boolean) -> Unit,
+    locationNameInput: String,
+    onLocationNameChange: (String) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSaveLocationChange(!saveLocation) }
+    ) {
+        Checkbox(checked = saveLocation, onCheckedChange = onSaveLocationChange)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(id = R.string.altitude_calibration_save_location),
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+    if (saveLocation) {
+        OutlinedTextField(
+            value = locationNameInput,
+            onValueChange = onLocationNameChange,
+            label = { Text(stringResource(id = R.string.altitude_calibration_location_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
 
-            // Internal Fallback if applicable and no external active source
-            if (sourceDevice == null && activeBackups.isEmpty() && notConnected.isEmpty()) {
-                if (hasPrecedingSection) {
-                    HorizontalDivider(
-                        modifier = Modifier.testTag("sensor_source_dialog_divider"),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-                val isInternalPossible = remember(sensorType) {
-                    @Suppress("DEPRECATION")
-                    potentialTypes.isNotEmpty() && potentialTypes.all {
-                        it == DeviceType.CLOCK ||
-                            it == DeviceType.VERTICAL_SPEED_AND_SLOPE ||
-                            it == DeviceType.ATT_FUSED ||
-                            it.name.startsWith("SPEED_AND_LOCATION") ||
-                            it == DeviceType.ALTITUDE_FROM_PRESSURE ||
-                            it == DeviceType.ALTITUDE_FROM_POSITION
-                    }
-                }
-                if (isInternalPossible) {
-                    Text(
-                        text = stringResource(id = R.string.source_internal),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                     Text(
-                        text = stringResource(id = R.string.source_none_configured),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+private fun formatSensorDisplayValue(
+    sensorType: SensorType,
+    rawValue: String,
+    unit: String
+): String? = if (sensorType == SensorType.RADAR_THREAT_COUNT) null
+else if (rawValue != "--") "$rawValue $unit" else rawValue
+
+@Composable
+private fun SourceDeviceSection(
+    sensorType: SensorType,
+    sourceDevice: DeviceUiData,
+    allActiveTelemetries: List<DeviceTelemetry>,
+    unit: String,
+    onDeviceClick: (Long) -> Unit
+) {
+    val telemetry = allActiveTelemetries.find { it.deviceId == sourceDevice.id }
+    val value = telemetry?.allValues?.find { it.sensor == sensorType }?.value ?: "--"
+    val displayValue = formatSensorDisplayValue(sensorType, value, unit)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(id = R.string.source_device),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = TTColor.SensorSourceActive
+        )
+        DeviceIdentityBlock(
+            device = sourceDevice,
+            isConnected = true,
+            valueWithUnit = displayValue,
+            modifier = Modifier.clickable { onDeviceClick(sourceDevice.id) }
+        )
+    }
+}
+
+@Composable
+private fun ActiveBackupsSection(
+    sensorType: SensorType,
+    activeBackups: List<DeviceTelemetry>,
+    allDevices: List<DeviceUiData>,
+    unit: String,
+    onDeviceClick: (Long) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(id = R.string.source_active_backups),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = TTColor.SensorBackupActive
+        )
+        activeBackups.forEach { telemetry ->
+            val device = allDevices.find { it.id == telemetry.deviceId } ?: return@forEach
+            val value = telemetry.allValues.find { it.sensor == sensorType }?.value ?: "--"
+            val displayValue = formatSensorDisplayValue(sensorType, value, unit)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DeviceIdentityBlock(
+                    device = device,
+                    isConnected = true,
+                    valueWithUnit = displayValue,
+                    modifier = Modifier.clickable { onDeviceClick(device.id) }
+                )
             }
         }
     }
+}
+
+@Composable
+private fun NotConnectedDevicesSection(
+    notConnected: List<DeviceUiData>,
+    onDeviceClick: (Long) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(id = R.string.source_not_connected),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        notConnected.forEach { device ->
+            DeviceIdentityBlock(
+                device = device,
+                isConnected = false,
+                modifier = Modifier.clickable { onDeviceClick(device.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InternalFallbackSection(
+    sensorType: SensorType,
+    potentialTypes: Set<DeviceType>
+) {
+    val isInternalPossible = remember(sensorType) {
+        @Suppress("DEPRECATION")
+        potentialTypes.isNotEmpty() && potentialTypes.all {
+            it == DeviceType.CLOCK ||
+                it == DeviceType.VERTICAL_SPEED_AND_SLOPE ||
+                it == DeviceType.ATT_FUSED ||
+                it.name.startsWith("SPEED_AND_LOCATION") ||
+                it == DeviceType.ALTITUDE_FROM_PRESSURE ||
+                it == DeviceType.ALTITUDE_FROM_POSITION
+        }
+    }
+    val fallbackTextRes = if (isInternalPossible) {
+        R.string.source_internal
+    } else {
+        R.string.source_none_configured
+    }
+    Text(
+        text = stringResource(id = fallbackTextRes),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable

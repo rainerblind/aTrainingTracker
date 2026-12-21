@@ -704,7 +704,9 @@ fun TrackingTabsScreen(
                                 (activity as? MainActivityWithNavigation)?.openDrawer()
                             },
                             onSupporterClick = openSportingJourney,
-                            isCompactLandscape = true
+                            isCompactLandscape = true,
+                            observePowerMeterControl = trackingTabsViewModel::observePowerMeterControl,
+                            onCalibratePowerMeter = trackingTabsViewModel::calibratePowerMeter
                         )
                     }
                 } else {
@@ -741,7 +743,9 @@ fun TrackingTabsScreen(
                                             onMenuClick = {
                                                 (activity as? MainActivityWithNavigation)?.openDrawer()
                                             },
-                                            onSupporterClick = openSportingJourney
+                                            onSupporterClick = openSportingJourney,
+                                            observePowerMeterControl = trackingTabsViewModel::observePowerMeterControl,
+                                            onCalibratePowerMeter = trackingTabsViewModel::calibratePowerMeter
                                         )
                                     }
                                 }

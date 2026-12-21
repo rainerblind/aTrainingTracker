@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.82  
+**Version**: 1.0.85  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 108
+**Total Tests**: 109
 
 ---
 
@@ -2117,6 +2117,17 @@
 
 ---
 
+### TST-UI-2813: **Power Meter Zero-Offset Calibration & Conditional Crank-Length UI Verification Suite (`ATT-6077`)** [Verified]
+- **Verifies**: `REQ-UI-2813` (`REQ-UI-2813.1`–`.3`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: Verified (`ATT-6077`, Tier 1 Targeted: `68/68` Android PASS across `15` suites, `0` fail/err/skip; 3 Robolectric `Rule 8.5` PNGs [`672px`, `31.8–69.3 KB <= 250 KB`] + 1 live `emulator-5554` PNG [`720x1600`, `112.2 KB <= 250 KB`] inspected via `read_file`, `0` crashes in `logcat -b crash -d`): `EditDevicePowerMeterCalibrationUiTest#pedalPowerMeter_rendersCalibrationAutoZeroAndCrankLength_andDispatchesCallbacks`, `EditDevicePowerMeterCalibrationUiTest#spiderPowerMeter_hidesCrankLengthCompletely_andShowsSemanticErrorAndDisconnectedStates`, `EditDevicePowerMeterCalibrationUiTest#disconnectedAndCustomValidation_disableButtonsAppropriately`, `EditDevicePowerMeterCalibrationUiTest#german360dp130Pct_zeroButtonOverflow_andCapturesRule85VerificationPngs`, `EditDevicePowerMeterCalibrationUiTest#englishDarkAndAmoled_spiderHiddenAndCalibrating_capturesRule85Png` (`5/5`), `SensorSourceDialogPowerCalibrationUiTest#sensorSourceDialogPower_showsQuickCalibrationCardSingleDividerAndDispatchesCallback`, `SensorSourceDialogPowerCalibrationUiTest#sensorSourceDialogNonPowerOrDisconnected_omitsQuickCalibrationCard`, `SensorSourceDialogPowerCalibrationUiTest#trackingSensorStatusBar_zeroHeaderRecompositionsWhenClosedDuringPowerControlUpdates`, `SensorSourceDialogPowerCalibrationUiTest#quickCalibrationCard_darkGerman_capturesRule85Png` (`4/4`), `TranslationParityTest` (`12/12`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-6077/`.
+- **Test Cases**:
+  1. *`EditDeviceDialog` Power Meter Calibration & Spider Crank-Length Hiding (`TST-UI-2813.1` — `EditDevicePowerMeterCalibrationUiTest`)*: Render `EditDeviceDialog` via Robolectric `createComposeRule()` for `DeviceType.BIKE_POWER`: verify pre-ride instructions, 1-tap calibration button triggering callback, active spinner state, signed positive/negative offset confirmation + ANT+ Auto-Zero badge, semantic error container on pedaling/timeout/disconnect failure, disabled disconnected hint, crank-length dropdown/custom `0.5 mm` input validation (`110.0..237.5 mm`, seeded from live hardware then DB fallback) + Apply persistence strictly on hardware `SUCCESS` without being clobbered by a subsequent **Save** (`REQ-UI-2799.2`) when `SUPPORTED`, and **complete absence of crank-length controls** when `UNSUPPORTED` (spider power meter).
+  2. *Cockpit `SensorSourceDialog` Quick-Access Calibration & Zero Header Recomposition (`TST-UI-2813.2` — `SensorSourceDialogPowerCalibrationUiTest`)*: Render `SensorSourceDialog(SensorType.POWER)` with connected `BIKE_POWER` source: verify inline quick-calibration card renders at top with instructions, 1-tap dispatch, spinner, signed offset success, and semantic error container; verify card is absent for non-power sensors or disconnected power source; verify `TrackingSensorStatusBar` records `0` extra recompositions across 1-Hz ticks when closed.
+  3. *9-Locale Parity, German `360 dp` `130%` Anti-Overflow, `Rule 8.5` PNGs & Live Emulator Check (`TST-UI-2813.3` — `TranslationParityTest`, `EditDevicePowerMeterCalibrationUiTest`, Live `emulator-5554`)*: Run `TranslationParityTest` across all 9 `values*/strings_devices.xml` locales (zero emojis, valid positional specifiers); verify `de` stress-locale `360 dp` `130%` font-scale layout has zero visual overflow or mid-word wrapping; capture compressed Light/Dark/AMOLED PNG screenshots (`<= 720px`, `<= 250 KB`) inspected via `read_file`; deploy `:app:installPlayDebug` on `emulator-5554` and verify live launch & dialog navigation with `0` crashes in `logcat -b crash -d`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2197,3 +2208,6 @@
 | `1.0.80` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Promoted `TST-UI-2812` (`.1`–`.3`) to `[Verified]` (`65/65` PASS across 9 targeted suites incl. `CockpitTextClippingComposeTest` `5/5`, `SensorGridRecompositionComposeTest` `6/6`, `CockpitRecompositionBoundsComposeTest` `2/2`, `StopTrackingCoachmarkTest` `9/9`, `TranslationParityTest` `12/12`; 5 compressed `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10683/`). |
 | `1.0.81` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Reconciled `TST-UI-2784.2` (`[Planned]`, symmetric with `REQ-UI-2784.2`) to verify `summary == null` renders zero nodes while `totalVehicles == 0` renders full statistics cleanly. |
 | `1.0.82` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Promoted `TST-UI-2784` (`.1`–`.4`, symmetric with `REQ-UI-2784` `v1.0.60`) to `[Verified]` (`RadarTrafficSummaryCardTest 13/13`, `RadarTrafficSummaryTest 8/8`, `RadarTrafficSummaryFormatterTest 7/7`, `SpeedFormatterTest 3/3` — `78/78` Tier-1 PASS; DE `360.dp` `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10732/`). |
+| `1.0.83` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Added `[Planned]` `TST-UI-2813` (`.1`–`.3`, symmetric with `REQ-UI-2813` `v1.0.61`) covering Robolectric Compose tests for `EditDeviceDialog` (incl. spider crank-length hiding), Cockpit `SensorSourceDialog` quick-calibration & zero header recomposition, 9-locale `strings_devices.xml` parity, `de` `360 dp` `130%` checks, `Rule 8.5` PNGs, and live `emulator-5554` verification. |
+| `1.0.84` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Gate 3 (`ATT-10825`) Rev 1 alignment on `[Planned]` `TST-UI-2813.1` (symmetric with `REQ-UI-2813` `v1.0.62`): added live-hardware-then-DB crank-length seeding and Apply-then-Save non-clobber (`REQ-UI-2799.2`) assertions. |
+| `1.0.85` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Promoted `TST-UI-2813` (`.1`–`.3`, symmetric with `REQ-UI-2813` `v1.0.63`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`EditDevicePowerMeterCalibrationUiTest 5/5`, `SensorSourceDialogPowerCalibrationUiTest 4/4`, `TranslationParityTest 12/12` within `68/68` Tier-1 PASS), 3 Compose + 1 live `emulator-5554` `Rule 8.5` PNGs inspected via `read_file` (`0` crashes), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-6077/`. |

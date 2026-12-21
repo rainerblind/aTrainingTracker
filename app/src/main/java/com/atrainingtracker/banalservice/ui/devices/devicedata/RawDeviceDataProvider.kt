@@ -107,7 +107,8 @@ class RawDeviceDataProvider(
             linkedWheelPositions = wheelPos,
             wheelPositionConflicts = wheelConflicts,
             btAddress = resolveBtAddress(cursor, id, deviceType, protocol, snapshot),
-            footPodAutoCalibrate = getOptionalBool(cursor, DevicesDbHelper.FOOT_POD_AUTO_CALIBRATE, true)
+            footPodAutoCalibrate = getOptionalBool(cursor, DevicesDbHelper.FOOT_POD_AUTO_CALIBRATE, true),
+            crankLengthMm = getOptionalDouble(cursor, DevicesDbHelper.CRANK_LENGTH_MM)
         )
     }
 

@@ -1,0 +1,30 @@
+# Stage 5 Walkthrough: Power Meter Zero-Offset Calibration & Crank Length (`ATT-6077`)
+
+- **Ticket**: `ATT-6077` (Epic `ATT-6075`, `tier-a`, `5 SP`, Target Release `V5.0.0`, Gate 3 `ATT-10825` PASSED)
+- **Requirements & Tests**: `REQ-CON-083` / `TST-CON-084`, `REQ-UI-2813` / `TST-UI-2813`, `SYSREQ-TRK-001` (all `[Verified]`)
+- **Evidence Bundle**: `docs/engineering/test_evidence/tickets/ATT-6077/`
+
+## 1. Summary of Implemented Changes
+1. **Persistence & `Devices.db` v20**: Bumped `DevicesDbHelper.DB_VERSION = 20` (`case 20:` in `onCreate()`, `crankLengthMm real DEFAULT NULL`, `DevicesDatabaseManager.java` `1,670/1,671` LoC) delegating migration and protocol-aware `0.5 mm`-step validation (`110.0..236.5 mm` ANT+, `110.0..237.5 mm` BLE) to `DevicesDatabaseMigrationV20Helper.kt`; added `BikePowerSensorsHelper` Bits 13–15, symmetric `RawDeviceDataProvider` single/batch extraction, and `DeviceDataRepository.updateCrankLengthMm()` (atomic SQLite + `_allDevices` cache, excluded from Save clobber). Updated `FootPodCalibrationDbAndMigrationTest` & `ItpmsCalibrationCarryOverStoreTest`.
+2. **ANT+ Calibration & Crank Parameters**: Updated `MyANTDevice.java` (`isReceivingData()` retains `PROCESSING_REQUEST`; split transient `onAntLinkTemporarilyLost()`/`onAntLinkRestored()` for `SEARCHING`/`CLOSED -> TRACKING` from permanent `onAntLinkLostOrReleased()` on `DEAD`/`releaseAccess()`/`shutDown()`) and `ANTBikePowerDevice.java` delegating to `AntBikePowerCalibrationCoordinator.kt` (per-PCC probe re-entry guard, ANT+ `236.5 mm` `0xFD` crank bound, two-phase completion, spider `FAIL_NOT_SUPPORTED`/`INVALID_CRANK_LENGTH` -> `UNSUPPORTED`, `15 s` timeout, leaf-lock release before callbacks).
+3. **BLE `0x2A66` Control Point & `0x2A65` Features**: Added pure-JVM CPS v1.1 `BleCyclingPowerControlPointCodec.kt` (`0x10` Enhanced -> `0x0C` fallback on `0x02`, `0x04`/`0x05` `0.5 mm` `UINT16_LE`, `0x20` Response incl. `[0x20, 0x10, 0x04, 0x01]` Incorrect Calibration Position & `size >= 5` optional manufacturer bytes, zero `0x08`/`0x16`) and wired `0x2A65` read, `0x2A66` `ENABLE_INDICATION_VALUE` CCCD readiness gate, `mHandler` Binder dispatch, and custom `GattOperation` sync-write failure handling in `BTLEBikePowerDevice.java` (preserving `BlePowerStreamWatchdog`).
+4. **Service Command Bridge & Repository**: Added `BANALService.getPowerMeterControlBridge()` (`onCreate()` attach, `onDestroy()` cleanup; `BANALServiceRepository.kt` untouched at `1,499/1,500`), `PowerMeterControlBridge.kt`, and `trainingtracker/repositories/PowerMeterControlRepository.kt` (persisting crank length strictly on hardware `SUCCESS`).
+5. **Material 3 UI & 9-Locale Strings**: Added `PowerMeterCalibrationSection.kt` in `EditDeviceDialog` (graceful spider crank-length hiding, `ExposedDropdownMenuBox`, custom `0.5 mm` input, `errorContainer`, `LocalContentColor.current` disabled spinner) and `PowerMeterQuickCalibrationCard.kt` in `SensorSourceDialog` (deferred state collection -> `0` 1-Hz `TrackingSensorStatusBar` recompositions); added 21 localized keys across all 9 `values*/strings_devices.xml` locales.
+6. **BLE Power Simulator & Docs**: Extended `tools/ble_power_simulator.py` (`0x2A66` write/indicate, `--spider` flag, `cadence > 0` position errors) + `tools/test_ble_power_simulator.py`, and synced SWE.2 (`docs/architecture.md`), SWE.3 (`banal_service.md`, `my_btle_device.md`, `persistence_managers.md`), and `SYSREQ-TRK-001`.
+
+## 2. Verification Results
+- **Tier-1 Android Suite (`:app:testPlayDebugUnitTest --rerun`)**: **`97/97` PASS** (`0` failures across `16` targeted & contract suites, `:app:detekt` `0` issues):
+  - `ANTBikePowerCalibrationTest` (`3/3`), `ANTBikePowerDeviceTest` (`10/10`), `BTLEBikePowerControlPointTest` (`3/3`), `BTLEBikePowerDeviceWatchdogTest` (`4/4`)
+  - `PowerMeterControlBridgeTest` (`2/2`), `DevicesDatabaseMigrationV20Test` (`2/2`), `RawDeviceDataProviderBatchTest` (`2/2`)
+  - `FootPodCalibrationDbAndMigrationTest` (`3/3`), `ItpmsCalibrationCarryOverStoreTest` (`4/4`)
+  - `EditDevicePowerMeterCalibrationUiTest` (`5/5`), `SensorSourceDialogPowerCalibrationUiTest` (`5/5`), `SensorSourceDialogContractTest` (`20/20`), `TranslationParityTest` (`12/12`)
+  - `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`)
+- **Python BLE Simulator Suite (`python3 -m unittest -v tools.test_ble_power_simulator`)**: **`8/8` PASS** (`0.002s`).
+- **Static Analysis (`check_static_analysis_baselines.py --require-pmd`)**: PASS (`detekt=8168`, `lint=128`, `0 Recycle`, `pmd=60`).
+
+## 3. Visual (`Rule 8.5`) & Live Emulator (`Rule 9.3`) Verification
+All 4 PNGs (`<= 720px`, `<= 250 KB`) were visually audited via `read_file`:
+- `docs/engineering/walkthroughs/img/ATT-6077_de_light_pedal_130pct.png` (`672x828`, `50.7 KB`): German `360 dp` `130%` Light — single-line `"Nullpunkt kalibrieren"` & `"Übernehmen"`, `172,5 mm` comma decimal, `primaryContainer` offset banner, zero clipping.
+- `docs/engineering/walkthroughs/img/ATT-6077_en_amoled_spider_and_calibrating.png` (`672x1129`, `66.3 KB`): English AMOLED — spider power meter completely hides crank-length control + shows `errorContainer` position error; pedal power meter shows `Auto-Zero: Off`, muted disabled spinner + `"Calibrating..."`, and `175.0 mm` dropdown.
+- `docs/engineering/walkthroughs/img/ATT-6077_de_dark_quick_cal_card.png` (`672x448`, `30.4 KB`): German Dark quick-calibration card — clean single-line CTA + `errorContainer` timeout banner.
+- `docs/engineering/walkthroughs/img/ATT-6077_emulator_live.png` (`720x1600`, `140.5 KB`): Live `emulator-5554` (`Pixel_8_Android_15`, `app-play-debug.apk`) — verified `Devices.db` `PRAGMA user_version = 20` + `crankLengthMm` column, seeded paired `BIKE_POWER` `"Favero Assioma Duo"` (`crankLengthMm = 172.5`), tapped Cockpit `power` icon -> tapped `"Favero Assioma Duo"` inside `SensorSourceDialog` -> opened live M3 `EditDeviceDialog` rendering `Zero-Offset Calibration` card (disabled offline CTA, pre-ride instructions, connect hint, spider-safe hidden crank controls), `0` crashes in `logcat -b crash -d`.

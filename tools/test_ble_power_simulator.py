@@ -18,14 +18,16 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tools.ble_power_simulator import (
+    CyclingPowerControlPointCharacteristic,
     CyclingPowerFeatureCharacteristic,
     CyclingPowerMeasurementCharacteristic,
+    CyclingPowerService,
     format_status,
     handle_cli_command,
 )
 
 
-# Linked test specs: TST-TOOL-005
+# Linked test specs: TST-TOOL-005, TST-CON-084
 class MockService:
     def __init__(self, path="/test/service"):
         self.path = path
@@ -37,16 +39,23 @@ class TestBlePowerSimulator(unittest.TestCase):
         self.service = MockService()
         self.feature_char = CyclingPowerFeatureCharacteristic(None, 0, self.service)
         self.meas_char = CyclingPowerMeasurementCharacteristic(None, 1, self.service)
+        self.cp_char = CyclingPowerControlPointCharacteristic(None, 3, self.service, self.meas_char, self.feature_char)
+        self.emitted_indications = []
+        self.cp_char.PropertiesChanged = lambda iface, changed, inv: self.emitted_indications.append(
+            [int(b) for b in changed['Value']]
+        )
 
     def test_feature_characteristic_bitmask(self):
-        """Verify Cycling Power Feature (0x2A65) exposes both Pedal Power Balance (bit 0) and Crank Rev (bit 3)."""
+        """Verify 0x2A65 exposes Bits 0, 3, 9, 12, 19 in pedal mode and omits Bit 12 in spider mode (TST-CON-084.4)."""
         value_bytes = [int(b) for b in self.feature_char.value]
         self.assertEqual(len(value_bytes), 4)
-        self.assertEqual(value_bytes[0], 0x09, "Feature bit 0 (0x01) and bit 3 (0x08) must be set (0x09)")
-        self.assertEqual(value_bytes[1:], [0, 0, 0])
+        self.assertEqual(value_bytes, [0x09, 0x12, 0x08, 0x00])
 
         read_bytes = [int(b) for b in self.feature_char.ReadValue({})]
-        self.assertEqual(read_bytes, [0x09, 0, 0, 0])
+        self.assertEqual(read_bytes, [0x09, 0x12, 0x08, 0x00])
+
+        spider_feature = CyclingPowerFeatureCharacteristic(None, 0, self.service, spider_mode=True)
+        self.assertEqual([int(b) for b in spider_feature.ReadValue({})], [0x09, 0x02, 0x08, 0x00])
 
     def test_measurement_default_payload_balanced(self):
         """Verify default 50.0% balance: flags 0x0021, length 9, offset 4 is 100 (50.0%)."""
@@ -162,6 +171,65 @@ class TestBlePowerSimulator(unittest.TestCase):
 
         msg, quit_flag = handle_cli_command("q", self.meas_char)
         self.assertTrue(quit_flag)
+
+    def test_control_point_offset_compensation_standard_and_enhanced_tst_con_084_4(self):
+        """Verify 0x2A66 CPS v1.1 0x0C & 0x10 offset compensation + cadence > 0 failure encodings (TST-CON-084.4)."""
+        self.cp_char.StartNotify()
+        self.assertEqual(self.cp_char.flags, ['write', 'indicate'])
+
+        # Stationary cranks -> 0x0C success with signed +512 (0x0200 LE -> [0x00, 0x02])
+        self.meas_char.cadence = 0
+        self.cp_char.simulated_offset = 512
+        self.cp_char.WriteValue([0x0C], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x0C, 0x01, 0x00, 0x02])
+
+        # Stationary cranks -> 0x10 Enhanced success with signed negative -120 (0xFF88 LE -> [0x88, 0xFF])
+        self.cp_char.simulated_offset = -120
+        self.cp_char.WriteValue([0x10], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x10, 0x01, 0x88, 0xFF])
+
+        # Pedaling (cadence > 0) -> CPS v1.1 [0x20, 0x10, 0x04, 0x01] for 0x10 & [0x20, 0x0C, 0x04] for 0x0C
+        self.meas_char.cadence = 85
+        self.cp_char.WriteValue([0x10], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x10, 0x04, 0x01])
+        self.cp_char.WriteValue([0x0C], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x0C, 0x04])
+
+    def test_control_point_crank_length_and_spider_mode_tst_con_084_4(self):
+        """Verify 0x04/0x05 crank-length persistence, spider-mode rejection, and RFU/chain-weight rejection (TST-CON-084.4)."""
+        self.cp_char.StartNotify()
+
+        # Default 172.5 mm == 345 == [0x59, 0x01]
+        self.cp_char.WriteValue([0x05], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x05, 0x01, 0x59, 0x01])
+
+        # Set 175.0 mm == 350 == [0x5E, 0x01]
+        self.cp_char.WriteValue([0x04, 0x5E, 0x01], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x04, 0x01])
+        self.cp_char.WriteValue([0x05], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x05, 0x01, 0x5E, 0x01])
+
+        # Invalid out-of-range crank length (100.0 mm == 200) -> 0x03 Invalid Operand
+        self.cp_char.WriteValue([0x04, 200, 0], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x04, 0x03])
+
+        # Spider mode omits Bit 12 and returns 0x02 Op Code Not Supported for 0x04/0x05
+        self.feature_char.set_spider_mode(True)
+        self.cp_char.WriteValue([0x05], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x05, 0x02])
+        self.cp_char.WriteValue([0x04, 0x59, 0x01], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x04, 0x02])
+
+        # Unsupported OpCodes (0x08 Set Chain Weight / RFU 0x16) -> 0x02 Op Code Not Supported
+        self.cp_char.WriteValue([0x08, 0x00, 0x00], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x08, 0x02])
+        self.cp_char.WriteValue([0x16], {})
+        self.assertEqual(self.emitted_indications[-1], [0x20, 0x16, 0x02])
+
+        # Service mounts all 4 characteristics including 0x2A66
+        svc = CyclingPowerService(None, 0, spider_mode=True)
+        uuids = [c.uuid for c in svc.get_characteristics()]
+        self.assertIn('00002a66-0000-1000-8000-00805f9b34fb', uuids)
 
 
 if __name__ == '__main__':

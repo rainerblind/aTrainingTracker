@@ -1677,6 +1677,13 @@ public class DeviceManager {
         });
     }
 
+    /** Returns the active remote device matching {@code deviceId}, or {@code null} ({@code REQ-CON-083.3}). */
+    @Nullable
+    public MyRemoteDevice getRemoteDeviceById(long deviceId) {
+        for (MyRemoteDevice d : getRemoteDeviceList()) { if (d != null && d.getDeviceId() == deviceId) return d; }
+        return null;
+    }
+
     protected void sendNewDeviceFoundBroadcast(long deviceId) {
         if (DEBUG) Log.i(TAG, "sendNewDeviceFountBroadcast");
 

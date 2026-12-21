@@ -246,4 +246,28 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Enregistrer les capteurs bruts du smartphone</string>
     <string name="tuning_record_smartphone_raw_desc">Enregistrer un fichier compressé IMU, baromètre, pas et GNSS par séance pour la lecture hors ligne</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Calibration du zéro</string>
+    <string name="power_meter_calibration_instructions">Déclipsez les pédales et gardez les manivelles verticales et immobiles avant de calibrer.</string>
+    <string name="power_meter_calibrate_action">Calibrer (point zéro)</string>
+    <string name="power_meter_calibrating">Calibration…</string>
+    <string name="power_meter_calibration_success_offset">Calibré (Offset : %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Calibration réussie</string>
+    <string name="power_meter_calibration_connect_hint">Connectez le capteur de puissance pour calibrer.</string>
+    <string name="power_meter_calibration_error_position">Gardez les manivelles immobiles et déclipsées, puis réessayez.</string>
+    <string name="power_meter_calibration_error_timeout">Délai dépassé. Réveillez le capteur et réessayez.</string>
+    <string name="power_meter_calibration_error_disconnected">Capteur de puissance déconnecté pendant la requête.</string>
+    <string name="power_meter_calibration_error_unsupported">Ce capteur ne prend pas en charge cette commande.</string>
+    <string name="power_meter_calibration_error_failed">Échec de la calibration. Veuillez réessayer.</string>
+    <string name="power_meter_auto_zero_format">Zéro auto : %1$s</string>
+    <string name="power_meter_auto_zero_on">Activé</string>
+    <string name="power_meter_auto_zero_off">Désactivé</string>
+    <string name="power_meter_auto_zero_not_supported">Non pris en charge</string>
+    <string name="power_meter_crank_length_label">Longueur de manivelle (mm)</string>
+    <string name="power_meter_crank_length_apply">Appliquer</string>
+    <string name="power_meter_crank_length_saved_format">Longueur de manivelle réglée à %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Saisissez 110,0–%1$s mm par pas de 0,5 mm.</string>
+    <string name="power_meter_crank_length_custom">Personnalisée</string>
 </resources>
+

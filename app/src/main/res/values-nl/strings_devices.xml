@@ -246,4 +246,28 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Ruwe smartphonesensoren opnemen</string>
     <string name="tuning_record_smartphone_raw_desc">Sla gecomprimeerde IMU-, barometer-, stap- en GNSS-gegevens per training op voor offline herhaling</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Nulpuntkalibratie</string>
+    <string name="power_meter_calibration_instructions">Klik de pedalen uit en houd de cranks verticaal en stil vóór het kalibreren.</string>
+    <string name="power_meter_calibrate_action">Kalibreren (nulpunt)</string>
+    <string name="power_meter_calibrating">Kalibreren…</string>
+    <string name="power_meter_calibration_success_offset">Gekalibreerd (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibratie geslaagd</string>
+    <string name="power_meter_calibration_connect_hint">Verbind de vermogensmeter om te kalibreren.</string>
+    <string name="power_meter_calibration_error_position">Houd de cranks stil en onbelast en probeer opnieuw.</string>
+    <string name="power_meter_calibration_error_timeout">Time-out. Wek de sensor en probeer opnieuw.</string>
+    <string name="power_meter_calibration_error_disconnected">Vermogensmeter verbroken tijdens aanvraag.</string>
+    <string name="power_meter_calibration_error_unsupported">Deze sensor ondersteunt deze opdracht niet.</string>
+    <string name="power_meter_calibration_error_failed">Kalibratie mislukt. Probeer opnieuw.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Aan</string>
+    <string name="power_meter_auto_zero_off">Uit</string>
+    <string name="power_meter_auto_zero_not_supported">Niet ondersteund</string>
+    <string name="power_meter_crank_length_label">Cranklengte (mm)</string>
+    <string name="power_meter_crank_length_apply">Toepassen</string>
+    <string name="power_meter_crank_length_saved_format">Cranklengte ingesteld op %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Voer 110,0–%1$s mm in stappen van 0,5 mm in.</string>
+    <string name="power_meter_crank_length_custom">Aangepast</string>
 </resources>
+

@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -42,7 +44,9 @@ import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlT
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingViewModel
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorSourceDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorStatus
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Isolated top-bar sensor status host (`REQ-UI-2800.12`, `ATT-10681`).
@@ -66,7 +70,9 @@ internal fun TrackingSensorStatusBar(
     onSupporterClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isCompactLandscape: Boolean = false,
-    onBarRecomposed: (() -> Unit)? = null
+    onBarRecomposed: (() -> Unit)? = null,
+    observePowerMeterControl: ((Long) -> Flow<PowerMeterControlSnapshot>)? = null,
+    onCalibratePowerMeter: ((Long) -> Unit)? = null
 ) {
     val activeSensors by activeSensorsFlow.collectAsState()
     var selectedSensor by remember { mutableStateOf<SensorType?>(null) }
@@ -97,6 +103,8 @@ internal fun TrackingSensorStatusBar(
             matchedLocationFlow = matchedLocationFlow,
             onDeviceClick = onDeviceClick,
             onCalibrateAltitude = onCalibrateAltitude,
+            observePowerMeterControl = observePowerMeterControl,
+            onCalibratePowerMeter = onCalibratePowerMeter,
             onDismiss = { selectedSensor = null }
         )
     }
@@ -112,6 +120,8 @@ private fun TrackingSensorSourceDialogHost(
     matchedLocationFlow: StateFlow<LocationCalibrationStatus?>,
     onDeviceClick: (Long) -> Unit,
     onCalibrateAltitude: (referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -> Unit,
+    observePowerMeterControl: ((Long) -> Flow<PowerMeterControlSnapshot>)? = null,
+    onCalibratePowerMeter: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sourceMapping by sourceMappingFlow.collectAsState()
@@ -122,6 +132,15 @@ private fun TrackingSensorSourceDialogHost(
 
     val sourceId = sourceMapping[sensor] ?: -1L
     val sourceDevice = remember(allDevices, sourceId) { allDevices.find { it.id == sourceId } }
+    val powerControlFlow = remember(sensor, sourceDevice?.id, sourceDevice?.deviceType, observePowerMeterControl) {
+        val isBikePower = sensor == SensorType.POWER && sourceDevice?.deviceType == DeviceType.BIKE_POWER
+        if (isBikePower && observePowerMeterControl != null) {
+            observePowerMeterControl(sourceDevice.id)
+        } else {
+            flowOf(null)
+        }
+    }
+    val powerMeterControlSnapshot by powerControlFlow.collectAsState(initial = null)
 
     SensorSourceDialog(
         sensorType = sensor,
@@ -132,6 +151,8 @@ private fun TrackingSensorSourceDialogHost(
         matchedLocation = matchedLocation,
         onDeviceClick = onDeviceClick,
         onCalibrateAltitude = onCalibrateAltitude,
+        powerMeterControlSnapshot = powerMeterControlSnapshot,
+        onCalibratePowerMeter = onCalibratePowerMeter,
         onDismiss = onDismiss
     )
 }

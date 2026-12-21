@@ -246,4 +246,28 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Rejestruj surowe czujniki smartfona</string>
     <string name="tuning_record_smartphone_raw_desc">Zapisuj skompresowane dane IMU, barometru, kroków i GNSS dla każdego treningu do odtwarzania offline</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Kalibracja punktu zerowego</string>
+    <string name="power_meter_calibration_instructions">Wypnij pedały i ustaw korby pionowo oraz nieruchomo przed kalibracją.</string>
+    <string name="power_meter_calibrate_action">Kalibruj (punkt zero)</string>
+    <string name="power_meter_calibrating">Kalibrowanie…</string>
+    <string name="power_meter_calibration_success_offset">Skalibrowano (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Kalibracja zakończona</string>
+    <string name="power_meter_calibration_connect_hint">Połącz miernik mocy, aby skalibrować.</string>
+    <string name="power_meter_calibration_error_position">Utrzymaj korby nieruchomo bez obciążenia i spróbuj ponownie.</string>
+    <string name="power_meter_calibration_error_timeout">Przekroczono czas. Wybudź czujnik i spróbuj ponownie.</string>
+    <string name="power_meter_calibration_error_disconnected">Miernik mocy rozłączył się podczas żądania.</string>
+    <string name="power_meter_calibration_error_unsupported">Ten czujnik nie obsługuje tego polecenia.</string>
+    <string name="power_meter_calibration_error_failed">Kalibracja nie powiodła się. Spróbuj ponownie.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">Wł.</string>
+    <string name="power_meter_auto_zero_off">Wył.</string>
+    <string name="power_meter_auto_zero_not_supported">Nieobsługiwane</string>
+    <string name="power_meter_crank_length_label">Długość korby (mm)</string>
+    <string name="power_meter_crank_length_apply">Zastosuj</string>
+    <string name="power_meter_crank_length_saved_format">Ustawiono długość korby na %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Wpisz 110,0–%1$s mm z krokiem 0,5 mm.</string>
+    <string name="power_meter_crank_length_custom">Własna</string>
 </resources>
+

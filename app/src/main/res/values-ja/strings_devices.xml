@@ -246,4 +246,28 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">スマホ生センサーを記録</string>
     <string name="tuning_record_smartphone_raw_desc">オフライン再生用にワークアウトごとのIMU・気圧・歩数・GNSS圧縮ファイルを保存</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">ゼロオフセット校正</string>
+    <string name="power_meter_calibration_instructions">ペダルから足を外し、クランクを垂直に静止させてから校正してください。</string>
+    <string name="power_meter_calibrate_action">ゼロオフセット校正</string>
+    <string name="power_meter_calibrating">校正中…</string>
+    <string name="power_meter_calibration_success_offset">校正完了（オフセット: %1$d）</string>
+    <string name="power_meter_calibration_success_no_offset">校正が完了しました</string>
+    <string name="power_meter_calibration_connect_hint">校正するにはパワーメーターを接続してください。</string>
+    <string name="power_meter_calibration_error_position">クランクを静止させ、ペダルに負荷をかけず再試行してください。</string>
+    <string name="power_meter_calibration_error_timeout">タイムアウトしました。センサーを起動して再試行してください。</string>
+    <string name="power_meter_calibration_error_disconnected">処理中にパワーメーターの接続が切れました。</string>
+    <string name="power_meter_calibration_error_unsupported">このセンサーはこのコマンドに対応していません。</string>
+    <string name="power_meter_calibration_error_failed">校正に失敗しました。もう一度お試しください。</string>
+    <string name="power_meter_auto_zero_format">オートゼロ: %1$s</string>
+    <string name="power_meter_auto_zero_on">オン</string>
+    <string name="power_meter_auto_zero_off">オフ</string>
+    <string name="power_meter_auto_zero_not_supported">非対応</string>
+    <string name="power_meter_crank_length_label">クランク長 (mm)</string>
+    <string name="power_meter_crank_length_apply">適用</string>
+    <string name="power_meter_crank_length_saved_format">クランク長を %1$s mm に設定しました</string>
+    <string name="power_meter_crank_length_invalid_range">110.0〜%1$s mm を 0.5 mm 単位で入力してください。</string>
+    <string name="power_meter_crank_length_custom">カスタム</string>
 </resources>
+

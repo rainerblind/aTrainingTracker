@@ -289,4 +289,27 @@
     <!-- Smartphone Raw Sensor Sidecar Recording (ATT-9348, REQ-EXP-045.5) -->
     <string name="tuning_record_smartphone_raw_title">Record smartphone raw sensors</string>
     <string name="tuning_record_smartphone_raw_desc">Save compressed IMU, barometer, step and GNSS sidecar per workout for offline replay</string>
+
+    <!-- Power Meter Zero-Offset Calibration & Crank Length Configuration (ATT-6077, REQ-UI-2813.3) -->
+    <string name="power_meter_calibration_title">Zero-Offset Calibration</string>
+    <string name="power_meter_calibration_instructions">Unclip pedals and keep cranks vertical and stationary before calibrating.</string>
+    <string name="power_meter_calibrate_action">Calibrate (Zero Offset)</string>
+    <string name="power_meter_calibrating">Calibrating…</string>
+    <string name="power_meter_calibration_success_offset">Calibrated (Offset: %1$d)</string>
+    <string name="power_meter_calibration_success_no_offset">Calibration successful</string>
+    <string name="power_meter_calibration_connect_hint">Connect power meter to calibrate.</string>
+    <string name="power_meter_calibration_error_position">Keep cranks stationary and unclipped, then try again.</string>
+    <string name="power_meter_calibration_error_timeout">Calibration timed out. Wake the sensor and try again.</string>
+    <string name="power_meter_calibration_error_disconnected">Power meter disconnected during request.</string>
+    <string name="power_meter_calibration_error_unsupported">This sensor does not support this command.</string>
+    <string name="power_meter_calibration_error_failed">Calibration failed. Please try again.</string>
+    <string name="power_meter_auto_zero_format">Auto-Zero: %1$s</string>
+    <string name="power_meter_auto_zero_on">On</string>
+    <string name="power_meter_auto_zero_off">Off</string>
+    <string name="power_meter_auto_zero_not_supported">Not supported</string>
+    <string name="power_meter_crank_length_label">Crank Length (mm)</string>
+    <string name="power_meter_crank_length_apply">Apply</string>
+    <string name="power_meter_crank_length_saved_format">Crank length set to %1$s mm</string>
+    <string name="power_meter_crank_length_invalid_range">Enter 110.0–%1$s mm in 0.5 mm steps.</string>
+    <string name="power_meter_crank_length_custom">Custom</string>
 </resources>

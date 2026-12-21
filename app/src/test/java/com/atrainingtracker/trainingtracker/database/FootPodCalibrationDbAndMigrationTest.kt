@@ -107,9 +107,17 @@ class FootPodCalibrationDbAndMigrationTest {
     @Tst("TST-SEN-044.3")
     fun devicesDbV18ToV19_andEquipmentDbV6ToV7_matchFreshOnCreateParity_andSchemaRegistry() {
         // 1. DatabaseSchemaRegistry parity
-        assertEquals(19, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
-        assertEquals(19, DatabaseSchemaRegistry.getMaxSupportedVersion(DevicesDatabaseManager.DevicesDbHelper.DB_NAME))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(DevicesDatabaseManager.DevicesDbHelper.DB_NAME, 20))
+        assertTrue(DevicesDatabaseManager.DevicesDbHelper.DB_VERSION >= 19)
+        assertEquals(
+            DevicesDatabaseManager.DevicesDbHelper.DB_VERSION,
+            DatabaseSchemaRegistry.getMaxSupportedVersion(DevicesDatabaseManager.DevicesDbHelper.DB_NAME)
+        )
+        assertFalse(
+            DatabaseSchemaRegistry.isVersionSupported(
+                DevicesDatabaseManager.DevicesDbHelper.DB_NAME,
+                DevicesDatabaseManager.DevicesDbHelper.DB_VERSION + 1
+            )
+        )
 
         assertEquals(7, EquipmentDbHelper.DB_VERSION)
         assertEquals(7, DatabaseSchemaRegistry.getMaxSupportedVersion(EquipmentDbHelper.DB_NAME))
@@ -152,9 +160,10 @@ class FootPodCalibrationDbAndMigrationTest {
                 put(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, 1.02)
             }
         )
-        devHelper.onUpgrade(upgradedDevDb, 18, 19)
+        val targetDevicesVersion = DevicesDatabaseManager.DevicesDbHelper.DB_VERSION
+        devHelper.onUpgrade(upgradedDevDb, 18, targetDevicesVersion)
         // Idempotent second invocation
-        devHelper.onUpgrade(upgradedDevDb, 18, 19)
+        devHelper.onUpgrade(upgradedDevDb, 18, targetDevicesVersion)
 
         assertEquals(
             readTableColumns(freshDevDb, DevicesDatabaseManager.DevicesDbHelper.DEVICES),
