@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.80  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.82  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
@@ -1529,16 +1529,17 @@
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-2784` (`REQ-UI-2784.1`, `REQ-UI-2784.2`)
 - **Component**: `RadarTrafficSummaryCard.kt`, `MetricFormatterContext.kt`, `SpeedFormatter.kt`, `RadarTrafficSummaryCardTest.kt`, `SpeedFormatterTest.kt`
-- **Jira**: `ATT-8440`
+- **Jira**: `ATT-8440`, `ATT-10732`
 - **Test Description**:
   1. *Metric & Imperial Speed Formatting Compose UI Test (`TST-UI-2784.1`, `RadarTrafficSummaryCardTest.kt`)*:
      - Render `RadarTrafficSummaryCard` via Robolectric `createComposeRule()` with `totalVehicles = 12`, `maxApproachSpeedMps = 10.0`, `maxVehicleSpeedMps = 20.0`.
      - Under `TrainingApplication.setUnitForTesting(MyUnits.METRIC)`, assert `km/h` values (`36.0 km/h` / `36,0 km/h` and `72.0 km/h` / `72,0 km/h`) are displayed.
      - Under `TrainingApplication.setUnitForTesting(MyUnits.IMPERIAL)`, assert `mile/h` values (`22.4 mile/h` / `22,4 mile/h` and `44.7 mile/h` / `44,7 mile/h`) are displayed and zero `km/h` speed strings remain.
      - Reset `TrainingApplication.setUnitForTesting(null)` in `@After`.
-  2. *Null / Zero-Vehicle Guard & Out-of-Scope Field Preservation (`TST-UI-2784.2`, `RadarTrafficSummaryCardTest.kt`)*:
-     - Verify `RadarTrafficSummaryCard(null)` and `RadarTrafficSummaryCard(RadarTrafficSummary(totalVehicles = 0))` render zero nodes.
-     - Verify non-speed metrics (`vehiclesPerKm`, `vehiclesPerHour`, `minPassingDistanceM`) remain unaffected.
+  2. *Null Guard, Zero-Vehicle Full Card Rendering & Out-of-Scope Field Preservation (`TST-UI-2784.2`, `RadarTrafficSummaryCardTest.kt`)*:
+     - Verify `RadarTrafficSummaryCard(null)` renders zero nodes.
+     - Verify `RadarTrafficSummaryCard(RadarTrafficSummary(totalVehicles = 0, ...))` renders full statistics cleanly (`0`, `0.0`/`0,0`, canonical speed units, and `"–"` when `minPassingDistanceM == null`).
+     - Verify non-speed metrics (`vehiclesPerKm`, `vehiclesPerHour`, `minPassingDistanceM`) remain unaffected for `totalVehicles > 0`.
   3. *Rule 8.5 Light & Dark Visual Verification (`TST-UI-2784.3`, `RadarTrafficSummaryCardTest.kt`)*:
      - Capture Light and Dark screenshots of `RadarTrafficSummaryCard` under `MyUnits.IMPERIAL` (`ATrainingTrackerTheme`) and inspect via `read_file`.
   4. *Targeted Regression Suite (`TST-UI-2784.4`)*:
@@ -2194,3 +2195,5 @@
 | `1.0.78` | 2026-12-18 | Lane 2 Author (`ATT-10681`, `--as agent1`) | `ATT-10681` | Promoted `TST-UI-2800` (`.1`–`.5`) to `[Verified]` (`74/74` PASS across 12 targeted tracking/recomposition/gauge/sparkline suites incl. `SensorGridRecompositionComposeTest` `6/6` & `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`; 6 optimized `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` `default` `SensorGridScreen` + `default <-> Map` swipe + `SensorSourceDialog` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10681/`). |
 | `1.0.79` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Added `TST-UI-2812` (`[Planned]`, `.1`–`.3`) covering `StopTrackingCoachmarkBanner` anti-ellipsis & 9-locale parity, 3-column `SensorFieldView` `Steigung` + `5 s Ø` `GetTextLayoutResult` anti-clipping across `360–411 dp` & `130%` font scale, `ATT-10681` 1-Hz zero-recomposition preservation, `Rule 8.5` Light/Dark/AMOLED `de`/`en` PNGs, and live `emulator-5554` verification. |
 | `1.0.80` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Promoted `TST-UI-2812` (`.1`–`.3`) to `[Verified]` (`65/65` PASS across 9 targeted suites incl. `CockpitTextClippingComposeTest` `5/5`, `SensorGridRecompositionComposeTest` `6/6`, `CockpitRecompositionBoundsComposeTest` `2/2`, `StopTrackingCoachmarkTest` `9/9`, `TranslationParityTest` `12/12`; 5 compressed `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10683/`). |
+| `1.0.81` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Reconciled `TST-UI-2784.2` (`[Planned]`, symmetric with `REQ-UI-2784.2`) to verify `summary == null` renders zero nodes while `totalVehicles == 0` renders full statistics cleanly. |
+| `1.0.82` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Promoted `TST-UI-2784` (`.1`–`.4`, symmetric with `REQ-UI-2784` `v1.0.60`) to `[Verified]` (`RadarTrafficSummaryCardTest 13/13`, `RadarTrafficSummaryTest 8/8`, `RadarTrafficSummaryFormatterTest 7/7`, `SpeedFormatterTest 3/3` — `78/78` Tier-1 PASS; DE `360.dp` `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10732/`). |

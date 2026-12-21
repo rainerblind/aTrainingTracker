@@ -332,7 +332,7 @@ class WorkoutDataMapper(
     }
 
     /**
-     * Resolves post-workout cycling rearview radar traffic summary analytics (REQ-RAD-005 / ATT-5088).
+     * Resolves post-workout cycling rearview radar traffic summary analytics (`REQ-RAD-005` / `ATT-5088`, `ATT-10732`).
      */
     internal fun resolveRadarTrafficSummary(
         totalVehiclesVal: Double?,
@@ -345,39 +345,20 @@ class WorkoutDataMapper(
         minPassingDistanceVal: Double? = null,
         closePassCountVal: Int = 0,
         heavyVehicleCountVal: Double? = null
-    ): RadarTrafficSummary? {
-        val totalVehicles = totalVehiclesVal?.toInt() ?: return null
-        if (totalVehicles <= 0) return null
-
-        val distanceKm = totalDistanceM / 1000.0
-        val vehiclesPerKm = if (distanceKm > 0.0) totalVehicles / distanceKm else 0.0
-        val durationHours = activeTimeSec / 3600.0
-        val vehiclesPerHour = if (durationHours > 0.0) totalVehicles / durationHours else 0.0
-
-        val maxApproachSpeed = maxApproachSpeedVal?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        val maxVehicleSpeed = if (maxVehicleSpeedVal != null && maxVehicleSpeedVal > 0.0) {
-            maxVehicleSpeedVal
-        } else if (riderMaxSpeedMps != null && riderMaxSpeedMps > 0.0 && maxApproachSpeed > 0.0) {
-            riderMaxSpeedMps + maxApproachSpeed
-        } else {
-            maxApproachSpeed
-        }
-        val highThreatCount = highThreatPassVal?.toInt()?.coerceAtLeast(0) ?: 0
-        val minPassingDist = minPassingDistanceVal?.takeIf { it.isFinite() && it >= 0.0 }
-        val heavyCount = heavyVehicleCountVal?.toInt()?.coerceAtLeast(0) ?: 0
-
-        return RadarTrafficSummary(
-            totalVehicles = totalVehicles,
-            vehiclesPerKm = vehiclesPerKm,
-            vehiclesPerHour = vehiclesPerHour,
-            maxApproachSpeedMps = maxApproachSpeed,
-            maxVehicleSpeedMps = maxVehicleSpeed,
-            highThreatPassCount = highThreatCount,
-            closePassCount = closePassCountVal,
-            minPassingDistanceM = minPassingDist,
-            heavyVehicleCount = heavyCount
+    ): RadarTrafficSummary? = RadarTrafficSummaryCalculator.fromExtrema(
+        RadarTrafficExtrema(
+            totalVehiclesVal = totalVehiclesVal,
+            maxApproachSpeedVal = maxApproachSpeedVal,
+            maxVehicleSpeedVal = maxVehicleSpeedVal,
+            highThreatPassVal = highThreatPassVal,
+            totalDistanceM = totalDistanceM,
+            activeTimeSec = activeTimeSec,
+            riderMaxSpeedMps = riderMaxSpeedMps,
+            minPassingDistanceVal = minPassingDistanceVal,
+            closePassCountVal = closePassCountVal,
+            heavyVehicleCountVal = heavyVehicleCountVal
         )
-    }
+    )
 
     /**
      * DTO for batch-loaded metadata (ATT-359).

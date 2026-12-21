@@ -147,21 +147,200 @@ class RadarTrafficSummaryCardTest {
     }
 
     /**
-     * TST-UI-2784.2 / REQ-UI-2784.2: Preserves null/zero-vehicle early return.
+     * TST-UI-2784.2 / REQ-UI-2784.2 / TST-RAD-005.3: Preserves null-summary early return (non-radar workouts).
      */
     @Test
-    fun testCard_nullAndZeroVehicles_rendersNothing() {
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.3")
+    fun testCard_nullSummary_rendersNothing() {
         TrainingApplication.setUnitForTesting(MyUnits.IMPERIAL)
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Box(modifier = Modifier.testTag("EmptyHost")) {
                     RadarTrafficSummaryCard(summary = null)
-                    RadarTrafficSummaryCard(summary = RadarTrafficSummary(totalVehicles = 0))
                 }
             }
         }
-        assertEquals(0, composeTestRule.onAllNodesWithText("12").fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodesWithText("0").fetchSemanticsNodes().size)
         assertEquals(0, composeTestRule.onAllNodesWithText("mile/h", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodesWithText("km/h", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * TST-RAD-005.3 / TST-UI-2784.2 / ATT-10732: Verifies full Radar Traffic Summary statistics render cleanly
+     * when radar telemetry was recorded with 0 overtaking vehicles (trailing approach speed & all-zero ride).
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.3")
+    fun testCard_zeroOvertakingVehicles_rendersFullStatisticsCleanly() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val zeroTrailingSummary = RadarTrafficSummary(
+            totalVehicles = 0,
+            vehiclesPerKm = 0.0,
+            vehiclesPerHour = 0.0,
+            maxApproachSpeedMps = 6.0,
+            maxVehicleSpeedMps = 13.0,
+            highThreatPassCount = 0,
+            closePassCount = 0,
+            minPassingDistanceM = null,
+            heavyVehicleCount = 0
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                RadarTrafficSummaryCard(summary = zeroTrailingSummary)
+            }
+        }
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        composeTestRule.onNodeWithText(baseContext.getString(R.string.radar_traffic_card_title)).assertIsDisplayed()
+        assertEquals("Total, high-threat, close-pass, and heavy-vehicle counts must all display 0", 4, composeTestRule.onAllNodesWithText("0").fetchSemanticsNodes().size)
+        val zeroDensityNodes = composeTestRule.onAllNodesWithText("0.0").fetchSemanticsNodes().size +
+            composeTestRule.onAllNodesWithText("0,0").fetchSemanticsNodes().size
+        assertEquals("Density /km and /h must both display 0.0", 2, zeroDensityNodes)
+        val closingSpeedFound = composeTestRule.onAllNodesWithText("21.6 km/h").fetchSemanticsNodes().isNotEmpty() ||
+            composeTestRule.onAllNodesWithText("21,6 km/h").fetchSemanticsNodes().isNotEmpty()
+        val vehicleSpeedFound = composeTestRule.onAllNodesWithText("46.8 km/h").fetchSemanticsNodes().isNotEmpty() ||
+            composeTestRule.onAllNodesWithText("46,8 km/h").fetchSemanticsNodes().isNotEmpty()
+        assertTrue("Expected formatted 21.6 km/h closing speed", closingSpeedFound)
+        assertTrue("Expected formatted 46.8 km/h max vehicle speed", vehicleSpeedFound)
+        composeTestRule.onNodeWithText("–").assertIsDisplayed()
+        assertEquals(0, composeTestRule.onAllNodesWithText("NaN", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeTestRule.onAllNodesWithText("Infinity", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * ATT-10732 Rule 8.5: Captures DE stress-locale 360 dp screenshot (720px wide at xhdpi) for a
+     * 0-overtake radar workout ("Zur Post #3" profile) at 100% Light and 130% Dark font scale, and
+     * asserts zero mid-word label wrapping or vertical overflow.
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.3")
+    fun testCard_captureAtt10732ZeroVehiclesVisualEvidence_de_360dp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val zeroSummary = RadarTrafficSummary(
+            totalVehicles = 0,
+            vehiclesPerKm = 0.0,
+            vehiclesPerHour = 0.0,
+            maxApproachSpeedMps = 6.0,
+            maxVehicleSpeedMps = 13.0,
+            highThreatPassCount = 0,
+            closePassCount = 0,
+            minPassingDistanceM = null,
+            heavyVehicleCount = 0
+        )
+        val allZeroSummary = RadarTrafficSummary(
+            totalVehicles = 0,
+            vehiclesPerKm = 0.0,
+            vehiclesPerHour = 0.0,
+            maxApproachSpeedMps = 0.0,
+            maxVehicleSpeedMps = 0.0,
+            highThreatPassCount = 0,
+            closePassCount = 0,
+            minPassingDistanceM = null,
+            heavyVehicleCount = 0
+        )
+
+        val outDir = File("build/reports/att10732").apply { mkdirs() }
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            val ctxDe100 = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", 1.0f)
+            val ctxDe130 = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", 1.3f)
+
+            Column(
+                modifier = Modifier
+                    .width(360.dp)
+                    .background(Color(0xFFE8EEF2))
+                    .padding(vertical = 12.dp)
+                    .testTag("Att10732ZeroVehiclesDeCapture"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CompositionLocalProvider(
+                    LocalContext provides ctxDe100,
+                    LocalConfiguration provides ctxDe100.resources.configuration,
+                    LocalDensity provides Density(density = baseDensity.density, fontScale = 1.0f)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "DE • 360 dp • 100% Light (0 Fzg., 6,0 m/s Annäherung)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF263238),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            RadarTrafficSummaryCard(
+                                summary = zeroSummary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .testTag("Att10732ZeroCardDe100")
+                            )
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalContext provides ctxDe130,
+                    LocalConfiguration provides ctxDe130.resources.configuration,
+                    LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "DE • 360 dp • 130% Dark (0 Fzg., 0,0 km/h)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                                RadarTrafficSummaryCard(
+                                    summary = allZeroSummary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .testTag("Att10732ZeroCardDe130")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Verify zero mid-word wrapping and zero overflow in DE at both 100% and 130%
+        for (cardTag in listOf("Att10732ZeroCardDe100", "Att10732ZeroCardDe130")) {
+            val layouts = collectTextLayouts(composeTestRule.onNodeWithTag(cardTag).fetchSemanticsNode())
+            assertTrue("Expected non-empty text layouts for $cardTag", layouts.isNotEmpty())
+            for (layout in layouts) {
+                assertFalse("Text '${layout.layoutInput.text.text}' must not overflow vertically", layout.didOverflowHeight)
+                val rendered = layout.layoutInput.text.text
+                assertFalse("Text must not contain NaN", rendered.contains("NaN"))
+                assertFalse("Text must not contain Infinity", rendered.contains("Infinity"))
+                for (lineIdx in 1 until layout.lineCount) {
+                    val start = layout.getLineStart(lineIdx)
+                    val prevChar = rendered.getOrNull(start - 1)
+                    val curChar = rendered.getOrNull(start)
+                    assertFalse(
+                        "Mid-word break in '$rendered' (${formatLines(layout)})",
+                        prevChar != null && curChar != null && prevChar.isLetterOrDigit() && curChar.isLetterOrDigit()
+                    )
+                }
+            }
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("Att10732ZeroVehiclesDeCapture")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = File(outDir, "att10732_zero_vehicles_de_360dp.png")
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("Screenshot ${outFile.path} must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
     /**

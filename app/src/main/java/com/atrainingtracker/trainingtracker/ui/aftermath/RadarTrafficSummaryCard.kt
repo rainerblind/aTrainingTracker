@@ -55,9 +55,17 @@ fun RadarTrafficSummaryCard(
     summary: RadarTrafficSummary?,
     modifier: Modifier = Modifier
 ) {
-    if (summary == null || summary.totalVehicles <= 0) return
+    if (summary == null) return
     val locale = LocalConfiguration.current.locales[0]
     val speedFormatter = LocalMetricFormatter.current.speed
+    val safeTotalVehicles = summary.totalVehicles.coerceAtLeast(0)
+    val safeVehiclesPerKm = summary.vehiclesPerKm.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val safeVehiclesPerHour = summary.vehiclesPerHour.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val safeMaxApproachSpeedMps = summary.maxApproachSpeedMps.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val safeMaxVehicleSpeedMps = summary.maxVehicleSpeedMps.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    val safeHighThreatPassCount = summary.highThreatPassCount.coerceAtLeast(0)
+    val safeClosePassCount = summary.closePassCount.coerceAtLeast(0)
+    val safeHeavyVehicleCount = summary.heavyVehicleCount.coerceAtLeast(0)
     val metricLabelStyle = MaterialTheme.typography.labelSmall.copy(
         hyphens = Hyphens.Auto,
         lineBreak = LineBreak.Simple
@@ -118,7 +126,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_total_vehicles),
-                    value = summary.totalVehicles.toString(),
+                    value = safeTotalVehicles.toString(),
                     layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
@@ -126,7 +134,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_traffic_density_km),
-                    value = String.format(locale, "%.1f", summary.vehiclesPerKm),
+                    value = String.format(locale, "%.1f", safeVehiclesPerKm),
                     layout = MetricLayout.VERTICAL,
                     labelStyle = densityLabelStyle,
                     modifier = Modifier.weight(1f)
@@ -134,7 +142,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_traffic_density_hour),
-                    value = String.format(locale, "%.1f", summary.vehiclesPerHour),
+                    value = String.format(locale, "%.1f", safeVehiclesPerHour),
                     layout = MetricLayout.VERTICAL,
                     labelStyle = densityLabelStyle,
                     modifier = Modifier.weight(1f)
@@ -149,7 +157,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_max_closing_speed),
-                    value = speedFormatter.format_with_units(summary.maxApproachSpeedMps),
+                    value = speedFormatter.format_with_units(safeMaxApproachSpeedMps),
                     layout = MetricLayout.VERTICAL,
                     valueStyle = metricValueStyle,
                     labelStyle = metricLabelStyle,
@@ -158,7 +166,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_max_vehicle_speed),
-                    value = speedFormatter.format_with_units(summary.maxVehicleSpeedMps),
+                    value = speedFormatter.format_with_units(safeMaxVehicleSpeedMps),
                     layout = MetricLayout.VERTICAL,
                     valueStyle = metricValueStyle,
                     labelStyle = metricLabelStyle,
@@ -167,7 +175,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_high_threat_passes),
-                    value = summary.highThreatPassCount.toString(),
+                    value = safeHighThreatPassCount.toString(),
                     layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
@@ -179,9 +187,9 @@ fun RadarTrafficSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val minClearanceStr = summary.minPassingDistanceM?.let {
+                val minClearanceStr = summary.minPassingDistanceM?.takeIf { it.isFinite() && it >= 0.0 }?.let {
                     String.format(locale, "%.1f m", it)
-                } ?: "-"
+                } ?: "–"
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_min_passing_distance),
@@ -190,8 +198,8 @@ fun RadarTrafficSummaryCard(
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
-                val closePassStr = if (summary.closePassCount > 0) {
-                    "⚠️ ${summary.closePassCount}"
+                val closePassStr = if (safeClosePassCount > 0) {
+                    "⚠️ $safeClosePassCount"
                 } else {
                     "0"
                 }
@@ -206,7 +214,7 @@ fun RadarTrafficSummaryCard(
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_heavy_vehicle_share),
-                    value = summary.heavyVehicleCount.toString(),
+                    value = safeHeavyVehicleCount.toString(),
                     layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)

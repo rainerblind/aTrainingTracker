@@ -968,22 +968,66 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     }
 
     /**
-     * Checks whether a workout contains recorded cycling radar telemetry (REQ-EXP-042 / ATT-5088).
+     * Checks whether a workout contains recorded cycling radar telemetry
+     * (`REQ-EXP-042`, `REQ-RAD-005.1` / `ATT-5088`, `ATT-10732`).
+     * Requires finite radar extrema or at least one non-NULL finite radar sample value
+     * (never column existence alone, since sample tables pre-create all `SensorType` columns).
      */
     fun hasRadarData(workoutId: Long, fileBaseName: String): Boolean {
-        if (workoutId > 0) {
-            val extremaCount = summariesManager.getExtremaValue(workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX)
-            if (extremaCount != null && extremaCount > 0.0) return true
-        }
+        if (hasRadarExtrema(workoutId)) return true
 
         return try {
             val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
-            samplesManager.database.query(tableName, null, null, null, null, null, null, "1").use { cursor ->
-                cursor != null && cursor.getColumnIndex(SensorType.RADAR_VEHICLE_COUNT.name) >= 0
-            }
+            hasNonNullRadarSample(tableName)
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun hasNonNullRadarSample(tableName: String): Boolean {
+        val (presentCols, row1HasValue) = samplesManager.database
+            .query(tableName, null, null, null, null, null, null, "1")
+            .use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    emptyList<String>() to false
+                } else {
+                    val cols = RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS
+                        .filter { cursor.getColumnIndex(it) >= 0 }
+                    cols to cursorHasFiniteColumnValue(cursor, cols)
+                }
+            }
+        return when {
+            presentCols.isEmpty() -> false
+            row1HasValue -> true
+            else -> {
+                val selection = presentCols.joinToString(" OR ") { "$it IS NOT NULL" }
+                samplesManager.database
+                    .query(tableName, presentCols.toTypedArray(), selection, null, null, null, null, "1")
+                    .use { cursor ->
+                        cursor.moveToFirst() && cursorHasFiniteColumnValue(cursor, presentCols)
+                    }
+            }
+        }
+    }
+
+    private fun cursorHasFiniteColumnValue(cursor: Cursor, cols: List<String>): Boolean =
+        cols.any { col ->
+            val idx = cursor.getColumnIndex(col)
+            idx >= 0 && !cursor.isNull(idx) && cursor.getDouble(idx).isFinite()
+        }
+
+    private fun hasRadarExtrema(workoutId: Long): Boolean {
+        if (workoutId <= 0) return false
+        val vehicleCount = summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX
+        ) ?: summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END
+        )
+        val approachMax = summariesManager.getExtremaValue(
+            workoutId, SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX
+        )
+        return RadarTrafficSummaryCalculator.isFiniteNonNegative(vehicleCount) ||
+            RadarTrafficSummaryCalculator.isFiniteNonNegative(approachMax)
     }
 
     /**

@@ -40,49 +40,49 @@ object RadarTrafficSummaryFormatter {
             return null
         }
 
-        val densityStr = String.format(Locale.getDefault(), "%.1f", summary.vehiclesPerKm)
-        val header = context.getString(
-            R.string.radar_summary_header,
-            summary.totalVehicles,
-            densityStr
+        val densityStr = String.format(Locale.getDefault(), "%.1f", summary.vehiclesPerKm.finiteNonNegative())
+        val parts = mutableListOf(
+            context.getString(R.string.radar_summary_header, summary.totalVehicles, densityStr)
         )
-
-        val parts = mutableListOf<String>()
-        parts.add(header)
-
-        val hasV2Metrics = summary.closePassCount > 0 ||
-                summary.heavyVehicleCount > 0 ||
-                summary.minPassingDistanceM != null
+        val safeMinPassingDist = summary.minPassingDistanceM?.takeIf { it.isFinite() && it >= 0.0 }
+        val hasV2Metrics = summary.closePassCount > 0 || summary.heavyVehicleCount > 0 || safeMinPassingDist != null
+        val maxVehKmh = Math.round(summary.maxVehicleSpeedMps.finiteNonNegative() * 3.6).toInt()
 
         if (hasV2Metrics) {
-            if (summary.closePassCount > 0) {
-                val minDist = summary.minPassingDistanceM ?: 1.5
-                val minDistStr = String.format(Locale.getDefault(), "%.2f", minDist)
-                val closePassStr = if (summary.closePassCount == 1) {
-                    context.getString(R.string.radar_summary_close_passes_singular, minDistStr)
-                } else {
-                    context.getString(R.string.radar_summary_close_passes, summary.closePassCount, minDistStr)
-                }
-                parts.add(closePassStr)
-            }
-
-            if (summary.heavyVehicleCount > 0) {
-                val heavyVehStr = if (summary.heavyVehicleCount == 1) {
-                    context.getString(R.string.radar_summary_heavy_vehicles_singular)
-                } else {
-                    context.getString(R.string.radar_summary_heavy_vehicles, summary.heavyVehicleCount)
-                }
-                parts.add(heavyVehStr)
-            }
-
-            val maxVehKmh = Math.round(summary.maxVehicleSpeedMps * 3.6).toInt()
+            appendV2Parts(parts, summary, safeMinPassingDist, context)
             parts.add(context.getString(R.string.radar_summary_max_speed_simple, maxVehKmh.toString()))
         } else {
-            val maxVehKmh = Math.round(summary.maxVehicleSpeedMps * 3.6).toInt()
-            val maxAppKmh = Math.round(summary.maxApproachSpeedMps * 3.6).toInt()
+            val maxAppKmh = Math.round(summary.maxApproachSpeedMps.finiteNonNegative() * 3.6).toInt()
             parts.add(context.getString(R.string.radar_summary_max_speed, maxVehKmh.toString(), maxAppKmh.toString()))
         }
 
         return parts.joinToString(" • ")
+    }
+
+    private fun Double.finiteNonNegative(): Double = takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+
+    private fun appendV2Parts(
+        parts: MutableList<String>,
+        summary: RadarTrafficSummary,
+        safeMinPassingDist: Double?,
+        context: Context
+    ) {
+        if (summary.closePassCount > 0) {
+            val minDistStr = String.format(Locale.getDefault(), "%.2f", safeMinPassingDist ?: 1.5)
+            val closePassStr = if (summary.closePassCount == 1) {
+                context.getString(R.string.radar_summary_close_passes_singular, minDistStr)
+            } else {
+                context.getString(R.string.radar_summary_close_passes, summary.closePassCount, minDistStr)
+            }
+            parts.add(closePassStr)
+        }
+        if (summary.heavyVehicleCount > 0) {
+            val heavyVehStr = if (summary.heavyVehicleCount == 1) {
+                context.getString(R.string.radar_summary_heavy_vehicles_singular)
+            } else {
+                context.getString(R.string.radar_summary_heavy_vehicles, summary.heavyVehicleCount)
+            }
+            parts.add(heavyVehStr)
+        }
     }
 }
