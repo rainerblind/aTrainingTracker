@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-REQ-UI-P5`  
 **Version**: 1.0.48  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Clean  
 
 **Domain**: `ui_design_system_part5`  
 **Prefixes**: `UI`, `UNT`  

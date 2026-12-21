@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-BTLE`  
 **Version**: 1.0.56  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Clean  
 
 **Unit**: `MyBTLEDevice` (`app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/MyBTLEDevice.java`, 1,432 LOC)  
 **Superclass / Subclasses**: Extends `MyRemoteDevice`; specialized by BLE profiles (`BTLEHeartRateDevice`, `BTLEBikePowerDevice` `563` LOC, `BTLERadarDevice` `1,474` LOC, cycling speed/cadence devices); collaborates with `BlePowerStreamWatchdog` (`173` LOC), `RadarV1SpeedEstimator` (`159` LOC), `RadarV2PacketDecoder` (`340` LOC), `RadarV2ScanReassembler` (`143` LOC), `RearVueLightModeCodec` (`137` LOC), `RearVueSystemSettingsCodec` (`144` LOC), `RearVueSystemSettingsSession` (`122` LOC), `RadarHardwareCapabilityStore` (`111` LOC), `RadarWindowAggregator` (`446` LOC), `RadarLateralStabilizer` (`263` LOC), `RadarPoseTrailBuffer` (`538` LOC), `BleGattTeardownCoordinator` (`135` LOC), `BleGattServiceValidator` (`83` LOC), `BleScanCoordinator` (`599` LOC), `BleAddressTypeStore` (`177` LOC), and `BluetoothAdapterStateMonitor` (`131` LOC)  

@@ -6,7 +6,7 @@
 **Target Release**: `V5.0.0` | **Version**: 1.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 **Last Review Date**: 2026-12-06  
 **Governing Ticket**: [ATT-9548](https://rainerblind.atlassian.net/browse/ATT-9548) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  

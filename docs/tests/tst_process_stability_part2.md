@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-TST-PRO-P2`  
 **Version**: 1.0.224  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Clean  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  

@@ -4,7 +4,7 @@
 **Version**: 1.0.5  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 
 This document serves as the living source of truth for UI/UX patterns, component selection heuristics, and touch interaction principles across **aTrainingTracker**. All new Jetpack Compose implementations, refactorings, and settings screens should align with these guidelines to ensure visual harmony, intuitive interaction, and brand consistency.

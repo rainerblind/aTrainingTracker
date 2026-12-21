@@ -4,7 +4,7 @@
 **Version**: 1.0.7  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 
 Agile Agentic ASPICE (AAA) operationalizes Automotive SPICE for autonomous AI pair-programming agents across three core pillars *(adopted permanently in **Lean AAA v2 / `aaa-v2`** form per PO-approved evaluation [`docs/management/lean_aaa_v2_evaluation.md`](management/lean_aaa_v2_evaluation.md), `ATT-9548`, `2026-12-06`)*:

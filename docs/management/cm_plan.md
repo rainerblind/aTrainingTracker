@@ -5,7 +5,7 @@
 **Standard**: ASPICE 4.0 `SUP.8` (Configuration Management)  
 **Target Release**: `V5.0.0` | **Version**: 1.2.7  
 **Status**: Approved | **Approver**: Rainer Blind (PO) | **Date**: 2026-12-11  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 **Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516), [ATT-9982](https://rainerblind.atlassian.net/browse/ATT-9982), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10162](https://rainerblind.atlassian.net/browse/ATT-10162), [ATT-10381](https://rainerblind.atlassian.net/browse/ATT-10381) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`, `REQ-PRO-144`, `REQ-PRO-145`, `REQ-PRO-163`  
 

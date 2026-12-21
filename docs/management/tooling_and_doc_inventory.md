@@ -5,7 +5,7 @@
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
 **Target Release**: `V5.0.0` | **Version**: 1.0.3  
 **Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-07  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 **Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 

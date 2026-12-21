@@ -4,7 +4,7 @@
 - **Version**: 1.0.1
 - **Status**: Approved
 - **Approver**: Rainer Blind (PO)
-- **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef
+- **Last-Approved-Baseline**: 2026-KW51 @ d05af810
 - **Working-Tip-State**: Clean
 - **Deciders**: Architecture Board, Product Owner (Pending Sign-Off)
 - **Date**: 2026-11-17

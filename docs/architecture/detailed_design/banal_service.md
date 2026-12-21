@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-BANAL`  
 **Version**: 1.0.54  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Clean  
 
 **Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,488 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,701 LOC), `PairedDeviceSearchQueuePlanner` (`PairedDeviceSearchQueuePlanner.kt`, 138 LOC), `DeviceRegistryGateway` / `DevicesDbRegistryAdapter`, `SensorOrdering`, `MySensorManager` (`MySensorManager.java`, 964 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 389 LOC), `MyDevice` (`MyDevice.java`, 326 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 210 LOC), `MyANTDevice` (`MyANTDevice.java`, 509 LOC), `AntAdapterAvailabilityTracker` (`AntAdapterAvailabilityTracker.kt`, 154 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`, 353 LOC), `BTSearchForNewDevicesEngine` (`BTSearchForNewDevicesEngine.java`, 919 LOC)  
 **Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `BanalServiceLifecycleCoordinator`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `BleScanCoordinator`, `BleAddressTypeStore`, `BluetoothAdapterStateMonitor`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `ItpmsLocationBridge`, `WheelDistanceSynchronizer`, `ItpmsCalibrationCarryOverStore`, `FootPodCalibrator`, `RawFootPodDistanceProvider`, `FootPodCalibrationSessionCoordinator`, `AttFusedDevice`, `AttFusedRunningDynamicsController`, `AttFusedStepLengthController`  

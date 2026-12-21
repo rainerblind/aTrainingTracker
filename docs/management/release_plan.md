@@ -1,17 +1,17 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.2.1  
-**Status**: Reviewed  
+**Version**: 2.2.2  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
+**Last-Approved-Baseline**: 2026-KW51 @ d05af810  
+**Working-Tip-State**: Clean  
 **Project**: aTrainingTracker (ATT)  
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
 **Parent Epic**: `ATT-8138` (*ASPICE 4.0 Audit Remediation 2026-11*), `ATT-9494` (*ASPICE 4.0 Audit Remediation 2026-11-21*)  
-**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`, `ATT-10246`, `ATT-10514`, `ATT-10518`  
-**Baseline Date**: 2026-12-15  
+**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`, `ATT-10246`, `ATT-10514`, `ATT-10518`, `ATT-10536`  
+**Baseline Date**: 2026-12-21  
 
 ---
 
@@ -150,6 +150,7 @@ Release `V5.0.0` (and subsequent production releases) may branch from an explici
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `2.2.2` | 2026-12-21 | Rainer Blind (PO) (`ATT-10536`) | `ATT-10536` | Recorded PO 2026-KW51 decision: Target `V5.0.0` GA **`2026-12-28`** remains on track (with documented `2026-12-24` contingency trigger to `2027-01-04`); confirmed hard `454` GA blockers (`ATT-8423`, `ATT-8434`, `ATT-10434`, `ATT-10057`) vs. `SPL.2`-deferrable feature field tests (`ATT-9317`, `ATT-8435`, `ATT-10685`, `ATT-9624`); confirmed Pillar 2 code reviews intentionally paused post-`V5.0.0` until existing findings are fixed; deferred `ATT-10789`/`10790`/`10791`/`10799` below `ATT-5314`. |
 | `2.2.0` | 2026-12-14 | Rainer Blind (PO) (`ATT-10246`, `ATT-10514`) | `ATT-10246`, `ATT-10514` | Recorded PO 2026-KW50 decision: M3 Beta Cut met on `2026-12-13` (`ATT-10244` / `beta/2026-12-13_2026-12-13_01_Frueh`), M4 (`2026-12-14`–`2026-12-27`) and M5 Target GA (`2026-12-28`) unchanged, non-product tooling findings deferred below `ATT-5314`, and user-observable must-haves bounded by `ATT-10500` with `SPL.2` cut-off governance (`ATT-10381`). |
 | `2.1.0` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Partitioned §6 Exit Criteria into Strictly Non-Waivable Hard Invariants (§6.1) vs. ASPICE `SPL.2`/`SUP.9` Management-Waivable Residual Risks (§6.2) via `baseline_manager.py prepare-release-approval` / `record-release-approval`, candidate-SHA branching without freezing `develop`, `447` continuity, and `ATT-5314` cut-line advancement (`REQ-PRO-163`). |
 | `2.1.1` | 2026-12-15 | Lane 1 Author (`ATT-10518`, `--as agent1`) | `ATT-10518` | Refreshed §1.2 snapshot counts against live Jira `2026-12-15` state (`1,190/1,298` tickets = `91.7%`, `2,657.0/2,861.0` SP = `92.9%`; `453`=`11`, `454`=`18`, `447`=`61`, `285` deferred) and recorded `M3` Beta Cut completion (`ATT-10244`/`ATT-10514` `Erledigt`, `beta/2026-12-13_2026-12-13_01_Frueh`) and remaining KW50 audit fixes (`ATT-10517`/`ATT-10518`) (`G50-05(b)`). |
