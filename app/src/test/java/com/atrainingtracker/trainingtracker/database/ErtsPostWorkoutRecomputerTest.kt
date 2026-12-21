@@ -4803,4 +4803,268 @@ class ErtsPostWorkoutRecomputerTest {
         assertEquals(1, syncedPauses.size)
         assertEquals("Synced end pause must match ERTS total exactly", ertsTotal, syncedPauses[0].distanceM!!, 1e-6)
     }
+
+    @Tst("TST-FIL-096.4")
+    @Test
+    fun testAtt10751Modeled20261219And20261220EndToEndErts_meetsAllThresholdsAndImmutability_tstFil096_4() = runBlocking {
+        fun resetOfflineReferenceStores() {
+            try {
+                KnownLocationsDatabaseManager.getInstance(context).database.delete(
+                    KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE, null, null
+                )
+                KnownLocationsDatabaseManager.getInstance(context).closeDatabase()
+            } catch (_: Exception) {
+            }
+            try {
+                val f = KnownLocationsDatabaseManager::class.java.getDeclaredField("cInstance")
+                f.isAccessible = true
+                f.set(null, null)
+            } catch (_: Exception) {
+            }
+            context.deleteDatabase(KnownLocationsDatabaseManager.KnownLocationsDbHelper.DB_NAME)
+            ElevationCacheDatabaseManager.resetForTesting(null)
+            context.deleteDatabase(ElevationCacheDbHelper.DB_NAME)
+        }
+
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val homeLat = 48.65674
+        val homeLon = 9.05454
+
+        resetOfflineReferenceStores()
+        try {
+            // Seed authoritative Known Location "Zu Hause" = 438.0 m (locked MANUAL_USER)
+            KnownLocationsDatabaseManager.getInstance(context).addNewLocation(
+                "Zu Hause", 438.0, 100, homeLat, homeLon,
+                ExtremaType.START,
+                true, com.atrainingtracker.trainingtracker.elevation.ElevationSource.MANUAL_USER
+            )
+
+            // === Scenario A: Modeled 2026-12-19_085437 trouser-pocket closed-loop ride ===
+            // 0..149 outbound (438 -> 446 @ t=90 with +5.7 m pocket wave -> 442 @ t=149 baker),
+            // 167 s baker auto-pause (same location, +0.7 m baro shift, +12 m GPS resume spike),
+            // 150..299 return (442 -> 446 @ t=210 -> 438 @ t=299 Zu Hause).
+            val baseFile1 = "att10751_20261219_085437"
+            val wId1 = summariesDbManager.database.insertOrThrow(
+                WorkoutSummaries.TABLE, null,
+                ContentValues().apply {
+                    put(WorkoutSummaries.FILE_BASE_NAME, baseFile1)
+                    put(WorkoutSummaries.TIME_START, "2026-12-19 08:54:37")
+                    put(WorkoutSummaries.TIME_TOTAL_s, 467.0)
+                    put(WorkoutSummaries.TIME_ACTIVE_s, 300.0)
+                    put(WorkoutSummaries.SPORT_ID, 2L)
+                    put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+                }
+            )
+            val samplesDb = samplesDbManager.database
+            val table1 = WorkoutSamplesDatabaseManager.getTableName(baseFile1)
+            samplesDbManager.createNewTable(
+                baseFile1,
+                listOf(
+                    SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                    SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                    SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                    SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+                )
+            )
+            for (c in listOf("LATITUDE (GPS)", "LONGITUDE (GPS)", "ALTITUDE (GPS)", "ALTITUDE_att_fused")) {
+                samplesDb.execSQL("ALTER TABLE $table1 ADD COLUMN \"$c\" REAL")
+            }
+
+            fun demProfile1(i: Int): Double {
+                val u = if (i < 150) i else 299 - i // symmetric out-and-back 0..149
+                return when {
+                    u <= 90 -> 438.0 + 8.0 * (u / 90.0)
+                    else -> 446.0 - 4.0 * ((u - 90.0) / 59.0)
+                }
+            }
+
+            val baseTs1 = 1_797_670_477_000L
+            val origFused1 = DoubleArray(300)
+            val origGps1 = DoubleArray(300)
+            val trueDem1 = DoubleArray(300)
+            val cacheItems = mutableListOf<ElevationCacheItem>()
+            samplesDb.beginTransaction()
+            try {
+                for (i in 0 until 300) {
+                    val u = if (i < 150) i else 299 - i
+                    val lat = homeLat + u * 0.000045
+                    val lon = homeLon + u * 0.000025
+                    val dem = demProfile1(i)
+                    trueDem1[i] = dem
+                    val ttSec = if (i < 150) i.toDouble() else (i + 167).toDouble()
+                    val taSec = i.toDouble()
+                    val tsMs = baseTs1 + (ttSec * 1_000.0).toLong()
+                    val dtWave = i - 90.0
+                    val pocketWave = if (i in 70..110) 5.7 * kotlin.math.exp(-(dtWave * dtWave) / (2.0 * 9.0 * 9.0)) else 0.0
+                    val baroShift = if (i >= 150) 0.7 else 0.0
+                    val rawBaro = dem - 2.1 + baroShift + pocketWave
+                    val gpsAlt = if (i in 150..158) dem + 12.0 else dem - 6.0
+                    origFused1[i] = rawBaro
+                    origGps1[i] = gpsAlt
+                    samplesDb.insertOrThrow(
+                        table1, null,
+                        ContentValues().apply {
+                            put("time", fmt.format(Date(tsMs)))
+                            put(SensorType.TIME_TOTAL.name, ttSec)
+                            put(SensorType.TIME_ACTIVE.name, taSec)
+                            put(SensorType.LATITUDE.name, lat)
+                            put(SensorType.LONGITUDE.name, lon)
+                            put("\"LATITUDE (GPS)\"", lat)
+                            put("\"LONGITUDE (GPS)\"", lon)
+                            put(SensorType.SPEED_mps.name, 5.0)
+                            put(SensorType.PACE_spm.name, 0.2)
+                            put(SensorType.BEARING.name, if (i < 150) 30.0 else 210.0)
+                            put(SensorType.ACCURACY.name, 6.0)
+                            put(SensorType.DISTANCE_m.name, i * 5.0)
+                            put(SensorType.ALTITUDE.name, rawBaro)
+                            put("\"ALTITUDE_att_fused\"", rawBaro)
+                            put("\"ALTITUDE (GPS)\"", gpsAlt)
+                            put(SensorType.SLOPE.name, 0.0)
+                            put(SensorType.VERTICAL_SPEED.name, 0.0)
+                            put(SensorType.ASCENT.name, 0.0)
+                            put(SensorType.DESCENT.name, 0.0)
+                            put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_FRONT_POCKET.code)
+                        }
+                    )
+                    if (i < 150) {
+                        val latE5 = ElevationCacheDatabaseManager.toE5(lat)
+                        val lonE5 = ElevationCacheDatabaseManager.toE5(lon)
+                        // Seed ~10 m offset DEM_CACHE + closer ROUTE_SEED decoy
+                        cacheItems.add(ElevationCacheItem(0L, latE5 + 9, lonE5, dem, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE, 1L))
+                        cacheItems.add(ElevationCacheItem(0L, latE5 + 1, lonE5, dem - 20.0, ElevationCacheDatabaseManager.SOURCE_ROUTE_SEED, 1L))
+                    }
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+            ElevationCacheDatabaseManager.getInstance(context).putBatchElevations(cacheItems)
+
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, wId1))
+            val alts1 = DoubleArray(300)
+            val slopes1 = DoubleArray(300)
+            var finalAsc1 = 0.0
+            var finalDesc1 = 0.0
+            samplesDb.query(
+                table1,
+                arrayOf(
+                    SensorType.ALTITUDE.name, SensorType.SLOPE.name, SensorType.ASCENT.name, SensorType.DESCENT.name,
+                    "\"ALTITUDE_att_fused\"", "\"ALTITUDE (GPS)\""
+                ),
+                null, null, null, null, "_id ASC"
+            ).use { c ->
+                var idx = 0
+                while (c.moveToNext()) {
+                    alts1[idx] = c.getDouble(0)
+                    slopes1[idx] = c.getDouble(1)
+                    finalAsc1 = c.getDouble(2)
+                    finalDesc1 = c.getDouble(3)
+                    assertEquals("REQ-FIL-017.3 raw ALTITUDE_att_fused byte-immutability", origFused1[idx], c.getDouble(4), 0.0)
+                    assertEquals("REQ-FIL-017.3 raw ALTITUDE (GPS) byte-immutability", origGps1[idx], c.getDouble(5), 0.0)
+                    idx++
+                }
+                assertEquals(300, idx)
+            }
+            val startErr1 = abs(alts1.first() - 438.0)
+            val endErr1 = abs(alts1.last() - 438.0)
+            val pauseStep1 = abs(alts1[150] - alts1[149])
+            val pocketPeakErr1 = abs(alts1[90] - 446.0)
+            val pocketMaxSlope1 = (70..110).maxOf { abs(slopes1[it]) }
+            val outRetDiff1 = abs(alts1[90] - alts1[209])
+            val rmse1 = kotlin.math.sqrt((0 until 300).sumOf { (alts1[it] - trueDem1[it]) * (alts1[it] - trueDem1[it]) } / 300.0)
+            val ascDescDiff1 = abs(finalAsc1 - finalDesc1)
+            assertTrue("AC-1 start error must be <= 1.0 m (was $startErr1 m)", startErr1 <= 1.0)
+            assertTrue("AC-1 end error must be <= 1.0 m (was $endErr1 m)", endErr1 <= 1.0)
+            assertTrue("AC-1 baker pause step must be <= 0.5 m (was $pauseStep1 m)", pauseStep1 <= 0.5)
+            assertTrue("AC-1 pocket peak error must be <= 1.5 m (was $pocketPeakErr1 m)", pocketPeakErr1 <= 1.5)
+            assertTrue("AC-1 pocket wave must not emit phantom +-8-9% slope (max |SLOPE|=$pocketMaxSlope1%)", pocketMaxSlope1 < 4.5)
+            assertTrue("AC-1 outbound vs return diff must be <= 1.5 m (was $outRetDiff1 m)", outRetDiff1 <= 1.5)
+            assertTrue("AC-1 RMSE vs DEM must be <= 1.5 m (was $rmse1 m)", rmse1 <= 1.5)
+            assertTrue("AC-1 |ASCENT - DESCENT| must be <= 2.0 m (was $ascDescDiff1 m)", ascDescDiff1 <= 2.0)
+
+            // === Scenario B: Modeled 2026-12-20_095929 empty ElevationCache + KnownLocation-only -6 m GPS ===
+            ElevationCacheDatabaseManager.resetForTesting(null)
+            context.deleteDatabase(ElevationCacheDbHelper.DB_NAME)
+            assertEquals(0L, ElevationCacheDatabaseManager.getInstance(context).getCacheCount())
+            val baseFile2 = "att10751_20261220_095929"
+            val wId2 = summariesDbManager.database.insertOrThrow(
+                WorkoutSummaries.TABLE, null,
+                ContentValues().apply {
+                    put(WorkoutSummaries.FILE_BASE_NAME, baseFile2)
+                    put(WorkoutSummaries.TIME_START, "2026-12-20 09:59:29")
+                    put(WorkoutSummaries.TIME_TOTAL_s, 360.0)
+                    put(WorkoutSummaries.TIME_ACTIVE_s, 200.0)
+                    put(WorkoutSummaries.SPORT_ID, 2L)
+                    put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+                }
+            )
+            val table2 = WorkoutSamplesDatabaseManager.getTableName(baseFile2)
+            samplesDbManager.createNewTable(
+                baseFile2,
+                listOf(
+                    SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                    SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                    SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                    SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+                )
+            )
+            for (c in listOf("LATITUDE (GPS)", "LONGITUDE (GPS)", "ALTITUDE (GPS)", "ALTITUDE_att_fused")) {
+                samplesDb.execSQL("ALTER TABLE $table2 ADD COLUMN \"$c\" REAL")
+            }
+            val baseTs2 = 1_797_760_769_000L
+            samplesDb.beginTransaction()
+            try {
+                for (i in 0 until 200) {
+                    val u = if (i < 100) i else 199 - i
+                    val lat = homeLat + u * 0.000045
+                    val lon = homeLon + u * 0.000025
+                    val trueAlt = 438.0 + 4.0 * (u / 99.0)
+                    val ttSec = if (i < 100) i.toDouble() else (i + 160).toDouble()
+                    val tsMs = baseTs2 + (ttSec * 1_000.0).toLong()
+                    val baroAlt = trueAlt + (if (i >= 100) 0.6 else 0.0)
+                    samplesDb.insertOrThrow(
+                        table2, null,
+                        ContentValues().apply {
+                            put("time", fmt.format(Date(tsMs)))
+                            put(SensorType.TIME_TOTAL.name, ttSec)
+                            put(SensorType.TIME_ACTIVE.name, i.toDouble())
+                            put(SensorType.LATITUDE.name, lat)
+                            put(SensorType.LONGITUDE.name, lon)
+                            put("\"LATITUDE (GPS)\"", lat)
+                            put("\"LONGITUDE (GPS)\"", lon)
+                            put(SensorType.SPEED_mps.name, 5.0)
+                            put(SensorType.PACE_spm.name, 0.2)
+                            put(SensorType.BEARING.name, if (i < 100) 30.0 else 210.0)
+                            put(SensorType.ACCURACY.name, 6.0)
+                            put(SensorType.DISTANCE_m.name, i * 5.0)
+                            put(SensorType.ALTITUDE.name, baroAlt)
+                            put("\"ALTITUDE_att_fused\"", baroAlt)
+                            put("\"ALTITUDE (GPS)\"", trueAlt - 6.0)
+                            put(SensorType.SLOPE.name, 0.0)
+                            put(SensorType.VERTICAL_SPEED.name, 0.0)
+                            put(SensorType.ASCENT.name, 0.0)
+                            put(SensorType.DESCENT.name, 0.0)
+                            put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                        }
+                    )
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, wId2))
+            val alts2 = DoubleArray(200)
+            samplesDb.query(table2, arrayOf(SensorType.ALTITUDE.name), null, null, null, null, "_id ASC").use { c ->
+                var idx = 0
+                while (c.moveToNext()) alts2[idx++] = c.getDouble(0)
+                assertEquals(200, idx)
+            }
+            assertTrue("AC-2 start must anchor within +-1.0 m of 438.0 m (was ${alts2.first()})", abs(alts2.first() - 438.0) <= 1.0)
+            assertTrue("AC-2 end must anchor within +-1.0 m of 438.0 m (was ${alts2.last()})", abs(alts2.last() - 438.0) <= 1.0)
+            assertTrue("AC-2 cross-pause step must be <= 0.5 m (was ${abs(alts2[100] - alts2[99])})", abs(alts2[100] - alts2[99]) <= 0.5)
+        } finally {
+            resetOfflineReferenceStores()
+        }
+    }
 }

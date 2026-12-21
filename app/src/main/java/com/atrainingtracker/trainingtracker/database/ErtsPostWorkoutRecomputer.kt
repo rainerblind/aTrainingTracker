@@ -400,13 +400,14 @@ object ErtsPostWorkoutRecomputer {
             )
         }
         if (!hasExplicitDemColumn && result.isNotEmpty()) {
-            val offlineDem = ErtsDemReferenceResolver.resolveOfflineDemElevations(
-                context, result.map { it.latitude }, result.map { it.longitude }
+            val offlineRef = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+                context, result.map { it.latitude }, result.map { it.longitude }, result.map { it.accuracyM }
             )
-            for (i in result.indices) {
-                if (offlineDem[i].isFinite()) {
-                    result[i] = result[i].copy(referenceAltitude = offlineDem[i], referenceIsGps = false)
-                }
+            for (i in result.indices) if (offlineRef.elevations[i].isFinite()) {
+                result[i] = result[i].copy(
+                    referenceAltitude = offlineRef.elevations[i], referenceIsGps = false,
+                    referenceIsKnownLocation = offlineRef.isKnownLocationMask[i]
+                )
             }
         }
         return resolveCarriageModesAndFilterBaro(result, sportType, usedSidecarRawBaro) to footPodPlans
@@ -914,9 +915,8 @@ object ErtsPostWorkoutRecomputer {
                 timestampMs = row.timestampMs,
                 rawAltitudeM = row.rawAltitude ?: Double.NaN, referenceAltitudeM = row.referenceAltitude,
                 referenceIsGps = row.referenceIsGps, referenceAccuracyMeters = row.accuracyM,
-                smoothedSpeedMps = speed,
-                carriageMode = row.effectiveCarriageMode,
-                baroResetStep = row.baroResetStep,
+                referenceIsKnownLocation = row.referenceIsKnownLocation, smoothedSpeedMps = speed,
+                carriageMode = row.effectiveCarriageMode, baroResetStep = row.baroResetStep,
                 isPauseGap = row.isPauseGap,
                 pauseDisplacementMeters = pauseDispM
             )
@@ -1483,6 +1483,7 @@ object ErtsPostWorkoutRecomputer {
         val hasCanonicalGnssFix: Boolean = false,
         val parsedWallTsMs: Long? = null,
         val wheelDistanceM: Double? = null,
-        val footPodDistanceM: Double? = null
+        val footPodDistanceM: Double? = null,
+        val referenceIsKnownLocation: Boolean = false
     )
 }

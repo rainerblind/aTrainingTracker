@@ -58,7 +58,8 @@ data class RawAltitudeSample(
     val isPauseGap: Boolean = false,
     val pauseDisplacementMeters: Double? = null,
     val referenceIsGps: Boolean = false,
-    val referenceAccuracyMeters: Double? = null
+    val referenceAccuracyMeters: Double? = null,
+    val referenceIsKnownLocation: Boolean = false
 )
 
 /**
@@ -90,9 +91,11 @@ object ExtendedRtsAltitudeSlopeSmoother {
     const val SAME_LOCATION_PAUSE_ALT_VAR = 0.25 // Tight prior variance on h(0) across same-location pause
     const val MAX_STATIONARY_PAUSE_DISPLACEMENT_M = 100.0 // Max GNSS displacement for same-location pause
     const val MAX_STATIONARY_PAUSE_REF_DIFF_M = 10.0 // Max DEM elevation diff for same-location pause
+    const val MAX_STATIONARY_PAUSE_GPS_REF_DIFF_M = 25.0 // Max GPS elevation diff when stationary displacement <= 100 m
     const val SAME_LOCATION_REF_LOOKAHEAD_MS = 10_000L // Symmetric 10 s boundary window for pause DEM
     const val POST_PAUSE_DRIFT_WINDOW_MS = 180_000L // 180 s = 4*tau_qBias post-pause bias-drift window
     const val POST_PAUSE_DRIFT_ACTIVATION_M = 2.0 // Min 5-sample-median bias drift span for equilibration
+    const val KNOWN_LOCATION_ANCHOR_VAR_M2 = 1.0 // High-confidence Known Location anchor variance m^2 (REQ-FIL-096.1)
     const val GPS_REF_BASE_VAR_M2 = 64.0 // Baseline GPS altitude variance floor m^2 (REQ-FIL-076.1)
     const val GPS_REF_DEFAULT_ACC_M = 8.0
     const val GPS_REF_MIN_ACC_M = 5.0
@@ -162,13 +165,14 @@ object ExtendedRtsAltitudeSlopeSmoother {
         return rawSlope.coerceIn(-MAX_PHYSICAL_SLOPE, MAX_PHYSICAL_SLOPE)
     }
 
-    internal fun referenceVarianceM2(sample: RawAltitudeSample, hasBaroData: Boolean): Double {
-        if (!sample.referenceIsGps) {
-            return if (hasBaroData) BARO_EQUIPPED_VAR_DEM else DEFAULT_VAR_DEM
+    internal fun referenceVarianceM2(sample: RawAltitudeSample, hasBaroData: Boolean): Double = when {
+        sample.referenceIsKnownLocation -> KNOWN_LOCATION_ANCHOR_VAR_M2
+        !sample.referenceIsGps -> if (hasBaroData) BARO_EQUIPPED_VAR_DEM else DEFAULT_VAR_DEM
+        else -> {
+            val acc = sample.referenceAccuracyMeters?.takeIf { it.isFinite() && it > 0.0 } ?: GPS_REF_DEFAULT_ACC_M
+            val vSigma = GPS_VDOP_SCALE * acc.coerceIn(GPS_REF_MIN_ACC_M, GPS_REF_MAX_ACC_M)
+            max(GPS_REF_BASE_VAR_M2, vSigma * vSigma)
         }
-        val acc = sample.referenceAccuracyMeters?.takeIf { it.isFinite() && it > 0.0 } ?: GPS_REF_DEFAULT_ACC_M
-        val vSigma = GPS_VDOP_SCALE * acc.coerceIn(GPS_REF_MIN_ACC_M, GPS_REF_MAX_ACC_M)
-        return max(GPS_REF_BASE_VAR_M2, vSigma * vSigma)
     }
 
     /**
@@ -189,67 +193,39 @@ object ExtendedRtsAltitudeSlopeSmoother {
     fun smooth(samples: List<RawAltitudeSample>): List<SmoothedAltitudeSlopePoint> {
         val n = samples.size
         if (n == 0) return emptyList()
-
-        var globalFallbackAlt = 0.0
-        for (s in samples) {
-            val candidate = s.referenceAltitudeM?.takeIf { it.isFinite() }
-                ?: s.rawAltitudeM.takeIf { it.isFinite() }
-            if (candidate != null) {
-                globalFallbackAlt = candidate
-                break
-            }
-        }
-
+        val globalFallbackAlt = samples.firstNotNullOfOrNull { s ->
+            s.referenceAltitudeM?.takeIf(Double::isFinite) ?: s.rawAltitudeM.takeIf(Double::isFinite)
+        } ?: 0.0
         val segments = ArrayList<AltitudeSegmentResult>()
         var segStart = 0
-        var hasPriorSegment = false
-        var fallbackAlt = globalFallbackAlt
-        var prevEndAltVar = Double.POSITIVE_INFINITY
-        var inheritedBaroBias = Double.NaN
-        var prevEndRefAlt = Double.NaN
-        var prevEndAnchorAlt = Double.NaN
+        var prior = SegmentContinuityPrior(
+            false, globalFallbackAlt, Double.POSITIVE_INFINITY, Double.NaN,
+            Double.NaN, false, false, Double.NaN
+        )
         var runningAscent = 0.0
         var runningDescent = 0.0
-
         while (segStart < n) {
             var segEnd = segStart + 1
             while (segEnd < n) {
                 val curr = samples[segEnd]
                 val prev = samples[segEnd - 1]
-                if (curr.isPauseGap || isTimestampPauseGap(prev.timestampMs, curr.timestampMs)) {
-                    break
-                }
+                if (curr.isPauseGap || isTimestampPauseGap(prev.timestampMs, curr.timestampMs)) break
                 segEnd++
             }
-
-            val prior = SegmentContinuityPrior(
-                hasPriorSegment, fallbackAlt, prevEndAltVar, inheritedBaroBias, prevEndRefAlt, prevEndAnchorAlt
-            )
             val segResult = smoothContiguousSegment(
-                samples = samples.subList(segStart, segEnd),
-                prior = prior,
-                ascentOffset = runningAscent,
-                descentOffset = runningDescent
+                samples.subList(segStart, segEnd), prior, runningAscent, runningDescent
             )
             segments.add(segResult)
-            hasPriorSegment = true
-            fallbackAlt = segResult.endAltitudeM
-            prevEndAltVar = segResult.endAltVarM2
-            inheritedBaroBias = segResult.endBaroBiasM
-            prevEndRefAlt = segResult.endRefAltM
-            prevEndAnchorAlt = segResult.endAnchorAltM
+            prior = SegmentContinuityPrior(
+                true, segResult.endAltitudeM, segResult.endAltVarM2, segResult.endBaroBiasM,
+                segResult.endRefAltM, segResult.endRefIsGps, segResult.hasNonGpsAnchor, segResult.endAnchorAltM
+            )
             runningAscent = segResult.endAscentM
             runningDescent = segResult.endDescentM
             segStart = segEnd
         }
-
         propagateBaroBiasBackwardAcrossPauses(segments)
-
-        val result = ArrayList<SmoothedAltitudeSlopePoint>(n)
-        for (seg in segments) {
-            result.addAll(seg.points)
-        }
-        return result
+        return ArrayList<SmoothedAltitudeSlopePoint>(n).apply { for (seg in segments) addAll(seg.points) }
     }
 
     private fun isSameLocationPauseSegment(
@@ -257,24 +233,19 @@ object ExtendedRtsAltitudeSlopeSmoother {
         hasBaroData: Boolean,
         hasReference: Boolean,
         prior: SegmentContinuityPrior
-    ): Boolean {
-        val priorReady = prior.hasPriorSegment && hasBaroData && hasReference &&
-            prior.fallbackInitialAlt.isFinite() &&
-            prior.prevEndAltVarM2.isFinite() &&
-            prior.prevEndAltVarM2 <= SAME_LOCATION_PRIOR_MAX_ALT_VAR_M2
-        if (!priorReady) return false
-        val pauseDispM = samples.first().pauseDisplacementMeters?.takeIf { it.isFinite() && it >= 0.0 }
-        val dispOk = pauseDispM == null || pauseDispM <= MAX_STATIONARY_PAUSE_DISPLACEMENT_M
-        val initialRef = resolveInitialSegmentReference(samples)
-        val refOk = if (initialRef != null) {
-            val prevRefDiffOk = !prior.prevEndRefAltM.isFinite() ||
-                abs(initialRef - prior.prevEndRefAltM) <= MAX_STATIONARY_PAUSE_REF_DIFF_M
-            abs(initialRef - prior.fallbackInitialAlt) <= MAX_STATIONARY_PAUSE_REF_DIFF_M && prevRefDiffOk
-        } else {
-            pauseDispM != null && pauseDispM <= MAX_STATIONARY_PAUSE_DISPLACEMENT_M
-        }
-        return dispOk && refOk
-    }
+    ): Boolean = isSameLocationPauseSegmentImpl(samples, hasBaroData, hasReference, prior)
+
+    /**
+     * Non-causal trouser-pocket compression-wave variance inflation for `BIKE_FRONT_POCKET` rows
+     * (`REQ-FIL-096.2`, `ATT-10751`): partitions across both barometer reset steps and urban DEM
+     * cliffs (`|dRef| > 3 m && |dRef - dBaro| > 3 m && |dBaro| < |dRef|`) and requires BOTH a
+     * `rawBaro - refSmooth` deviation from the `±90 s` partition median AND a same-sign genuine
+     * barometer excursion relative to the timestamp-anchored `±[20, 60] s` pre/post baro chord.
+     */
+    internal fun computePocketWaveExtraVarM2(
+        samples: List<RawAltitudeSample>,
+        directResetSteps: Set<Int> = emptySet()
+    ): DoubleArray = computeBaroDemAnomalyScalesImpl(samples, directResetSteps).pocketExtraVarM2
 
     /**
      * Non-causally estimates post-pause barometer-vs-reference bias drift span (m) strictly within
@@ -339,25 +310,40 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 }
                 ?: fallbackInitialAlt
             val pt = SmoothedAltitudeSlopePoint(s0.timestampMs, alt, 0.0, 0.0, ascentOffset, descentOffset)
-            val endRef = resolveTrailingSegmentReference(samples)
+            val endRef = resolveTrailingSegmentReferenceWithSource(samples)
             val altVar = if (hasRefSingle) referenceVarianceM2(s0, hasBaroSingle) else 400.0
             val biasM = if (hasBaroSingle) s0.rawAltitudeM - alt else inheritedBaroBias
             val biasVar = if (hasBaroSingle && hasRefSingle) altVar else UNANCHORED_BIAS_VAR_M2
+            val hasNonGpsSingle = hasRefSingle && !s0.referenceIsGps
             return AltitudeSegmentResult(
                 points = listOf(pt), endAltitudeM = alt, startAltVarM2 = altVar,
                 priorAltVarM2 = altVar, endAltVarM2 = altVar,
                 startBiasM = biasM, startBiasVarM2 = biasVar, endBaroBiasM = biasM, endBiasVarM2 = biasVar,
-                endRefAltM = endRef, endAnchorAltM = alt, endAscentM = ascentOffset, endDescentM = descentOffset,
+                endRefAltM = endRef?.altitudeM ?: Double.NaN, endRefIsGps = endRef?.isGps ?: false,
+                hasNonGpsAnchor = hasNonGpsSingle,
+                endAnchorAltM = alt, endAscentM = ascentOffset, endDescentM = descentOffset,
                 startTsMs = s0.timestampMs, endTsMs = s0.timestampMs, hasBaroData = hasBaroSingle,
                 hasBaroResetStep = false, isSameLocationPause = false, postPauseEquilibrationActive = false
             )
         }
 
-        // Determine sensor availability across samples (REQ-FIL-033.1, REQ-FIL-033.3)
+        // Determine sensor availability across samples (REQ-FIL-033.1, REQ-FIL-033.3, REQ-FIL-096.1)
         val hasBaroData = samples.any { it.rawAltitudeM.isFinite() }
-        val hasReference = samples.any { it.referenceAltitudeM?.isFinite() == true }
+        val hasNonGpsRef = samples.any { it.referenceAltitudeM?.isFinite() == true && !it.referenceIsGps }
+        val hasAnyRef = samples.any { it.referenceAltitudeM?.isFinite() == true }
         val directResetSteps = if (hasBaroData) detectDirectBaroResetSteps(samples) else emptySet()
-        val isSameLocationPause = isSameLocationPauseSegment(samples, hasBaroData, hasReference, prior)
+        val isSameLocationPause = isSameLocationPauseSegment(samples, hasBaroData, hasAnyRef, prior)
+        val segHasNonGpsAnchor = hasNonGpsRef || (isSameLocationPause && prior.hasNonGpsAnchor)
+        val suppressGpsRef = hasBaroData && segHasNonGpsAnchor
+        val hasReference = samples.any { effectiveReferenceAltitude(it, suppressGpsRef) != null }
+        val isAnchored = hasReference || segHasNonGpsAnchor
+        val anomalyScales = if (hasBaroData && hasNonGpsRef) {
+            computeBaroDemAnomalyScalesImpl(samples, directResetSteps)
+        } else {
+            BaroDemAnomalyScales(DoubleArray(n), DoubleArray(n) { 1.0 })
+        }
+        val pocketWaveExtraVar = anomalyScales.pocketExtraVarM2
+        val demArtifactVarScale = anomalyScales.demVarScale
         val driftM = if (isSameLocationPause) computePostPauseBaroBiasDriftM(samples, directResetSteps) else 0.0
         val postPauseEquilibrationActive = driftM > POST_PAUSE_DRIFT_ACTIVATION_M
         val postPauseQBiasAmp = if (postPauseEquilibrationActive) {
@@ -370,17 +356,14 @@ object ExtendedRtsAltitudeSlopeSmoother {
         val x = DoubleArray(STATE_DIM)
         val p = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val firstSample = samples.first()
-        val hasInitialRef = firstSample.referenceAltitudeM?.isFinite() == true
+        val hasInitialRef = effectiveReferenceAltitude(firstSample, suppressGpsRef) != null
         if (isSameLocationPause) {
             x[0] = fallbackInitialAlt
             x[1] = 0.0
             x[2] = if (firstSample.rawAltitudeM.isFinite()) firstSample.rawAltitudeM - fallbackInitialAlt
             else inheritedBaroBias.takeIf { it.isFinite() } ?: 0.0
-            p[0][0] = if (postPauseEquilibrationActive) {
-                SAME_LOCATION_PAUSE_ALT_VAR
-            } else {
-                max(SAME_LOCATION_PAUSE_ALT_VAR, prior.prevEndAltVarM2)
-            }
+            val carriedVar = max(MIN_SAME_LOCATION_ALT_VAR_M2, prior.prevEndAltVarM2)
+            p[0][0] = if (postPauseEquilibrationActive) min(SAME_LOCATION_PAUSE_ALT_VAR, carriedVar) else carriedVar
             p[1][1] = DEFAULT_INITIAL_SLOPE_VAR
             p[2][2] = 400.0
         } else {
@@ -390,7 +373,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 x[1] = 0.0
                 x[2] = inheritedBaroBias
             } else {
-                val initialAlt = samples.firstNotNullOfOrNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }
+                val initialAlt = samples.firstNotNullOfOrNull { effectiveReferenceAltitude(it, suppressGpsRef) }
                     ?: samples.firstNotNullOfOrNull { it.rawAltitudeM.takeIf(Double::isFinite) }
                     ?: fallbackInitialAlt
                 x[0] = initialAlt
@@ -424,8 +407,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
         var brakingHoldSec = 0.0
         var hasSeenReference = hasInitialRef || isSameLocationPause
         var hasSeenBarometer = false
-        var lastRefAltM = Double.NaN
-        var lastRefBaroAltM = Double.NaN
+        val demCliffLatch = DemCliffLatch()
 
         for (k in 0 until n) {
             val sample = samples[k]
@@ -500,8 +482,9 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 } else {
                     standstillDurationSec = 0.0
                     x[0] += x[1] * deltaDist
+                    val pocketQgScale = if (pocketWaveExtraVar[k] > 0.0) POCKET_WAVE_QG_SCALE else 1.0
                     val qgVal = DEFAULT_QG * deltaDist * effectiveSlopeGainScale *
-                        walkingSpeedSlopeProcessScale(speedMps)
+                        walkingSpeedSlopeProcessScale(speedMps) * pocketQgScale
                     val qhVal = DEFAULT_QH * dtSec
 
                     val prevP11 = p[1][1]
@@ -579,7 +562,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
                             jitterTracker.reset(zBaro); 0.0
                         } else jitterTracker.update(zBaro, y)
                         val transScale = if (nearStandstillTransition[k]) STANDSTILL_TRANSITION_BARO_VAR_MULT else 1.0
-                        varBaro * brakingVarScale * transScale + jitterVar
+                        varBaro * brakingVarScale * transScale + jitterVar + pocketWaveExtraVar[k]
                     }
                     val s = p[0][0] + 2.0 * p[0][2] + p[2][2] + effectiveVarBaro
                     val yH = if (isBaroResetStep || isInitialBaroLock) y else applyHuber(y, s)
@@ -603,34 +586,15 @@ object ExtendedRtsAltitudeSlopeSmoother {
             }
 
             // 3. Ingest DEM/GPS reference anchor (decouple slope, enforce datum invariance k2 = -k0,
-            // and step-gate genuine urban DEM jumps without vetoing flat DEM on baro spikes; REQ-FIL-033.1/.3, REQ-FIL-048.2)
-            val refAlt = sample.referenceAltitudeM
-            if (refAlt != null && refAlt.isFinite()) {
+            // and step-gate genuine urban DEM cliffs/plateaus without vetoing flat DEM on baro spikes;
+            // REQ-FIL-033.1/.3, REQ-FIL-048.2, REQ-FIL-096.2)
+            val refAlt = effectiveReferenceAltitude(sample, suppressGpsRef)
+            if (refAlt != null) {
                 val baseVarDem = referenceVarianceM2(sample, hasBaroData)
-                var varRef = baseVarDem
-                // Gate 3 Watchpoint 2: guard step-discrepancy gating on !isBaroResetStep, finite baro,
-                // and genuine reference jump (|deltaRef| > threshold && |deltaBaro| < |deltaRef|) so
-                // pocket-barometer compression spikes never inflate reference variance on flat terrain.
-                if (hasBaroData &&
-                    hasSeenReference &&
-                    !isBaroResetStep &&
-                    sample.rawAltitudeM.isFinite() &&
-                    lastRefAltM.isFinite() &&
-                    lastRefBaroAltM.isFinite()
-                ) {
-                    val deltaRef = refAlt - lastRefAltM
-                    val deltaBaro = sample.rawAltitudeM - lastRefBaroAltM
-                    val stepDiscrepancy = abs(deltaRef - deltaBaro)
-                    if (abs(deltaRef) > DEM_STEP_GATE_THRESHOLD_M &&
-                        stepDiscrepancy > DEM_STEP_GATE_THRESHOLD_M &&
-                        abs(deltaBaro) < abs(deltaRef)
-                    ) {
-                        varRef = baseVarDem * (1.0 + stepDiscrepancy * stepDiscrepancy)
-                    }
-                }
-                lastRefAltM = refAlt
-                // Keep lastRefBaroAltM strictly epoch-paired with lastRefAltM (matching KinematicAltitudeSlopeEkf; REQ-FIL-048.2)
-                lastRefBaroAltM = if (sample.rawAltitudeM.isFinite()) sample.rawAltitudeM else Double.NaN
+                val stepScale = demCliffLatch.evaluateScale(
+                    hasBaroData, hasSeenReference, isBaroResetStep, sample.timestampMs, refAlt, sample.rawAltitudeM
+                )
+                val varRef = baseVarDem * max(demArtifactVarScale[k], stepScale)
 
                 val yRef = refAlt - x[0]
                 val sRef = p[0][0] + varRef
@@ -781,20 +745,22 @@ object ExtendedRtsAltitudeSlopeSmoother {
             smoothedStates.last()[2]
         } else inheritedBaroBias
         // Use max(P_h, P_b) so standstill hVec=[0,0,1] P_b collapse never hides high datum variance P_h (REQ-FIL-076.1)
-        val startBiasVar = if (hasBaroData && hasReference) {
+        val startBiasVar = if (hasBaroData && isAnchored) {
             max(smoothedCovs.first()[0][0], smoothedCovs.first()[2][2])
         } else UNANCHORED_BIAS_VAR_M2
-        val endBiasVar = if (hasBaroData && hasReference) {
+        val endBiasVar = if (hasBaroData && isAnchored) {
             max(smoothedCovs.last()[0][0], smoothedCovs.last()[2][2])
         } else UNANCHORED_BIAS_VAR_M2
-        val startAltVar = if (hasReference) smoothedCovs.first()[0][0] else 400.0
-        val endAltVar = if (hasReference) smoothedCovs.last()[0][0] else 400.0
+        val startAltVar = if (isAnchored) smoothedCovs.first()[0][0] else 400.0
+        val endAltVar = if (isAnchored) smoothedCovs.last()[0][0] else 400.0
         val hasResetStep = directResetSteps.isNotEmpty() || samples.any { it.baroResetStep }
+        val endRef = resolveTrailingSegmentReferenceWithSource(samples)
         return AltitudeSegmentResult(
             points = result, endAltitudeM = endAlt, startAltVarM2 = startAltVar,
             priorAltVarM2 = priorAltVarM2, endAltVarM2 = endAltVar,
             startBiasM = startBias, startBiasVarM2 = startBiasVar, endBaroBiasM = endBias, endBiasVarM2 = endBiasVar,
-            endRefAltM = resolveTrailingSegmentReference(samples),
+            endRefAltM = endRef?.altitudeM ?: Double.NaN, endRefIsGps = endRef?.isGps ?: false,
+            hasNonGpsAnchor = segHasNonGpsAnchor,
             endAnchorAltM = anchorAlt.takeIf { it.isFinite() } ?: endAlt,
             endAscentM = cumulativeAscent, endDescentM = cumulativeDescent,
             startTsMs = samples.first().timestampMs, endTsMs = samples.last().timestampMs,
@@ -997,6 +963,8 @@ private const val MIN_BIAS_VAR_FLOOR_M2 = 1e-6
 private const val SAME_LOCATION_DATUM_SHIFT_EPSILON_M = 1e-6
 private const val MIN_SAME_LOCATION_ALT_VAR_M2 = 1e-4
 
+private data class BoundaryReference(val altitudeM: Double, val isGps: Boolean)
+
 private data class AltitudeSegmentResult(
     val points: List<SmoothedAltitudeSlopePoint>,
     val endAltitudeM: Double,
@@ -1005,7 +973,8 @@ private data class AltitudeSegmentResult(
     val endAltVarM2: Double,
     val startBiasM: Double, val startBiasVarM2: Double,
     val endBaroBiasM: Double, val endBiasVarM2: Double,
-    val endRefAltM: Double, val endAnchorAltM: Double,
+    val endRefAltM: Double, val endRefIsGps: Boolean,
+    val hasNonGpsAnchor: Boolean, val endAnchorAltM: Double,
     val endAscentM: Double, val endDescentM: Double,
     val startTsMs: Long, val endTsMs: Long,
     val hasBaroData: Boolean, val hasBaroResetStep: Boolean,
@@ -1018,6 +987,8 @@ private data class SegmentContinuityPrior(
     val prevEndAltVarM2: Double,
     val inheritedBaroBias: Double,
     val prevEndRefAltM: Double,
+    val prevEndRefIsGps: Boolean,
+    val hasNonGpsAnchor: Boolean,
     val prevEndAnchorAltM: Double
 )
 
@@ -1069,7 +1040,7 @@ private fun applyBackwardBiasStep(curr: AltitudeSegmentResult, next: AltitudeSeg
 
 private fun isSameLocationDatumCouplingEligible(curr: AltitudeSegmentResult, next: AltitudeSegmentResult): Boolean {
     val flagsOk = next.isSameLocationPause && !next.postPauseEquilibrationActive &&
-        curr.hasBaroData && next.hasBaroData && !curr.hasBaroResetStep && !next.hasBaroResetStep
+        curr.hasBaroData && next.hasBaroData && !next.hasBaroResetStep
     val varsOk = curr.endAltVarM2.isFinite() && next.priorAltVarM2.isFinite() &&
         next.priorAltVarM2 > MIN_BIAS_VAR_FLOOR_M2 && next.points.isNotEmpty()
     return flagsOk && varsOk
@@ -1127,18 +1098,303 @@ private fun propagateBaroBiasBackwardAcrossPauses(segments: MutableList<Altitude
 private fun exceedsWindowMs(earlierTsMs: Long, laterTsMs: Long, windowMs: Long): Boolean =
     laterTsMs > earlierTsMs && earlierTsMs <= Long.MAX_VALUE - windowMs && laterTsMs > earlierTsMs + windowMs
 
-private fun resolveInitialSegmentReference(samples: List<RawAltitudeSample>): Double? {
-    val startTsMs = samples.firstOrNull()?.timestampMs ?: return null
-    val win = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
-    return samples.asSequence().takeWhile { !exceedsWindowMs(startTsMs, it.timestampMs, win) }
-        .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }.firstOrNull()
+private fun effectiveReferenceAltitude(sample: RawAltitudeSample, suppressGpsRef: Boolean): Double? =
+    sample.referenceAltitudeM?.takeIf { it.isFinite() && (!suppressGpsRef || !sample.referenceIsGps) }
+
+private const val DEM_CLIFF_HOLD_MS = 60_000L
+
+private class DemCliffLatch {
+    private var lastRef = Double.NaN; private var lastBaro = Double.NaN
+    private var active = false; private var startTsMs = 0L
+    private var baseRef = Double.NaN; private var baseBaro = Double.NaN
+
+    private fun evalActive(tsMs: Long, refAlt: Double, rawBaro: Double): Double {
+        val expired = exceedsWindowMs(startTsMs, tsMs, DEM_CLIFF_HOLD_MS)
+        val disc = abs((refAlt - baseRef) - (rawBaro - baseBaro))
+        if (expired || disc <= DEM_STEP_GATE_THRESHOLD_M) { active = false; return 1.0 }
+        return 1.0 + disc * disc
+    }
+
+    private fun tryTrigger(tsMs: Long, refAlt: Double, rawBaro: Double): Double {
+        val valid = lastRef.isFinite() && lastBaro.isFinite()
+        val dRef = if (valid) refAlt - lastRef else 0.0
+        val dBaro = if (valid) rawBaro - lastBaro else 0.0
+        return if (valid && isDemCliffTransition(dRef, dBaro)) {
+            val disc = abs(dRef - dBaro)
+            active = true; startTsMs = tsMs; baseRef = lastRef; baseBaro = lastBaro
+            1.0 + disc * disc
+        } else 1.0
+    }
+
+    fun evaluateScale(
+        hasBaro: Boolean, hasSeenRef: Boolean, isReset: Boolean, tsMs: Long, refAlt: Double, rawBaro: Double
+    ): Double {
+        val baroReady = hasBaro && !isReset && rawBaro.isFinite()
+        if (!baroReady) active = false
+        val scale = if (!baroReady || !hasSeenRef) 1.0
+        else if (active) evalActive(tsMs, refAlt, rawBaro)
+        else tryTrigger(tsMs, refAlt, rawBaro)
+        if (!active) { lastRef = refAlt; lastBaro = if (rawBaro.isFinite()) rawBaro else Double.NaN }
+        return scale
+    }
 }
 
-private fun resolveTrailingSegmentReference(samples: List<RawAltitudeSample>): Double {
-    val endTsMs = samples.lastOrNull()?.timestampMs ?: return Double.NaN
+private fun isPauseBoundaryRefAligned(
+    initialRef: BoundaryReference, prior: SegmentContinuityPrior, dispKnownWithinMax: Boolean
+): Boolean {
+    val allowGpsTol = dispKnownWithinMax && (initialRef.isGps || prior.prevEndRefIsGps)
+    val maxDiff = if (allowGpsTol) ExtendedRtsAltitudeSlopeSmoother.MAX_STATIONARY_PAUSE_GPS_REF_DIFF_M
+    else ExtendedRtsAltitudeSlopeSmoother.MAX_STATIONARY_PAUSE_REF_DIFF_M
+    val prevOk = !prior.prevEndRefAltM.isFinite() || abs(initialRef.altitudeM - prior.prevEndRefAltM) <= maxDiff
+    return abs(initialRef.altitudeM - prior.fallbackInitialAlt) <= maxDiff && prevOk
+}
+
+private fun isSameLocationPauseSegmentImpl(
+    samples: List<RawAltitudeSample>, hasBaroData: Boolean, hasReference: Boolean, prior: SegmentContinuityPrior
+): Boolean {
+    val priorReady = prior.hasPriorSegment && hasBaroData && hasReference &&
+        prior.fallbackInitialAlt.isFinite() && prior.prevEndAltVarM2.isFinite() &&
+        prior.prevEndAltVarM2 <= ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_PRIOR_MAX_ALT_VAR_M2
+    if (!priorReady) return false
+    val pauseDispM = samples.first().pauseDisplacementMeters?.takeIf { it.isFinite() && it >= 0.0 }
+    val maxDisp = ExtendedRtsAltitudeSlopeSmoother.MAX_STATIONARY_PAUSE_DISPLACEMENT_M
+    val dispOk = pauseDispM == null || pauseDispM <= maxDisp
+    val dispKnownWithinMax = pauseDispM != null && pauseDispM <= maxDisp
+    val initialRef = resolveInitialSegmentReferenceWithSource(samples)
+    val refOk = if (initialRef != null) isPauseBoundaryRefAligned(initialRef, prior, dispKnownWithinMax)
+    else dispKnownWithinMax
+    return dispOk && refOk
+}
+
+private fun resolveBoundaryReferenceWithSource(samples: List<RawAltitudeSample>, fromEnd: Boolean): BoundaryReference? {
+    val ordered = if (fromEnd) samples.asReversed() else samples
+    val anchorTs = ordered.firstOrNull()?.timestampMs ?: return null
     val win = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
-    return samples.asReversed().asSequence().takeWhile { !exceedsWindowMs(it.timestampMs, endTsMs, win) }
-        .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }.firstOrNull() ?: Double.NaN
+    var nonGps: BoundaryReference? = null
+    var gpsFallback: BoundaryReference? = null
+    for (s in ordered) {
+        if (!isWithinWindowMs(s.timestampMs, anchorTs, win)) break
+        val ref = s.referenceAltitudeM?.takeIf(Double::isFinite)
+        if (ref != null && !s.referenceIsGps && nonGps == null) nonGps = BoundaryReference(ref, false)
+        else if (ref != null && gpsFallback == null) gpsFallback = BoundaryReference(ref, true)
+    }
+    return nonGps ?: gpsFallback
+}
+
+private fun resolveInitialSegmentReferenceWithSource(samples: List<RawAltitudeSample>): BoundaryReference? =
+    resolveBoundaryReferenceWithSource(samples, fromEnd = false)
+
+private fun resolveTrailingSegmentReferenceWithSource(samples: List<RawAltitudeSample>): BoundaryReference? =
+    resolveBoundaryReferenceWithSource(samples, fromEnd = true)
+
+private const val POCKET_WAVE_WINDOW_MS = 90_000L
+private const val POCKET_WAVE_LOCAL_DEM_WINDOW_MS = 15_000L
+private const val POCKET_WAVE_BARO_INNER_MS = 20_000L
+private const val POCKET_WAVE_BARO_OUTER_MS = 60_000L
+private const val POCKET_WAVE_DEM_SMOOTH_MAX_M = 3.0
+private const val POCKET_WAVE_MIN_BASELINE_SAMPLES = 5
+private const val POCKET_WAVE_THRESHOLD_M = 1.5
+private const val POCKET_WAVE_VAR_SCALE = 25.0
+private const val MAX_POCKET_WAVE_VAR_M2 = 400.0
+private const val POCKET_WAVE_QG_SCALE = 0.15
+private const val DEM_ARTIFACT_BARO_RATIO_MAX = 0.25
+
+private class BaroDemAnomalyScales(val pocketExtraVarM2: DoubleArray, val demVarScale: DoubleArray)
+
+@Suppress("MagicNumber")
+private fun medianOfDoubleList(vals: List<Double>): Double {
+    val s = vals.sorted(); val m = s.size / 2
+    return if (s.size % 2 == 1) s[m] else 0.5 * (s[m - 1] + s[m])
+}
+
+@Suppress("MagicNumber")
+private fun medianOfLongList(vals: List<Long>): Long {
+    val s = vals.sorted(); val m = s.size / 2
+    return if (s.size % 2 == 1) s[m] else s[m - 1] + (s[m] - s[m - 1]) / 2L
+}
+
+private fun isWithinWindowMs(t1: Long, t2: Long, windowMs: Long): Boolean =
+    if (t2 >= t1) !exceedsWindowMs(t1, t2, windowMs) else !exceedsWindowMs(t2, t1, windowMs)
+
+private fun isDemCliffTransition(dRef: Double, dBaro: Double): Boolean =
+    abs(dRef) > DEM_STEP_GATE_THRESHOLD_M &&
+        abs(dRef - dBaro) > DEM_STEP_GATE_THRESHOLD_M && abs(dBaro) < abs(dRef)
+
+private fun partitionByResetsAndDemCliffs(samples: List<RawAltitudeSample>, directResetSteps: Set<Int>): IntArray {
+    val parts = IntArray(samples.size)
+    var partId = 0; var lastRef = Double.NaN; var lastBaro = Double.NaN
+    for (k in samples.indices) {
+        val s = samples[k]
+        val isReset = k > 0 && (s.baroResetStep || directResetSteps.contains(k))
+        val ref = s.referenceAltitudeM?.takeIf { it.isFinite() && !s.referenceIsGps }
+        val isCliff = !isReset && ref != null && s.rawAltitudeM.isFinite() &&
+            lastRef.isFinite() && lastBaro.isFinite() &&
+            isDemCliffTransition(ref - lastRef, s.rawAltitudeM - lastBaro)
+        if (isReset || isCliff) { partId++; lastRef = Double.NaN; lastBaro = Double.NaN }
+        parts[k] = partId
+        if (ref != null && s.rawAltitudeM.isFinite()) { lastRef = ref; lastBaro = s.rawAltitudeM }
+    }
+    return parts
+}
+
+private fun findSmoothDemNeighbor(
+    samples: List<RawAltitudeSample>, parts: IntArray, smooth: DoubleArray, idx: Int, step: Int
+): Int {
+    val pId = parts[idx]; val tsI = samples[idx].timestampMs; var j = idx + step
+    while (j in samples.indices && parts[j] == pId &&
+        isWithinWindowMs(samples[j].timestampMs, tsI, POCKET_WAVE_LOCAL_DEM_WINDOW_MS)
+    ) {
+        if (smooth[j].isFinite()) return j
+        j += step
+    }
+    return -1
+}
+
+private fun collectLocalDemNeighbors(
+    samples: List<RawAltitudeSample>, parts: IntArray, rawDem: DoubleArray, idx: Int, out: MutableList<Double>
+) {
+    out.clear(); val pId = parts[idx]; val tsI = samples[idx].timestampMs; var j = idx
+    val win = POCKET_WAVE_LOCAL_DEM_WINDOW_MS
+    while (j >= 0 && parts[j] == pId && isWithinWindowMs(samples[j].timestampMs, tsI, win)) {
+        if (rawDem[j].isFinite()) out.add(rawDem[j])
+        j--
+    }
+    j = idx + 1
+    while (j < samples.size && parts[j] == pId &&
+        isWithinWindowMs(tsI, samples[j].timestampMs, POCKET_WAVE_LOCAL_DEM_WINDOW_MS)
+    ) {
+        if (rawDem[j].isFinite()) out.add(rawDem[j])
+        j++
+    }
+}
+
+private fun interpolatePocketDemGaps(samples: List<RawAltitudeSample>, parts: IntArray, smooth: DoubleArray) {
+    for (i in samples.indices) {
+        if (!smooth[i].isFinite() && samples[i].carriageMode == PhoneCarriageMode.BIKE_FRONT_POCKET) {
+            val prev = findSmoothDemNeighbor(samples, parts, smooth, i, -1)
+            val next = findSmoothDemNeighbor(samples, parts, smooth, i, 1)
+            if (prev >= 0 && next >= 0 && samples[next].timestampMs > samples[prev].timestampMs) {
+                val alpha = (samples[i].timestampMs - samples[prev].timestampMs).toDouble() /
+                    (samples[next].timestampMs - samples[prev].timestampMs).toDouble()
+                smooth[i] = smooth[prev] + alpha * (smooth[next] - smooth[prev])
+            }
+        }
+    }
+}
+
+private fun buildSmoothDemRefs(samples: List<RawAltitudeSample>, parts: IntArray): DoubleArray {
+    val n = samples.size
+    val rawDem = DoubleArray(n) { i ->
+        samples[i].referenceAltitudeM?.takeIf { it.isFinite() && !samples[i].referenceIsGps } ?: Double.NaN
+    }
+    val smooth = DoubleArray(n) { Double.NaN }; val nbrs = ArrayList<Double>()
+    for (i in 0 until n) if (rawDem[i].isFinite()) {
+        collectLocalDemNeighbors(samples, parts, rawDem, i, nbrs)
+        if (nbrs.size >= 2 && abs(rawDem[i] - medianOfDoubleList(nbrs)) <= POCKET_WAVE_DEM_SMOOTH_MAX_M) {
+            smooth[i] = rawDem[i]
+        }
+    }
+    interpolatePocketDemGaps(samples, parts, smooth)
+    return smooth
+}
+
+private fun collectBaroBand(
+    samples: List<RawAltitudeSample>, parts: IntArray, idx: Int, step: Int,
+    valsOut: MutableList<Double>, tsOut: MutableList<Long>
+) {
+    val pId = parts[idx]; val tsK = samples[idx].timestampMs; var j = idx + step
+    while (j in samples.indices && parts[j] == pId) {
+        val tJ = samples[j].timestampMs
+        val earlier = if (step < 0) tJ else tsK; val later = if (step < 0) tsK else tJ
+        if (exceedsWindowMs(earlier, later, POCKET_WAVE_BARO_OUTER_MS)) break
+        val inBand = later >= earlier && exceedsWindowMs(earlier, later, POCKET_WAVE_BARO_INNER_MS - 1L)
+        if (inBand && samples[j].rawAltitudeM.isFinite()) { valsOut.add(samples[j].rawAltitudeM); tsOut.add(tJ) }
+        j += step
+    }
+}
+
+@Suppress("MagicNumber")
+private fun computeBaroChordAnchor(samples: List<RawAltitudeSample>, parts: IntArray, idx: Int): Double {
+    val preVals = ArrayList<Double>(); val preTs = ArrayList<Long>()
+    val postVals = ArrayList<Double>(); val postTs = ArrayList<Long>()
+    collectBaroBand(samples, parts, idx, -1, preVals, preTs)
+    collectBaroBand(samples, parts, idx, 1, postVals, postTs)
+    return when {
+        preVals.isNotEmpty() && postVals.isNotEmpty() -> {
+            val preMed = medianOfDoubleList(preVals); val postMed = medianOfDoubleList(postVals)
+            val tPre = medianOfLongList(preTs); val tPost = medianOfLongList(postTs)
+            if (tPost > tPre) {
+                val alpha = (samples[idx].timestampMs - tPre).toDouble() / (tPost - tPre).toDouble()
+                preMed + alpha * (postMed - preMed)
+            } else 0.5 * (preMed + postMed)
+        }
+        preVals.isNotEmpty() -> medianOfDoubleList(preVals)
+        postVals.isNotEmpty() -> medianOfDoubleList(postVals)
+        else -> Double.NaN
+    }
+}
+
+private fun collectPartitionWindowDiffs(
+    samples: List<RawAltitudeSample>, parts: IntArray, diffs: DoubleArray, k: Int, winVals: MutableList<Double>
+) {
+    val pId = parts[k]; val tsK = samples[k].timestampMs; winVals.clear(); var j = k
+    while (j >= 0 && parts[j] == pId && !exceedsWindowMs(samples[j].timestampMs, tsK, POCKET_WAVE_WINDOW_MS)) {
+        if (diffs[j].isFinite()) winVals.add(diffs[j])
+        j--
+    }
+    j = k + 1
+    val win = POCKET_WAVE_WINDOW_MS
+    while (j < samples.size && parts[j] == pId && !exceedsWindowMs(tsK, samples[j].timestampMs, win)) {
+        if (diffs[j].isFinite()) winVals.add(diffs[j])
+        j++
+    }
+}
+
+private fun applyBaroDemAnomaly(
+    diffAnom: Double, baroDelta: Double, k: Int, pocketOut: DoubleArray, demScaleOut: DoubleArray
+) {
+    val absDiff = abs(diffAnom); val absBaro = abs(baroDelta)
+    val pocketAnomM = if (diffAnom * baroDelta > 0.0) min(absDiff, absBaro) else 0.0
+    if (pocketAnomM > POCKET_WAVE_THRESHOLD_M) {
+        val excess = pocketAnomM - POCKET_WAVE_THRESHOLD_M
+        pocketOut[k] = min(MAX_POCKET_WAVE_VAR_M2, POCKET_WAVE_VAR_SCALE * excess * excess)
+    } else if (absDiff > DEM_STEP_GATE_THRESHOLD_M && absBaro <= absDiff * DEM_ARTIFACT_BARO_RATIO_MAX) {
+        val excess = absDiff - DEM_STEP_GATE_THRESHOLD_M
+        demScaleOut[k] = 1.0 + excess * excess
+    }
+}
+
+private fun evalBaroDemAnomalyAt(
+    samples: List<RawAltitudeSample>, parts: IntArray, diffs: DoubleArray, k: Int,
+    winVals: MutableList<Double>, pocketOut: DoubleArray, demScaleOut: DoubleArray
+) {
+    collectPartitionWindowDiffs(samples, parts, diffs, k, winVals)
+    if (winVals.size < POCKET_WAVE_MIN_BASELINE_SAMPLES) return
+    val diffAnom = diffs[k] - medianOfDoubleList(winVals)
+    val baroChord = if (abs(diffAnom) > POCKET_WAVE_THRESHOLD_M) computeBaroChordAnchor(samples, parts, k)
+    else Double.NaN
+    if (baroChord.isFinite()) {
+        applyBaroDemAnomaly(diffAnom, samples[k].rawAltitudeM - baroChord, k, pocketOut, demScaleOut)
+    }
+}
+
+private fun computeBaroDemAnomalyScalesImpl(
+    samples: List<RawAltitudeSample>, directResetSteps: Set<Int>
+): BaroDemAnomalyScales {
+    val n = samples.size; val extra = DoubleArray(n); val demScale = DoubleArray(n) { 1.0 }
+    val hasPocket = samples.any { it.carriageMode == PhoneCarriageMode.BIKE_FRONT_POCKET }
+    if (n < POCKET_WAVE_MIN_BASELINE_SAMPLES || !hasPocket) return BaroDemAnomalyScales(extra, demScale)
+    val parts = partitionByResetsAndDemCliffs(samples, directResetSteps)
+    val smoothDem = buildSmoothDemRefs(samples, parts)
+    val diffs = DoubleArray(n) { i ->
+        val raw = samples[i].rawAltitudeM
+        if (raw.isFinite() && smoothDem[i].isFinite()) raw - smoothDem[i] else Double.NaN
+    }
+    val winVals = ArrayList<Double>()
+    for (k in 0 until n) if (samples[k].carriageMode == PhoneCarriageMode.BIKE_FRONT_POCKET && diffs[k].isFinite()) {
+        evalBaroDemAnomalyAt(samples, parts, diffs, k, winVals, extra, demScale)
+    }
+    return BaroDemAnomalyScales(extra, demScale)
 }
 
 private fun pairedBiasDeltaM(dRef: Double, dBaro: Double): Double {
