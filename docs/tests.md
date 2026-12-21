@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.467  
+**Version**: 1.0.468  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -15,8 +15,8 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 93 | 93 | 0 | 0 |
-| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 171 | 171 | 0 | 0 |
-| [Tracking & Live Sensor Cockpit (Part 3)](tests/tst_tracking_cockpit_part3.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `FIL`, `SEN` | 28 | 28 | 0 | 0 |
+| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 134 | 134 | 0 | 0 |
+| [Tracking & Live Sensor Cockpit (Part 3)](tests/tst_tracking_cockpit_part3.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `SEN`, `TRK` | 65 | 65 | 0 | 0 |
 | [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 101 | 98 | 3 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 89 | 88 | 1 | 0 |
 | [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 163 | 163 | 0 | 0 |
@@ -173,3 +173,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.454` | 2026-12-20 | Lane 1 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Synchronized master index for verified `TST-DAT-054` (`.1`–`.3`) in `tst_data_migration_export.md` (`Migration=162/162/0/0`, `Total=1637`). |
 | `1.0.461` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Synchronized master index for amended `[Planned]` `TST-CON-030` (`.4`) in `tst_tracking_cockpit_part2.md` (`v1.0.295`, `171/170/0/1`). |
 | `1.0.462` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Promoted `TST-CON-030` to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.296`, `169/169` targeted & contract PASS, `:app:detekt` `0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10719/`) and synchronized master index (`171/171/0/0`). |
+| `1.0.468` | 2026-12-21 | Lane 2 Author (`ATT-10820`, `--as agent1`) | `ATT-10820` | Rebalanced `tst_tracking_cockpit_part2.md` (`171 -> 134`) -> `tst_tracking_cockpit_part3.md` (`28 -> 65`, `CON`, `FIL`, `SEN`, `TRK`), preserving `Total=1647` across 14 shards. |
