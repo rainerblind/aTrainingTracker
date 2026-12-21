@@ -1,16 +1,16 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.114  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.116  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 61
+**Total Requirements**: 62
 
 ---
 
@@ -370,6 +370,31 @@
   - **REQ-MIG-067.3** (*`Locale.ROOT` Case Conversion & Cancellation Propagation*): Format/extension comparisons across migration ViewModel, scanner, and Compose screens SHALL use `Locale.ROOT` and propagate `CancellationException` cleanly.
   - **REQ-MIG-067.4** (*Decoupled Cloud Gating, Main-Thread Callbacks & Safe Progress/Timestamps*): Import, Auto-Import, and Restore tabs SHALL gate on account connection rather than backup-upload toggles, invoke `onBackupReady` on the main UI thread, clamp `LinearProgressIndicator` ratios against `0/0` NaN, and hide `1970` timestamps when `timestamp <= 0L`.
   - **REQ-MIG-067.5** (*Off-Main UI I/O, Hydrated Mapping Dialog & 9-Locale Parity*): SAF queries, backup timestamp checks, cluster scoring, and `ImportMappingDialog` sport/equipment hydration SHALL execute off the main UI thread (disabling dialog confirmation until loaded) with all 33 strings localized across 9 locales.
+
+### REQ-MIG-069: App-Owned Database Allowlist in `.attbackup` Creation & Backward-Compatible Third-Party SDK Database Discard on Restore (`ATT-10678`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-069`
+- **System Requirement(s)**: `SYSREQ-DEX-005`, `SYSREQ-DEX-006`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `DatabaseSchemaRegistry.kt`, `BackupManager.kt`, `MigrationEngine.kt` (`DatabaseSchemaRegistry <= 160 / 1,500`, `BackupManager <= 500 / 1,500`, `MigrationEngine <= 540 / 1,500` LoC)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Prevent `.attbackup` creation from bundling third-party SDK databases and sidecars (`google_app_measurement_local.db`, `ue3.db`, `androidx.work.workdb`, `com.google.android.datatransport.events`) and allow legacy archives containing known third-party SDK databases to restore cleanly while keeping fail-closed rejection for unknown or forward-version databases (`ATT-10678`, Pixel 10 `V5.0.0` Beta Systemtest `ATT-8434` / `SYS-VRF-008`).
+- **Description**:
+  - **REQ-MIG-069.1** (*App-Owned Backup Database Allowlist & Sidecar Exclusion*): During `.attbackup` creation across both primary snapshot and fallback copy paths as well as pre-backup database size calculation, the backup subsystem SHALL include strictly registered app-owned databases and their non-empty companion WAL files while excluding all third-party SDK databases, unrecognized database files, and third-party WAL, SHM, and journal sidecars.
+  - **REQ-MIG-069.2** (*Backward-Compatible Legacy SDK Database Ignore & Pre-Swap Purge*): During full `.attbackup` restoration, the migration pipeline SHALL skip exact-matched known third-party SDK databases (`google_app_measurement_local.db`, `google_app_measurement.db`, `ue3.db`, `gmm_myplaces.db`, `gmm_storage.db`, `gmm_offline.db`, `google_analytics_v4.db`, `androidx.work.workdb`, `com.google.android.datatransport.events`) during read-only pre-restore validation and delete all matching SDK databases and their `-wal`, `-shm`, and `-journal` sidecars during pre-swap staging sanitization so live app storage never receives third-party SDK artifacts.
+  - **REQ-MIG-069.3** (*Fail-Closed Unknown Database & Forward-Version Preservation*): Schema validation and pre-restore archive checks SHALL continue to reject any unrecognized or arbitrary database file (such as `malicious.db`), any archive lacking `WorkoutSummaries.db`, any negative schema version, and any registered app database whose `user_version` exceeds the supported maximum without mutating live application directories.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-MIG-041.2` (`req_data_migration_export_part1.md`), `REQ-MIG-065.2`, and `REQ-MIG-066.4` (`req_data_migration_export_part2.md`) targeting `DatabaseSchemaRegistry.kt`, `BackupManager.kt`, and `MigrationEngine.kt`.
+  2. *Historical Origin & Commit Trace*: `ATT-3989` introduced `REQ-MIG-041.2` schema validation; `ATT-8122` (`REQ-MIG-057`) enforced reflection parity of all concrete `SQLiteOpenHelper` DBs; `ATT-10198` (`f7ec321f`) hardened WAL snapshot integrity; `ATT-10199` (`5e66b2fa`, `REQ-MIG-066.4`) made `DatabaseSchemaRegistry.isVersionSupported()` fail-closed for unknown DBs while carving out `RETIRED_LEGACY_DB_NAMES`.
+  3. *Root Reason for Existing Formulation*: Prevent `SQLiteDowngradeException` boot loops from future-version databases and block arbitrary or tampered `.db` injection into live storage.
+  4. *Preservation of Core Invariants*: Exact-match SDK allowlist never uses wildcards, never pollutes `getSupportedDatabases()` or `getMaxSupportedVersion()`, and leaves `isVersionSupported()` fail-closed (`false`) for SDK, unknown, negative-version, and forward-version databases; `WorkoutSummaries.db` remains mandatory.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a device `databases/` directory containing registered app databases alongside `google_app_measurement_local.db`, `ue3.db`, `androidx.work.workdb-wal`, and `com.google.android.datatransport.events-wal`, *When* a `.attbackup` archive is created via primary or fallback snapshot paths, *Then* all registered app databases are included and zero third-party SDK databases or sidecars appear in the archive.
+  - *Given* a legacy `.attbackup` archive containing valid app databases plus `databases/google_app_measurement_local.db`, `databases/ue3.db`, and their `-wal`/`-shm`/`-journal` sidecars, *When* full restore validates and installs it, *Then* pre-validation succeeds, all SDK database artifacts are purged before swap, and live `databases/` contains only restored app databases.
+  - *Given* a `.attbackup` archive containing an unrecognized database (`malicious.db`), missing `WorkoutSummaries.db`, or an app database with `user_version` exceeding the registry maximum, *When* archive validation runs, *Then* restore is rejected fail-closed with zero live data mutation.
+- **Invariants**: `DatabaseSchemaRegistry.getSupportedDatabases()` remains exact (`discoveredDbNames + "TrackingViews.db"`, `DatabaseSchemaRegistryParityContractTest`); `BackupManager` -> `databaseLock` lock ordering and zero post-swap `SharedPreferences` reads remain unchanged; zero SQLite schema version bumps and zero UI string changes.
 
 ### REQ-MIG-059: Integrated Export Tab 0 in `ImportBackupTabsScreen` & Consolidated Drawer Entry (`ATT-8103`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -963,6 +988,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.116` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Promoted `REQ-MIG-069` (`.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10822`) PASS implementation across `DatabaseSchemaRegistry.kt` (`150/160` LoC), `BackupManager.kt` (`482/500` LoC), `MigrationEngine.kt` (`530/540` LoC), SWE.3 `persistence_managers.md`, `98/98` Tier-1 targeted & contract tests PASS across `23` suites (`BackupAndRestoreSdkDbFilteringTest` `4/4`, `BackupManagerWalAndIntegrityTest` `4/4`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `0` fail/err/skip, `0` compiler warnings on modified files), PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10678/`). |
+| `1.0.115` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Added `[Planned]` `REQ-MIG-069` (`.1`–`.3`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`, Q1–Q5 compliant with 4-field Chesterton's Fence audit) for app-owned `.attbackup` database allowlist (excluding third-party SDK DBs & `-wal`/`-shm`/`-journal` sidecars), backward-compatible legacy SDK DB ignore & pre-swap staging purge, and preserved fail-closed rejection of unknown/forward-version DBs (`N/A - 0 string changes`). |
 | `1.0.114` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `REQ-DAT-054` (`.1`–`.4`, `Q1`–`Q5` compliant with Chesterton's Fence audit, `Derived (SW-only)`) to `[Verified]` across `WorkoutSamplesColumnCache.kt` (`208 / 1,500`), `WorkoutSamplesDatabaseManager.java` (`1,480 / 1,500`), `WorkoutRepository.kt` (`5,057 / 5,117`), `SqliteSchemaUtils.kt` (`289`), `MultisportLapSamplesRepositoryHelper.kt` (`221`), SWE.3 `persistence_managers.md` & `workout_repository.md`, `99/99` Tier-1 targeted & contract tests PASS across `15` suites (`WorkoutSamplesColumnCacheTest` `6/6`, `0` fail/err/skip, `0` warnings on modified files), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/` (`N/A - 0 string changes`). |
 | `1.0.113` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Promoted `REQ-DAT-053` (`.5`–`.8`) to `[Verified]` after Gate 3 (`ATT-10698`) PASS implementation across `PowerOutlierClassifier.kt` (`384`), `WorkoutPowerOutlierQueries.kt` (`365`), `PowerOutlierBackfillHelper.kt` (`538`), `PowerOutlierBanner.kt` (`324`), SQLite v39 migration (`WorkoutSummariesDatabaseManager.java` `3,082/3,148`), `WorkoutRepository.kt` (`5,052/5,117`), `9/9` locale parity in `strings_workout_details.xml`, `134/134` Tier-1 targeted unit/migration/Compose/contract tests PASS (`0` fail/err/skip), live `emulator-5554` v38->v39 migration + `power_outlier_backfill_v1.done` verification (`CRASH_LOGCAT_CLEAN`), `read_file` visual inspection of EN & DE `1.3x` Light/Dark banners (`Rule 8.5`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10641/`). |
 | `1.0.112` | 2026-12-18 | Lane 3 Author (`ATT-10641`, `--as agent1`) | `ATT-10641` | Refined `REQ-DAT-053` (`[Planned]`, added `REQ-DAT-053.5`–`REQ-DAT-053.8`, `REQ-PRO-161` `Q1`–`Q5` compliant with Chesterton's Fence audit) for two-tier workout-level power outlier detection (Tier 1 cascading hard physiological ceilings/raw contamination/EF `> 5.0 W/bpm` + Tier 2 `2.2x` personal-median EF soft anomaly), SQLite v39 `powerOutlierState` user-override persistence, ingestion/finalization/idempotent backfill auto-exclusion, and 9-locale workout detail banners (`en, de, es, fr, it, ja, nl, pl, pt`). |
