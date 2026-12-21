@@ -9536,6 +9536,66 @@ class SoftKeywordAndBacktickTest {
             self.assertIsNotNone(bad_ipo_err)
             self.assertIn("Interactive-PO", bad_ipo_err)
 
+    def test_beta_version_code_bump_commit_exempt_from_ticket_evidence_bundle(self):
+        """ATT-10800: stage-beta-bundle versionCode bump commits touching only app/build.gradle pass bundle verification."""
+        from tools import verify_requirement_governance as vrg
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test Author",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test Author",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=env, check=True, stdout=subprocess.DEVNULL)
+            app_dir = os.path.join(tmp, "app")
+            os.makedirs(app_dir, exist_ok=True)
+            gradle_file = os.path.join(app_dir, "build.gradle")
+            with open(gradle_file, "w", encoding="utf-8") as f:
+                f.write("versionCode = 274\n")
+            subprocess.run(["git", "add", "--all"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "chore(baseline): init"], cwd=tmp, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "tag", "-a", "sprint/2026-12-20_01_Frueh", "-m", "base"], cwd=tmp, env=env, check=True)
+
+            # stage-beta-bundle commit touching only app/build.gradle must be exempted
+            with open(gradle_file, "w", encoding="utf-8") as f:
+                f.write("versionCode = 275\n")
+            subprocess.run(["git", "add", "app/build.gradle"], cwd=tmp, check=True)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-10533: bump versionCode to 275 for beta/2026-12-20_2026-12-20_02_Spaet\n\n"
+                    "Agent-Role: Agent 1 (Implementer)\n"
+                    "Agent-Model: google/gemini-4-neon-high\n"
+                    "Reviewed-by: Agent 2 (Reviewer, google/gemini-4-neon-high)",
+                ],
+                cwd=tmp, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_beta, msgs_beta = vrg.verify_develop_direct_commits_since_baseline(repo_root=tmp, develop_ref="develop")
+            self.assertTrue(ok_beta, msgs_beta)
+
+            # Smuggling an app/src file into a fake beta bump commit must NOT be exempted
+            src_dir = os.path.join(app_dir, "src", "main")
+            os.makedirs(src_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "Sneaky.kt"), "w", encoding="utf-8") as f:
+                f.write("class Sneaky\n")
+            with open(gradle_file, "w", encoding="utf-8") as f:
+                f.write("versionCode = 276\n")
+            subprocess.run(["git", "add", "--all"], cwd=tmp, check=True)
+            subprocess.run(
+                [
+                    "git", "commit", "-m",
+                    "ATT-10999: bump versionCode to 276 for beta/2026-12-21_01_Frueh\n\n"
+                    "Agent-Role: Agent 1 (Implementer)\n"
+                    "Agent-Model: google/gemini-4-neon-high\n"
+                    "Reviewed-by: Agent 2 (Reviewer, google/gemini-4-neon-high)",
+                ],
+                cwd=tmp, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_sneaky, msgs_sneaky = vrg.verify_develop_direct_commits_since_baseline(repo_root=tmp, develop_ref="develop")
+            self.assertFalse(ok_sneaky)
+            self.assertTrue(any("ATT-10999" in m for m in msgs_sneaky), msgs_sneaky)
+
 
 if __name__ == "__main__":
     unittest.main()

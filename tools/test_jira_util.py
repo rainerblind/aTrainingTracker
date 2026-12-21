@@ -4371,6 +4371,65 @@ class TestAtt10560HeldBlockedLaneOccupancy(unittest.TestCase):
             571, ["ATT-FREE-1", "ATT-FREE-2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
         )
 
+    @tst("TST-PRO-097.7")
+    def test_in_sprint_sibling_blocker_still_counts_as_occupied_lanes(self):
+        """ATT-10536: In-sprint sibling blocker (e.g. ATT-10745 blocking ATT-10623 & ATT-10720) must not drop active lanes."""
+        sprint_issues = [
+            {
+                "key": "ATT-10745",
+                "fields": {
+                    "summary": "Sibling blocker already in same sprint",
+                    "status": {"name": "Test"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [],
+                },
+            },
+            {
+                "key": "ATT-10623",
+                "fields": {
+                    "summary": "Blocked only by in-sprint ATT-10745",
+                    "status": {"name": "Test"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-166"},
+                    "labels": ["tier-a"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10745", "fields": {"status": {"name": "Test"}}},
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-10720",
+                "fields": {
+                    "summary": "Also blocked only by in-sprint ATT-10745 (even after ATT-10745 moves to FR Human)",
+                    "status": {"name": "Test"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-281"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10745", "fields": {"status": {"name": "Final Review (Human)"}}},
+                        }
+                    ],
+                },
+            },
+        ]
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(585, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-235", "ATT-166", "ATT-281"})
+        self.assertEqual(occupied_lanes, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1083,10 +1083,78 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
                 "Merge branch",
             ):
                 self.assertNotIn(forbidden, rep_mixed["notes"])
-            self.assertIn("ATT-10558: Open filtered Workouts list from Radar bubbles", rep_mixed["notes"])
-            self.assertIn("ATT-10525: Fix chore checklist alignment in settings", rep_mixed["notes"])
-            self.assertIn("ATT-10559: Fix sparse GPX pause detection", rep_mixed["notes"])
-            self.assertEqual(rep_mixed["notes"].count("ATT-10558:"), 1)
+            self.assertIn("Open filtered Workouts list from Radar bubbles", rep_mixed["notes"])
+            self.assertIn("Fix chore checklist alignment in settings", rep_mixed["notes"])
+            self.assertIn("Fix sparse GPX pause detection", rep_mixed["notes"])
+            self.assertNotIn("ATT-10558", rep_mixed["notes"])
+            self.assertNotIn("ATT-10525", rep_mixed["notes"])
+            self.assertNotIn("ATT-10559", rep_mixed["notes"])
+            self.assertEqual(rep_mixed["notes"].count("Open filtered Workouts list from Radar bubbles"), 1)
+
+    def test_generate_beta_release_notes_filters_internal_commits_and_supports_curated_override(self):
+        from baseline_manager import create_annotated_tag, generate_beta_release_notes, main as bm_main
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir)
+            create_annotated_tag("beta/2026-12-13_01_Frueh", target_ref="HEAD", message="prior", repo_root=tmpdir)
+            out_dir = os.path.join(tmpdir, "whatsnew")
+
+            # Internal-only tooling commit and ASPICE/audit subject commit must be filtered out
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            with open(os.path.join(tmpdir, "tools", "helper.py"), "w", encoding="utf-8") as f:
+                f.write("# helper\n")
+            subprocess.check_call(["git", "add", "tools/helper.py"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10799: Update flake_register helper"], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(tmpdir, "audit.txt"), "w", encoding="utf-8") as f:
+                f.write("x")
+            subprocess.check_call(["git", "add", "audit.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10699: Weekly Dual-Vendor ASPICE Audit (2026-KW51)"], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(tmpdir, "app_fix.txt"), "w", encoding="utf-8") as f:
+                f.write("ok")
+            subprocess.check_call(["git", "add", "app_fix.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10692: Improved cycling radar overlay and smoother vehicle icons (ATT-10692)"], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            ok, rep, _ = generate_beta_release_notes(
+                schicht_name="2026-12-20_02_Spät", release_date="2026-12-20",
+                since_tag="beta/2026-12-13_01_Frueh", out_dir=out_dir, repo_root=tmpdir,
+            )
+            self.assertTrue(ok)
+            self.assertEqual(rep["included_count"], 1)
+            self.assertEqual(rep["filtered_internal_count"], 2)
+            self.assertIn("Improved cycling radar overlay and smoother vehicle icons", rep["notes"])
+            self.assertNotIn("ATT-10692", rep["notes"])
+            self.assertNotIn("flake_register", rep["notes"])
+            self.assertNotIn("ASPICE", rep["notes"])
+
+            # Curated override accepted within <= 500 chars and rejected when > 500 chars
+            curated = "Highlights:\n- Smoother cycling radar overlay\n- Faster workout stop & save\n- Reliability fixes for BLE sensors"
+            ok_cur, rep_cur, _ = generate_beta_release_notes(
+                schicht_name="2026-12-20_02_Spät", release_date="2026-12-20",
+                out_dir=out_dir, custom_notes=curated, repo_root=tmpdir,
+            )
+            self.assertTrue(ok_cur)
+            self.assertTrue(rep_cur["curated"])
+            self.assertEqual(rep_cur["notes"], curated)
+
+            ok_too_long, _, err_long = generate_beta_release_notes(
+                schicht_name="2026-12-20_02_Spät", release_date="2026-12-20",
+                out_dir=out_dir, custom_notes="x" * 501, repo_root=tmpdir,
+            )
+            self.assertFalse(ok_too_long)
+            self.assertIn("500", err_long)
+
+            # stage-beta-bundle --json includes "error" field on failure (ATT-10800)
+            buf = io.StringIO()
+            with redirect_stderr(buf):
+                rc = bm_main(["--repo-root", tmpdir, "stage-beta-bundle", "--schicht", "01_Früh", "--ticket", "INVALID", "--json"])
+            self.assertEqual(rc, 1)
+            parsed = json.loads(buf.getvalue())
+            self.assertIn("error", parsed)
+            self.assertIn("Invalid --ticket", parsed["error"])
 
     def test_cli_beta_subcommands_roundtrip(self):
         from baseline_manager import main as bm_main

@@ -2224,7 +2224,27 @@ def verify_post_cutoff_ticket_evidence_bundles(
                     is_metrics_chore = False
             except Exception:
                 is_metrics_chore = False
-        if is_exempt_chore or is_metrics_chore:
+        is_beta_bump_commit = bool(
+            re.match(
+                r"^ATT-\d+\s*:\s*bump\s+versionCode\s+to\s+\d+\s+for\s+beta/",
+                first_line,
+                re.IGNORECASE,
+            )
+        )
+        if is_beta_bump_commit:
+            # ATT-10800: Exempt stage-beta-bundle versionCode bump commits only when they strictly modify app/build.gradle.
+            try:
+                changed_out = subprocess.check_output(
+                    ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                changed_norm = [_normalize_repo_rel_path(p) for p in changed_out if p.strip()]
+                if changed_norm != ["app/build.gradle"]:
+                    is_beta_bump_commit = False
+            except Exception:
+                is_beta_bump_commit = False
+        if is_exempt_chore or is_metrics_chore or is_beta_bump_commit:
             exempted += 1
             continue
         keys = sorted(_extract_commit_ticket_keys(first_line))

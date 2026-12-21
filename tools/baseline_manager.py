@@ -34,6 +34,15 @@ _BETA_NOISE_COMMIT_RE = re.compile(
     r"^(?:(?:chore|wip)(?:\s*\([^)\r\n]*\))?\s*!?:|ATT-\d+:\s*bump\s+versionCode\b|Merge\b)",
     re.IGNORECASE,
 )
+_BETA_INTERNAL_SUBJECT_RE = re.compile(
+    r"(?:^(?:ATT-\d+\s*:\s*)?(?:[GQC]\d{2}-\d+|Process-Escape\b|Weekly\s+(?:Dual-Vendor|Second-Vendor|Full\s+Test\s+Suite|Read-Only\s+Reddit|Emulator|QA|ASPICE)\b|Play\s+Store\s+Open\s+Testing\s+Release\b|Review\s*&\s*Retro\b|Wochen\s+Review\b))|"
+    r"\b(?:aspice|method_scorecard|verify_requirement_governance|baseline_manager|jira_util|auto_gate|flake_register|post_hoc_claude|po_weekly_session|pack-sprint|Q1-Q5|ratchet\s+baseline|SourceTextReadingAuditContractTest|UiReflectionOnlyTestAuditContractTest)\b",
+    re.IGNORECASE,
+)
+_BETA_INTERNAL_ONLY_PREFIXES = ("tools/", "docs/", ".agents/", ".github/", "scripts/", ".githooks/")
+_BETA_JIRA_PREFIX_RE = re.compile(r"^(?:ATT-\d+\s*:\s*)+", re.IGNORECASE)
+_BETA_AUDIT_CODE_PREFIX_RE = re.compile(r"^(?:[GQC]\d{2}-\d+(?:/[GQC]\d{2}-\d+)*\s*:\s*)+", re.IGNORECASE)
+_BETA_TRAILING_REF_RE = re.compile(r"\s*\((?:(?:ATT-\d+|[GQC]\d{2}-\d+|KW\d+)(?:[,/\s-]+(?:ATT-\d+|[GQC]\d{2}-\d+|KW\d+))*)\)\s*$", re.IGNORECASE)
 _BETA_SIG_ENTRY_RE = re.compile(r"^META-INF/ATRAININ\.(RSA|SF)$", re.IGNORECASE)
 _VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
 TIER2_MODE_MERGE_SAFETY = "merge-safety"
@@ -1854,11 +1863,34 @@ def bump_gradle_version_code(next_version_code: int, build_gradle_path: Optional
     return True, {"old_version_code": old_vc, "new_version_code": next_version_code, "path": path}, f"BUMPED: versionCode {old_vc} -> {next_version_code} in {path}"
 
 
+def _clean_beta_user_subject(raw_subject: str) -> str:
+    """Strips internal Jira keys and audit tags from a commit subject for Play Store release notes (ATT-10536)."""
+    s = " ".join((raw_subject or "").strip().split())
+    s = _BETA_JIRA_PREFIX_RE.sub("", s).strip()
+    s = _BETA_AUDIT_CODE_PREFIX_RE.sub("", s).strip()
+    s = _BETA_TRAILING_REF_RE.sub("", s).strip()
+    return s
+
+
+def _is_internal_only_commit(sha: str, repo_root: str) -> bool:
+    """Returns True when every path modified by `sha` lives under internal tooling/docs/agent directories."""
+    if not sha:
+        return False
+    res = _run_git(["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha], repo_root, check=False)
+    if res.returncode != 0:
+        return False
+    paths = [p.strip().replace("\\", "/") for p in res.stdout.splitlines() if p.strip()]
+    if not paths:
+        return False
+    return all(p.startswith(_BETA_INTERNAL_ONLY_PREFIXES) for p in paths)
+
+
 def generate_beta_release_notes(
     schicht_name: str, release_date: Optional[str] = None, since_tag: Optional[str] = None,
     out_dir: str = "build-evidence/beta-whatsnew", max_chars: int = 500, target_ref: str = "HEAD", repo_root: str = ".",
+    custom_notes: Optional[str] = None, custom_notes_file: Optional[str] = None,
 ) -> Tuple[bool, Dict[str, Any], str]:
-    """REQ-PRO-144.2: Generates <= 500-char per-track whatsnew-en-US from commits since previous beta/* tag."""
+    """REQ-PRO-144.2 / ATT-10536: Generates <= 500-char user-facing whatsnew-en-US (curated override or filtered highlights)."""
     date_str = (release_date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")).strip()
     resolved_since = (since_tag or "").strip() or None
     if not resolved_since:
@@ -1868,14 +1900,60 @@ def generate_beta_release_notes(
         else:
             v_tags = [t.strip() for t in _run_git(["tag", "-l", "V*", "--sort=-creatordate"], repo_root, check=False).stdout.splitlines() if t.strip()]
             resolved_since = v_tags[0] if v_tags else None
-    git_args = ["log", "--no-merges", "--format=%s"] + ([f"{resolved_since}..{target_ref}"] if resolved_since else ["-n20", target_ref])
+
+    override_text = None
+    if custom_notes_file:
+        if not os.path.isfile(custom_notes_file):
+            return False, {}, f"ERROR: Custom release notes file not found: '{custom_notes_file}'."
+        with open(custom_notes_file, "r", encoding="utf-8") as cf:
+            override_text = cf.read().strip()
+    elif custom_notes is not None:
+        override_text = str(custom_notes).strip()
+
+    if override_text is not None:
+        if not override_text:
+            return False, {}, "ERROR: Custom beta release notes must be non-empty."
+        if len(override_text) > max_chars:
+            return False, {"char_count": len(override_text), "max_chars": max_chars}, (
+                f"ERROR: Custom beta release notes exceed Play Store limit ({len(override_text)} > {max_chars} chars)."
+            )
+        os.makedirs(out_dir, exist_ok=True)
+        whatsnew_path = os.path.join(out_dir, "whatsnew-en-US")
+        with open(whatsnew_path, "w", encoding="utf-8") as f:
+            f.write(override_text)
+        report = {
+            "whatsnew_path": whatsnew_path,
+            "char_count": len(override_text),
+            "max_chars": max_chars,
+            "included_count": len([ln for ln in override_text.splitlines() if ln.strip()]),
+            "omitted_count": 0,
+            "filtered_internal_count": 0,
+            "curated": True,
+            "since_tag": resolved_since,
+            "notes": override_text,
+        }
+        return True, report, f"BETA_NOTES: wrote curated {whatsnew_path} ({len(override_text)}/{max_chars} chars)"
+
+    git_args = ["log", "--no-merges", "--format=%H%x1f%s"] + ([f"{resolved_since}..{target_ref}"] if resolved_since else ["-n40", target_ref])
     subjects, seen = [], set()
+    filtered_internal = 0
     for raw in _run_git(git_args, repo_root, check=False).stdout.splitlines():
-        subj = " ".join(raw.strip().split())
-        if subj and not _BETA_NOISE_COMMIT_RE.match(subj) and subj not in seen:
-            seen.add(subj)
-            subjects.append(subj)
-    header = f"Beta {date_str} ({schicht_name.strip()}):"
+        if "\x1f" in raw:
+            sha, raw_subj = raw.split("\x1f", 1)
+        else:
+            sha, raw_subj = "", raw
+        subj = " ".join(raw_subj.strip().split())
+        if not subj or _BETA_NOISE_COMMIT_RE.match(subj):
+            continue
+        if _BETA_INTERNAL_SUBJECT_RE.search(subj) or _is_internal_only_commit(sha.strip(), repo_root):
+            filtered_internal += 1
+            continue
+        cleaned = _clean_beta_user_subject(subj)
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        subjects.append(cleaned)
+    header = f"What's New ({date_str}):"
     lines, included = [header], 0
     for idx, subj in enumerate(subjects):
         rem = len(subjects) - (idx + 1)
@@ -1902,8 +1980,18 @@ def generate_beta_release_notes(
     whatsnew_path = os.path.join(out_dir, "whatsnew-en-US")
     with open(whatsnew_path, "w", encoding="utf-8") as f:
         f.write(notes)
-    report = {"whatsnew_path": whatsnew_path, "char_count": len(notes), "max_chars": max_chars, "included_count": included, "omitted_count": omitted, "since_tag": resolved_since, "notes": notes}
-    return True, report, f"BETA_NOTES: wrote {whatsnew_path} ({len(notes)}/{max_chars} chars, {included} items, {omitted} omitted)"
+    report = {
+        "whatsnew_path": whatsnew_path,
+        "char_count": len(notes),
+        "max_chars": max_chars,
+        "included_count": included,
+        "omitted_count": omitted,
+        "filtered_internal_count": filtered_internal,
+        "curated": False,
+        "since_tag": resolved_since,
+        "notes": notes,
+    }
+    return True, report, f"BETA_NOTES: wrote {whatsnew_path} ({len(notes)}/{max_chars} chars, {included} items, {omitted} omitted, {filtered_internal} internal filtered)"
 
 
 def _sha256_file(path: str) -> str:
@@ -2239,6 +2327,11 @@ def _prepare_beta_local_configs(
         if not os.path.lexists(local_ks) and (local_ks_real.startswith(cur_real + os.sep)):
             with open(resolved_keystore, "rb") as kf:
                 planned_stages.append((raw_keystore, local_ks, kf.read()))
+    if is_linked:
+        local_props_src, local_props_from_primary = _pick_source("local.properties")
+        if local_props_from_primary and local_props_src and os.path.isfile(local_props_src):
+            with open(local_props_src, "rb") as lpf:
+                planned_stages.append(("local.properties", os.path.join(current_root, "local.properties"), lpf.read()))
 
     if dry_run:
         return True, [], [rel_name for rel_name, _, _ in planned_stages], "OK"
@@ -2324,6 +2417,8 @@ def stage_beta_bundle(
     reviewer_model: Optional[str] = None,
     reviewer_vendor: Optional[str] = None,
     human_approved: Optional[str] = None,
+    custom_notes: Optional[str] = None,
+    custom_notes_file: Optional[str] = None,
 ) -> Tuple[bool, Dict[str, Any], str]:
     """
     REQ-PRO-144.2 / ATT-10162 / ATT-10320 (Option A):
@@ -2404,6 +2499,8 @@ def stage_beta_bundle(
                 max_chars=500,
                 target_ref="HEAD",
                 repo_root=repo_root,
+                custom_notes=custom_notes,
+                custom_notes_file=custom_notes_file,
             )
             if not ok_notes:
                 return False, plan, notes_msg
@@ -3560,6 +3657,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_bn.add_argument("--out-dir", default="build-evidence/beta-whatsnew", help="Output directory for whatsnew-en-US")
     p_bn.add_argument("--max-chars", type=int, default=500, help="Maximum Play Store character limit (default: 500)")
     p_bn.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
+    p_bn.add_argument("--notes", default=None, help="Optional curated user-facing Play Store release notes text (<= max_chars)")
+    p_bn.add_argument("--notes-file", default=None, help="Optional file containing curated user-facing Play Store release notes (<= max_chars)")
     p_bn.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_sb = sub.add_parser("stage-beta-bundle", help="Build, verify, tag, and stage signed Play Store Open Testing (.aab) bundle locally (ATT-10162).")
@@ -3568,6 +3667,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sb.add_argument("--date", default=None, help="Override UTC release date YYYY-MM-DD")
     p_sb.add_argument("--force", action="store_true", help="Allow beta build even with zero new substantive commits")
     p_sb.add_argument("--dry-run", action="store_true", help="Validate preconditions, plan, and preview release notes without mutating files or git")
+    p_sb.add_argument("--notes", default=None, help="Optional curated user-facing Play Store release notes text (<= 500 chars)")
+    p_sb.add_argument("--notes-file", default=None, help="Optional file containing curated user-facing Play Store release notes (<= 500 chars)")
     p_sb.add_argument("--allow-dirty", action="store_true", help="Bypass clean working tree check (testing/override)")
     p_sb.add_argument("--allow-non-develop", action="store_true", help="Bypass 'develop' branch check (testing/override)")
     p_sb.add_argument("--cache-dir", default=None, help="Override archive directory (default: ~/.cache/att_beta_bundles)")
@@ -3756,8 +3857,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         ok, report, msg = generate_beta_release_notes(
             schicht_name=args.schicht, release_date=args.date, since_tag=args.since_tag,
             out_dir=args.out_dir, max_chars=args.max_chars, target_ref=args.target, repo_root=args.repo_root,
+            custom_notes=args.notes, custom_notes_file=args.notes_file,
         )
-        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        out_obj = report if ok else ({**report, "error": msg} if isinstance(report, dict) else {"error": msg})
+        print(json.dumps(out_obj, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     if args.command == "stage-beta-bundle":
@@ -3779,8 +3882,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             reviewed_by=args.reviewed_by,
             reviewer_model=args.reviewer_model,
             reviewer_vendor=args.reviewer_vendor,
+            custom_notes=args.notes,
+            custom_notes_file=args.notes_file,
         )
-        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        out_obj = report if ok else ({**report, "error": msg} if isinstance(report, dict) else {"error": msg})
+        print(json.dumps(out_obj, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     if args.command == "stage-release-artifacts":
