@@ -113,6 +113,7 @@ import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutCandidateDto
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
@@ -601,6 +602,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
         summariesManager.setWorkoutFinished(workoutId)
         LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
+        ProFeatureManager.notifyWorkoutPersisted(application)
     }
 
     fun warmUp() {
@@ -1338,7 +1340,13 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     }
 
     fun insertWorkoutSummary(values: ContentValues): Long {
-        return summariesManager.database.insert(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, values)
+        val rowId = summariesManager.database.insert(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, values
+        )
+        if (rowId > 0L) {
+            ProFeatureManager.notifyWorkoutPersisted(application)
+        }
+        return rowId
     }
 
     fun insertImportedWorkout(
@@ -1398,7 +1406,13 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SOURCE, source)
             put(WorkoutSummariesDatabaseManager.WorkoutSummaries.UPLOAD_TO_STRAVA, if (uploadToStrava) 1 else 0)
         }
-        return summariesManager.database.insert(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, summaryValues)
+        val rowId = summariesManager.database.insert(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, summaryValues
+        )
+        if (rowId > 0L) {
+            ProFeatureManager.notifyWorkoutPersisted(application)
+        }
+        return rowId
     }
 
     fun updateImportedWorkoutStats(

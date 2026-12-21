@@ -24,7 +24,22 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.monetization.SupporterTierOverride
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,5 +129,62 @@ class WorkoutSummariesDatabaseManagerPioneerTest {
 
         assertTrue(manager.hasPioneerEarlyAdopterWorkout())
         assertEquals(2018, manager.getEarliestWorkoutYear())
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun workoutRepository_firstPreCutoffWorkoutPersistsPermanentPioneerAndYear_TST_SET_085_7() {
+        val app = context as Application
+        val isPioneerFlow = MutableStateFlow(false)
+        val pioneerYearFlow = MutableStateFlow<Int?>(null)
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { isPioneerEarlyAdopter } returns isPioneerFlow
+            every { pioneerSinceYear } returns pioneerYearFlow
+            every { supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+            coEvery { setIsPioneerEarlyAdopter(true) } coAnswers { isPioneerFlow.value = true }
+            coEvery { setPioneerSinceYear(2026) } coAnswers { pioneerYearFlow.value = 2026 }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val proManager = ProFeatureManager.createForTesting(
+            context = app,
+            settingsDataStore = mockSettings,
+            workoutSummariesDatabaseManager = manager,
+            coroutineScope = scope,
+            isDebugBuild = false,
+            ioDispatcher = Dispatchers.Unconfined,
+            isOpenSourceBuild = false,
+            nowMillisProvider = { 1801439999_000L }
+        )
+        ProFeatureManager.setInstanceForTesting(proManager)
+        val repo = WorkoutRepository(app, ioDispatcher = Dispatchers.Unconfined, defaultDispatcher = Dispatchers.Unconfined)
+
+        try {
+            assertFalse(isPioneerFlow.value)
+            assertNull(proManager.pioneerSinceYear.value)
+
+            val workoutId = repo.insertImportedWorkout(
+                fileBaseName = "2026-12-21_100000",
+                workoutName = "First Ride",
+                timeStart = "2026-12-21 10:00:00",
+                sportId = 1L,
+                bSportType = BSportType.BIKE,
+                equipmentId = -1L,
+                workoutNotes = null,
+                goal = null,
+                isCommute = false,
+                source = "IMPORT",
+                uploadToStrava = false
+            )
+            assertTrue(workoutId > 0L)
+            assertTrue(isPioneerFlow.value)
+            assertEquals(2026, proManager.pioneerSinceYear.value)
+            coVerify(atLeast = 1) { mockSettings.setIsPioneerEarlyAdopter(true) }
+            coVerify(atLeast = 1) { mockSettings.setPioneerSinceYear(2026) }
+        } finally {
+            scope.cancel()
+            WorkoutRepository.resetForTesting(null)
+            ProFeatureManager.setInstanceForTesting(null)
+        }
     }
 }

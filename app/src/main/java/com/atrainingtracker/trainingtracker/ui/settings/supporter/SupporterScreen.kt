@@ -97,9 +97,10 @@ fun SupporterScreen(
         SupporterBillingLifecycleEffects(billingOfferProvider, snackbarHostState)
     }
 
-    // Fail-closed Frame-0 Pioneer hydration (Rule 82 / docs/coding_standards.md §5.10)
-    val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
-    val isPioneerForTrial = isPioneerState ?: true
+    // Fail-closed Frame-0 Pioneer hydration aligned with ProFeatureManager pre-cutoff window (Rule 82, REQ-SET-085.10)
+    val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
+    val isPioneerActive by proFeatureManager.isPioneerActive.collectAsState()
+    val isPioneerForTrial = if (hydratedEffectiveTier == null) true else isPioneerActive
     val pioneerSinceYear by proFeatureManager.pioneerSinceYear.collectAsState()
     val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
     val activeBasePlanId by billingOfferProvider.activeBasePlanId.collectAsState()
@@ -117,7 +118,7 @@ fun SupporterScreen(
         SupporterScreenBody(
             modifier = Modifier.padding(innerPadding),
             effectiveTier = effectiveTier,
-            isPioneerBanner = isPioneerState == true,
+            isPioneerBanner = isPioneerActive,
             isPioneerForTrial = isPioneerForTrial,
             pioneerSinceYear = pioneerSinceYear,
             qualifiedLeague = qualifiedLeague,

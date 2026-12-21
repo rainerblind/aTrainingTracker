@@ -1073,10 +1073,9 @@ fun ATrainingTrackerApp(
     }
 
     keepExternalSensorEvent?.let { event ->
-        val settingsDataStore = remember(context) { SettingsDataStore.getInstance(context) }
         val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
-        val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
-        val isPioneerForTrial = isPioneerState ?: true
+        val isPioneerActive by proFeatureManager.isPioneerActive.collectAsState()
+        val isPioneerForTrial = if (hydratedEffectiveTier == null) true else isPioneerActive
         val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
         val showFreeTrialHint = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
             val resolved = SupporterOfferSelector.resolveAllPlanOffers(

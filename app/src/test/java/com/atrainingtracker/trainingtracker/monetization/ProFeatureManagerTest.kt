@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,16 +49,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 
 /**
  * Unit tests verifying ProFeatureManager tier resolution hierarchy, Pioneer grandfathering,
- * Free tier device quota checks, debug override invariants, and atomic hydration/dispatcher
- * safety (REQ-SET-085, REQ-SET-086, REQ-SET-087, REQ-SET-150, TST-SET-150).
+ * pre-cutoff always-Pioneer window without premature persistence, Free tier device quota checks,
+ * debug override invariants, and atomic hydration/dispatcher safety
+ * (REQ-SET-085, REQ-SET-086, REQ-SET-087, REQ-SET-150, TST-SET-085.7, TST-SET-150).
  */
-// Linked test specs: TST-SET-150
+// Linked test specs: TST-SET-085, TST-SET-150
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProFeatureManagerTest {
+
+    companion object {
+        // 2027-01-31 23:59:59.000 UTC and 2027-01-31 23:59:59.999 UTC (pre-cutoff)
+        private const val BEFORE_CUTOFF_MILLIS = 1801439999_000L
+        private const val EXACT_CUTOFF_END_MILLIS = 1801439999_999L
+        // 2027-02-01 00:00:00.000 UTC (first millisecond after cutoff)
+        private const val AFTER_CUTOFF_MILLIS = 1801440000_000L
+    }
+
+    @After
+    fun tearDown() {
+        ProFeatureManager.setInstanceForTesting(null)
+    }
 
     @Test
     fun testFreeTierDefaultResolution() {
@@ -156,7 +172,8 @@ class ProFeatureManagerTest {
             settingsDataStore = mockSettingsDataStore,
             workoutSummariesDatabaseManager = mockDbManager,
             coroutineScope = backgroundScope,
-            isDebugBuild = false
+            isDebugBuild = false,
+            nowMillisProvider = { AFTER_CUTOFF_MILLIS }
         )
 
         // Free tier: 0 external sensors paired -> allowed; >= 1 external sensors paired -> blocked
@@ -205,6 +222,7 @@ class ProFeatureManagerTest {
     @Test
     fun testPioneerCutoffTimestampIsExtendedToEndOfJanuary2027() {
         assertEquals("2027-01-31 23:59:59", WorkoutSummariesDatabaseManager.PIONEER_CUTOFF_TIMESTAMP)
+        assertEquals(EXACT_CUTOFF_END_MILLIS, ProFeatureManager.PIONEER_CUTOFF_EPOCH_MILLIS)
     }
 
     @Test
@@ -423,5 +441,283 @@ class ProFeatureManagerTest {
             if (BuildConfig.IS_OPEN_SOURCE_BUILD) SupporterTier.OPEN_SOURCE else SupporterTier.FREE,
             flavorDefault
         )
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testPreCutoffZeroWorkouts_grantsTemporaryPioneerWithoutPersistingAndAvoidsFreeFlash() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+        every { mockDbManager.getEarliestWorkoutYear() } returns null
+
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            ioDispatcher = ioDispatcher,
+            nowMillisProvider = { EXACT_CUTOFF_END_MILLIS }
+        )
+
+        // Cold-start before ioDispatcher runs: hydrated flows remain null, effectiveTier/isPioneerActive never flash FREE
+        assertNull(manager.hydratedEffectiveTier.value)
+        assertNull(manager.hydratedIsPioneerActive.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isProActive.value)
+        assertTrue(manager.isPioneerActive.value)
+        assertTrue(manager.isDevicePairingAllowed(4))
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.PIONEER, manager.hydratedEffectiveTier.value)
+        assertEquals(true, manager.hydratedIsPioneerActive.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+        assertNull(manager.pioneerSinceYear.value)
+        coVerify(exactly = 0) { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) }
+        coVerify(exactly = 0) { mockSettingsDataStore.setPioneerSinceYear(any()) }
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testPreCutoffFirstWorkout_persistsPermanentPioneerAndCachesYearImmediately() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        val isPioneerFlow = MutableStateFlow(false)
+        val pioneerYearFlow = MutableStateFlow<Int?>(null)
+        val hasWorkout = AtomicBoolean(false)
+
+        every { mockContext.applicationContext } returns mockContext
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns isPioneerFlow
+        every { mockSettingsDataStore.pioneerSinceYear } returns pioneerYearFlow
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } answers { hasWorkout.get() }
+        every { mockDbManager.getEarliestWorkoutYear() } answers { if (hasWorkout.get()) 2026 else null }
+        coEvery { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) } coAnswers { isPioneerFlow.value = true }
+        coEvery { mockSettingsDataStore.setPioneerSinceYear(2026) } coAnswers { pioneerYearFlow.value = 2026 }
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            nowMillisProvider = { BEFORE_CUTOFF_MILLIS }
+        )
+        ProFeatureManager.setInstanceForTesting(manager)
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertFalse(isPioneerFlow.value)
+        assertNull(manager.pioneerSinceYear.value)
+
+        // First pre-cutoff workout recorded -> notifyWorkoutPersisted triggers permanent persistence
+        hasWorkout.set(true)
+        ProFeatureManager.notifyWorkoutPersisted(mockContext)
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertTrue(isPioneerFlow.value)
+        assertEquals(2026, manager.pioneerSinceYear.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+        coVerify(exactly = 1) { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) }
+        coVerify(exactly = 1) { mockSettingsDataStore.setPioneerSinceYear(2026) }
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testAfterCutoffZeroWorkouts_transitionsToFreeAndEnforcesSingleExternalSensorQuota() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val clockMillis = AtomicLong(BEFORE_CUTOFF_MILLIS)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+        every { mockDbManager.getEarliestWorkoutYear() } returns null
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            nowMillisProvider = { clockMillis.get() }
+        )
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+
+        // Advance clock past 2027-01-31 23:59:59 UTC with 0 workouts
+        clockMillis.set(AFTER_CUTOFF_MILLIS)
+        manager.checkAndPersistPioneerEligibility().join()
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertFalse(manager.isBeforePioneerCutoff())
+        assertEquals(SupporterTier.FREE, manager.effectiveTier.value)
+        assertEquals(SupporterTier.FREE, manager.awaitHydratedEffectiveTier())
+        assertFalse(manager.isPioneerActive.value)
+        assertFalse(manager.awaitHydratedIsPioneerActive())
+        assertFalse(manager.isProActive.value)
+        assertTrue(manager.isDevicePairingAllowed(0))
+        assertFalse(manager.isDevicePairingAllowed(1))
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testAfterCutoffPersistedPioneer_remainsPermanentPioneerForever() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(true)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(2026)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            nowMillisProvider = { AFTER_CUTOFF_MILLIS }
+        )
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+        assertTrue(manager.isProActive.value)
+        assertTrue(manager.isDevicePairingAllowed(10))
+        assertEquals(2026, manager.pioneerSinceYear.value)
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testPreCutoffDebugForceFree_overridesPreCutoffPioneerToFree() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.FORCE_FREE)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+
+        val debugManager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = true,
+            nowMillisProvider = { BEFORE_CUTOFF_MILLIS }
+        )
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.FREE, debugManager.effectiveTier.value)
+        assertEquals(SupporterTier.FREE, debugManager.awaitHydratedEffectiveTier())
+        assertFalse(debugManager.isPioneerActive.value)
+        assertFalse(debugManager.awaitHydratedIsPioneerActive())
+        assertFalse(debugManager.isProActive.value)
+        assertFalse(debugManager.isDevicePairingAllowed(1))
+
+        // Release builds ignore debug FORCE_FREE and stay PIONEER before cutoff
+        assertEquals(
+            SupporterTier.PIONEER,
+            ProFeatureManager.resolveEffectiveTier(
+                override = SupporterTierOverride.FORCE_FREE,
+                isPioneer = false,
+                subscriptionTier = SupporterTier.FREE,
+                isDebug = false,
+                isOpenSourceBuild = false,
+                isBeforePioneerCutoff = true
+            )
+        )
+        assertTrue(
+            ProFeatureManager.resolveIsPioneerActive(
+                override = SupporterTierOverride.FORCE_FREE,
+                isPioneer = false,
+                isDebug = false,
+                isOpenSourceBuild = false,
+                isBeforePioneerCutoff = true
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.7")
+    fun testPreCutoffActiveSilverSubscription_ranksAbovePioneerAndRevertsToPioneerOnExpiry() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val subscriptionTierFlow = MutableStateFlow(SupporterTier.SILVER)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns subscriptionTierFlow
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            nowMillisProvider = { BEFORE_CUTOFF_MILLIS }
+        )
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.SILVER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+        assertTrue(manager.isProActive.value)
+
+        // Subscription expires -> falls back to temporary pre-cutoff PIONEER without persisting permanent flag
+        subscriptionTierFlow.value = SupporterTier.FREE
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPioneerActive.value)
+        assertTrue(manager.isProActive.value)
+        coVerify(exactly = 0) { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) }
     }
 }

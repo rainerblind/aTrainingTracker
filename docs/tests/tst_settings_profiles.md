@@ -1,11 +1,11 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.147  
+**Version**: 1.0.148  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
@@ -961,7 +961,7 @@
 
 ### TST-SET-085: **Lifetime Pioneer Early Adopter Recognition Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-085`
-- **Component**: `WorkoutSummariesDatabaseManager.java`, `SettingsDataStore.kt`, `ProFeatureManager.kt`, `SupporterScreen.kt`, `AppNavigationDrawer.kt`, `WorkoutSummariesDatabaseManagerPioneerTest.kt`
+- **Component**: `WorkoutSummariesDatabaseManager.java`, `SettingsDataStore.kt`, `ProFeatureManager.kt`, `WorkoutRepository.kt`, `SupporterScreen.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `AppNavigationDrawer.kt`, `WorkoutSummariesDatabaseManagerPioneerTest.kt`, `ProFeatureManagerTest.kt`, `SupporterScreenLayoutUiTest.kt`, `SupporterTrialUiTest.kt`
 - **Test Description**:
 1. Seed a workout on or before `2027-01-31 23:59:59`; verify `hasWorkoutBefore()` / `hasPioneerEarlyAdopterWorkout()` returns `true` and `isPioneerEarlyAdopter` is persisted as `true`.
 2. Seed a workout on `2027-02-01 00:00:00` or later (or blank `TIME_START = ""`) with no prior workouts; verify `hasPioneerEarlyAdopterWorkout()` returns `false` and `isPioneerEarlyAdopter` remains `false`.
@@ -969,6 +969,7 @@
 4. Verify Pioneer badge appears in UI and voluntary supporter upgrade is accessible.
 5. Seed historical workouts across multiple years (e.g. 2018); verify `getEarliestWorkoutYear()` returns 2018; verify `PioneerStatusBanner` formats dynamic string `"Pioneer (Seit 2018)"` / `"Pioneer (Since 2018)"` alongside `ic_supporter_emblem_pioneer` without redundant `"★ "` prefix (`ATT-9858`). When no workouts exist, verify fallback to `"Pioneer"`.
 6. *Real-SQLite Pioneer Cutoff & Blank-Timestamp Boundary Suite (`TST-SET-085.6`, `WorkoutSummariesDatabaseManagerPioneerTest.kt`, `ATT-6291`)*: Verify real Robolectric SQLite queries for `"2027-01-31 23:59:59"` (`true`), `"2027-02-01 00:00:00"` (`false`), empty DB (`false`), empty/whitespace `""`/`"   "` `TIME_START` (`false`), and `getEarliestWorkoutYear()` returning the valid earliest year even when a blank `TIME_START = ""` row coexists (and `null` on empty DB).
+7. *Deterministic Clock-Injected Pre-Cutoff Window, Delayed Persistence & UI Alignment (`TST-SET-085.7`, `ProFeatureManagerTest.kt`, `SupporterScreenLayoutUiTest.kt`, `SupporterTrialUiTest.kt`, `ATT-10826`)*: Verify with injected `nowMillisProvider`: (a) before cutoff + `0` workouts -> `effectiveTier == PIONEER` from cold start (no `FREE` flash), `isPioneerActive == true`, `isPioneerEarlyAdopter` NOT persisted `true`, `PioneerStatusBanner` displays plain `"Pioneer"` and suppresses `"30 days free"` / `"30 Tage kostenlos"` trial badges; (b) before cutoff + 1st workout -> `isPioneerEarlyAdopter` persisted `true` and `pioneerSinceYear` cached; (c) after cutoff (`> 2027-01-31 23:59:59 UTC`) + `0` workouts -> `effectiveTier == FREE`, `isPioneerActive == false`, 1-sensor quota applies; (d) after cutoff + persisted `isPioneerEarlyAdopter == true` -> `effectiveTier == PIONEER`, `isPioneerActive == true`; (e) before cutoff + `FORCE_FREE` in debug -> `effectiveTier == FREE`, `isPioneerActive == false`; (f) before cutoff + active `SILVER` subscription -> `effectiveTier == SILVER`, reverting to `PIONEER` on expiry.
 
 ### TST-SET-086: **Five-Tier Google Play Supporter Subscriptions Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-086`
@@ -2384,3 +2385,4 @@
 | `1.0.145` | 2026-12-20 | Lane 3 Author (`ATT-10778`, `--as agent1`) | `ATT-10778` | Promoted `TST-SET-021` and `TST-SET-056` to `[Verified]` with verbatim passing `TestClass#method` citations (`150/150 PASS` across 12 targeted Tier-1 suites via `--verify-warm`, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10778/`). |
 | `1.0.146` | 2026-12-20 | Lane 3 Author (`ATT-10632`, `--as agent1`) | `ATT-10632` | Updated `[Verified]` `TST-SET-080` (`TST-SET-080.4`/`.7`): added `AutoPauseTabsScreenContractTest#testAutoPauseRedundantTopSubtitleString_isRemovedAcrossAllLocales` (9/9 locales) and `AutoPauseTabsScreenUiTest#sportTabContent_omitsRedundantTopSubtitle_andStartsCardCleanlyBelowTabRow` (`16.dp` top spacing directly below tab row across Bike/Running/Other); verified `35/35 PASS` across 6 targeted suites + 4 Robolectric `de`/`en` Light/Dark PNGs visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10632/`. |
 | `1.0.147` | 2026-12-21 | Interactive Fix (`ATT-10813`) | `ATT-10813` | Extended `[Verified]` `TST-PRI-007` (`TST-PRI-007.3`, symmetric with `REQ-PRI-008.5` `v1.0.144`): added `PrivacyPolicyAndUrlContractTest#privacyMd_disclosesDataRetentionAndDeletionProcess_tstPri007_3` (`4/4 PASS`) verifying Play Store User Data retention/deletion disclosures in `privacy.md`. |
+| `1.0.148` | 2026-12-21 | Lane 1 Author (`ATT-10826`, `--as agent1`) | `ATT-10826` | Updated and promoted `TST-SET-085` (`[Verified]`, added `TST-SET-085.7`, symmetric with `REQ-SET-085` `v1.0.145`): deterministic clock-injected `ProFeatureManagerTest` (`18/18`), `WorkoutSummariesDatabaseManagerPioneerTest` (`4/4`), `SupporterScreenLayoutUiTest` (`19/19`), `SupporterTrialUiTest` (`5/5`), `SupporterOfferSelectorTest` (`7/7`), `SupporterPlanCardHierarchyTest` (`9/9`), `SupporterCopyContractTest` (`11/11`), `SensorQuotaReconciliationManagerTest` (`14/14`), and `PreferenceSingletonsLifecycleTest` (`6/6`) — `93/93 PASS` covering all 6 scenarios `(a)-(f)`, cold-start no-`FREE`-flash, `WorkoutRepository` persistence trigger, plain `"Pioneer"` banner (`pioneerSinceYear == null`), trial-badge suppression, `SupporterScreen` / `ATrainingTrackerApp` / `DevicesTabbedScreen` alignment, and Robolectric `de` Light `360dp` visual screenshot (`N/A - 0 string changes`). |

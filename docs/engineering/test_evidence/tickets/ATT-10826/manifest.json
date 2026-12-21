@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4e3cd0078b7d64b7015acc9206e6f1c3e86f8b2c",
+  "files": {
+    "evidence_summary.json": "f6a9a7a655c40633d086abab8fc5c42c94ad266e774229ee664d73875d9a606f",
+    "junit_summary.json": "9f5b70e4fc07b0f41a1349e0a359efc44da2c678e432791f24c05a3aee563ced",
+    "screenshots/ATT-10826_supporter_pre_cutoff_de_light_360dp.png": "71238e82f28ecde129b33d20ec9c433d993445cb4d0c8232246a812b461ca99a"
+  },
+  "generated_by": {
+    "script_sha256": "dc7a868c57db9b1b6cb00396fb7574c2a9fd229c546285da50f3efbda8cfa7e3",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "c0fada5bfa538dc8e694034703ec0959e07831bd",
+  "integrated_source_tree_sha": "d64aa3184127431624b43e1c3c52b79c40a3cd90e219fe4a393eed1a8e51dff7",
+  "integrated_sprint": "sprint/2026-12-21_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "4e3cd0078b7d64b7015acc9206e6f1c3e86f8b2c",
+  "run_started_utc": "2026-12-21T19:48:18.063187+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10826"
+}
