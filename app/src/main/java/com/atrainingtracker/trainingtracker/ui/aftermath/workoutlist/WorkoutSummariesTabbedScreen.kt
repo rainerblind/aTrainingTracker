@@ -30,10 +30,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 import com.atrainingtracker.trainingtracker.migration.AutoImportManager
 import androidx.compose.runtime.Composable
@@ -236,35 +234,15 @@ fun WorkoutSummariesTabbedScreen(
         }
     }
 
-    val viewSensorsLabel = stringResource(R.string.sensor_battery_action_view_sensors)
-    LaunchedEffect(Unit) {
-        WorkoutNavigationEvents.lowBatteryAlert.collect { alert ->
-            if (alert != null) {
-                if (alert.severity == WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL) {
-                    val currentVisuals = snackbarHostState.currentSnackbarData?.visuals as? WorkoutNavigationEvents.BatterySnackbarVisuals
-                    if (currentVisuals != null && currentVisuals.severity == WorkoutNavigationEvents.BatteryAlertSeverity.WARNING) {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                    }
-                }
-                val visuals = WorkoutNavigationEvents.BatterySnackbarVisuals(
-                    message = alert.message,
-                    actionLabel = viewSensorsLabel,
-                    duration = SnackbarDuration.Long,
-                    severity = alert.severity
-                )
-                val result = snackbarHostState.showSnackbar(visuals)
-                if (result == SnackbarResult.ActionPerformed) {
-                    (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors)
-                }
-                WorkoutNavigationEvents.consumeLowBatteryAlert()
-            }
-        }
-    }
-
     var selectedWorkoutIdForDetails by rememberSaveable(initialWorkoutId) { mutableStateOf<Long?>(initialWorkoutId) }
-    var selectedWorkoutIdForEdit by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedWorkoutIdForEdit by rememberSaveable {
+        mutableStateOf(
+            WorkoutNavigationEvents.navigateToEdit.replayCache.lastOrNull()?.takeIf { it != -1L }
+        )
+    }
     var autoShareSnapshotOnOpen by rememberSaveable { mutableStateOf(false) }
     var initialDetailSection by rememberSaveable { mutableStateOf<WorkoutDetailSectionType?>(null) }
+    var hasWorkoutTabsModalActive by remember { mutableStateOf(false) }
 
     // Observe the event stream
     LaunchedEffect(Unit) {
@@ -274,6 +252,21 @@ fun WorkoutSummariesTabbedScreen(
             }
         }
     }
+
+    val isBlockingModalActive = isBlockingWorkoutListModalActive(
+        isExternalModalActive = isExternalModalActive,
+        selectedWorkoutIdForEdit = selectedWorkoutIdForEdit,
+        deletionProgress = deletionProgress,
+        hasWorkoutTabsModalActive = hasWorkoutTabsModalActive
+    )
+
+    LowBatterySnackbarEffect(
+        snackbarHostState = snackbarHostState,
+        isBlockingModalActive = isBlockingModalActive,
+        onViewSensors = {
+            (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors)
+        }
+    )
 
     val selectedWorkoutForDetails = selectedWorkoutIdForDetails?.let { id ->
         workouts.find { it.id == id } ?: allWorkouts.find { it.id == id }
@@ -399,6 +392,9 @@ fun WorkoutSummariesTabbedScreen(
                     }
                 }
                 // 3. Render the Tabbed UI
+                CompositionLocalProvider(
+                    LocalWorkoutListModalReporter provides { hasWorkoutTabsModalActive = it }
+                ) {
                 WorkoutTabsScreen(
                     workouts = workouts,
                     pagerState = pagerState,
@@ -460,13 +456,14 @@ fun WorkoutSummariesTabbedScreen(
                     workoutCardPreferences = workoutCardPreferences,
                     workoutSectionsOrder = workoutSectionsOrder
                 )
+                }
 
                 // Post-Workout Deferred Screen-Off Background Reliability Prompt (REQ-PRI-007 / ATT-9638)
                 val finishedWorkoutCount = allWorkouts.count { it.finished }
                 PostWorkoutReliabilityBannerHost(
                     finishedWorkoutCount = finishedWorkoutCount,
                     hasDismissedPrompt = hasDismissedReliabilityPrompt,
-                    isExternalModalActive = isExternalModalActive,
+                    isExternalModalActive = isBlockingModalActive,
                     onDismissPersist = {
                         scope.launch {
                             tuningDataStore.setHasDismissedBackgroundReliabilityPrompt(true)

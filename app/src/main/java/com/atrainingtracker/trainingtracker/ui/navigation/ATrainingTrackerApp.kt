@@ -230,14 +230,17 @@ fun ATrainingTrackerApp(
     var athleteProfileTabRequestId by rememberSaveable { mutableLongStateOf(0L) }
 
     // Hoist subscription downgrade & modal collision state so post-workout reliability banners
-    // never collide with Jubilee, Quota, or Garage modals (REQ-PRI-007 / ATT-9638).
+    // and low-battery snackbars never collide with higher-Z Dialog / ModalBottomSheet overlays
+    // (REQ-PRI-007 / ATT-9638, REQ-UI-356.20 / ATT-10754).
     val reconciliationManager = remember { SensorQuotaReconciliationManager.getInstance(context) }
     val keepExternalSensorEvent by reconciliationManager.keepExternalSensorDialogEvent.collectAsState()
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
     val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
-    val isExternalModalActive = activity.firstJubileeCelebrationState != null ||
-        keepExternalSensorEvent != null ||
-        activity.garageNudgeState != null
+    val isExternalModalActive = hasActiveExternalModal(
+        activity = activity,
+        drawerController = drawerController,
+        hasQuotaReconciliationEvent = keepExternalSensorEvent != null
+    )
 
     // Bind drawerController to Compose DrawerState as Single Source of Truth (REQ-UI-162)
     DisposableEffect(drawerState, scope) {
@@ -1228,4 +1231,25 @@ internal fun AntAlertDialogsOverlay(
             onDismiss = { activity.showAntStatusSheet = false }
         )
     }
+}
+
+/**
+ * Evaluates whether any activity-level modal `Dialog` or `ModalBottomSheet` overlay is currently
+ * active above [ATrainingTrackerApp]'s `NavHost` (REQ-PRI-007 / ATT-9638, REQ-UI-356.20 / ATT-10754).
+ */
+internal fun hasActiveExternalModal(
+    activity: MainActivityWithNavigation,
+    drawerController: NavigationDrawerController,
+    hasQuotaReconciliationEvent: Boolean
+): Boolean {
+    val hasPostWorkoutOverlay = activity.firstJubileeCelebrationState != null ||
+        hasQuotaReconciliationEvent ||
+        activity.garageNudgeState != null
+    val hasSystemOverlay = drawerController.activeBottomSheet != null ||
+        activity.antDialogState != null ||
+        activity.showAntStatusSheet
+    val hasActivityDialog = activity.showStartOrResumeDialogState ||
+        activity.showGpsDisabledDialog ||
+        activity.showHealthConnectRationaleSheet
+    return hasPostWorkoutOverlay || hasSystemOverlay || hasActivityDialog
 }
