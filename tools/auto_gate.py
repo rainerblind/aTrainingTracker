@@ -58,6 +58,22 @@ DETEKT_SOURCE_PREFIXES = (
     "app/src/androidTest/",
 )
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
+DEFAULT_KOTLIN_DAEMON_JVMARGS = "-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+_DETEKT_OOM_SIGNATURES = (
+    re.compile(r"(?<![A-Za-z0-9_])(?:java\.lang\.)?OutOfMemoryError\b", re.IGNORECASE),
+    re.compile(r"\bJava heap space\b", re.IGNORECASE),
+    re.compile(r"\bGC overhead limit exceeded\b", re.IGNORECASE),
+    re.compile(r"\bExpiring Daemon because JVM heap space is exhausted\b", re.IGNORECASE),
+    re.compile(r"Could not reserve enough space for .* object heap", re.IGNORECASE),
+)
+_DETEKT_DAEMON_CRASH_SIGNATURES = (
+    re.compile(r"Could not connect to Kotlin compile daemon", re.IGNORECASE),
+    re.compile(r"Daemon compilation failed", re.IGNORECASE),
+    re.compile(r"Gradle build daemon disappeared unexpectedly", re.IGNORECASE),
+    re.compile(r"Unable to start the daemon process", re.IGNORECASE),
+    re.compile(r"Process 'Gradle Compiler Daemon' finished with non-zero exit value", re.IGNORECASE),
+    re.compile(r"KotlinCompileDaemon.*(?:crash|oom|killed|died|exited|error)", re.IGNORECASE),
+)
 LINT_SOURCE_PREFIXES = ("app/src/main/", "app/src/play/", "app/src/opensource/")
 LINT_CONFIG_FILES = ("app/build.gradle", "app/lint-baseline.xml")
 LINT_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-debug.xml")
@@ -1683,11 +1699,16 @@ def run_python_tests(test_files, repo_root=REPO_ROOT):
         for idx, tf in enumerate(test_files):
             norm_tf = _normalize_repo_rel_path(tf, repo_root=repo_root) or tf
             json_out_path = os.path.join(tmp_dir, f"py_result_{idx}.json")
-            rc, out, err = _run_cmd(
-                [sys.executable, "-c", _PYTHON_UNITTEST_JSON_RUNNER, json_out_path, norm_tf],
-                cwd=repo_root,
-                timeout=300,
-            )
+            try:
+                rc, out, err = _run_cmd(
+                    [sys.executable, "-c", _PYTHON_UNITTEST_JSON_RUNNER, json_out_path, norm_tf],
+                    cwd=repo_root,
+                    timeout=900,
+                )
+            except subprocess.TimeoutExpired:
+                failing.append(f"{norm_tf} (timed out after 900s)")
+                error_count += 1
+                continue
             if os.path.isfile(json_out_path):
                 with open(json_out_path, "r", encoding="utf-8") as fh:
                     file_data = json.load(fh)
@@ -3432,12 +3453,60 @@ def parse_detekt_xml(xml_path, target_files, repo_root=REPO_ROOT):
     }
 
 
+def _resolve_kotlin_daemon_jvmargs(repo_root=REPO_ROOT):
+    """
+    Resolve kotlin.daemon.jvmargs from repo gradle.properties (falling back to
+    DEFAULT_KOTLIN_DAEMON_JVMARGS) so CLI -Pkotlin.daemon.jvmargs overrides host
+    ~/.gradle/gradle.properties.
+    """
+    props_path = os.path.join(repo_root, "gradle.properties")
+    if os.path.isfile(props_path):
+        try:
+            with open(props_path, encoding="utf-8") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+                    if not line or line.startswith(("#", "!")):
+                        continue
+                    if "=" not in line:
+                        continue
+                    key, val = line.split("=", 1)
+                    if key.strip() == "kotlin.daemon.jvmargs" and val.strip():
+                        return val.strip()
+        except OSError:
+            pass
+    return DEFAULT_KOTLIN_DAEMON_JVMARGS
+
+
+def _sanitize_detekt_diag(text, limit=240):
+    """Collapse whitespace and escape Markdown table pipes for single-line diagnostics."""
+    return " ".join(str(text or "").split()).replace("|", "\\|")[:limit]
+
+
+def _detect_detekt_infra_failure(out, err):
+    """
+    Inspect Gradle stdout/stderr for Kotlin daemon OOM or daemon crash signatures.
+    Returns (reason, diagnostic_excerpt) or (None, None).
+    """
+    lines = ((err or "") + "\n" + (out or "")).splitlines()
+    for line in lines:
+        for pat in _DETEKT_OOM_SIGNATURES:
+            if pat.search(line):
+                return "kotlin_daemon_oom", _sanitize_detekt_diag(line)
+    for line in lines:
+        for pat in _DETEKT_DAEMON_CRASH_SIGNATURES:
+            if pat.search(line):
+                return "kotlin_daemon_crash", _sanitize_detekt_diag(line)
+    return None, None
+
+
 def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
     """
-    ATT-9845: Run diff-scoped Detekt verification over modified/added .kt files.
+    ATT-9845 / ATT-10793: Run diff-scoped Detekt verification over modified/added .kt files.
     Fast-skips with zero Gradle overhead when 0 .kt files are modified.
-    Clears stale detekt.xml before invoking ./gradlew :app:detekt --continue so
-    Gradle failures never reuse a stale report.
+    Clears stale detekt.xml before invoking ./gradlew :app:detekt --continue with an
+    explicit -Pkotlin.daemon.jvmargs=... override (highest Gradle property precedence over
+    host ~/.gradle/gradle.properties), and distinguishes infrastructure/daemon failures
+    (missing XML, OOM, daemon crash) from Detekt code violations.
     """
     modified_kt = discover_modified_kotlin_files(changed_files, repo_root=repo_root)
     if not modified_kt:
@@ -3447,6 +3516,10 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
             "modified_kt_files": [],
             "findings": [],
             "ignored_unmodified_findings": 0,
+            "failure_kind": None,
+            "infra_failure": False,
+            "infra_reason": None,
+            "infra_diagnostics": None,
             "details": "Detekt skipped (0 modified .kt files).",
         }
 
@@ -3454,46 +3527,101 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
     if os.path.isfile(xml_path):
         os.remove(xml_path)
 
+    kotlin_daemon_jvmargs = _resolve_kotlin_daemon_jvmargs(repo_root=repo_root)
+    cmd = [
+        "./gradlew",
+        ":app:detekt",
+        "--continue",
+        f"-Pkotlin.daemon.jvmargs={kotlin_daemon_jvmargs}",
+    ]
+
     try:
-        rc, out, err = _run_cmd(["./gradlew", ":app:detekt", "--continue"], cwd=repo_root, timeout=timeout)
+        rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=timeout)
     except OSError as exc:
+        diag = _sanitize_detekt_diag(exc)
         return {
             "passed": False,
             "skipped": False,
             "modified_kt_files": modified_kt,
             "findings": [],
             "ignored_unmodified_findings": 0,
-            "details": f"Detekt failed to invoke ./gradlew: {exc}",
+            "failure_kind": "INFRA_FAILURE",
+            "infra_failure": True,
+            "infra_reason": "gradle_invocation_error",
+            "infra_diagnostics": diag,
+            "details": f"INFRA_FAILURE (gradle_invocation_error): Detekt failed to invoke ./gradlew: {diag}",
         }
+
+    infra_reason, infra_diag = _detect_detekt_infra_failure(out, err)
 
     if not os.path.isfile(xml_path):
         tail = " ".join(((err or "") + " " + (out or "")).strip().splitlines()[-3:])
-        suffix = f": {tail[:240]}" if tail else ""
+        tail_clean = _sanitize_detekt_diag(tail)
+        reason = infra_reason or "missing_detekt_xml"
+        diag = infra_diag or tail_clean or f"rc={rc}, missing {DETEKT_XML_REL_PATH.replace(os.sep, '/')}"
+        suffix = f": {diag}" if diag else ""
         return {
             "passed": False,
             "skipped": False,
             "modified_kt_files": modified_kt,
             "findings": [],
             "ignored_unmodified_findings": 0,
+            "failure_kind": "INFRA_FAILURE",
+            "infra_failure": True,
+            "infra_reason": reason,
+            "infra_diagnostics": diag,
             "details": (
-                f"Detekt failed without producing {DETEKT_XML_REL_PATH.replace(os.sep, '/')} "
-                f"(rc={rc}){suffix}"
+                f"INFRA_FAILURE ({reason}): Detekt failed without producing "
+                f"{DETEKT_XML_REL_PATH.replace(os.sep, '/')} (rc={rc}){suffix}"
             ),
         }
 
     parsed = parse_detekt_xml(xml_path, modified_kt, repo_root=repo_root)
     if parsed["parse_error"]:
+        reason = infra_reason or "detekt_xml_parse_error"
+        diag = infra_diag or _sanitize_detekt_diag(parsed["parse_error"])
         return {
             "passed": False,
             "skipped": False,
             "modified_kt_files": modified_kt,
             "findings": [],
             "ignored_unmodified_findings": 0,
-            "details": parsed["parse_error"],
+            "failure_kind": "INFRA_FAILURE",
+            "infra_failure": True,
+            "infra_reason": reason,
+            "infra_diagnostics": diag,
+            "details": f"INFRA_FAILURE ({reason}): {diag}",
         }
 
     findings = parsed["findings"]
     ignored = parsed["ignored_unmodified_findings"]
+
+    if rc != 0 and infra_reason:
+        diag = infra_diag or f"rc={rc}"
+        if findings:
+            safe_findings = "; ".join(f.replace("|", "\\|") for f in findings)
+            details = (
+                f"INFRA_FAILURE ({infra_reason}): Detekt/Gradle daemon failed (rc={rc}: {diag}); "
+                f"additionally found {len(findings)} violation(s) in {len(modified_kt)} modified .kt file(s): "
+                f"{safe_findings}"
+            )
+        else:
+            details = (
+                f"INFRA_FAILURE ({infra_reason}): Detekt/Gradle daemon failed (rc={rc}) "
+                f"without modified-file code violations: {diag}"
+            )
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_kt_files": modified_kt,
+            "findings": findings,
+            "ignored_unmodified_findings": ignored,
+            "failure_kind": "INFRA_FAILURE",
+            "infra_failure": True,
+            "infra_reason": infra_reason,
+            "infra_diagnostics": diag,
+            "details": details,
+        }
 
     if findings:
         safe_findings = "; ".join(f.replace("|", "\\|") for f in findings)
@@ -3503,6 +3631,10 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
             "modified_kt_files": modified_kt,
             "findings": findings,
             "ignored_unmodified_findings": ignored,
+            "failure_kind": "CODE_VIOLATION",
+            "infra_failure": False,
+            "infra_reason": None,
+            "infra_diagnostics": None,
             "details": (
                 f"Detekt found {len(findings)} violation(s) in {len(modified_kt)} modified .kt file(s): "
                 f"{safe_findings}"
@@ -3510,13 +3642,22 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
         }
 
     if rc != 0 and ignored == 0:
+        tail = " ".join(((err or "") + " " + (out or "")).strip().splitlines()[-3:])
+        diag = _sanitize_detekt_diag(tail) or f"rc={rc} with 0 findings in XML report"
         return {
             "passed": False,
             "skipped": False,
             "modified_kt_files": modified_kt,
             "findings": [],
             "ignored_unmodified_findings": 0,
-            "details": f"Detekt exited non-zero (rc={rc}) with 0 findings in XML report.",
+            "failure_kind": "INFRA_FAILURE",
+            "infra_failure": True,
+            "infra_reason": "nonzero_exit_without_findings",
+            "infra_diagnostics": diag,
+            "details": (
+                f"INFRA_FAILURE (nonzero_exit_without_findings): Detekt exited non-zero (rc={rc}) "
+                f"with 0 findings in XML report: {diag}"
+            ),
         }
 
     return {
@@ -3525,6 +3666,10 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
         "modified_kt_files": modified_kt,
         "findings": [],
         "ignored_unmodified_findings": ignored,
+        "failure_kind": None,
+        "infra_failure": False,
+        "infra_reason": None,
+        "infra_diagnostics": None,
         "details": (
             f"Detekt passed (0 findings across {len(modified_kt)} modified .kt file(s)"
             + (f"; {ignored} pre-existing finding(s) in unmodified files ignored)." if ignored else ").")
@@ -4017,7 +4162,7 @@ def run_automated_gates(
             "failing_tests": conn_res["failing_tests"],
         })
 
-    # 2. Diff-Scoped Detekt Verification (ATT-9845)
+    # 2. Diff-Scoped Detekt Verification (ATT-9845 / ATT-10793)
     if max_dependent_suites is not None and suite_count > max_dependent_suites:
         detekt_res = {
             "passed": True,
@@ -4025,6 +4170,10 @@ def run_automated_gates(
             "modified_kt_files": [],
             "findings": [],
             "ignored_unmodified_findings": 0,
+            "failure_kind": None,
+            "infra_failure": False,
+            "infra_reason": None,
+            "infra_diagnostics": None,
             "details": "Skipped due to suite cap breach.",
         }
     elif run_detekt:
@@ -4036,13 +4185,24 @@ def run_automated_gates(
             "modified_kt_files": [],
             "findings": [],
             "ignored_unmodified_findings": 0,
+            "failure_kind": None,
+            "infra_failure": False,
+            "infra_reason": None,
+            "infra_diagnostics": None,
             "details": "Skipped (--skip-detekt).",
         }
-    checks.append({
+    detekt_chk = {
         "name": "detekt_diff",
         "passed": detekt_res["passed"],
         "details": detekt_res["details"],
-    })
+    }
+    if detekt_res.get("failure_kind"):
+        detekt_chk["failure_kind"] = detekt_res["failure_kind"]
+    if detekt_res.get("infra_failure"):
+        detekt_chk["infra_failure"] = True
+        if detekt_res.get("infra_reason"):
+            detekt_chk["infra_reason"] = detekt_res["infra_reason"]
+    checks.append(detekt_chk)
 
     # 2b. Android Lint Ingress Check (ATT-10125 / C49-09)
     lint_res = None
@@ -4173,6 +4333,7 @@ def run_automated_gates(
         "connected_android_test_summary": {k: v for k, v in conn_res.items() if k != "xml_files"} if conn_res.get("present") else None,
         "detekt_summary": detekt_res,
         "detekt_findings": detekt_res.get("findings", []),
+        "detekt_infra_failure": bool(detekt_res.get("infra_failure", False)),
         "lint_summary": lint_res,
         "lint_findings": lint_res.get("findings", []) if (lint_res and not lint_res.get("passed")) else [],
         "checks": checks,
@@ -4922,6 +5083,12 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append("**Detekt Violation(s)**:")
         for finding in result["detekt_findings"]:
             lines.append(f"- `{finding}`")
+    detekt_summary = result.get("detekt_summary") or {}
+    if detekt_summary.get("infra_failure") or result.get("detekt_infra_failure"):
+        lines.append("")
+        reason = detekt_summary.get("infra_reason") or "infra_failure"
+        diag = detekt_summary.get("infra_diagnostics") or detekt_summary.get("details") or ""
+        lines.append(f"**Detekt Infra Failure (`{reason}` — not a Detekt code violation)**: `{diag}`")
     if result.get("lint_findings"):
         lines.append("")
         lines.append("**Android Lint Error(s)**:")

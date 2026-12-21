@@ -734,7 +734,15 @@ class TestAutoGate(unittest.TestCase):
                 fh.write("class CleanMainTest\n")
 
             def fake_detekt(cmd, cwd, timeout=900):
-                self.assertEqual(cmd, ["./gradlew", ":app:detekt", "--continue"])
+                self.assertEqual(
+                    cmd,
+                    [
+                        "./gradlew",
+                        ":app:detekt",
+                        "--continue",
+                        f"-Pkotlin.daemon.jvmargs={auto_gate.DEFAULT_KOTLIN_DAEMON_JVMARGS}",
+                    ],
+                )
                 xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
                 os.makedirs(os.path.dirname(xml_path), exist_ok=True)
                 with open(xml_path, "w", encoding="utf-8") as xfh:
@@ -762,6 +770,8 @@ class TestAutoGate(unittest.TestCase):
             self.assertFalse(res["skipped"])
             self.assertEqual(res["findings"], [])
             self.assertEqual(res["ignored_unmodified_findings"], 1)
+            self.assertIsNone(res["failure_kind"])
+            self.assertFalse(res["infra_failure"])
             self.assertIn("0 findings across 2 modified .kt file(s)", res["details"])
 
     def test_detekt_fails_on_modified_main_or_test_kt_finding_with_exact_diagnostics(self):
@@ -807,8 +817,12 @@ class TestAutoGate(unittest.TestCase):
                 expected_rule = rule_src.split(".", 1)[1]
                 expected_diag = f"{rel_target}:42 [{expected_rule}] {msg}"
                 self.assertEqual(gate_res["detekt_findings"], [expected_diag])
+                self.assertFalse(gate_res["detekt_infra_failure"])
+                self.assertEqual(gate_res["detekt_summary"]["failure_kind"], "CODE_VIOLATION")
+                self.assertFalse(gate_res["detekt_summary"]["infra_failure"])
                 md = auto_gate.render_gate_report_markdown(gate_res)
                 self.assertIn(expected_diag, md)
+                self.assertNotIn("Detekt Infra Failure", md)
                 self.assertNotIn("Unmodified.kt:99", md)
 
     def test_detekt_clears_stale_xml_and_fails_on_gradle_error_without_report(self):
@@ -836,7 +850,175 @@ class TestAutoGate(unittest.TestCase):
 
             self.assertFalse(os.path.exists(xml_path))
             self.assertFalse(res["passed"])
+            self.assertEqual(res["failure_kind"], "INFRA_FAILURE")
+            self.assertTrue(res["infra_failure"])
+            self.assertEqual(res["infra_reason"], "missing_detekt_xml")
+            self.assertEqual(res["findings"], [])
+            self.assertIn("INFRA_FAILURE", res["details"])
             self.assertIn("without producing app/build/reports/detekt/detekt.xml", res["details"])
+
+    def test_detekt_passes_explicit_kotlin_daemon_jvmargs_override(self):
+        """ATT-10793 AC-1: Detekt invocations pass -Pkotlin.daemon.jvmargs to override host ~/.gradle/gradle.properties."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kt_path = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Foo.kt")
+            os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+            with open(kt_path, "w", encoding="utf-8") as fh:
+                fh.write("class Foo\n")
+
+            custom_jvmargs = "-Xmx8192m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+            with open(os.path.join(tmp, "gradle.properties"), "w", encoding="utf-8") as fh:
+                fh.write(f"# comment\nkotlin.daemon.jvmargs={custom_jvmargs}\n")
+
+            seen_cmds = []
+
+            def fake_detekt_ok(cmd, cwd, timeout=900):
+                seen_cmds.append(cmd)
+                xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                with open(xml_path, "w", encoding="utf-8") as xfh:
+                    xfh.write('<?xml version="1.0" encoding="UTF-8"?><checkstyle version="4.3"></checkstyle>')
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_detekt_ok):
+                res = auto_gate.run_detekt_check(["app/src/main/java/com/example/Foo.kt"], repo_root=tmp)
+            self.assertTrue(res["passed"])
+            self.assertEqual(
+                seen_cmds[0],
+                ["./gradlew", ":app:detekt", "--continue", f"-Pkotlin.daemon.jvmargs={custom_jvmargs}"],
+            )
+
+            # Without kotlin.daemon.jvmargs in repo gradle.properties, falls back to DEFAULT_KOTLIN_DAEMON_JVMARGS
+            with open(os.path.join(tmp, "gradle.properties"), "w", encoding="utf-8") as fh:
+                fh.write("org.gradle.parallel=true\n")
+            with patch("auto_gate._run_cmd", side_effect=fake_detekt_ok):
+                res_default = auto_gate.run_detekt_check(["app/src/main/java/com/example/Foo.kt"], repo_root=tmp)
+            self.assertTrue(res_default["passed"])
+            self.assertEqual(
+                seen_cmds[1],
+                [
+                    "./gradlew",
+                    ":app:detekt",
+                    "--continue",
+                    f"-Pkotlin.daemon.jvmargs={auto_gate.DEFAULT_KOTLIN_DAEMON_JVMARGS}",
+                ],
+            )
+
+    def test_detekt_distinguishes_daemon_oom_and_crash_infra_failures_from_code_violations(self):
+        """ATT-10793 AC-2: OOM, daemon crash, OSError, and missing detekt.xml surface INFRA_FAILURE without misreporting code findings."""
+        cases = [
+            (
+                "oom_without_xml",
+                False,
+                (1, "Cmd: -Pkotlin.daemon.jvmargs=-Xmx6144m -XX:+ExitOnOutOfMemoryError", "java.lang.OutOfMemoryError: Java heap space"),
+                "kotlin_daemon_oom",
+            ),
+            (
+                "daemon_crash_without_xml",
+                False,
+                (1, "", "e: Could not connect to Kotlin compile daemon\nDaemon compilation failed"),
+                "kotlin_daemon_crash",
+            ),
+            (
+                "oom_with_empty_xml_and_unmodified_debt",
+                True,
+                (1, "", "Expiring Daemon because JVM heap space is exhausted"),
+                "kotlin_daemon_oom",
+            ),
+        ]
+        for label, write_xml, cmd_result, expected_reason in cases:
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    kt_rel = "app/src/main/java/com/example/Target.kt"
+                    kt_path = os.path.join(tmp, kt_rel)
+                    os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+                    with open(kt_path, "w", encoding="utf-8") as fh:
+                        fh.write("class Target\n")
+
+                    def fake_cmd(cmd, cwd, timeout=900, _write_xml=write_xml, _res=cmd_result):
+                        if _write_xml:
+                            xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                            os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                            with open(xml_path, "w", encoding="utf-8") as xfh:
+                                xfh.write(
+                                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                                    '<checkstyle version="4.3">\n'
+                                    f'<file name="{os.path.join(cwd, "app/src/main/java/com/example/Unmodified.kt")}">\n'
+                                    '  <error line="1" column="1" severity="warning" message="Debt" source="detekt.LongMethod" />\n'
+                                    "</file>\n</checkstyle>\n"
+                                )
+                        return _res
+
+                    with patch("auto_gate._run_cmd", side_effect=fake_cmd), \
+                         patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "details": "ok"}), \
+                         patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                        gate_res = auto_gate.run_automated_gates(
+                            ticket_key="ATT-10793",
+                            tier="tier-c",
+                            repo_root=tmp,
+                            changed_files=[kt_rel],
+                        )
+
+                    self.assertEqual(gate_res["verdict"], "FAIL")
+                    self.assertEqual(gate_res["detekt_findings"], [])
+                    self.assertTrue(gate_res["detekt_infra_failure"])
+                    detekt_sum = gate_res["detekt_summary"]
+                    self.assertEqual(detekt_sum["failure_kind"], "INFRA_FAILURE")
+                    self.assertTrue(detekt_sum["infra_failure"])
+                    self.assertEqual(detekt_sum["infra_reason"], expected_reason)
+
+                    detekt_chk = next(c for c in gate_res["checks"] if c["name"] == "detekt_diff")
+                    self.assertFalse(detekt_chk["passed"])
+                    self.assertEqual(detekt_chk["failure_kind"], "INFRA_FAILURE")
+                    self.assertTrue(detekt_chk["infra_failure"])
+                    self.assertEqual(detekt_chk["infra_reason"], expected_reason)
+                    self.assertIn(f"INFRA_FAILURE ({expected_reason})", detekt_chk["details"])
+
+                    md = auto_gate.render_gate_report_markdown(gate_res)
+                    self.assertIn(f"**Detekt Infra Failure (`{expected_reason}` — not a Detekt code violation)**", md)
+                    self.assertNotIn("**Detekt Violation(s)**", md)
+
+        # OSError invoking ./gradlew also surfaces INFRA_FAILURE
+        with tempfile.TemporaryDirectory() as tmp:
+            kt_rel = "app/src/main/java/com/example/Target.kt"
+            kt_path = os.path.join(tmp, kt_rel)
+            os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+            with open(kt_path, "w", encoding="utf-8") as fh:
+                fh.write("class Target\n")
+            with patch("auto_gate._run_cmd", side_effect=OSError("Permission denied")):
+                res_os = auto_gate.run_detekt_check([kt_rel], repo_root=tmp)
+            self.assertFalse(res_os["passed"])
+            self.assertEqual(res_os["failure_kind"], "INFRA_FAILURE")
+            self.assertTrue(res_os["infra_failure"])
+            self.assertEqual(res_os["infra_reason"], "gradle_invocation_error")
+
+        # Guard against false positives when Gradle logs -XX:+ExitOnOutOfMemoryError alongside real Detekt code findings
+        with tempfile.TemporaryDirectory() as tmp:
+            kt_rel = "app/src/main/java/com/example/Dirty.kt"
+            kt_path = os.path.join(tmp, kt_rel)
+            os.makedirs(os.path.dirname(kt_path), exist_ok=True)
+            with open(kt_path, "w", encoding="utf-8") as fh:
+                fh.write("class Dirty\n")
+
+            def fake_code_violation(cmd, cwd, timeout=900):
+                xml_path = os.path.join(cwd, "app", "build", "reports", "detekt", "detekt.xml")
+                os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+                with open(xml_path, "w", encoding="utf-8") as xfh:
+                    xfh.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<checkstyle version="4.3">\n'
+                        f'<file name="{os.path.join(cwd, kt_rel)}">\n'
+                        '  <error line="3" column="1" severity="warning" message="Magic number" source="detekt.MagicNumber" />\n'
+                        "</file>\n</checkstyle>\n"
+                    )
+                return 1, "-Pkotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError", "Analysis failed with 1 weighted issues."
+
+            with patch("auto_gate._run_cmd", side_effect=fake_code_violation):
+                res_code = auto_gate.run_detekt_check([kt_rel], repo_root=tmp)
+            self.assertFalse(res_code["passed"])
+            self.assertEqual(res_code["failure_kind"], "CODE_VIOLATION")
+            self.assertFalse(res_code["infra_failure"])
+            self.assertIsNone(res_code["infra_reason"])
+            self.assertEqual(res_code["findings"], [f"{kt_rel}:3 [MagicNumber] Magic number"])
 
     def test_detekt_cross_worktree_path_normalization(self):
         """ATT-9845: Paths from other worktrees, symlinks, or backslashes normalize to repo-relative app/src/.../*.kt."""
