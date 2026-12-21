@@ -1202,5 +1202,115 @@ class TestKotlinCompileDaemonGuard(unittest.TestCase):
             self.assertEqual(mock_guard.call_count, 0)
 
 
+class TestAtt10298BranchCleanup(unittest.TestCase):
+    """ATT-10298: Automated post-merge and Ceremony 2 cleanup of merged feature/ATT-* and review/ATT-* branches."""
+
+    def _init_repo(self, tmpdir):
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test Author",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test Author",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("init\n")
+        subprocess.run(["git", "add", "README.md"], cwd=tmpdir, check=True)
+        subprocess.run(["git", "commit", "-m", "chore(baseline): init"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+        return env
+
+    def test_cleanup_merged_branches_prunes_merged_and_preserves_wip_reopened_worktree_and_non_att(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = os.path.join(tmpdir, "repo")
+            wt_dir = os.path.join(tmpdir, "wt_active")
+            os.makedirs(repo)
+            env = self._init_repo(repo)
+
+            # 1. Squash-merged ticket ATT-8105 (branch commit older than develop squash commit)
+            old_env = {**env, "GIT_AUTHOR_DATE": "1700000000 +0000", "GIT_COMMITTER_DATE": "1700000000 +0000"}
+            merged_env = {**env, "GIT_AUTHOR_DATE": "1700000500 +0000", "GIT_COMMITTER_DATE": "1700000500 +0000"}
+            reopened_env = {**env, "GIT_AUTHOR_DATE": "1700005000 +0000", "GIT_COMMITTER_DATE": "1700005000 +0000"}
+
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-8105"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(repo, "f8105.txt"), "w", encoding="utf-8") as f:
+                f.write("v1\n")
+            subprocess.run(["git", "add", "f8105.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-8105: work"], cwd=repo, env=old_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "branch", "feature/ATT-8105-heal1"], cwd=repo, check=True)
+            subprocess.run(["git", "branch", "review/ATT-8105"], cwd=repo, check=True)
+
+            # Squash-merge ATT-8105 onto develop
+            subprocess.run(["git", "checkout", "develop"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "merge", "--squash", "feature/ATT-8105"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-8105: Squashed fix"], cwd=repo, env=merged_env, check=True, stdout=subprocess.DEVNULL)
+
+            # 2. Ancestor branch ATT-8106
+            subprocess.run(["git", "branch", "feature/ATT-8106"], cwd=repo, check=True)
+
+            # 3. Unmerged WIP branch ATT-9991 (never landed on develop)
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9991"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(repo, "wip.txt"), "w", encoding="utf-8") as f:
+                f.write("wip\n")
+            subprocess.run(["git", "add", "wip.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-9991: unmerged wip"], cwd=repo, env=merged_env, check=True, stdout=subprocess.DEVNULL)
+
+            # 4. Reopened branch ATT-8105-reopened (newer commit after develop squash -> MUST preserve)
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-8105-reopened", "develop"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(repo, "reopen.txt"), "w", encoding="utf-8") as f:
+                f.write("new work\n")
+            subprocess.run(["git", "add", "reopen.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-8105: reopened fix"], cwd=repo, env=reopened_env, check=True, stdout=subprocess.DEVNULL)
+
+            # 5. Non-ATT legacy branch feature/runkeeper -> MUST preserve
+            subprocess.run(["git", "checkout", "develop"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "branch", "feature/runkeeper"], cwd=repo, check=True)
+
+            # 6. Checked-out active worktree branch feature/ATT-8106-active -> MUST preserve
+            subprocess.run(["git", "worktree", "add", "-b", "feature/ATT-8107", wt_dir, "develop"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # Dry-run first: zero mutations
+            dry = _psl_mod.cleanup_merged_branches(cwd=repo, base_ref="develop", dry_run=True)
+            self.assertEqual(dry["deleted"], [])
+            would_names = {e["branch"] for e in dry["would_delete"]}
+            self.assertEqual(
+                would_names,
+                {"feature/ATT-8105", "feature/ATT-8105-heal1", "review/ATT-8105", "feature/ATT-8106"},
+            )
+
+            # Execute cleanup
+            res = _psl_mod.cleanup_merged_branches(cwd=repo, base_ref="develop", dry_run=False)
+            deleted_names = {e["branch"] for e in res["deleted"]}
+            self.assertEqual(
+                deleted_names,
+                {"feature/ATT-8105", "feature/ATT-8105-heal1", "review/ATT-8105", "feature/ATT-8106"},
+            )
+            preserved_map = {e["branch"]: e["reason"] for e in res["preserved"]}
+            self.assertEqual(preserved_map.get("feature/ATT-9991"), "unmerged_wip")
+            self.assertEqual(preserved_map.get("feature/ATT-8105-reopened"), "newer_commits_after_merge")
+            self.assertEqual(preserved_map.get("feature/runkeeper"), "non_att_branch")
+            self.assertEqual(preserved_map.get("feature/ATT-8107"), "active_worktree_or_wip")
+
+            subprocess.run(["git", "worktree", "remove", "--force", wt_dir], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+
+    def test_collect_ticket_helper_branches_matches_only_target_ticket(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_repo(tmpdir)
+            for b in (
+                "feature/ATT-8207",
+                "feature/ATT-8207-stage2",
+                "review/ATT-8207",
+                "review/ATT-8207-r2",
+                "feature/ATT-82070",
+                "feature/runkeeper",
+            ):
+                subprocess.run(["git", "branch", b], cwd=tmpdir, check=True)
+            matched = _psl_mod._collect_ticket_helper_branches("ATT-8207", cwd=tmpdir)
+            self.assertEqual(
+                matched,
+                ["feature/ATT-8207", "feature/ATT-8207-stage2", "review/ATT-8207", "review/ATT-8207-r2"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1599,21 +1599,38 @@ def _merge_ticket_impl(
             )
             git_cmd(["branch", "-f", sprint_ref, new_sha], cwd=current_wt)
 
-    # 6. Detach any sibling worktree from feature_branches and delete them
+    # 6. Detach any sibling worktree from feature_branches & ticket helper/review branches and delete them (ATT-10298)
     worktrees = get_worktrees(cwd=current_wt)
-    for fb in feature_branches:
+    extra_ticket_branches = _collect_ticket_helper_branches(clean_key, cwd=current_wt)
+    branches_to_delete = list(dict.fromkeys(list(feature_branches) + extra_ticket_branches))
+    for fb in branches_to_delete:
         feature_full_ref = f"refs/heads/{fb}"
+        skip_dirty = False
         for wt in worktrees:
             if wt.get("branch") == feature_full_ref:
                 wt_path = wt["path"]
+                if fb not in feature_branches:
+                    st = git_cmd(["-C", wt_path, "status", "--porcelain"], cwd=current_wt, check=False)
+                    if st.returncode == 0 and st.stdout.strip():
+                        print(f"[merge-ticket] Preserving dirty helper worktree '{wt_path}' on {fb}.", file=sys.stderr)
+                        skip_dirty = True
+                        break
                 print(f"[merge-ticket] Detaching worktree '{wt_path}' from {fb}...", file=sys.stderr)
                 git_cmd(["-C", wt_path, "checkout", "--detach", sprint_ref], cwd=current_wt)
+        if skip_dirty:
+            continue
 
-        # Delete feature branch if it exists
+        # Delete local branch if it exists
         res_feat = git_cmd(["show-ref", "--verify", feature_full_ref], cwd=current_wt, check=False)
         if res_feat.returncode == 0:
             print(f"[merge-ticket] Deleting branch {fb}...", file=sys.stderr)
             git_cmd(["branch", "-D", fb], cwd=current_wt, check=False)
+
+        # Best-effort prune matching remote branch if tracked under refs/remotes/origin/ (ATT-10298)
+        remote_ref = f"refs/remotes/origin/{fb}"
+        if git_cmd(["show-ref", "--verify", remote_ref], cwd=current_wt, check=False).returncode == 0:
+            print(f"[merge-ticket] Pruning remote branch origin/{fb}...", file=sys.stderr)
+            git_cmd(["push", "origin", "--delete", fb], cwd=current_wt, check=False)
 
     # Clean up any temporary branches
     for temp_name in [f"temp_{clean_key}", f"temp_sprint_{clean_key}"]:
@@ -1629,6 +1646,179 @@ def _merge_ticket_impl(
 
     print(f"[merge-ticket] Successfully merged {clean_key} onto {sprint_ref} ({new_sha[:8]}).", file=sys.stderr)
     return 0
+
+
+_MANAGED_TICKET_BRANCH_RE = re.compile(
+    r"^(?:feature|review)/(ATT-\d+)(?:[-_./].*)?$",
+    re.IGNORECASE,
+)
+_COMMIT_TICKET_KEY_RE = re.compile(r"\b(ATT-\d+)\b", re.IGNORECASE)
+
+
+def _collect_ticket_helper_branches(ticket_key, cwd=None):
+    """Returns local feature/<KEY>* and review/<KEY>* branches associated with `ticket_key` (ATT-10298)."""
+    clean_upper = str(ticket_key or "").strip().upper()
+    if not clean_upper:
+        return []
+    res = git_cmd(
+        ["for-each-ref", "--format=%(refname:short)", "refs/heads/feature", "refs/heads/review"],
+        cwd=cwd,
+        check=False,
+    )
+    if res.returncode != 0:
+        return []
+    matched = []
+    for raw in res.stdout.splitlines():
+        name = raw.strip()
+        m = _MANAGED_TICKET_BRANCH_RE.match(name)
+        if m and m.group(1).upper() == clean_upper:
+            matched.append(name)
+    return sorted(set(matched))
+
+
+def _collect_merged_ticket_timestamps(base_ref, cwd=None):
+    """Maps uppercase ATT-<N> ticket keys merged onto `base_ref` to their latest commit timestamp."""
+    res = git_cmd(["log", "--format=%ct%x1f%s", base_ref], cwd=cwd, check=False)
+    if res.returncode != 0:
+        return {}
+    latest = {}
+    for line in res.stdout.splitlines():
+        if "\x1f" not in line:
+            continue
+        ts_str, subj = line.split("\x1f", 1)
+        subj_clean = subj.strip()
+        if not subj_clean or subj_clean.lower().startswith("wip("):
+            continue
+        try:
+            ts_val = int(ts_str.strip())
+        except ValueError:
+            ts_val = 0
+        for m in _COMMIT_TICKET_KEY_RE.finditer(subj_clean):
+            key = m.group(1).upper()
+            if key not in latest or ts_val > latest[key]:
+                latest[key] = ts_val
+    return latest
+
+
+def cleanup_merged_branches(
+    cwd=None,
+    base_ref="develop",
+    dry_run=False,
+    include_remote=False,
+    active_ticket_keys=None,
+    lock_path=None,
+    timeout_sec=DEFAULT_TIMEOUT_SEC,
+):
+    """
+    ATT-10298: Deterministically prunes stale local (and optionally remote) `feature/ATT-*` and
+    `review/ATT-*` branches whose work is already merged on `base_ref` (ancestor OR squash-merged
+    with no newer commits on the branch), while strictly preserving checked-out worktree branches,
+    active/carryover WIP tickets, reopened branches with newer commits, and non-ATT branches.
+    """
+    def _impl():
+        work_cwd = cwd or os.getcwd()
+        base_check = git_cmd(["rev-parse", "--verify", "--quiet", base_ref], cwd=work_cwd, check=False)
+        if base_check.returncode != 0:
+            raise RuntimeError(f"Base ref '{base_ref}' does not exist in '{work_cwd}'.")
+
+        worktrees = get_worktrees(cwd=work_cwd)
+        checked_out_branches = set()
+        protected_keys = {str(k).strip().upper() for k in (active_ticket_keys or ()) if str(k).strip()}
+        for wt in worktrees:
+            br = wt.get("branch") or ""
+            if br.startswith("refs/heads/"):
+                short_br = br[len("refs/heads/"):]
+                checked_out_branches.add(short_br)
+                m_wt = _MANAGED_TICKET_BRANCH_RE.match(short_br)
+                if m_wt:
+                    protected_keys.add(m_wt.group(1).upper())
+
+        merged_ts = _collect_merged_ticket_timestamps(base_ref, cwd=work_cwd)
+
+        def _classify(branch_name, git_ref_for_check):
+            m = _MANAGED_TICKET_BRANCH_RE.match(branch_name)
+            if not m:
+                return False, "non_att_branch"
+            tkey = m.group(1).upper()
+            if branch_name in checked_out_branches or tkey in protected_keys:
+                return False, "active_worktree_or_wip"
+            anc = git_cmd(["merge-base", "--is-ancestor", git_ref_for_check, base_ref], cwd=work_cwd, check=False)
+            if anc.returncode == 0:
+                return True, "ancestor_of_base"
+            if tkey in merged_ts:
+                tip_res = git_cmd(["log", "-n", "1", "--format=%ct", git_ref_for_check], cwd=work_cwd, check=False)
+                try:
+                    tip_ts = int(tip_res.stdout.strip()) if tip_res.returncode == 0 else 0
+                except ValueError:
+                    tip_ts = 0
+                if tip_ts and tip_ts <= merged_ts[tkey] + 60:
+                    return True, "squash_merged_on_base"
+                return False, "newer_commits_after_merge"
+            return False, "unmerged_wip"
+
+        local_res = git_cmd(
+            ["for-each-ref", "--format=%(refname:short)", "refs/heads/feature", "refs/heads/review"],
+            cwd=work_cwd,
+            check=False,
+        )
+        local_branches = sorted(b.strip() for b in local_res.stdout.splitlines() if b.strip())
+
+        deleted, would_delete, preserved = [], [], []
+        for br in local_branches:
+            ok_del, reason = _classify(br, f"refs/heads/{br}")
+            if ok_del:
+                entry = {"branch": br, "reason": reason}
+                if dry_run:
+                    would_delete.append(entry)
+                else:
+                    del_res = git_cmd(["branch", "-D", br], cwd=work_cwd, check=False)
+                    if del_res.returncode == 0:
+                        deleted.append(entry)
+                    else:
+                        preserved.append({"branch": br, "reason": f"delete_failed: {del_res.stderr.strip()}"})
+            else:
+                preserved.append({"branch": br, "reason": reason})
+
+        remote_deleted, remote_would_delete, remote_preserved = [], [], []
+        if include_remote:
+            rem_res = git_cmd(
+                ["for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/feature", "refs/remotes/origin/review"],
+                cwd=work_cwd,
+                check=False,
+            )
+            rem_branches = sorted(b.strip() for b in rem_res.stdout.splitlines() if b.strip())
+            for rbr in rem_branches:
+                short_name = rbr[len("origin/"):] if rbr.startswith("origin/") else rbr
+                ok_del, reason = _classify(short_name, f"refs/remotes/{rbr}")
+                if ok_del:
+                    entry = {"branch": rbr, "reason": reason}
+                    if dry_run:
+                        remote_would_delete.append(entry)
+                    else:
+                        push_res = git_cmd(["push", "origin", "--delete", short_name], cwd=work_cwd, check=False)
+                        if push_res.returncode == 0:
+                            remote_deleted.append(entry)
+                        else:
+                            remote_preserved.append({"branch": rbr, "reason": f"remote_delete_failed: {push_res.stderr.strip()}"})
+                else:
+                    remote_preserved.append({"branch": rbr, "reason": reason})
+
+        return {
+            "base_ref": base_ref,
+            "dry_run": bool(dry_run),
+            "include_remote": bool(include_remote),
+            "deleted": deleted,
+            "would_delete": would_delete,
+            "preserved": preserved,
+            "remote_deleted": remote_deleted,
+            "remote_would_delete": remote_would_delete,
+            "remote_preserved": remote_preserved,
+        }
+
+    if lock_path:
+        with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
+            return _impl()
+    return _impl()
 
 
 def run_merge_ticket(
@@ -2731,9 +2921,24 @@ def main():
         help="Reap orphaned repo-scoped Gradle wrapper/worker processes and run ./gradlew --stop under flock.",
     )
     parser.add_argument(
+        "--cleanup-merged-branches",
+        action="store_true",
+        help="Prune stale merged local (and optional --delete-remote) feature/ATT-* and review/ATT-* branches under flock (ATT-10298).",
+    )
+    parser.add_argument(
+        "--base-ref",
+        default="develop",
+        help="Base ref for --cleanup-merged-branches (default: develop).",
+    )
+    parser.add_argument(
+        "--delete-remote",
+        action="store_true",
+        help="With --cleanup-merged-branches, also prune merged origin/feature/ATT-* and origin/review/ATT-* remote branches.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="With --cleanup-orphaned-gradle, report matched orphaned Gradle PIDs without killing or stopping daemons.",
+        help="With --cleanup-orphaned-gradle or --cleanup-merged-branches, report matches without mutating processes or refs.",
     )
     parser.add_argument(
         "cmd",
@@ -2772,6 +2977,24 @@ def main():
             sys.exit(124)
         except Exception as exc:
             print(f"ERROR: Failed orphaned Gradle cleanup: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    if args.cleanup_merged_branches:
+        try:
+            summary = cleanup_merged_branches(
+                base_ref=args.base_ref,
+                dry_run=args.dry_run,
+                include_remote=args.delete_remote,
+                lock_path=(None if args.dry_run else args.lock_file),
+                timeout_sec=args.timeout,
+            )
+            print(json.dumps(summary, indent=2))
+            sys.exit(0)
+        except TimeoutError as te:
+            print(f"ERROR: {te}", file=sys.stderr)
+            sys.exit(124)
+        except Exception as exc:
+            print(f"ERROR: Failed merged branch cleanup: {exc}", file=sys.stderr)
             sys.exit(1)
 
     if args.merge_ticket:
