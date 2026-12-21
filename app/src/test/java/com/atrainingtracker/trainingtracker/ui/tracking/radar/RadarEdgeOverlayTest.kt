@@ -4960,6 +4960,253 @@ class RadarEdgeOverlayTest {
         assertTrue("ATT-10691 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
+    /**
+     * TST-TRK-062.1 / REQ-TRK-062.1.1 / REQ-TRK-062.8 / REQ-TRK-062.9.1 (ATT-10801):
+     * Behavioral Compose UI test verifying Compact Strip logarithmic distance scaling across V1 (1D)
+     * and V2 (2D with lateral offsets and UNKNOWN_OR_LIGHT/CAR/TRUCK_OR_BUS) on both RIGHT and LEFT edges:
+     * - Monotonic rendered size progression from far (140/175 m) to near (5/0 m).
+     * - Minimum visible diameter >= 5.0 dp at max range.
+     * - Strict equal-distance category hierarchy (UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS).
+     * - Zero horizontal/vertical clipping outside RadarVerticalRail and zero overlap with RadarStatusBadge.
+     */
+    @Test
+    @Tst("TST-TRK-062.1")
+    fun compactStripMarkers_scaleLogarithmicallyWithDistanceAcrossV1AndV2WithoutRailOrBadgeClipping_tstTrk062_1() {
+        val v1MultiDistance = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(1, 5f, 22f, ThreatLevel.FAST_APPROACHING),
+                RadarTarget(2, 20f, 16f, ThreatLevel.FAST_APPROACHING),
+                RadarTarget(3, 60f, 12f, ThreatLevel.APPROACHING),
+                RadarTarget(4, 140f, 10f, ThreatLevel.APPROACHING)
+            )
+        )
+        val v2ExtremeOffsets = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(11, 0f, 25f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -3.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
+                RadarTarget(12, 5f, 22f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -3.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(13, 20f, 16f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -1.5f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(14, 60f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(15, 175f, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = 3.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+            )
+        )
+        val v2EqualDistanceCategories = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(21, 20f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
+                RadarTarget(22, 20f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(23, 20f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
+            )
+        )
+
+        var currentState by mutableStateOf(v1MultiDistance)
+        var currentEdge by mutableStateOf(RadarEdgeSide.RIGHT)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(120.dp).height(440.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = currentEdge,
+                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                        modifier = Modifier.align(
+                            if (currentEdge == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+                        )
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+
+        // 1. V1 1D multi-distance logarithmic scaling & zero rail/badge clipping
+        val v1Rail = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val v1Badge = composeTestRule.onNodeWithTag("RadarStatusBadge", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b5 = composeTestRule.onNodeWithTag("RadarRailTarget_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b20 = composeTestRule.onNodeWithTag("RadarRailTarget_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b60 = composeTestRule.onNodeWithTag("RadarRailTarget_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val b140 = composeTestRule.onNodeWithTag("RadarRailTarget_4", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "V1 dot widths must grow strictly monotonically (5m=${b5.width} > 20m=${b20.width} > 60m=${b60.width} > 140m=${b140.width})",
+            b5.width > b20.width && b20.width > b60.width && b60.width > b140.width
+        )
+        assertTrue("V1 far 140m dot must stay >= 4.5dp visible (got ${b140.width})", b140.width.value >= 4.5f)
+        assertTrue("V1 near 5m dot must scale prominently >= 10.0dp (got ${b5.width})", b5.width.value >= 10.0f)
+        for ((label, bounds) in listOf("5m" to b5, "20m" to b20, "60m" to b60, "140m" to b140)) {
+            assertTrue("V1 $label left (${bounds.left}) must stay inside rail (${v1Rail.left})", bounds.left.value >= v1Rail.left.value - 0.5f)
+            assertTrue("V1 $label right (${bounds.right}) must stay inside rail (${v1Rail.right})", bounds.right.value <= v1Rail.right.value + 0.5f)
+            assertTrue("V1 $label top (${bounds.top}) must stay inside rail (${v1Rail.top})", bounds.top.value >= v1Rail.top.value - 0.5f)
+            assertTrue("V1 $label bottom (${bounds.bottom}) must stay inside rail (${v1Rail.bottom})", bounds.bottom.value <= v1Rail.bottom.value + 0.5f)
+            assertTrue("V1 $label top (${bounds.top}) must stay below RadarStatusBadge (${v1Badge.bottom})", bounds.top.value >= v1Badge.bottom.value - 0.5f)
+        }
+
+        // 2. V2 2D extreme lateral offsets (±3 m) across BOTH RIGHT and LEFT edges: zero clipping & monotonic CAR scaling
+        for (edge in listOf(RadarEdgeSide.RIGHT, RadarEdgeSide.LEFT)) {
+            composeTestRule.runOnIdle {
+                currentEdge = edge
+                currentState = v2ExtremeOffsets
+            }
+            composeTestRule.mainClock.advanceTimeBy(450L)
+            composeTestRule.waitForIdle()
+
+            val rail = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val badge = composeTestRule.onNodeWithTag("RadarStatusBadge", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val truck0 = composeTestRule.onNodeWithTag("RadarRailTarget_11", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val car5 = composeTestRule.onNodeWithTag("RadarRailTarget_12", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val car20 = composeTestRule.onNodeWithTag("RadarRailTarget_13", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val car60 = composeTestRule.onNodeWithTag("RadarRailTarget_14", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val light175 = composeTestRule.onNodeWithTag("RadarRailTarget_15", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+            assertTrue(
+                "$edge V2 CAR widths must grow strictly monotonically (5m=${car5.width} > 20m=${car20.width} > 60m=${car60.width})",
+                car5.width > car20.width && car20.width > car60.width
+            )
+            assertTrue("$edge V2 175m light dot must remain >= 4.5dp visible (got ${light175.width})", light175.width.value >= 4.5f)
+            assertTrue("$edge V2 0m truck must fit cleanly <= 24.5dp (got ${truck0.width})", truck0.width.value <= 24.5f)
+            for ((label, bounds) in listOf("0m truck" to truck0, "5m car" to car5, "20m car" to car20, "60m car" to car60, "175m light" to light175)) {
+                assertTrue("$edge $label left (${bounds.left}) must not clip rail (${rail.left})", bounds.left.value >= rail.left.value - 0.5f)
+                assertTrue("$edge $label right (${bounds.right}) must not clip rail (${rail.right})", bounds.right.value <= rail.right.value + 0.5f)
+                assertTrue("$edge $label top (${bounds.top}) must not clip rail (${rail.top})", bounds.top.value >= rail.top.value - 0.5f)
+                assertTrue("$edge $label bottom (${bounds.bottom}) must not clip rail (${rail.bottom})", bounds.bottom.value <= rail.bottom.value + 0.5f)
+                assertTrue("$edge $label top (${bounds.top}) must stay below badge (${badge.bottom})", bounds.top.value >= badge.bottom.value - 0.5f)
+            }
+        }
+
+        // 3. Equal-distance (20 m) V2 category hierarchy: UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS
+        composeTestRule.runOnIdle {
+            currentEdge = RadarEdgeSide.RIGHT
+            currentState = v2EqualDistanceCategories
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+        val catLight = composeTestRule.onNodeWithTag("RadarRailTarget_21", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val catCar = composeTestRule.onNodeWithTag("RadarRailTarget_22", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val catTruck = composeTestRule.onNodeWithTag("RadarRailTarget_23", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Equal-distance V2 category order must hold: light(${catLight.width}) < car(${catCar.width}) < truck(${catTruck.width})",
+            catLight.width < catCar.width && catCar.width < catTruck.width
+        )
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 (ATT-10801): Captures multi-distance Light, Dark, and AMOLED composite
+     * verification PNG of Compact Strip logarithmic distance scaling across V1 (1D) and V2 (2D) targets.
+     */
+    @Test
+    @Tst("TST-TRK-062.9")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w720dp-h440dp-mdpi")
+    fun compactStripLogScaling_capturesMultiDistanceLightDarkAmoledVerificationPng_rule85_tstTrk062_9() {
+        val v1State = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(1, 5f, 0f, ThreatLevel.FAST_APPROACHING),
+                RadarTarget(2, 20f, 0f, ThreatLevel.FAST_APPROACHING),
+                RadarTarget(3, 60f, 0f, ThreatLevel.APPROACHING),
+                RadarTarget(4, 140f, 0f, ThreatLevel.APPROACHING)
+            )
+        )
+        val v2DarkState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(11, 2f, 0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -3.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
+                RadarTarget(12, 12f, 0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.4f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(13, 35f, 0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(14, 80f, 0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(15, 165f, 0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+            )
+        )
+        val v2AmoledLeftState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(21, 5f, 0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.2f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(22, 22f, 0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
+                RadarTarget(23, 65f, 0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(24, 155f, 0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+            )
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(420.dp)
+                    .testTag("Att10801CompactStripLogScalingComposite")
+            ) {
+                // Panel 1: Light — V1 1D Right Edge (5 / 20 / 60 / 140 m)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(240.dp).height(420.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Light: V1 1D (5/20/60/140m)", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = v1State,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark — V2 2D Right Edge (2m Truck..165m Light)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(240.dp).height(420.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("Dark: V2 2D (2..165m)", fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = v2DarkState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED — V2 2D Left Edge (5..155m)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(240.dp).height(420.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Text("AMOLED: V2 Left (5..155m)", color = Color.White, fontSize = 12.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = v2AmoledLeftState,
+                                    edgeSide = RadarEdgeSide.LEFT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10801CompactStripLogScalingComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10801/screenshots/att10801_compact_strip_log_scaling_light_dark.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10801 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {

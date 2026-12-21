@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "5363a6363223d57c43bb1ab72903cd79e5c705c5",
+  "files": {
+    "evidence_summary.json": "ddc25da2d80e7e85f76a24db90ad6328427891393f2bb691009b2bc7068c1281",
+    "junit_summary.json": "6e3c7d6093dd9715efe64dafc0d66450a8094b544da554bd3fa2b30613a46aaa",
+    "screenshots/att10801_compact_strip_log_scaling_light_dark.png": "a6000065bb23501ce2eaf9d359304e155646211a4d128534ee0fc618e2c5a8d2"
+  },
+  "generated_by": {
+    "script_sha256": "6af5c981d88bfafd8dd494f7dee76e4fbaeee729fb5291c6cc5bfcad1e418993",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "2a228c033018534720e03e6215193c7e2ccf0b9d",
+  "integrated_source_tree_sha": "b1debebe2496189eba514c0cf264e947e29c16c71163c32527e347db9d7a25b7",
+  "integrated_sprint": "sprint/2026-12-21_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "5363a6363223d57c43bb1ab72903cd79e5c705c5",
+  "run_started_utc": "2026-12-21T15:49:34.081649+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10801"
+}

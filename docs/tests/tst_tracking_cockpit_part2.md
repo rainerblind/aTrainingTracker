@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.297  
+**Version**: 1.0.298  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -29,10 +29,10 @@
 ### TST-TRK-062: **Live Rearview Radar Vertical Edge Overlay & Gesture Pass-Through Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-062` (`REQ-TRK-062.1`..`REQ-TRK-062.6`)
 - **Component**: `RadarEdgeOverlay.kt`, `RadarOverlayMath.kt`, `RadarOverlaySessionState.kt`, `RadarStatusBadgePill.kt`, `TrackingTabsScreen.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `AdvancedTuningAccordion.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5085`, `ATT-6703`, `ATT-7537`, `ATT-7744`, `ATT-8679`, `ATT-9815`, `ATT-10428`, `ATT-10550`, `ATT-10607`, `ATT-10655`, `ATT-10654`, `ATT-10653`, `ATT-10692`
+- **Jira**: `ATT-5085`, `ATT-6703`, `ATT-7537`, `ATT-7744`, `ATT-8679`, `ATT-9815`, `ATT-10428`, `ATT-10550`, `ATT-10607`, `ATT-10655`, `ATT-10654`, `ATT-10653`, `ATT-10692`, `ATT-10801`
 - **Test Description**:
   1. *Radar Edge Rail & Full-Screen Kinematics Unit Tests (`TST-TRK-062.1`, `RadarEdgeOverlayTest.kt`)*:
-  • Verify strictly monotonic logarithmic target range normalization ($d_0 = 25\text{ m}$: $175\text{ m} \to 1.0$, $20\text{ m} / 175\text{ m} \approx 0.28 \in [0.24, 0.32]$, $\le 0.04$ delta vs $140\text{ m}$, $0\text{ m} \to 0.0$), derivative-proportional magnification $u(d) \in [0, 1]$ (`0.0` at $d_{\max}$, `1.0` at `0 m`, strictly monotonic, non-finite/negative/over-range safe), and multi-target coordinate resolution across Smart Overlay and Compact Strip rails (`ATT-10550`, `ATT-10607`).
+  • Verify strictly monotonic logarithmic target range normalization ($d_0 = 25\text{ m}$: $175\text{ m} \to 1.0$, $20\text{ m} / 175\text{ m} \approx 0.28 \in [0.24, 0.32]$, $\le 0.04$ delta vs $140\text{ m}$, $0\text{ m} \to 0.0$), derivative-proportional magnification $u(d) \in [0, 1]$ (`0.0` at $d_{\max}$, `1.0` at `0 m`, strictly monotonic, non-finite/negative/over-range safe), Compact Strip marker logarithmic scaling (`0.50×..1.20×`, `>= 5.0 dp` min diameter at max range, equal-distance `UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`, `2.dp`-inset rail-fit width & lateral offset clamping inside `22.dp`/`28.dp` rail bounds without badge/rail clipping, far-to-near Z-order; `ATT-10801`), and multi-target coordinate resolution across Smart Overlay and Compact Strip rails (`ATT-10550`, `ATT-10607`).
   • Verify lateral lane offset and traffic orientation (RHT vs LHT) mapping across full tracking screen width in `FULL_SCREEN` mode.
   • Verify boundary clamping: $> 140\text{ m} \to 1.0$, negative distance $\to 0.0$, degenerate max range $\le 0\text{ m} \to 0.0$.
   2. *Semantic Threat Color & Conditional Pulsing Alert Tests (`TST-TRK-062.2`, `RadarEdgeOverlayTest.kt`)*:
@@ -56,7 +56,7 @@
   • Verify `TrackingTabsScreen` (`isRadarOverlayVisible`) suppresses `RadarEdgeOverlay` whenever `radarState.connectionState != RadarConnectionState.CONNECTED` (`CONNECTING`, `DISCONNECTED`, and `DISCONNECTED_ERROR`), and displays it strictly when `ScreenMode.TRACKING` and `CONNECTED` (`ATT-10428`).
   • Verify `BTLERadarDevice.startSearching()` preserves `DISCONNECTED_ERROR` when already in error state during reconnect attempts.
   9. *Visual Self-Inspection Screenshot (`TST-TRK-062.9`, `Rule 8.5`)*:
-  • Capture `Rule 8.5` verification screenshots (`RadarSettingsSection` EN + stress locale DE with Compact Strip and Smart Overlay Screen Edge helper text, plus Compact Strip clear-state overlay) and inspect every PNG via `read_file` (`ATT-10655`, `ATT-10653`).
+  • Capture `Rule 8.5` verification screenshots (`RadarSettingsSection` EN + stress locale DE with Compact Strip and Smart Overlay Screen Edge helper text, Compact Strip clear-state overlay, and multi-distance `5/20/60/150 m` Light/Dark/AMOLED Compact Strip scaling `ATT-10801`) and inspect every PNG via `read_file` (`ATT-10655`, `ATT-10653`, `ATT-10801`).
 
 ### TST-TRK-063: **Radar Audio Chime and Haptic Alert Engine Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-063` (`REQ-TRK-063.1`..`REQ-TRK-063.7`)
@@ -3136,3 +3136,4 @@
 | `1.0.295` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Amended `TST-CON-030.4` (`[Planned]`, symmetric with `REQ-CON-030` `v1.0.168` & `REQ-CON-032.22`, `3,994/4,000` lines in-place) adding consume-once `990 ms` 1 Hz jitter, `> 1,000 ms` unsampled expiry, same-window closest `min`, and separate-window multi-pass tests in `RadarWindowAggregatorTest` (`N/A - 0 string changes`). |
 | `1.0.296` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Promoted `TST-CON-030` (`3,995/4,000` lines in-place, symmetric with `REQ-CON-030`/`REQ-CON-032` `v1.0.169`) to `[Verified]` (`169/169` PASS: `RadarWindowAggregatorTest 18/18`, `BTLERadarDeviceTest 89/89`, `ANTBikeRadarDeviceTest 26/26`, `RadarV2PacketDecoderTest 11/11`, `RadarV2ScanReassemblerTest 3/3`, `RadarTrafficSummaryCalculatorTest 3/3`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`), `:app:detekt` `0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10719/` (`N/A - 0 string changes`). |
 | `1.0.297` | 2026-12-21 | Lane 2 Author (`ATT-10820`, `--as agent1`) | `ATT-10820` | Rebalanced shard by moving 37 tail TST blocks (`TST-FIL-068`–`TST-FIL-082`, 858 lines) to `tst_tracking_cockpit_part3.md` (`134` tests remaining; `TST-TRK-062` untouched). |
+| `1.0.298` | 2026-12-21 | Lane 1 Author (`ATT-10801`, `--as agent1`) | `ATT-10801` | Refined & promoted `TST-TRK-062` (`.1`, `.9`, `[Verified]`, symmetric with `REQ-TRK-062` `v1.0.170`, `3,139/4,000` lines post-rebalance): verified Compact Strip `0.50×..1.20×` log scaling, `>= 5.0 dp` min diameter, `2.dp`-inset rail-fit width/lateral clamping, far-to-near Z-order, and multi-distance Light/Dark/AMOLED `Rule 8.5` PNG (`76/76` Tier-1 targeted PASS across `RadarEdgeOverlayTest 69/69`, `RadarOverlayMathTest 2/2`, `TrackingTabsRadarSmartOverlayUiTest 5/5`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10801/`, `N/A - 0 string changes`). |

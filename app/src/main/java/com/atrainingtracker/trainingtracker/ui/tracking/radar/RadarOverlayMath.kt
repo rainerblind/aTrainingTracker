@@ -170,6 +170,11 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_PASS_OUT_EXIT_DURATION_MS = 250
     const val SMART_OVERLAY_MIN_SILHOUETTE_SCALE = 0.45f
     const val SMART_OVERLAY_MAX_SILHOUETTE_SCALE = 1.30f
+    const val COMPACT_STRIP_MIN_MARKER_SCALE = 0.50f
+    const val COMPACT_STRIP_MAX_MARKER_SCALE = 1.20f
+    const val COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP = 2.0f
+    const val COMPACT_STRIP_TRACK_WIDTH_1D_DP = 22.0f
+    const val COMPACT_STRIP_TRACK_WIDTH_2D_DP = 28.0f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
     const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.32f
     const val HORIZONTAL_ANIMATION_DURATION_MS = 380
@@ -191,6 +196,7 @@ object RadarOverlayMath {
     private const val FULL_SCREEN_CHANGING_LANE_FRACTION = 0.50f
     private const val FULL_SCREEN_PASSING_LANE_FRACTION = 0.30f
     private const val HALF_FACTOR = 0.5f
+    private const val DOUBLE_FACTOR = 2.0f
     private const val SECONDS_PER_MINUTE = 60
     private const val SECONDS_CEIL_OFFSET = 59
     private const val MS_PER_SECOND_FLOAT = 1000.0f
@@ -386,6 +392,47 @@ object RadarOverlayMath {
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
     )
+
+    /**
+     * Computes Compact Strip rail marker scale (`0.50x` at `maxRangeMeters` -> `1.20x` at `0 m`)
+     * reusing the exact logarithmic distance magnification factor [calculateLogMagnificationFactor]
+     * shared with Smart Overlay (`ATT-10801`, `REQ-TRK-062.1.1`, `REQ-TRK-062.8`).
+     *
+     * When [baseWidthDp] is positive and finite, caps the peak scale so the scaled marker width
+     * never exceeds the safe inner rail width (`trackWidthDp - 2 * COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP`),
+     * leaving a clean `1.dp` breathing margin inside the `1.dp` rail border while preserving
+     * [COMPACT_STRIP_MIN_MARKER_SCALE] as the minimum visible scale at max range.
+     */
+    fun calculateCompactStripMarkerScale(
+        rangeMeters: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS,
+        baseWidthDp: Float = 0.0f,
+        trackWidthDp: Float = COMPACT_STRIP_TRACK_WIDTH_2D_DP
+    ): Float = applyCompactStripScaleFit(
+        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
+        baseWidthDp = baseWidthDp,
+        trackWidthDp = trackWidthDp
+    )
+
+    /**
+     * Clamps a Compact Strip marker's horizontal lateral offset (`dp`) so the scaled marker stays
+     * strictly inside the vertical rail's inner borders (`trackWidthDp - 2 * 2.0 dp`, `ATT-10801`,
+     * `REQ-TRK-062.9.1`).
+     */
+    fun clampCompactStripHorizontalOffsetDp(
+        requestedOffsetDp: Float,
+        scaledMarkerWidthDp: Float,
+        trackWidthDp: Float = COMPACT_STRIP_TRACK_WIDTH_2D_DP
+    ): Float {
+        if (!requestedOffsetDp.isFinite() || !scaledMarkerWidthDp.isFinite() || !trackWidthDp.isFinite()) {
+            return 0.0f
+        }
+        val safeInnerWidthDp = (trackWidthDp - DOUBLE_FACTOR * COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP)
+            .coerceAtLeast(0.0f)
+        val maxAbsOffsetDp = ((safeInnerWidthDp - scaledMarkerWidthDp.coerceAtLeast(0.0f)) * HALF_FACTOR)
+            .coerceAtLeast(0.0f)
+        return requestedOffsetDp.coerceIn(-maxAbsOffsetDp, maxAbsOffsetDp)
+    }
 
     /**
      * Smoothly interpolates [startScale] toward [targetScale] during a close-range (`<= 18 m`)
@@ -826,4 +873,44 @@ object RadarOverlayMath {
 
     private fun safeAddClockMs(baseMs: Long, deltaMs: Long): Long =
         if (baseMs > Long.MAX_VALUE - deltaMs) Long.MAX_VALUE else baseMs + deltaMs
+}
+
+private const val COMPACT_STRIP_BOTH_SIDES_FACTOR = 2.0f
+
+/**
+ * Evaluates the Compact Strip logarithmic marker scale directly from an animated vertical
+ * fraction `f in [0.0f, 1.0f]` for 60 fps layout-phase reads (`ATT-10801`), reusing
+ * [RadarOverlayMath.calculateLogMagnificationFromNormalizedFraction].
+ */
+internal fun resolveCompactStripMarkerScale(
+    normalizedFraction: Float,
+    maxRangeMeters: Float = RadarOverlayMath.MAX_RADAR_RANGE_METERS,
+    baseWidthDp: Float = 0.0f,
+    trackWidthDp: Float = RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_2D_DP
+): Float = applyCompactStripScaleFit(
+    magnification = RadarOverlayMath.calculateLogMagnificationFromNormalizedFraction(
+        normalizedFraction,
+        maxRangeMeters
+    ),
+    baseWidthDp = baseWidthDp,
+    trackWidthDp = trackWidthDp
+)
+
+private fun applyCompactStripScaleFit(
+    magnification: Float,
+    baseWidthDp: Float,
+    trackWidthDp: Float
+): Float {
+    val clampedU = if (magnification.isFinite()) magnification.coerceIn(0.0f, 1.0f) else 1.0f
+    val rawScale = RadarOverlayMath.COMPACT_STRIP_MIN_MARKER_SCALE +
+        clampedU * (RadarOverlayMath.COMPACT_STRIP_MAX_MARKER_SCALE - RadarOverlayMath.COMPACT_STRIP_MIN_MARKER_SCALE)
+    if (!baseWidthDp.isFinite() || baseWidthDp <= 0.0f || !trackWidthDp.isFinite()) {
+        return rawScale
+    }
+    val safeInnerWidthDp = (
+        trackWidthDp - COMPACT_STRIP_BOTH_SIDES_FACTOR * RadarOverlayMath.COMPACT_STRIP_RAIL_HORIZONTAL_INSET_DP
+        ).coerceAtLeast(0.0f)
+    val maxFitScale = (safeInnerWidthDp / baseWidthDp)
+        .coerceAtLeast(RadarOverlayMath.COMPACT_STRIP_MIN_MARKER_SCALE)
+    return rawScale.coerceAtMost(maxFitScale)
 }
