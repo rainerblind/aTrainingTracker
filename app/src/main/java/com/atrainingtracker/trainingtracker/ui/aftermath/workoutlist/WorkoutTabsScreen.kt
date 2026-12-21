@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -187,6 +188,20 @@ fun WorkoutTabsScreen(
     }
 
     WorkoutDeletionProgressDialog(progress = deletionProgress)
+
+    val reportInternalModal = LocalWorkoutListModalReporter.current
+    val hasDeleteModal = workoutToDelete != null ||
+        showDeleteOldWorkoutsDialog ||
+        daysToConfirmDelete != null
+    val hasInternalModal = showFilterBottomSheet ||
+        hasDeleteModal ||
+        deletionProgress !is DeletionProgress.Idle
+    LaunchedEffect(hasInternalModal, reportInternalModal) {
+        reportInternalModal(hasInternalModal)
+    }
+    DisposableEffect(reportInternalModal) {
+        onDispose { reportInternalModal(false) }
+    }
 
     // Shared collapsible tab-header container (ATT-10029): includes statusBarHeight in appBarMaxHeightPx
     // with no pinned status-bar scrim, sliding the entire primaryContainer header away transparently on scroll.

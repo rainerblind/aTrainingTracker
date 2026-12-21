@@ -122,4 +122,64 @@ class RadarTrafficSummaryCalculatorTest {
         assertEquals(47.0, summary.maxVehicleSpeedMps, 0.001)
         assertEquals(1, summary.highThreatPassCount)
     }
+
+    @Test
+    @Tst("TST-RAD-005.2")
+    fun testNonRadarWorkoutWithZeroRadarFields_returnsNull() {
+        val calc = RadarTrafficSummaryCalculator(closePassThresholdM = 1.5f)
+        repeat(5) { idx ->
+            calc.accept(
+                WorkoutSampleRecord(
+                    time = "2026-12-18 17:20:%02d".format(idx),
+                    speedMps = 3.2
+                )
+            )
+        }
+        assertNull("Workouts without any radar samples must return null", calc.finish(1_500.0, 450L))
+    }
+
+    @Test
+    @Tst("TST-RAD-005.2")
+    fun testZeroOvertakingVehiclesWithTrailingApproachSpeed_returnsFullFiniteSummary() {
+        // Mirrors real ride 2026-12-18_172026 ("Zur Post #3"): radar active, 0 overtakes, 6.0 m/s trailing speed
+        val calc = RadarTrafficSummaryCalculator(closePassThresholdM = 1.5f)
+        calc.accept(sample(1L, riderSpd = 7.0, threats = 0, appSpd = 0.0, vehCount = 0))
+        calc.accept(sample(2L, riderSpd = 7.0, threats = 5, appSpd = 6.0, vehCount = 0))
+        calc.accept(sample(3L, riderSpd = 7.0, threats = 0, appSpd = 0.0, vehCount = 0))
+
+        val summary = calc.finish(totalDistanceM = 1_680.0, activeTimeSec = 340L)
+        assertNotNull("Radar workout with 0 overtaking vehicles must return a summary", summary)
+        summary!!
+        assertEquals(0, summary.totalVehicles)
+        assertEquals(0.0, summary.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, summary.vehiclesPerHour, 0.0001)
+        assertEquals(6.0, summary.maxApproachSpeedMps, 0.001)
+        assertEquals(13.0, summary.maxVehicleSpeedMps, 0.001)
+        assertEquals(0, summary.highThreatPassCount)
+        assertEquals(0, summary.closePassCount)
+        assertNull(summary.minPassingDistanceM)
+        assertEquals(0, summary.heavyVehicleCount)
+    }
+
+    @Test
+    @Tst("TST-RAD-005.2")
+    fun testZeroOvertakingVehiclesWithZeroSpeedAndZeroDistance_returnsFiniteZeros() {
+        val calc = RadarTrafficSummaryCalculator(closePassThresholdM = 1.5f)
+        calc.accept(
+            WorkoutSampleRecord(
+                time = "2026-12-18 17:20:01",
+                speedMps = 6.0,
+                radarClosestDistanceM = 45.0
+            )
+        )
+        val summary = calc.finish(totalDistanceM = 0.0, activeTimeSec = 0L)
+        assertNotNull("Closest-distance-only radar sample must mark hasRadar=true", summary)
+        summary!!
+        assertEquals(0, summary.totalVehicles)
+        assertEquals(0.0, summary.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, summary.vehiclesPerHour, 0.0001)
+        assertEquals(0.0, summary.maxApproachSpeedMps, 0.0001)
+        assertEquals(0.0, summary.maxVehicleSpeedMps, 0.0001)
+        assertNull(summary.minPassingDistanceM)
+    }
 }

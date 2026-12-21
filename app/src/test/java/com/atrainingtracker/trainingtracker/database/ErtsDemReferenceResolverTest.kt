@@ -19,9 +19,11 @@
 package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
+import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,5 +113,96 @@ class ErtsDemReferenceResolverTest {
         )
         assertEquals(1, jvmSafe.size)
         assertTrue("Plain-JVM SDK_INT == 0 production call must safely return NaN", jvmSafe[0].isNaN())
+    }
+
+    @Tst("TST-FIL-096.1")
+    @Test
+    fun testWidenedDemCacheAndKnownLocationAnchorPolicyGating_tstFil096_1() {
+        val homeLat = 48.65674; val homeLon = 9.05454
+        val badUnlockedLat = 48.67000; val badUnlockedLon = 9.07000
+        val unhealedZeroLat = 48.68000; val unhealedZeroLon = 9.08000
+        val tieLat = 48.69000; val tieLon = 9.09000
+
+        // 1. Pass 3 runs unconditionally even when Pass 1 .hgt covers 100% of rows; passes localDem to policy
+        val locations = listOf(
+            // Locked authoritative Home (438.0 m) overrides 440.5 m .hgt
+            KnownLocationsDatabaseManager.MyLocation(
+                1L, homeLat, homeLon, "Zu Hause", 438.0, 100, 10, true, ElevationSource.MANUAL_USER
+            ),
+            // Unlocked AUTO_LEARNED disagreeing by +25 m (> 15 m) with local .hgt must be rejected
+            KnownLocationsDatabaseManager.MyLocation(
+                2L, badUnlockedLat, badUnlockedLon, "StaleAuto", 475.0, 100, 5, false, ElevationSource.AUTO_LEARNED
+            ),
+            // Unhealed 0.0 m AUTO_LEARNED must be rejected
+            KnownLocationsDatabaseManager.MyLocation(
+                3L, unhealedZeroLat, unhealedZeroLon, "UnhealedZero", 0.0, 100, 5, false, ElevationSource.AUTO_LEARNED
+            )
+        )
+        var pass2Calls = 0
+        val res = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+            latitudes = listOf(homeLat, homeLat, homeLat, badUnlockedLat, unhealedZeroLat),
+            longitudes = listOf(homeLon, homeLon, homeLon, badUnlockedLon, unhealedZeroLon),
+            accuraciesM = listOf(5.0, null, 20.0, 5.0, 5.0),
+            hgtBatchLookup = { listOf(440.5, 440.5, 440.5, 450.0, 445.0) },
+            cacheCountProvider = { pass2Calls++; 10L },
+            demCacheItemLookup = { _, _ -> pass2Calls++; null },
+            knownLocationsProvider = { locations }
+        )
+        assertEquals("Pass 2 must stay skipped on 100% .hgt coverage", 0, pass2Calls)
+        assertEquals("Locked Known Location must override .hgt when accuracy <= 15 m", 438.0, res.elevations[0], 1e-6)
+        assertTrue(res.isKnownLocationMask[0])
+        assertEquals("Fail-closed: null accuracy must reject Known Location and preserve .hgt", 440.5, res.elevations[1], 1e-6)
+        assertFalse(res.isKnownLocationMask[1])
+        assertEquals("Fail-closed: accuracy > 15 m must reject Known Location and preserve .hgt", 440.5, res.elevations[2], 1e-6)
+        assertFalse(res.isKnownLocationMask[2])
+        assertEquals("Unlocked Known Location > 15 m from localDem must be rejected", 450.0, res.elevations[3], 1e-6)
+        assertFalse(res.isKnownLocationMask[3])
+        assertEquals("Unhealed 0.0 m AUTO_LEARNED Known Location must be rejected", 445.0, res.elevations[4], 1e-6)
+        assertFalse(res.isKnownLocationMask[4])
+
+        // 2. Deterministic multi-match tie-break: distance -> authoritative -> hitCount -> nullable name -> id
+        val nearerUnlocked = KnownLocationsDatabaseManager.MyLocation(
+            10L, tieLat, tieLon, "NearUnlocked", 430.0, 100, 1, false, ElevationSource.AUTO_LEARNED
+        )
+        val fartherLocked = KnownLocationsDatabaseManager.MyLocation(
+            11L, tieLat + 0.00010, tieLon, "FarLocked", 431.0, 100, 99, true, ElevationSource.MANUAL_USER
+        )
+        val resDist = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+            listOf(tieLat), listOf(tieLon), listOf(5.0),
+            { listOf(null) }, { 0L }, { _, _ -> null }, { listOf(fartherLocked, nearerUnlocked) }
+        )
+        assertEquals("Strictly nearer candidate must beat farther locked candidate", 430.0, resDist.elevations[0], 1e-6)
+
+        val equalDistAuth = KnownLocationsDatabaseManager.MyLocation(
+            20L, tieLat, tieLon, "Zeta", 432.0, 100, 1, true, ElevationSource.MANUAL_USER
+        )
+        val equalDistNonAuth = KnownLocationsDatabaseManager.MyLocation(
+            21L, tieLat, tieLon, "Alpha", 433.0, 100, 50, false, ElevationSource.AUTO_LEARNED
+        )
+        val resAuth = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+            listOf(tieLat), listOf(tieLon), listOf(5.0),
+            { listOf(null) }, { 0L }, { _, _ -> null }, { listOf(equalDistNonAuth, equalDistAuth) }
+        )
+        assertEquals("Equal-distance tie-break must prefer authoritative candidate", 432.0, resAuth.elevations[0], 1e-6)
+
+        val nullNameLowId = KnownLocationsDatabaseManager.MyLocation(
+            30L, tieLat, tieLon, null, 434.0, 100, 10, true, ElevationSource.MANUAL_USER
+        )
+        val namedHighId = KnownLocationsDatabaseManager.MyLocation(
+            31L, tieLat, tieLon, "Alpha", 435.0, 100, 10, true, ElevationSource.MANUAL_USER
+        )
+        val resName = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+            listOf(tieLat), listOf(tieLon), listOf(5.0),
+            { listOf(null) }, { 0L }, { _, _ -> null }, { listOf(namedHighId, nullNameLowId) }
+        )
+        assertEquals("Nullable Java name must tie-break safely via orEmpty() without NPE", 434.0, resName.elevations[0], 1e-6)
+
+        // 3. Plain-JVM SDK_INT == 0 production overload short-circuits safely
+        val jvmSafe3 = ErtsDemReferenceResolver.resolveOfflineDemAndKnownLocationReferences(
+            mockk<Context>(relaxed = true), listOf(homeLat), listOf(homeLon), listOf(5.0)
+        )
+        assertEquals(1, jvmSafe3.elevations.size)
+        assertTrue(jvmSafe3.elevations[0].isNaN())
+        assertFalse(jvmSafe3.isKnownLocationMask[0])
     }
 }

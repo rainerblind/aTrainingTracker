@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.branding
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -29,6 +30,7 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -147,7 +149,8 @@ class LauncherIconManagerTest {
             proFeatureManager = mockk(relaxed = true),
             coroutineScope = testScope,
             ioDispatcher = testDispatcher,
-            isTrackingProvider = { false }
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
         )
 
         val changed = manager.applyLauncherIcon(LauncherIconVariant.GOLD)
@@ -244,6 +247,342 @@ class LauncherIconManagerTest {
 
         verify(atLeast = 1) {
             mockPm.setComponentEnabledSetting(any(), any(), eq(PackageManager.DONT_KILL_APP))
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-055.1")
+    fun testOnStop_defersOffMainWhenAppTaskHasMultipleActivitiesOrForeignTopActivity() = runTest(testDispatcher) {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val mockProFeatureManager = mockk<ProFeatureManager>()
+        every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.PIONEER)
+
+        var taskStackEvaluatedCount = 0
+        var externalActivityPresent = true
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockProFeatureManager,
+            coroutineScope = this,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            hasExternalActivityOnTaskStack = {
+                taskStackEvaluatedCount++
+                externalActivityPresent
+            },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        val owner = mockk<LifecycleOwner>()
+        manager.onStop(owner)
+        // Binder appTasks query must NEVER execute synchronously on Main thread during onStop()
+        assertEquals("appTasks check must be deferred off Main thread onto ioDispatcher", 0, taskStackEvaluatedCount)
+
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, taskStackEvaluatedCount)
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+
+        // Direct verification of defaultHasExternalActivityOnTaskStack helper across all task shapes
+        val mockAm = mockk<ActivityManager>()
+        val taskContext = mockk<Context>()
+        every { taskContext.packageName } returns "com.atrainingtracker"
+        every { taskContext.getSystemService(Context.ACTIVITY_SERVICE) } returns mockAm
+
+        // numActivities == 2 (e.g., Settings stacked on our Task) -> true
+        val multiTask = mockk<ActivityManager.AppTask>()
+        val multiInfo = ActivityManager.RecentTaskInfo().apply {
+            numActivities = 2
+            topActivity = ComponentName("com.android.settings", "com.android.settings.spa.SpaActivity")
+        }
+        every { multiTask.taskInfo } returns multiInfo
+        every { mockAm.appTasks } returns listOf(multiTask)
+        assertTrue(LauncherIconManager.defaultHasExternalActivityOnTaskStack(taskContext))
+
+        // numActivities == 1 but foreign topActivity -> true
+        val foreignTask = mockk<ActivityManager.AppTask>()
+        val foreignInfo = ActivityManager.RecentTaskInfo().apply {
+            numActivities = 1
+            topActivity = ComponentName("com.google.android.permissioncontroller", "GrantPermissionsActivity")
+        }
+        every { foreignTask.taskInfo } returns foreignInfo
+        every { mockAm.appTasks } returns listOf(foreignTask)
+        assertTrue(LauncherIconManager.defaultHasExternalActivityOnTaskStack(taskContext))
+
+        // Clean single-activity own task -> false
+        val ownTask = mockk<ActivityManager.AppTask>()
+        val ownInfo = ActivityManager.RecentTaskInfo().apply {
+            numActivities = 1
+            topActivity = ComponentName("com.atrainingtracker", "com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation")
+        }
+        every { ownTask.taskInfo } returns ownInfo
+        every { mockAm.appTasks } returns listOf(ownTask)
+        assertFalse(LauncherIconManager.defaultHasExternalActivityOnTaskStack(taskContext))
+
+        // Real ActivityManager throwing SecurityException -> fail-closed true
+        every { mockAm.appTasks } throws SecurityException("OEM restriction")
+        assertTrue(LauncherIconManager.defaultHasExternalActivityOnTaskStack(taskContext))
+
+        // Strict unstubbed mock Context (getSystemService throws MockKException) -> false
+        assertFalse(LauncherIconManager.defaultHasExternalActivityOnTaskStack(mockContext))
+    }
+
+    @Test
+    @Tst("TST-STB-055.1")
+    fun testExternalNavigationSuppression_defersOnStopAndResetsOnStart() = runTest(testDispatcher) {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val mockProFeatureManager = mockk<ProFeatureManager>()
+        every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.PIONEER)
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockProFeatureManager,
+            coroutineScope = this,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            hasExternalActivityOnTaskStack = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        val owner = mockk<LifecycleOwner>()
+        manager.suppressNextStopForExternalNavigation()
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+
+        // Returning to foreground clears suppression so next clean Home exit executes swap
+        manager.onStart(owner)
+        assertFalse(manager.isExternalNavigationSuppressed())
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) {
+            mockPm.setComponentEnabledSetting(
+                ComponentName("com.atrainingtracker", LauncherIconVariant.PIONEER.aliasName),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-055.1")
+    fun testChainedActivityResultLaunch_preservesSuppressionAcrossOnResumeAndDefersNextOnStop() = runTest(testDispatcher) {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val mockProFeatureManager = mockk<ProFeatureManager>()
+        every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.PIONEER)
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockProFeatureManager,
+            coroutineScope = this,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            hasExternalActivityOnTaskStack = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+        val owner = mockk<LifecycleOwner>()
+
+        // 1. Initial fine-location detour armed -> host pauses -> ProcessLifecycleOwner.onStop defers
+        manager.suppressNextStopForExternalNavigation()
+        manager.onHostActivityPaused()
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+
+        // 2. Android ActivityThread.performResumeActivity(): onStart -> deliverResults chains bgLocation/Settings -> onResume
+        manager.onStart(owner)
+        manager.suppressNextStopForExternalNavigation() // armed inside deliverResults() BEFORE onResume()
+        manager.onHostActivityResumed() // MUST NOT wipe out ARMED_IN_FOREGROUND!
+        assertTrue("Chained ActivityResult launch must survive onResume()", manager.isExternalNavigationSuppressed())
+
+        // 3. Chained Settings/PermissionController pauses host and triggers onStop -> MUST still defer!
+        manager.onHostActivityPaused()
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+
+        // 4. Non-chained return clears suppression on onResume(), so clean Home exit swaps icon
+        manager.onStart(owner)
+        manager.onHostActivityResumed()
+        assertFalse(manager.isExternalNavigationSuppressed())
+        manager.onHostActivityPaused()
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) {
+            mockPm.setComponentEnabledSetting(
+                ComponentName("com.atrainingtracker", LauncherIconVariant.PIONEER.aliasName),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-055.1")
+    fun testOnStop_abortsQueuedCoroutineIfReturnedToForegroundOrProcessStartedOrTracking() = runTest(testDispatcher) {
+        var isTracking = false
+        var processStarted = false
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val mockProFeatureManager = mockk<ProFeatureManager>()
+        every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.PIONEER)
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockProFeatureManager,
+            coroutineScope = this,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { isTracking },
+            hasExternalActivityOnTaskStack = { false },
+            isProcessLifecycleStartedProvider = { processStarted },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+        val owner = mockk<LifecycleOwner>()
+
+        // Case A: onStart() fires while IO coroutine is queued -> must abort
+        manager.onStop(owner)
+        manager.onStart(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+
+        // Case B: ProcessLifecycleOwner reports STARTED before IO coroutine executes -> must abort
+        processStarted = true
+        manager.onStop(owner)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+        processStarted = false
+
+        // Case C: Tracking flips true before IO coroutine executes -> must abort
+        manager.onStop(owner)
+        isTracking = true
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-055.2")
+    fun testApplyLauncherIcon_enablesTargetStrictlyBeforeDisablingPreviousAlias() {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        val changed = manager.applyLauncherIcon(LauncherIconVariant.PIONEER)
+        assertTrue(changed)
+
+        val pioneer = ComponentName("com.atrainingtracker", LauncherIconVariant.PIONEER.aliasName)
+        val standard = ComponentName("com.atrainingtracker", LauncherIconVariant.STANDARD.aliasName)
+        verifyOrder {
+            mockPm.setComponentEnabledSetting(
+                pioneer,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            mockPm.setComponentEnabledSetting(
+                standard,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+        // Manifest-default disabled aliases (BRONZE..OPEN_SOURCE) must receive 0 redundant IPC calls
+        verify(exactly = 2) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-055.2")
+    fun testApplyLauncherIcon_defaultStateMatchingPlayAndOpenSourceExecutesZeroIpcCalls() {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        // Play flavor default: STANDARD already enabled in manifest -> 0 IPC calls
+        val playManager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+        assertFalse(playManager.applyLauncherIcon(LauncherIconVariant.STANDARD))
+
+        // Open Source flavor default: OPEN_SOURCE already enabled in manifest -> 0 IPC calls
+        val ossManager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.OPEN_SOURCE }
+        )
+        assertFalse(ossManager.applyLauncherIcon(LauncherIconVariant.OPEN_SOURCE))
+
+        verify(exactly = 0) { mockPm.setComponentEnabledSetting(any(), any(), any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-055.2")
+    fun testApplyLauncherIcon_targetEnableFailureDoesNotDisableExistingAlias() {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val pioneer = ComponentName("com.atrainingtracker", LauncherIconVariant.PIONEER.aliasName)
+        every {
+            mockPm.setComponentEnabledSetting(
+                pioneer,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        } throws SecurityException("Simulated PM failure")
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        assertFalse(manager.applyLauncherIcon(LauncherIconVariant.PIONEER))
+        verify(exactly = 0) {
+            mockPm.setComponentEnabledSetting(
+                ComponentName("com.atrainingtracker", LauncherIconVariant.STANDARD.aliasName),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                any()
+            )
         }
     }
 }

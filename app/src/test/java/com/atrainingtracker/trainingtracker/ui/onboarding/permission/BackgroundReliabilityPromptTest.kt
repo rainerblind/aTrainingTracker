@@ -19,8 +19,12 @@
 package com.atrainingtracker.trainingtracker.ui.onboarding.permission
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.view.ContextThemeWrapper
+import androidx.preference.PreferenceManager
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -40,6 +44,9 @@ import org.robolectric.Shadows
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.monetization.findActivity
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingScreen
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleStep
@@ -578,5 +585,206 @@ class BackgroundReliabilityPromptTest {
             1,
             settingsFallbackCount
         )
+    }
+
+    @Test
+    @Tst("TST-STB-055.3")
+    fun controlTrackingScreen_restoredDefaultPrefDoesNotTriggerPermanentDenial() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+        // Simulate Auto Backup restoring legacy pref_has_requested_foreground_perms = true in default prefs
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putBoolean(DeviceLocalPermissionPrefs.KEY_HAS_REQUESTED_FOREGROUND_PERMS, true)
+            .commit()
+
+        val startLabel = app.getString(R.string.start_tracking)
+        val continueLabel = app.getString(R.string.permission_rationale_continue)
+        val openSettingsLabel = app.getString(R.string.permission_rationale_open_settings)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    ControlTrackingScreen(
+                        trackingMode = TrackingMode.READY,
+                        searchingFor = null,
+                        devices = emptyList(),
+                        currentSport = BSportType.RUN,
+                        onSearch = {},
+                        onDeviceClick = {},
+                        onSportSelected = {},
+                        onStart = {},
+                        onPause = {},
+                        onResume = {},
+                        onStop = {},
+                        showResearchButton = false,
+                        hasPairedBluetoothSensors = false,
+                        hasActiveLocationSensor = true,
+                        finishedWorkoutCount = 0
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(startLabel).performClick()
+        composeTestRule.waitForIdle()
+
+        // Restored default pref MUST be ignored: rationale offers native Continue, NOT permanent-denial Open Settings
+        composeTestRule.onNodeWithText(continueLabel).assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(openSettingsLabel).assertCountEquals(0)
+
+        PreferenceManager.getDefaultSharedPreferences(app).edit().clear().commit()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun resolveReliabilityLocationAction_requestsFineLocationFirstWhenMissing() {
+        assertEquals(
+            ReliabilityLocationAction.REQUEST_FINE_LOCATION,
+            resolveReliabilityLocationAction(
+                hasFineLocation = false,
+                hasRequestedFineBefore = false,
+                shouldShowFineRationale = false,
+                hasRequestedBgBefore = false,
+                shouldShowBgRationale = false
+            )
+        )
+        assertEquals(
+            ReliabilityLocationAction.REQUEST_FINE_LOCATION,
+            resolveReliabilityLocationAction(
+                hasFineLocation = false,
+                hasRequestedFineBefore = true,
+                shouldShowFineRationale = true,
+                hasRequestedBgBefore = false,
+                shouldShowBgRationale = false
+            )
+        )
+        assertEquals(
+            ReliabilityLocationAction.OPEN_APP_SETTINGS,
+            resolveReliabilityLocationAction(
+                hasFineLocation = false,
+                hasRequestedFineBefore = true,
+                shouldShowFineRationale = false,
+                hasRequestedBgBefore = false,
+                shouldShowBgRationale = false
+            )
+        )
+        assertEquals(
+            ReliabilityLocationAction.REQUEST_BACKGROUND_LOCATION,
+            resolveReliabilityLocationAction(
+                hasFineLocation = true,
+                hasRequestedFineBefore = true,
+                shouldShowFineRationale = false,
+                hasRequestedBgBefore = false,
+                shouldShowBgRationale = false
+            )
+        )
+        assertEquals(
+            ReliabilityLocationAction.OPEN_APP_SETTINGS,
+            resolveReliabilityLocationAction(
+                hasFineLocation = true,
+                hasRequestedFineBefore = true,
+                shouldShowFineRationale = false,
+                hasRequestedBgBefore = true,
+                shouldShowBgRationale = false
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun postWorkoutReliabilityBannerHost_missingFineLocation_invokesRuntimeFineLauncherBeforeSettings() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+
+        var fineRequestCount = 0
+        var bgRequestCount = 0
+        var settingsFallbackCount = 0
+        val fakeOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    when (input) {
+                        is Array<*> -> {
+                            fineRequestCount++
+                            Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                            dispatchResult(
+                                requestCode,
+                                mapOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION to true,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION to true
+                                )
+                            )
+                        }
+                        Manifest.permission.ACCESS_BACKGROUND_LOCATION -> {
+                            bgRequestCount++
+                            Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            dispatchResult(requestCode, true)
+                        }
+                    }
+                }
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeOwner) {
+                ATrainingTrackerTheme {
+                    Surface {
+                        PostWorkoutReliabilityBannerHost(
+                            finishedWorkoutCount = 3,
+                            hasDismissedPrompt = false,
+                            isExternalModalActive = false,
+                            onDismissPersist = {},
+                            onOpenAppSettings = { settingsFallbackCount++ }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("BackgroundReliabilityPromptActionButton").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals("Missing fine location must request runtime fine permission first", 1, fineRequestCount)
+        assertEquals("Granting fine location must cascade to runtime background location", 1, bgRequestCount)
+        assertEquals("Runtime-first grant flow must not prematurely open App Info Settings", 0, settingsFallbackCount)
+        assertTrue(
+            "DeviceLocalPermissionPrefs must record foreground request",
+            DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(app)
+        )
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun postWorkoutReliabilityBannerHost_unwrapsContextWrapperViaFindActivity() {
+        val activity = org.robolectric.Robolectric.buildActivity(Activity::class.java).create().get()
+        val wrapped = ContextThemeWrapper(activity, R.style.Theme_aTrainingTracker)
+        assertEquals(activity, wrapped.findActivity())
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun openAppPermissionSettings_catchesActivityNotFoundAndRollsBackSuppression() {
+        val mockManager = io.mockk.mockk<LauncherIconManager>(relaxed = true)
+        LauncherIconManager.setInstanceForTesting(mockManager)
+        try {
+            val failingContext = io.mockk.mockk<Context>(relaxed = true)
+            io.mockk.every { failingContext.packageName } returns "com.atrainingtracker"
+            io.mockk.every { failingContext.startActivity(any()) } throws ActivityNotFoundException("No settings app")
+
+            openAppPermissionSettings(failingContext)
+
+            io.mockk.verify(exactly = 1) { mockManager.suppressNextStopForExternalNavigation() }
+            io.mockk.verify(exactly = 1) { mockManager.clearExternalNavigationSuppression() }
+        } finally {
+            LauncherIconManager.setInstanceForTesting(null)
+        }
     }
 }

@@ -1967,4 +1967,232 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
         assertTrue("Cross-pause bakery jump must be <= 1.0 m (was $pauseJump m)", pauseJump <= 1.0)
         assertTrue("Post-bakery climb must retain >= 75% (was ${climbRatio * 100.0}%)", climbRatio >= 0.75)
     }
+
+    @Tst("TST-FIL-096.2")
+    @Test
+    fun testBikeFrontPocketWaveAnomalyInflation_rejectsPhantomHillAndPreservesRealClimb_tstFil096_2() {
+        // 1. Carriage variance ordering invariant
+        assertEquals(4.5, PhoneCarriageMode.BIKE_FRONT_POCKET.profile.ertsBaroVarianceM2, 1e-9)
+        assertEquals(2.0, PhoneCarriageMode.BIKE_FRONT_POCKET.profile.rBaroM2, 1e-9)
+        assertTrue(
+            PhoneCarriageMode.BIKE_HANDLEBAR.profile.ertsBaroVarianceM2 <
+                PhoneCarriageMode.BIKE_JERSEY_BACK.profile.ertsBaroVarianceM2 &&
+                PhoneCarriageMode.BIKE_JERSEY_BACK.profile.ertsBaroVarianceM2 <
+                PhoneCarriageMode.BIKE_FRONT_POCKET.profile.ertsBaroVarianceM2
+        )
+
+        val baseTs = 1_766_134_800_000L
+        // 2. 30 s +5.7 m trouser-pocket pressure wave over flat 446.0 m DEM
+        val pocketWaveSamples = (0 until 180).map { t ->
+            val dt = t - 90.0
+            val wave = 5.7 * kotlin.math.exp(-(dt * dt) / (2.0 * 9.0 * 9.0))
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 446.0 + 3.0 + wave,
+                referenceAltitudeM = 446.0,
+                smoothedSpeedMps = 5.0,
+                carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET
+            )
+        }
+        val waveExtraVar = ExtendedRtsAltitudeSlopeSmoother.computePocketWaveExtraVarM2(pocketWaveSamples, emptySet())
+        assertTrue("Pocket compression peak must trigger anomaly variance > 50 m^2 (was ${waveExtraVar[90]})", waveExtraVar[90] > 50.0)
+        val waveSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(pocketWaveSamples)
+        val peakErr = abs(waveSmoothed[90].altitudeM - 446.0)
+        val maxAbsSlope = waveSmoothed.subList(60, 120).maxOf { abs(it.slopePercent) }
+        assertTrue("Pocket wave peak error must be <= 1.5 m (was $peakErr m)", peakErr <= 1.5)
+        assertTrue("Pocket wave must not emit phantom +-8-9% slope (max |SLOPE| was $maxAbsSlope%)", maxAbsSlope < 4.0)
+
+        // 3. BIKE_FRONT_POCKET 40 s +12 m urban DEM plateau over flat baro -> extraVar == 0.0 & flat output
+        val plateauSamples = (0 until 180).map { t ->
+            val dem = if (t in 70..109) 458.0 else 446.0
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 446.0 + 2.0,
+                referenceAltitudeM = dem,
+                smoothedSpeedMps = 5.0,
+                carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET
+            )
+        }
+        val plateauExtra = ExtendedRtsAltitudeSlopeSmoother.computePocketWaveExtraVarM2(plateauSamples, emptySet())
+        assertEquals("Urban DEM plateau over flat baro must yield 0.0 extraVar", 0.0, plateauExtra.max(), 1e-9)
+        val plateauSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(plateauSamples)
+        val plateauSpan = plateauSmoothed.maxOf { it.altitudeM } - plateauSmoothed.minOf { it.altitudeM }
+        assertTrue("Urban DEM plateau over flat baro must stay flat (< 2.0 m span, was $plateauSpan m)", plateauSpan < 2.0)
+        assertTrue(
+            "Urban DEM plateau max |SLOPE| must stay < 5.0% (was ${plateauSmoothed.maxOf { abs(it.slopePercent) }}%)",
+            plateauSmoothed.maxOf { abs(it.slopePercent) } < 5.0
+        )
+
+        // 4. BIKE_FRONT_POCKET 40 s smooth -15 m bridge/gorge DEM dip over flat baro -> extraVar == 0.0 & flat output
+        val bridgeSamples = (0 until 180).map { t ->
+            val dem = if (t in 70..110) 446.0 - 15.0 * kotlin.math.sin(Math.PI * (t - 70.0) / 40.0) else 446.0
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 446.0 + 2.0,
+                referenceAltitudeM = dem,
+                smoothedSpeedMps = 5.0,
+                carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET
+            )
+        }
+        val bridgeExtra = ExtendedRtsAltitudeSlopeSmoother.computePocketWaveExtraVarM2(bridgeSamples, emptySet())
+        assertEquals("Smooth bridge DEM dip over flat baro must yield 0.0 extraVar", 0.0, bridgeExtra.max(), 1e-9)
+        val bridgeSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(bridgeSamples)
+        val bridgeSpan = bridgeSmoothed.maxOf { it.altitudeM } - bridgeSmoothed.minOf { it.altitudeM }
+        assertTrue("Smooth bridge DEM dip over flat baro must stay flat (< 2.0 m span, was $bridgeSpan m)", bridgeSpan < 2.0)
+        assertTrue(
+            "Smooth bridge DEM dip max |SLOPE| must stay < 5.0% (was ${bridgeSmoothed.maxOf { abs(it.slopePercent) }}%)",
+            bridgeSmoothed.maxOf { abs(it.slopePercent) } < 5.0
+        )
+
+        // 5. +20.2 m baroResetStep partition isolation -> zero pocket inflation across reset
+        val resetSamples = (0 until 140).map { t ->
+            val offset = if (t >= 70) 20.2 else 0.0
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 446.0 + offset,
+                referenceAltitudeM = 446.0,
+                smoothedSpeedMps = 5.0,
+                carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET,
+                baroResetStep = (t == 70)
+            )
+        }
+        val resetExtra = ExtendedRtsAltitudeSlopeSmoother.computePocketWaveExtraVarM2(resetSamples, emptySet())
+        assertEquals("baroResetStep must partition pocket baseline cleanly (0.0 extraVar)", 0.0, resetExtra.max(), 1e-9)
+
+        // 6. Genuine +8% climb in BIKE_FRONT_POCKET retains >= 90% gain & ~8% slope with zero extraVar
+        val climbSamples = (0 until 120).map { t ->
+            val trueAlt = 440.0 + t * 5.0 * 0.08
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = trueAlt + 4.0,
+                referenceAltitudeM = trueAlt,
+                smoothedSpeedMps = 5.0,
+                carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET
+            )
+        }
+        val climbExtra = ExtendedRtsAltitudeSlopeSmoother.computePocketWaveExtraVarM2(climbSamples, emptySet())
+        assertEquals("Linear +8% climb must yield 0.0 pocket extraVar", 0.0, climbExtra.max(), 1e-9)
+        val climbSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(climbSamples)
+        val expectedGain = 119 * 5.0 * 0.08
+        val actualGain = climbSmoothed.last().altitudeM - climbSmoothed.first().altitudeM
+        assertTrue("Genuine +8% pocket climb must retain >= 90% gain ($actualGain vs $expectedGain)", actualGain >= expectedGain * 0.90)
+        assertEquals("Mid-climb slope must track +8.0%", 8.0, climbSmoothed[60].slopePercent, 1.0)
+    }
+
+    @Tst("TST-FIL-096.3")
+    @Test
+    fun testSameLocationAutoPauseExactVarianceCarryThroughAndResetStepContinuity_tstFil096_3() {
+        val baseTs = 1_766_134_800_000L
+
+        // 1. Tick-0 suppressed GPS (+18 m bias) followed by delayed DEM at k = 5 absorbs QNH without Huber truncation
+        val delayedDemSamples = (0 until 40).map { t ->
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 438.0 + 12.0,
+                referenceAltitudeM = if (t < 5) 456.0 else 438.0,
+                referenceIsGps = t < 5,
+                referenceAccuracyMeters = 6.0,
+                smoothedSpeedMps = 4.0
+            )
+        }
+        val delayedSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(delayedDemSamples)
+        assertEquals(
+            "Suppressed tick-0 GPS must not block QNH absorption at delayed DEM k = 5",
+            438.0, delayedSmoothed.first().altitudeM, 0.5
+        )
+
+        // 2. DEM-anchored same-location pause with earlier curr.hasBaroResetStep + +0.7 m baro shift + mixed 12 m GPS resume spike
+        val bakerSamples = ArrayList<RawAltitudeSample>(220)
+        for (t in 0 until 100) {
+            val resetOffset = if (t >= 30) 2.5 else 0.0
+            bakerSamples.add(
+                RawAltitudeSample(
+                    timestampMs = baseTs + t * 1_000L,
+                    rawAltitudeM = 442.0 - 2.1 + resetOffset,
+                    referenceAltitudeM = 442.0,
+                    referenceIsGps = false,
+                    smoothedSpeedMps = 4.5,
+                    carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET,
+                    baroResetStep = (t == 30)
+                )
+            )
+        }
+        // 167 s baker auto-pause: same location (pauseDispM = 3.0 m), +0.7 m baro shift, 12 m GPS spike on resume tick
+        for (t in 0 until 100) {
+            val ts = baseTs + 99_000L + 167_000L + t * 1_000L
+            val isFirst = (t == 0)
+            bakerSamples.add(
+                RawAltitudeSample(
+                    timestampMs = ts,
+                    rawAltitudeM = 442.0 - 1.4 + 2.5,
+                    referenceAltitudeM = if (t < 15) 454.0 else 442.0,
+                    referenceIsGps = t < 15,
+                    referenceAccuracyMeters = 8.0,
+                    smoothedSpeedMps = 4.5,
+                    carriageMode = PhoneCarriageMode.BIKE_FRONT_POCKET,
+                    isPauseGap = isFirst,
+                    pauseDisplacementMeters = if (isFirst) 3.0 else null
+                )
+            )
+        }
+        val bakerSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(bakerSamples)
+        val bakerStep = abs(bakerSmoothed[100].altitudeM - bakerSmoothed[99].altitudeM)
+        assertTrue("Same-location baker pause step must be <= 0.5 m (was $bakerStep m)", bakerStep <= 0.5)
+        assertEquals(442.0, bakerSmoothed[99].altitudeM, 1.0)
+        assertEquals(442.0, bakerSmoothed[100].altitudeM, 1.0)
+
+        // 3. 3-segment multi-stop transitive hasNonGpsAnchor chain (KnownLocation -> GPS-only -> GPS-only)
+        val chainSamples = ArrayList<RawAltitudeSample>(180)
+        for (seg in 0 until 3) {
+            val segBaseTs = baseTs + seg * 250_000L
+            for (t in 0 until 60) {
+                val isFirstAfterPause = seg > 0 && t == 0
+                val isKnownLoc = seg == 0 && t < 15
+                chainSamples.add(
+                    RawAltitudeSample(
+                        timestampMs = segBaseTs + t * 1_000L,
+                        rawAltitudeM = 438.0 + seg * 0.5,
+                        referenceAltitudeM = if (isKnownLoc) 438.0 else 432.0, // -6 m biased GPS
+                        referenceIsGps = !isKnownLoc,
+                        referenceIsKnownLocation = isKnownLoc,
+                        referenceAccuracyMeters = 6.0,
+                        smoothedSpeedMps = 4.5,
+                        isPauseGap = isFirstAfterPause,
+                        pauseDisplacementMeters = if (isFirstAfterPause) 2.5 else null
+                    )
+                )
+            }
+        }
+        val chainSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(chainSamples)
+        val step1 = abs(chainSmoothed[60].altitudeM - chainSmoothed[59].altitudeM)
+        val step2 = abs(chainSmoothed[120].altitudeM - chainSmoothed[119].altitudeM)
+        assertTrue("Multi-stop pause 1 step must be <= 0.5 m (was $step1 m)", step1 <= 0.5)
+        assertTrue("Multi-stop pause 2 step must be <= 0.5 m (was $step2 m)", step2 <= 0.5)
+        assertEquals("Transitive anchor must resist -6 m GPS bias in Seg 2", 438.0, chainSmoothed.last().altitudeM, 1.0)
+
+        // 4. Strict 10.0 m DEM-to-DEM / null-displacement ski-lift relocation (+100 m) still breaks coupling
+        val skiSamples = ArrayList<RawAltitudeSample>(120)
+        for (t in 0 until 60) {
+            skiSamples.add(
+                RawAltitudeSample(
+                    timestampMs = baseTs + t * 1_000L,
+                    rawAltitudeM = 440.0, referenceAltitudeM = 440.0,
+                    referenceIsGps = false, smoothedSpeedMps = 4.0
+                )
+            )
+        }
+        for (t in 0 until 60) {
+            skiSamples.add(
+                RawAltitudeSample(
+                    timestampMs = baseTs + 360_000L + t * 1_000L,
+                    rawAltitudeM = 540.0, referenceAltitudeM = 540.0,
+                    referenceIsGps = false, smoothedSpeedMps = 4.0,
+                    isPauseGap = (t == 0), pauseDisplacementMeters = null
+                )
+            )
+        }
+        val skiSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(skiSamples)
+        assertEquals("Ski-lift lower station must stay near 440 m", 440.0, skiSmoothed[59].altitudeM, 1.5)
+        assertTrue("Ski-lift upper station must re-anchor cleanly >= 535 m (was ${skiSmoothed[60].altitudeM})", skiSmoothed[60].altitudeM >= 535.0)
+    }
 }

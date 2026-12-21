@@ -84,9 +84,33 @@ class RadarTrafficSummaryFormatterTest {
 
     @Test
     fun format_returnsNull_whenTotalVehiclesIsZero() {
-        val summary = RadarTrafficSummary(totalVehicles = 0)
+        val summary = RadarTrafficSummary(
+            totalVehicles = 0,
+            vehiclesPerKm = 0.0,
+            vehiclesPerHour = 0.0,
+            maxApproachSpeedMps = 6.0,
+            maxVehicleSpeedMps = 13.0,
+            minPassingDistanceM = null
+        )
         val formatted = RadarTrafficSummaryFormatter.format(summary, context)
         assertNull(formatted)
+    }
+
+    @Test
+    fun format_sanitizesNonFiniteNumericFields_withoutCrashingOrEmittingNaN() {
+        val summary = RadarTrafficSummary(
+            totalVehicles = 2,
+            vehiclesPerKm = Double.NaN,
+            vehiclesPerHour = Double.POSITIVE_INFINITY,
+            maxApproachSpeedMps = Double.NaN,
+            maxVehicleSpeedMps = Double.POSITIVE_INFINITY,
+            minPassingDistanceM = Double.NaN
+        )
+        val formatted = RadarTrafficSummaryFormatter.format(summary, context)
+        assertNotNull(formatted)
+        assertTrue("Must not emit NaN", !formatted!!.contains("NaN"))
+        assertTrue("Must not emit Infinity", !formatted.contains("Infinity"))
+        assertTrue("Must sanitize density to 0.0", formatted.contains("(0.0/km)"))
     }
 
     @Test

@@ -143,6 +143,8 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         const val SOURCE_DEM_CACHE = "DEM_CACHE"
         const val SOURCE_ROUTE_SEED = "ROUTE_SEED"
         const val SOURCE_SEGMENT_SEED = "SEGMENT_SEED"
+        const val DEFAULT_DEM_CACHE_TOLERANCE_E5 = 20
+        private const val CORRUPT_ZERO_SQL_EPSILON = "1e-4"
         private const val SEED_BATCH_SIZE = 500
         private const val MAX_LATITUDE = 90.0
         private const val MAX_LONGITUDE = 180.0
@@ -254,6 +256,52 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
                 }
             }
             return nearestItem
+        }
+    }
+
+    /**
+     * 2-step exact (`0`) -> widened (`toleranceE5`) SQL lookup strictly for authoritative
+     * [SOURCE_DEM_CACHE] rows with `abs(altitude) >= 1e-4` (`REQ-FIL-096.1`, `ATT-10751`).
+     */
+    @Synchronized
+    fun getNearestDemCacheItem(
+        latE5: Int,
+        lonE5: Int,
+        toleranceE5: Int = DEFAULT_DEM_CACHE_TOLERANCE_E5
+    ): ElevationCacheItem? {
+        val db = database
+        val demFilter = "${ElevationCacheDbHelper.COLUMN_SOURCE} = ? AND " +
+            "abs(${ElevationCacheDbHelper.COLUMN_ALTITUDE}) >= $CORRUPT_ZERO_SQL_EPSILON"
+        val exactSel = "${ElevationCacheDbHelper.COLUMN_LAT_E5} = ? AND " +
+            "${ElevationCacheDbHelper.COLUMN_LON_E5} = ? AND $demFilter"
+        val exactHit = db.query(
+            ElevationCacheDbHelper.TABLE_ELEVATION_CACHE, null, exactSel,
+            arrayOf(latE5.toString(), lonE5.toString(), SOURCE_DEM_CACHE), null, null, null
+        ).use { if (it.moveToFirst()) ElevationCacheItem.fromCursor(it) else null }
+        if (exactHit != null || toleranceE5 <= 0) return exactHit
+
+        val rangeSel = "${ElevationCacheDbHelper.COLUMN_LAT_E5} BETWEEN ? AND ? AND " +
+            "${ElevationCacheDbHelper.COLUMN_LON_E5} BETWEEN ? AND ? AND $demFilter"
+        val rangeArgs = arrayOf(
+            (latE5 - toleranceE5).toString(), (latE5 + toleranceE5).toString(),
+            (lonE5 - toleranceE5).toString(), (lonE5 + toleranceE5).toString(), SOURCE_DEM_CACHE
+        )
+        return db.query(
+            ElevationCacheDbHelper.TABLE_ELEVATION_CACHE, null, rangeSel, rangeArgs, null, null, null
+        ).use { cursor ->
+            var nearestDistSq = Long.MAX_VALUE
+            var nearestItem: ElevationCacheItem? = null
+            while (cursor.moveToNext()) {
+                val item = ElevationCacheItem.fromCursor(cursor)
+                val dLat = (item.latE5 - latE5).toLong()
+                val dLon = (item.lonE5 - lonE5).toLong()
+                val distSq = dLat * dLat + dLon * dLon
+                if (distSq < nearestDistSq) {
+                    nearestDistSq = distSq
+                    nearestItem = item
+                }
+            }
+            nearestItem
         }
     }
 

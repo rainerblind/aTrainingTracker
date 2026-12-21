@@ -23,6 +23,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -593,5 +594,43 @@ class ElevationCacheDatabaseManagerTest {
         assertNotNull(item)
         assertEquals(438.0, item!!.altitude, 1e-4)
         assertEquals(ElevationCacheDatabaseManager.SOURCE_DEM_CACHE, item.source)
+    }
+
+    @Tst("TST-FIL-096.1")
+    @Test
+    fun testGetNearestDemCacheItem_widenedToleranceFiltersNonDemSeedsAndCorruptZero_tstFil096_1() {
+        val qLatE5 = 4865674
+        val qLonE5 = 905454
+
+        // 1. Seed closer non-DEM / corrupt-zero decoys plus a ~12 m (dLatE5 = 11) authoritative DEM_CACHE cell
+        cacheDb.putElevationE5(qLatE5 + 1, qLonE5, 412.0, ElevationCacheDatabaseManager.SOURCE_ROUTE_SEED)
+        cacheDb.putElevationE5(qLatE5 + 2, qLonE5, 415.0, ElevationCacheDatabaseManager.SOURCE_SEGMENT_SEED)
+        cacheDb.putElevationE5(qLatE5 + 3, qLonE5, 0.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE)
+        cacheDb.putElevationE5(qLatE5 + 14, qLonE5, 449.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE)
+        cacheDb.putElevationE5(qLatE5 + 11, qLonE5, 446.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE)
+
+        // 2. toleranceE5 <= 0 guards range scan (returns null on miss even though valid DEM exists at +11)
+        assertNull("toleranceE5 = 0 must skip range scan on exact miss", cacheDb.getNearestDemCacheItem(qLatE5, qLonE5, 0))
+        assertNull("Negative toleranceE5 must skip range scan on exact miss", cacheDb.getNearestDemCacheItem(qLatE5, qLonE5, -5))
+
+        // 3. Default widened toleranceE5 = 20 filters out ROUTE_SEED, SEGMENT_SEED, and corrupt 0.0 m in SQL
+        //    and selects the strictly closest valid SOURCE_DEM_CACHE neighbor (+11 over +14)
+        val widenedHit = cacheDb.getNearestDemCacheItem(qLatE5, qLonE5)
+        assertNotNull("Widened DEM lookup must resolve ~12 m offset SOURCE_DEM_CACHE over closer seeds", widenedHit)
+        assertEquals(446.0, widenedHit!!.altitude, 1e-4)
+        assertEquals(ElevationCacheDatabaseManager.SOURCE_DEM_CACHE, widenedHit.source)
+        assertEquals(qLatE5 + 11, widenedHit.latE5)
+
+        // 4. Exact hit returns immediately even with toleranceE5 = 0
+        cacheDb.putElevationE5(qLatE5, qLonE5, 438.0, ElevationCacheDatabaseManager.SOURCE_DEM_CACHE)
+        val exactHit = cacheDb.getNearestDemCacheItem(qLatE5, qLonE5, 0)
+        assertNotNull("Exact valid SOURCE_DEM_CACHE hit must succeed with toleranceE5 = 0", exactHit)
+        assertEquals(438.0, exactHit!!.altitude, 1e-4)
+
+        // 5. Out-of-radius (> toleranceE5 = 20) coordinate returns null
+        assertNull(
+            "Valid DEM outside toleranceE5 = 20 must return null",
+            cacheDb.getNearestDemCacheItem(qLatE5 + 60, qLonE5, ElevationCacheDatabaseManager.DEFAULT_DEM_CACHE_TOLERANCE_E5)
+        )
     }
 }

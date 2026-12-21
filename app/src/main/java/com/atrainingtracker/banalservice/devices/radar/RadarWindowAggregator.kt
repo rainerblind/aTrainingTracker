@@ -36,12 +36,14 @@ data class RadarLatchedSnapshot @JvmOverloads constructor(
 )
 
 /**
- * 1 Hz rolling window aggregator and vehicle overtaking state machine (`REQ-CON-028.5`, `REQ-CON-030.4`).
+ * 1 Hz rolling window aggregator and vehicle overtaking state machine
+ * (`REQ-CON-028.5`, `REQ-CON-030.4`, `REQ-CON-032.22`).
  *
  * Aggregates high-rate (4–8 Hz) frames into a 1,000 ms rolling latch window capturing peak threat count,
- * spike-filtered confirmed approach speed, minimum closest distance, bounded lateral passing clearance
- * (`<= 8.0 m` longitudinal, `<= 4.0 m` lateral), and dropout-tolerant, turn/roundabout-guarded cumulative
- * vehicle and large-vehicle counts. Adheres to Rule 1.8 constructor parity with [resetSession].
+ * spike-filtered confirmed approach speed, minimum closest distance, bounded one-shot lateral passing clearance
+ * (`<= 8.0 m` longitudinal, `<= 4.0 m` lateral; consumed once per `sampleAndResetWindow` or expired after
+ * `WINDOW_DURATION_MS`), and dropout-tolerant, turn/roundabout-guarded cumulative vehicle and large-vehicle
+ * counts. Adheres to Rule 1.8 constructor parity with [resetSession].
  */
 class RadarWindowAggregator(
     private val clock: () -> Long,
@@ -178,12 +180,16 @@ class RadarWindowAggregator(
             }
 
             expireLatchesLocked(nowMs)
+            val emittedPassingDistance = latchedPassingDistance
+            val emittedPassApproachSpeed = latchedPassApproachSpeed
+            latchedPassingDistance = null; latchedPassingDistanceTimestampMs = 0L
+            latchedPassApproachSpeed = 0.0; latchedPassApproachSpeedTimestampMs = 0L
             return RadarLatchedSnapshot(
                 threatCount = maxThreats,
                 closestDistanceMeters = minDistance,
-                approachSpeedMps = max(maxSpeed, latchedPassApproachSpeed),
+                approachSpeedMps = max(maxSpeed, emittedPassApproachSpeed),
                 vehicleCount = cumulativeVehicleCount,
-                passingDistanceMeters = latchedPassingDistance,
+                passingDistanceMeters = emittedPassingDistance,
                 largeVehicleCount = cumulativeLargeVehicleCount
             )
         }
@@ -191,10 +197,10 @@ class RadarWindowAggregator(
 
     private fun expireLatchesLocked(nowMs: Long) {
         if (latchedPassingDistance != null && nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS) {
-            latchedPassingDistance = null
+            latchedPassingDistance = null; latchedPassingDistanceTimestampMs = 0L
         }
         if (latchedPassApproachSpeed > 0.0 && nowMs - latchedPassApproachSpeedTimestampMs > WINDOW_DURATION_MS) {
-            latchedPassApproachSpeed = 0.0
+            latchedPassApproachSpeed = 0.0; latchedPassApproachSpeedTimestampMs = 0L
         }
     }
 

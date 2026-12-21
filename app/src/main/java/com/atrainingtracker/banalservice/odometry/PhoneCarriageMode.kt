@@ -173,7 +173,7 @@ enum class PhoneCarriageMode(
             forceStationaryPinning = false,
             ertsGyroNoiseScale = 35.0,
             ertsYawHalfWidthSamples = 2,
-            ertsBaroVarianceM2 = 2.0
+            ertsBaroVarianceM2 = 4.5
         )
     ),
     RUN_WAIST_HIP(

@@ -326,11 +326,11 @@ class RadarWindowAggregatorTest {
         assertEquals(1, aggregator.getLargeVehicleCount())
         assertEquals(1.4, postTruck.passingDistanceMeters!!, 0.001)
 
-        // Latch decays strictly after 1,000 ms window (REQ-CON-032.22)
+        // One-shot consume-once semantics: once emitted, subsequent 1 Hz ticks must not repeat the pass (REQ-CON-032.22)
         simTimeMs += 500L
-        assertEquals(1.4, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.001)
-        simTimeMs += 501L
-        assertNull("Latched passing distance must decay strictly after 1,000 ms", aggregator.sampleAndResetWindow().passingDistanceMeters)
+        val afterConsume = aggregator.sampleAndResetWindow()
+        assertNull("Consumed passing distance must NOT re-emit on subsequent sample", afterConsume.passingDistanceMeters)
+        assertEquals("Consumed pass approach speed must NOT re-emit on subsequent sample", 0.0, afterConsume.approachSpeedMps, 0.001)
     }
 
     @Test
@@ -980,5 +980,102 @@ class RadarWindowAggregatorTest {
         simTimeMs += 1_300L
         aggregator.sampleAndResetWindow(simTimeMs)
         assertEquals("Non-overtaking speed-matched tid=27 (8.9 -> 20.2 m) must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPassingDistanceAndPassSpeed_consumeOnceAcross990MsJitter_andExpireWhenUnsampledOver1000Ms() {
+        // Criterion 1 (ATT-10719): pass completes at t = 1,000 ms (2.4 m, 6.5 m/s),
+        // sampled at t = 1,050 ms -> emits 2.4 m once; sampled at t = 2,040 ms (990 ms later) -> null & 0.0 m/s
+        val agg1 = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { RiderTurnSnapshot() })
+        agg1.onTargetsUpdated(listOf(RadarTarget(198, 25.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 100L)
+        agg1.onTargetsUpdated(listOf(RadarTarget(198, 6.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 250L)
+        agg1.onTargetsUpdated(listOf(RadarTarget(198, 2.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 400L)
+        // Target ID 198 reused by a new approaching target at 40.0 m (> 25 m jump) at t = 1,000 ms -> finalizes pass immediately
+        agg1.onTargetsUpdated(listOf(RadarTarget(198, 40.0f, 6.5f, ThreatLevel.APPROACHING)), 1_000L)
+        assertEquals(1, agg1.getVehicleCount())
+
+        val snap1 = agg1.sampleAndResetWindow(1_050L)
+        assertEquals("First 1 Hz sample must emit passing clearance 2.4 m", 2.4, snap1.passingDistanceMeters!!, 0.001)
+        assertEquals("First 1 Hz sample must emit latched pass speed 6.5 m/s", 6.5, snap1.approachSpeedMps, 0.001)
+
+        val snap2 = agg1.sampleAndResetWindow(2_040L)
+        assertNull("Second 1 Hz sample 990 ms later must emit null (no duplicate pass row)", snap2.passingDistanceMeters)
+        assertEquals("Second 1 Hz sample 990 ms later must not repeat latched pass speed", 0.0, snap2.approachSpeedMps, 0.001)
+
+        // Criterion 2 (ATT-10719): pass completes at t = 1,000 ms, unsampled until t = 2,500 ms (> 1,000 ms) -> expired
+        val agg2 = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { RiderTurnSnapshot() })
+        agg2.onTargetsUpdated(listOf(RadarTarget(198, 25.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 100L)
+        agg2.onTargetsUpdated(listOf(RadarTarget(198, 6.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 250L)
+        agg2.onTargetsUpdated(listOf(RadarTarget(198, 2.0f, 6.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 400L)
+        agg2.onTargetsUpdated(listOf(RadarTarget(198, 40.0f, 6.5f, ThreatLevel.APPROACHING)), 1_000L)
+        assertEquals(1, agg2.getVehicleCount())
+
+        val staleSnap = agg2.sampleAndResetWindow(2_500L)
+        assertNull("Stale unsampled pass > 1,000 ms old must expire to null", staleSnap.passingDistanceMeters)
+        assertEquals("Stale unsampled pass speed > 1,000 ms old must expire to 0.0", 0.0, staleSnap.approachSpeedMps, 0.001)
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPassingDistance_separateOneHzPassesAndSameWindowMinimum_handledCleanly() {
+        // (a) Two passes in separate 1 Hz windows each emit once cleanly without bleeding into the next tick
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 30.0f, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 1_000L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 7.0f, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 1_125L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 3.0f, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 1_250L)
+        aggregator.onTargetsUpdated(emptyList(), 1_375L)
+        // Grace expires at 2,575 ms (pass 1 completes)
+        val pass1Snap = aggregator.sampleAndResetWindow(2_600L)
+        assertEquals(1, pass1Snap.vehicleCount)
+        assertEquals(2.4, pass1Snap.passingDistanceMeters!!, 0.001)
+        assertEquals(8.0, pass1Snap.approachSpeedMps, 0.001)
+        // Next 1 Hz tick 990 ms later is clear
+        assertNull(aggregator.sampleAndResetWindow(3_590L).passingDistanceMeters)
+
+        // Second pass in next 1 Hz window
+        aggregator.onTargetsUpdated(listOf(RadarTarget(2, 30.0f, 11.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.7f)), 4_000L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(2, 7.0f, 11.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.7f)), 4_125L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(2, 3.0f, 11.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.7f)), 4_250L)
+        aggregator.onTargetsUpdated(emptyList(), 4_375L)
+        val pass2Snap = aggregator.sampleAndResetWindow(5_600L)
+        assertEquals(2, pass2Snap.vehicleCount)
+        assertEquals(1.7, pass2Snap.passingDistanceMeters!!, 0.001)
+        assertEquals(11.0, pass2Snap.approachSpeedMps, 0.001)
+        assertNull(aggregator.sampleAndResetWindow(6_590L).passingDistanceMeters)
+
+        // (b) Two passes completing inside the SAME unsampled 1 s window retain closest (min) passing distance
+        aggregator.onTargetsUpdated(listOf(RadarTarget(3, 30.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 7_000L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(3, 6.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 7_125L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(3, 2.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 7_250L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(4, 30.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 7_300L) // Car 3 absent at 7_300
+        aggregator.onTargetsUpdated(listOf(RadarTarget(4, 6.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 7_425L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(4, 2.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 7_550L)
+        aggregator.onTargetsUpdated(emptyList(), 7_600L) // Car 4 absent at 7_600
+        // Pass 3 finalizes at 8_500 ms; Pass 4 finalizes at 8_800 ms, both before sampling at 8_900 ms
+        aggregator.onTargetsUpdated(emptyList(), 8_500L)
+        aggregator.onTargetsUpdated(emptyList(), 8_800L)
+        val dualSnap = aggregator.sampleAndResetWindow(8_900L)
+        assertEquals(4, dualSnap.vehicleCount)
+        assertEquals("Same-window dual pass must retain closest passing clearance min(2.4, 1.6)", 1.6, dualSnap.passingDistanceMeters!!, 0.001)
+        assertEquals("Same-window dual pass must retain peak pass approach speed max(7.0, 12.0)", 12.0, dualSnap.approachSpeedMps, 0.001)
+        val afterDual = aggregator.sampleAndResetWindow(9_890L)
+        assertNull("Subsequent sample after dual-pass window must emit null", afterDual.passingDistanceMeters)
+        assertEquals(0.0, afterDual.approachSpeedMps, 0.001)
+
+        // (c) Reverse order inside same unsampled 1 s window: closer pass (1.6 m) first, wider pass (2.4 m) second -> still retains 1.6 m
+        aggregator.onTargetsUpdated(listOf(RadarTarget(5, 30.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 10_000L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(5, 6.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 10_125L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(5, 2.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)), 10_250L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(6, 30.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 10_300L) // Car 5 absent at 10_300
+        aggregator.onTargetsUpdated(listOf(RadarTarget(6, 6.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 10_425L)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(6, 2.0f, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f)), 10_550L)
+        aggregator.onTargetsUpdated(emptyList(), 10_600L) // Car 6 absent at 10_600
+        aggregator.onTargetsUpdated(emptyList(), 11_500L)
+        aggregator.onTargetsUpdated(emptyList(), 11_800L)
+        val dualReverseSnap = aggregator.sampleAndResetWindow(11_900L)
+        assertEquals(6, dualReverseSnap.vehicleCount)
+        assertEquals("Same-window dual pass (closer first) must retain min(1.6, 2.4)", 1.6, dualReverseSnap.passingDistanceMeters!!, 0.001)
+        assertEquals("Same-window dual pass (faster first) must retain max(12.0, 7.0)", 12.0, dualReverseSnap.approachSpeedMps, 0.001)
+        assertNull(aggregator.sampleAndResetWindow(12_890L).passingDistanceMeters)
     }
 }

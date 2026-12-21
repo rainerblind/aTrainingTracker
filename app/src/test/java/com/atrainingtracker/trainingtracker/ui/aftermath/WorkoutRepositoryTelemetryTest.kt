@@ -26,8 +26,10 @@ import androidx.core.content.ContextCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.testutil.MockCursorFactory
+import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.google.android.gms.maps.model.LatLng
@@ -1096,5 +1098,143 @@ class WorkoutRepositoryTelemetryTest {
         assertEquals(1.4, summary.minPassingDistanceM!!, 0.001)
         assertEquals(1, summary.closePassCount)
         assertEquals(1, summary.heavyVehicleCount)
+    }
+
+    @Test
+    @Tst("TST-RAD-005.1")
+    fun testHasRadarData_recognizesNonNullZeroOvertakeAndMidRideRadar_andRejectsAllNullOrEmptyTables() {
+        val allRadarCols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.SPEED_mps.name,
+            SensorType.RADAR_VEHICLE_COUNT.name,
+            SensorType.RADAR_THREAT_COUNT.name,
+            SensorType.RADAR_CLOSEST_DISTANCE_m.name,
+            SensorType.RADAR_APPROACH_SPEED_mps.name,
+            SensorType.RADAR_PASSING_DISTANCE_m.name,
+            SensorType.RADAR_LARGE_VEHICLE_COUNT.name
+        )
+        val expectedRadarProjection = RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS.toTypedArray()
+        val expectedRadarSelection = RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS
+            .joinToString(" OR ") { "$it IS NOT NULL" }
+
+        // 1. RADAR_VEHICLE_COUNT MAX == 0.0 in ExtremumValues -> radar-present
+        every { mockSummariesDb.getExtremaValue(101L, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX) } returns 0.0
+        assertTrue(repository.hasRadarData(101L, "2026-12-18_zero_overtakes"))
+
+        // 2. RADAR_VEHICLE_COUNT absent, RADAR_APPROACH_SPEED_mps MAX == 6.0 -> radar-present
+        every { mockSummariesDb.getExtremaValue(102L, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX) } returns null
+        every { mockSummariesDb.getExtremaValue(102L, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END) } returns null
+        every { mockSummariesDb.getExtremaValue(102L, SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX) } returns 6.0
+        assertTrue(repository.hasRadarData(102L, "2026-12-18_approach_only"))
+
+        // 3. Non-radar run: sample table pre-creates all 6 radar columns, all values NULL -> false
+        every { mockSummariesDb.getExtremaValue(103L, any(), any()) } returns null
+        val nullRunTable = WorkoutSamplesDatabaseManager.getTableName("2026-12-18_all_null_radar_cols_run")
+        every { mockSqliteDb.query(nullRunTable, null, null, null, null, null, null, "1") } returns
+            MockCursorFactory.create(allRadarCols, listOf(listOf(1L, 3.5, null, null, null, null, null, null)))
+        every {
+            mockSqliteDb.query(nullRunTable, match { it.contentEquals(expectedRadarProjection) }, expectedRadarSelection, null, null, null, null, "1")
+        } returns MockCursorFactory.create(RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS, emptyList())
+        assertFalse(
+            "Non-radar workout with pre-created NULL radar columns must return false",
+            repository.hasRadarData(103L, "2026-12-18_all_null_radar_cols_run")
+        )
+
+        // 4. 0-row sample table with all 6 radar columns -> false
+        every { mockSummariesDb.getExtremaValue(104L, any(), any()) } returns null
+        val emptyTable = WorkoutSamplesDatabaseManager.getTableName("2026-12-18_empty_table")
+        every { mockSqliteDb.query(emptyTable, null, null, null, null, null, null, "1") } returns
+            MockCursorFactory.create(allRadarCols, emptyList())
+        assertFalse(
+            "0-row sample table with radar columns must return false",
+            repository.hasRadarData(104L, "2026-12-18_empty_table")
+        )
+
+        // 5. Mid-ride radar connect: row 1 has NULL radar values, later row has RADAR_VEHICLE_COUNT = 0.0 -> true
+        every { mockSummariesDb.getExtremaValue(105L, any(), any()) } returns null
+        val midRideTable = WorkoutSamplesDatabaseManager.getTableName("2026-12-18_mid_ride_radar")
+        every { mockSqliteDb.query(midRideTable, null, null, null, null, null, null, "1") } returns
+            MockCursorFactory.create(allRadarCols, listOf(listOf(1L, 7.0, null, null, null, null, null, null)))
+        every {
+            mockSqliteDb.query(midRideTable, match { it.contentEquals(expectedRadarProjection) }, expectedRadarSelection, null, null, null, null, "1")
+        } returns MockCursorFactory.create(
+            RadarTrafficSummaryCalculator.RADAR_PRESENCE_COLUMNS,
+            listOf(listOf(0.0, null, null, null, null, null))
+        )
+        assertTrue(
+            "Mid-ride radar connect with non-NULL RADAR_VEHICLE_COUNT=0.0 on later row must return true",
+            repository.hasRadarData(105L, "2026-12-18_mid_ride_radar")
+        )
+
+        // 6. RADAR_CLOSEST_DISTANCE_m-only radar ride on row 1 -> true (single-query fast path)
+        every { mockSummariesDb.getExtremaValue(106L, any(), any()) } returns null
+        val closestOnlyTable = WorkoutSamplesDatabaseManager.getTableName("2026-12-18_closest_only_radar")
+        every { mockSqliteDb.query(closestOnlyTable, null, null, null, null, null, null, "1") } returns
+            MockCursorFactory.create(allRadarCols, listOf(listOf(1L, 7.0, null, null, 45.0, null, null, null)))
+        assertTrue(
+            "RADAR_CLOSEST_DISTANCE_m-only radar ride must return true",
+            repository.hasRadarData(106L, "2026-12-18_closest_only_radar")
+        )
+
+        // 7. Legacy non-radar table without radar columns -> false
+        every { mockSummariesDb.getExtremaValue(107L, any(), any()) } returns null
+        val runTable = WorkoutSamplesDatabaseManager.getTableName("2026-12-18_non_radar_run")
+        every { mockSqliteDb.query(runTable, null, null, null, null, null, null, "1") } returns
+            MockCursorFactory.create(listOf(SensorType.TIME_ACTIVE.name, SensorType.SPEED_mps.name), listOf(listOf(1L, 3.5)))
+        assertFalse(repository.hasRadarData(107L, "2026-12-18_non_radar_run"))
+    }
+
+    @Test
+    @Tst("TST-RAD-005.2")
+    fun testComputeRadarTrafficSummaryFromSamples_zeroOvertakesReturnsSummary_andNonRadarReturnsNull() {
+        val zeroBase = "2026-12-18_zur_post_3"
+        val zeroTable = WorkoutSamplesDatabaseManager.getTableName(zeroBase)
+        every { mockSamplesDb.existsTable(zeroBase) } returns true
+        every { mockSqliteDb.query(zeroTable, null, null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                listOf(
+                    SensorType.TIME_ACTIVE.name,
+                    SensorType.SPEED_mps.name,
+                    SensorType.RADAR_THREAT_COUNT.name,
+                    SensorType.RADAR_APPROACH_SPEED_mps.name,
+                    SensorType.RADAR_VEHICLE_COUNT.name
+                ),
+                listOf(
+                    listOf(1L, 7.0, 0, 0.0, 0),
+                    listOf(2L, 7.0, 5, 6.0, 0),
+                    listOf(3L, 7.0, 0, 0.0, 0)
+                )
+            )
+        val zeroSummary = repository.computeRadarTrafficSummaryFromSamples(zeroBase, 1_680.0, 340L, 1.5f)
+        assertNotNull(zeroSummary)
+        zeroSummary!!
+        assertEquals(0, zeroSummary.totalVehicles)
+        assertEquals(0.0, zeroSummary.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, zeroSummary.vehiclesPerHour, 0.0001)
+        assertEquals(6.0, zeroSummary.maxApproachSpeedMps, 0.001)
+        assertEquals(13.0, zeroSummary.maxVehicleSpeedMps, 0.001)
+        assertNull(zeroSummary.minPassingDistanceM)
+
+        val runBase = "2026-12-18_plain_run"
+        val runTable = WorkoutSamplesDatabaseManager.getTableName(runBase)
+        every { mockSamplesDb.existsTable(runBase) } returns true
+        every { mockSqliteDb.query(runTable, null, null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                listOf(
+                    SensorType.TIME_ACTIVE.name,
+                    SensorType.SPEED_mps.name,
+                    SensorType.RADAR_VEHICLE_COUNT.name,
+                    SensorType.RADAR_THREAT_COUNT.name,
+                    SensorType.RADAR_CLOSEST_DISTANCE_m.name,
+                    SensorType.RADAR_APPROACH_SPEED_mps.name,
+                    SensorType.RADAR_PASSING_DISTANCE_m.name,
+                    SensorType.RADAR_LARGE_VEHICLE_COUNT.name
+                ),
+                listOf(
+                    listOf(1L, 3.3, null, null, null, null, null, null),
+                    listOf(2L, 3.4, null, null, null, null, null, null)
+                )
+            )
+        assertNull(repository.computeRadarTrafficSummaryFromSamples(runBase, 5_000.0, 1_500L, 1.5f))
     }
 }

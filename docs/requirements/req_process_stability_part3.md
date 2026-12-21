@@ -1,16 +1,16 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.102  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.107  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 46
+**Total Requirements**: 48
 
 ---
 
@@ -612,6 +612,35 @@
   • *Given* a completed workout where tracking is stopped and the user is not on a live sensor screen, *When* the app transitions to background (`onStop` / `ProcessLifecycleOwner.onStop`) or tracking ends while already backgrounded, *Then* the repository unbinds immediately (zero 5-minute delay), cancels the 1-Hz observation loop, clears searching flags, stops `BANALService` so `onDestroy()` executes, and leaves pending WorkManager exports unaffected.
   • *Given* the user is in the foreground on the live cockpit, sensor-pairing, HRV, live map, or favorite-location screen (including translucent permission dialogs or screen rotation), *When* sensors connect or stream previews, *Then* `BANALService` remains bound and active until tracking starts, the user leaves the foreground, or navigates to a non-sensor route while idle.
 - **Invariants**: Zero disruption to active `TrackerService` foreground recording or WorkManager export workers; preserves `REQ-STB-019` `onDestroy` cleanup, `REQ-STB-045.2` `connectionLock` serialization, `REQ-CON-076` scoped HRM cold-bind replay, and `0` UI string changes.
+
+---
+
+### REQ-STB-055: Task-Safe Launcher Alias Switching, Device-Local Permission State Exclusion & Runtime-First Permission Detour Hardening (`ATT-10635`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-055`
+- **System Requirement(s)**: Derived (SW-only) — Hardens Android task-lifecycle launcher alias mutation, Auto Backup exclusion rules, and runtime permission fallback ordering within existing `SYSREQ-TRK-005` and `SYSREQ-DEX-001` boundaries without altering hardware sensors, RF protocols, manifest permissions, foreground services, or UI strings.
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `LauncherIconManager.kt`, `MainActivityWithNavigation.kt`, `DeviceLocalPermissionPrefs.kt`, `ControlTrackingScreen.kt`, `BackgroundReliabilityPromptCard.kt`, `PermissionOnboardingSheet.kt`, `DevicesTabbedScreen.kt`, `ProcessExitReasonHelper.kt`, `BackupManager.kt`, `data_extraction_rules.xml`, `full_backup_content.xml`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Pixel 10 beta field testing (`v5.0.0-beta.2026-12-13`, `versionCode 274`) showed that after a fresh Play Store install with Android Auto Backup restoring prior preferences (`PIONEER` tier), opening Android App Info Settings from the permission flow triggered `ProcessLifecycleOwner.onStop()`, causing `LauncherIconManager` to disable the active task root `<activity-alias>` (`MainActivityStandard`) before enabling `MainActivityPioneer`; Android `ActivityTaskManager` immediately closed `Task #8274` (`Transition #21461 type=CLOSE`), vanishing both Settings and aTrainingTracker. Concurrently, Auto Backup restored `pref_has_requested_foreground_perms = true` while runtime permissions were revoked, causing false permanent-denial jumps straight to Settings instead of native runtime location dialogs (`ATT-10635`).
+- **Description**:
+  1. *Task-Stack & External-Navigation Alias-Swap Deferral (`REQ-STB-055.1`)*: `LauncherIconManager` SHALL defer `<activity-alias>` component mutations during `ProcessLifecycleOwner.onStop()` (executing task-stack Binder queries off the main thread) whenever `ActivityManager.appTasks` reports any task with `numActivities > 1` or `topActivity.packageName != context.packageName`, whenever external-navigation suppression was armed (including chained `ActivityResult` launches delivered prior to `onResume()`), whenever workout tracking is active, or whenever the process is in foreground.
+  2. *Synchronized Enable-Before-Disable Alias Ordering & Default-State No-Op (`REQ-STB-055.2`)*: During an eligible single-activity background exit, `LauncherIconManager` SHALL serialize component mutations, evaluate `PackageManager.COMPONENT_ENABLED_STATE_DEFAULT` against the build flavor's manifest default (`MainActivityStandard` on Play, `MainActivityOpenSource` on Open Source) to execute `0` `setComponentEnabledSetting` IPC calls when already matching, and enable the target `<activity-alias>` strictly before disabling any other enabled alias with `PackageManager.DONT_KILL_APP`.
+  3. *Device-Local Permission State Auto-Backup & Archive Exclusion (`REQ-STB-055.3`)*: Foreground location request history (`pref_has_requested_foreground_perms`) SHALL be persisted exclusively in a dedicated `device_local_permission_state` `SharedPreferences` file excluded via `<exclude domain="sharedpref" path="device_local_permission_state.xml" />` from `<cloud-backup>` and `<device-transfer>` in `data_extraction_rules.xml`, from `full_backup_content.xml`, and from `.attbackup` staging in `BackupManager`.
+  4. *Exception-Guarded Settings Launch (`REQ-STB-055.4.1`)*: `ControlTrackingScreen` SHALL dispatch `ACTION_APPLICATION_DETAILS_SETTINGS` through exception-guarded `openAppPermissionSettings(context)` so restricted OEM environments never raise an uncaught exception.
+  5. *Runtime-First Fine Location Request (`REQ-STB-055.4.2`)*: `PostWorkoutReliabilityBannerHost` SHALL invoke the native runtime `ACCESS_FINE_LOCATION` permission launcher before falling back to Application Details Settings whenever fine location is ungranted and not permanently denied on the current device.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Hardens `[Verified]` `REQ-UI-445.5/.8/.9` (deferred `LauncherIconManager` alias switching), `REQ-PRI-007` (JIT permission flow & `PostWorkoutReliabilityBannerHost`), and `REQ-DAT-032.2` (Auto Backup exclusions) via net-new `REQ-STB-055` (`.1`–`.4.2`).
+  - *Historical Origin & Commit Trace*: `cae1b332` (`ATT-1406`, initial `LauncherIconManager`), `8baf42c8` (`ATT-5397`, automatic tier-matched icons), `026dd486` (`ATT-9638`, `PostWorkoutReliabilityBannerHost` & JIT cascade).
+  - *Root Reason for Existing Formulation*: `REQ-UI-445.8` deferred `setComponentEnabledSetting(..., DONT_KILL_APP)` to `ProcessLifecycleOwner.onStop()` assuming `onStop()` indicated a Home-screen exit; `REQ-PRI-007` stored `pref_has_requested_foreground_perms` in default `SharedPreferences` to detect single-device permanent denial.
+  - *Preservation of Core Invariants*: Preserves automatic tier-matched icon synchronization on Home exits (`REQ-UI-445.7/.8`), zero disruption during active tracking (`!isTracking()`), both `play` and `opensource` manifest defaults, existing `AuthCredentialsStore`/`debug_heap`/`debug_hprof`/`raw_sensor` backup exclusions (`REQ-DAT-032.2`, `REQ-STB-022.4`), `shouldOpenSettingsForBackgroundLocation()`, and `0` UI string changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a fresh install rooted at `MainActivityStandard` whose effective tier is non-Standard (e.g., `PIONEER` or `GOLD`), *When* an in-app permission dialog, `ACTION_APPLICATION_DETAILS_SETTINGS`, `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, Health Connect, Play Billing, SAF, or OAuth Activity triggers `ProcessLifecycleOwner.onStop()`, *Then* `LauncherIconManager` defers the alias swap and performs `0` `setComponentEnabledSetting` calls so both the external Activity and the underlying app task remain alive.
+  • *Given* the user returns to aTrainingTracker (`onStart()`/`onResume()`) and exits cleanly to the Home screen (`numActivities == 1`, app-owned `topActivity`, `!isTracking()`), *When* `ProcessLifecycleOwner.onStop()` fires, *Then* `LauncherIconManager` enables the target alias (`MainActivityPioneer`) strictly before disabling `MainActivityStandard` with `DONT_KILL_APP` (and performs `0` IPC calls if already matching via `COMPONENT_ENABLED_STATE_DEFAULT`).
+  • *Given* an app reinstall where Android Auto Backup restores default `SharedPreferences` and finished workouts while runtime permissions are revoked, *When* the user taps Start or the Background Reliability card, *Then* `device_local_permission_state` reports `false`, neither surface treats location as permanently denied, and both invoke Android's native runtime fine-location dialog first.
+- **Invariants**: `9` manifest `<activity-alias>` entries unchanged; `MainActivityWithNavigation.kt <= 1,450 / 1,500` LoC; zero Main-thread Binder IPC in `LauncherIconManager.onStop()`; zero `ProFeatureManager`/`DataStore` instantiation in plain JVM tests (`docs/coding_standards.md` §5.5); `0` SQLite or UI string changes.
 
 ---
 
@@ -1291,6 +1320,31 @@
 
 ---
 
+### REQ-PRO-170: V5.0.0 SYS.5 Evidence Reconciliation & `Erledigt` `human-execution` Systemtest Drift Guard (`ATT-10792`, Findings `Q51-05`/`Q51-06`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-170`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/releases/V5.0.0/sys_verification_record.md`, `docs/releases/V5.0.0/verification_summary.md`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`
+- **Localization Parity**: `N/A - Python governance tooling & release evidence docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW51` (`ATT-10701`, Finding `Q51-05`) found that PO-closed `ATT-8428` (`SYS-VRF-002`), `ATT-8431` (`SYS-VRF-005`), and `ATT-8432` (`SYS-VRF-006`) remained `OPEN` in `docs/releases/V5.0.0/sys_verification_record.md` and `docs/releases/V5.0.0/verification_summary.md` because `human-execution` tickets produce no git commits checked by `check-release-acceptance`, while Finding `Q51-06` highlighted unrecorded `ATT-8431` protocol deviations.
+- **Description**: Reconcile `V5.0.0` `SYS.5` dossier evidence with PO-attested Jira systemtests and enforce automated drift detection across governance and release-acceptance checks.
+  1. *V5.0.0 SYS.5 Evidence Reconciliation & Protocol Deviation Traceability (`REQ-PRO-170.1`, `docs/releases/V5.0.0/sys_verification_record.md`, `docs/releases/V5.0.0/verification_summary.md`)*: `docs/releases/V5.0.0/sys_verification_record.md` (with `**Version**` bumped and `**Status**: Reviewed` preserved) and regenerated `docs/releases/V5.0.0/verification_summary.md` SHALL record the PO-attested PASS results, authentic FIT/logcat/PNG SHA-256 hashes, durations, drain rates, resolved blocker history (`ATT-10433`/`ATT-8438`, `ATT-10383`/`ATT-8443`/`ATT-8444`), and explicit `Q51-06` protocol deviations for `SYS-VRF-002` (`ATT-8428`), `SYS-VRF-005` (`ATT-8431`), and `SYS-VRF-006` (`ATT-8432`) while retaining `OPEN` for unclosed cases (`SYS-VRF-001`, `SYS-VRF-008`) and `[AWAITING PO SIGN-OFF]`.
+  2. *Offline-Safe `sys_verification_record.md` Jira Sync Verification (`REQ-PRO-170.2`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` (`verify_sys_verification_record_sync()`, invoked by `verify_governance()`) SHALL inspect `docs/releases/*/sys_verification_record.md` using an injectable `issue_fetcher` or repository-local Jira configuration and fail non-zero whenever any `OPEN` `SYS-VRF-*` matrix row references an `Erledigt` `human-execution` systemtest ticket, while skipping without error when `--offline` is supplied or Jira credentials are absent (`ATT-10412` lean-CLI alignment).
+  3. *Release Acceptance Gate Wiring (`REQ-PRO-170.3`, `tools/jira_util.py`, `tools/baseline_manager.py`)*: `jira_util.check_release_acceptance()` (and `baseline_manager.py check-release-acceptance`, forwarding `--offline`) SHALL execute `verify_sys_verification_record_sync()` so release branching and tagging fail closed whenever `sys_verification_record.md` retains `OPEN` status for an `Erledigt` `human-execution` systemtest ticket.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-170` (`.1`–`.3`), complementing `REQ-PRO-098` (`ATT-8141` `collect_sys5_summary()` zero-fabrication guard) and `REQ-PRO-142.2` (`ATT-9516` `check-release-acceptance`).
+  2. *Historical Origin & Commit Trace*: `ATT-8141` reset `sys_verification_record.md` to `OPEN` and prohibited agent hardware fabrication; `840671d1` (`ATT-10518`) synchronized `2026-12-10` hashes; `ATT-9516` gated git commits in `<from_ref>..<to_ref>` via `check-release-acceptance`.
+  3. *Root Reason for Existing Formulation*: `collect_sys5_summary()` intentionally runs offline on local dossier markdown, and `check-release-acceptance` inspects git commit subjects, leaving no automated bridge when `human-execution` tickets close in Jira without git commits.
+  4. *Preservation of Core Invariants*: Preserves offline `collect_sys5_summary()` determinism, `Rule 7.6` zero hardware fabrication, `Rule 3.1` human-only `Erledigt` / `[AWAITING PO SIGN-OFF]` integrity, and `ATT-10412` lean CLI surface (`--offline` only).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/releases/V5.0.0/sys_verification_record.md` and `docs/releases/V5.0.0/verification_summary.md` after reconciliation, *When* parsed by `collect_sys5_summary()` and `generate_release_verification_summary.py`, *Then* `SYS-VRF-002`, `SYS-VRF-005`, and `SYS-VRF-006` report `PASS` (`6/8` PASS, `2/8` OPEN for `SYS-VRF-001` & `SYS-VRF-008`), `Q51-06` deviations are recorded, and `[AWAITING PO SIGN-OFF]` remains intact.
+  • *Given* a `sys_verification_record.md` matrix containing an `OPEN` `SYS-VRF-*` row referencing an `Erledigt` `human-execution` systemtest ticket, *When* `verify_sys_verification_record_sync()` or `check_release_acceptance()` executes with mocked or live Jira issue status, *Then* both return `False` (`exit 1`) naming the drifting case and ticket key; *When* the row is `PASS` (or the ticket is not `Erledigt`), *Then* both return `True`; *When* `offline=True` or Jira credentials are absent, *Then* `verify_sys_verification_record_sync()` skips without failing.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` files (`Rule 8.10`); zero self-declared `Approved` or fabricated PO/QA signatures (`Rule 7.6`); `Localization Parity: N/A - Python governance tooling & release evidence docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1301,6 +1355,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.107` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`, `@tst`-linked across `tools/test_generate_release_verification_summary.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`147/147` + targeted governance tests PASS) and live Jira `verify_sys_verification_record_sync()` / `check-release-acceptance` PASS. |
+| `1.0.106` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`) for V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation (`SYS-VRF-002`/`005`/`006`, `Q51-06` deviations) and offline-safe `verify_sys_verification_record_sync()` / `check-release-acceptance` drift guard (`Q51-05`, `ATT-10412`-aligned). |
 | `1.0.95` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured shard to Wave 3 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized all `43` requirements into `5` capability/governance pillars + Section `6` Traceability Archive; decomposed multi-`SHALL` descriptions into atomic single-`SHALL` numbered sub-requirements; purged `Q3` implementation/process leakage from product `REQ-STB-*` descriptions and verified `Rule 8.7` live file references; preserved `100%` of `REQ-*` IDs, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |
 | `1.0.94` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
 | `1.0.93` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`) for `-Xmx6144m` + G1GC + `ExitOnOutOfMemoryError` Kotlin daemon sizing, `gradlew`/`Rule 8.6` parity, and orphaned/Full-GC-thrashing `KotlinCompileDaemon` guard + watchdog in `tools/parallel_sprint_lock.py`. |
@@ -1408,3 +1464,6 @@
 | `1.0.100` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `REQ-STB-053` (`.1`, `.2.1`, `.2.2`, `.3`, `.4`) to `[Verified]` after Gate 3 (`ATT-10618`) PASS + all 6 hardening notes, `181/181` Tier-1 targeted unit/Compose/contract tests PASS across `19` suites (`@Tst("TST-STB-053.1"`–`.4")`, `0` new compiler warnings), `17/17` LoC budgets verified, live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors, `Rule 8.5` PNG `ATT-10234_emulator_map.png` `540x1200`, `217 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10234/`. |
 | `1.0.101` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Added `[Planned]` `REQ-STB-054` (`.1`–`.4`, `Q1`–`Q5` compliant) for balanced `BANALServiceRepository` bind/unbind ref-counting (`count=5` fix), bound-only `START_NOT_STICKY` `BANALService` ownership, immediate `onStop`/background/post-tracking idle teardown (removing 5-min delay), and foreground live-route + rotation continuity. |
 | `1.0.102` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Promoted `REQ-STB-054` (`.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10667`) PASS + Rev 1 hardening + Stage 6 Bounce 1/5 heal, `685` Android + `15` Python `auto_gate` tests PASS (`@Tst("TST-STB-054.1"`–`.4")`), `:app:detekt` `0` unbaselined issues, all 7 LoC budgets met (`BanalServiceLifecycleCoordinator.kt` `165/165`, `BANALServiceRepository.kt` `1,488/1,498`, `MainActivityWithNavigation.kt` `1,378/1,380`, `BANALService.java` `1,462/1,465`), live `emulator-5554` smoke verifying `14 ms` `onStop -> BANALService.onDestroy()` (`NO_ACTIVE_SERVICES`, `0` crashes) + clean foreground rebind (`720x1600`, `109 KB`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10622/`. |
+| `1.0.103` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Added `[Planned]` `REQ-STB-055` (`.1`, `.2`, `.3`, `.4.1`, `.4.2`, `Q1`–`Q5` compliant) for `LauncherIconManager` `ActivityManager.appTasks` + external-navigation suppression deferral, synchronized enable-before-disable + `COMPONENT_ENABLED_STATE_DEFAULT` no-op check, `device_local_permission_state.xml` Auto Backup / `.attbackup` exclusion, guarded Settings launch in `ControlTrackingScreen`, and runtime-first fine location in `PostWorkoutReliabilityBannerHost`. |
+| `1.0.104` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `REQ-STB-055`: chained `ActivityResult -> onResume -> onStop` suppression preservation (`ExternalNavState`), strictly off-Main `ActivityManager.appTasks` Binder IPC, and Layer 2 coverage across `PermissionOnboardingSheet.kt`, `DevicesTabbedScreen.kt`, and `ProcessExitReasonHelper.kt`. |
+| `1.0.105` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `REQ-STB-055` (`.1`, `.2`, `.3`, `.4.1`, `.4.2`) to `[Verified]` after Gate 3 (`ATT-10809`) PASS, Tier-1 targeted & behavioral Compose verification (`103/103` PASS across 10 suites, `@Tst("TST-STB-055.1"`–`.4")`), `:app:detekt` `0` unbaselined issues, all `11/11` Gate 3 LoC budgets met, and `tools/auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10635/`). |

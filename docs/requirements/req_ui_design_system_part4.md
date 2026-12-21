@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.12  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.13  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part4`  
 **Prefixes**: `UI`, `UNT`  
@@ -17,13 +17,13 @@
 ## 1. Zone Settings, Athlete Profile & Metabolic Visualization UI
 *Zone settings, athlete profile screens, PMC/cardio charts, training zones, and threshold previews.*
 
-### REQ-UI-356: Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering [Verified]
+### REQ-UI-356: Cold-Launch, Pre-Start, In-Ride & Modal-Deferred Post-Workout Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering [Verified]
 - **Tests**: `TST-UI-316`, `TST-STB-019`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `MainActivityWithNavigation.kt`, `WorkoutNavigationEvents.kt`, `Color.kt`
-- **Rationale**: The system SHALL evaluate paired and active sensors once per cold app launch and live during pre-start connection as well as active live tracking, dispatching non-blocking Material 3 alert snackbars with system navigation bar inset compliance, floating control clearance, and dedicated semantic severity color tiering (ATT-3313, ATT-3451, refined in ATT-9938, extending `REQ-UI-350` and `REQ-CON-007`).
+- **Implementation**: `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `LowBatterySnackbarEffect.kt`, `ATrainingTrackerApp.kt`, `MainActivityWithNavigation.kt`, `WorkoutNavigationEvents.kt`, `Color.kt`
+- **Rationale**: The system SHALL evaluate paired and active sensors once per cold app launch and live during pre-start connection as well as active live tracking, dispatching non-blocking Material 3 alert snackbars with system navigation bar inset compliance, floating control clearance, modal-occlusion deferral on the aftermath screen, and dedicated semantic severity color tiering (ATT-3313, ATT-3451, refined in ATT-9938 and ATT-10754, extending `REQ-UI-350` and `REQ-CON-007`).
 - **Description**:
   1. *Once-Per-Cold-Launch Evaluation & Severity Tiering (`ATT-9938`) (`REQ-UI-356.1`)*: Upon cold app launch (`checkSensorBatteryOnLaunch()`, guarded once per process via `sHasPerformedColdLaunchBatteryCheck` when idle and not recovering an active or interrupted workout), the system SHALL asynchronously evaluate all paired remote devices in SQLite storage (`DevicesDbHelper.PAIRED > 0`) off the main thread (`ioDispatcher`).
   2. *Once-Per-Cold-Launch Evaluation & Severity Tiering (`ATT-9938`) (`REQ-UI-356.2`)*: It SHALL NOT re-trigger on subsequent `onResume()` calls or screen rotations/activity recreations in the same process.
@@ -44,6 +44,9 @@
   17. *Navigation Bar Inset & Floating Control Ergonomics (`REQ-UI-356.17`)*: When the lap button is suppressed, standard padding (`bottom = 8.dp`) SHALL be applied.
   18. *Normal Battery Neutrality (`REQ-UI-356.18`)*: When all paired and active sensors have battery $> 20\%$ (or negative unmeasured values), zero snackbars SHALL be triggered.
   19. *100% 9-Language Localization Parity (`REQ-UI-356.19`)*: All snackbar messages and action labels SHALL maintain 100% translation parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
+  20. *Modal-Deferred Presentation on Aftermath Screen (`ATT-10754`) (`REQ-UI-356.20`)*: On `WorkoutSummariesTabbedScreen`, the system SHALL defer displaying and consuming `WorkoutNavigationEvents.lowBatteryAlert` whenever a blocking modal (`EditWorkoutDialog`, Jubilee celebration, `SensorQuotaReconciliationManager` sheet, Garage upgrade nudge, Settings sheet, ANT+ dialog/sheet, Start/Resume or GPS dialog, Health Connect rationale, or workout-list filter/delete/progress dialogs) is active.
+  21. *Cancellation-Safe Non-Consumption on Mid-Display Occlusion or Disposal (`ATT-10754`) (`REQ-UI-356.21`)*: When a blocking modal opens while a low-battery snackbar is active or composition exits before normal completion, the system SHALL cancel the occluded snackbar without calling `consumeLowBatteryAlert()` so the sticky alert remains pending.
+  22. *Post-Modal Unobstructed Display & Consumption (`ATT-10754`) (`REQ-UI-356.22`)*: Once no blocking modal remains open on `WorkoutSummariesTabbedScreen`, the system SHALL display the pending `BatterySnackbarVisuals` on the unobstructed `Scaffold` and invoke `consumeLowBatteryAlert()` strictly after normal snackbar dismissal or action execution.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Target & Historical Trace*: Amends and extends `REQ-UI-350` (*Edge-to-Edge System Navigation Bar Inset Padding for Post-Workout Alert Snackbars and Action Controls*, `ATT-3167`) and `REQ-CON-007` (*Modernized Post-Workout Low Sensor Battery Alerting*, `ATT-2192`), targeting `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `MainActivityWithNavigation.kt`, and `WorkoutNavigationEvents.kt`.
@@ -70,6 +73,12 @@
 • *Given* a low battery snackbar displayed on `TrackingTabsScreen`,
 • *When* the athlete taps `[Zu Sensoren]`,
 • *Then* the app navigates to "Meine Sensoren" and clears the active alert.
+• *Given* a finished workout where an active paired sensor has battery $\le 20\%$ (e.g., `RearVue8` at `13%`) and `EditWorkoutDialog` (or another blocking modal) opens on `WorkoutSummariesTabbedScreen`,
+• *When* the athlete spends $> 15\text{ s}$ editing the workout and then saves or cancels the modal,
+• *Then* the low-battery alert is NOT consumed while the modal is open and displays clearly on the unobstructed `Scaffold` with the `[Zu Sensoren]` / `[View Sensors]` action after the modal closes.
+• *Given* a finished workout where no blocking modal is active on `WorkoutSummariesTabbedScreen`,
+• *When* `LowBatteryAlert` is emitted,
+• *Then* the Material 3 low-battery snackbar displays immediately and consumes the alert upon dismissal or action tap.
 
 **Invariants**: Non-blocking M3 snackbars, 20% threshold, navigation bar insets, session deduplication, and 100% clean-room test pass rate MUST NOT be broken.
 
@@ -2965,3 +2974,4 @@
 | `1.0.10` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Refined and verified `REQ-UI-368` (`.1`–`.9`, `[Verified]`, `REQ-PRO-161` `Q1`–`Q5` compliant, Chesterton's Fence updated): added finite-value sanitization (`NaN`/`Infinity` -> `0.0`) in `CropWorkoutMath.zeroAnchorAndShiftCumulative`, `§5.9` Null-Island `(0.0, 0.0)` and finite/WGS-84 coordinate validation in `recalculateLineDistance`/`haversineDistanceMeters`, and non-negative/overflow-safe clamping in `calculateRequiredStorageBytes` (`0` UI/string changes). |
 | `1.0.11` | 2026-12-16 | Lane 1 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 78 requirements into 4 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), removed `Q3`/`Q4` leakage, and reconciled `REQ-UI-368` verbatim with `ATT-10226` (`c36dc498`). |
 | `1.0.12` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Refined `REQ-UI-379.5` with Chesterton's Fence Audit (linked to `REQ-TRK-106.6`): exact PR tie (`0 s`) formats as `"0:00"`, `< 60 m` as `±M:SS`, and `>= 60 m` as `±H:MM:SS` via `TimeFormatter.formatSignedDelta()`, preserving `TTColor.Zone2` styling for `prDeltaSeconds <= 0L`. |
+| `1.0.13` | 2026-12-21 | Lane 2 Author (`ATT-10754`, `--as agent1`) | `ATT-10754` | Refined & verified `REQ-UI-356` (`[Verified]`, added `REQ-UI-356.20`–`.22` `Q1`–`Q5` atomic sub-requirements): deferred post-workout low-battery snackbar presentation & cancellation-safe consumption on `WorkoutSummariesTabbedScreen` while `EditWorkoutDialog` or any blocking modal is open (`LowBatterySnackbarEffect.kt`, `ATrainingTrackerApp.kt`). |

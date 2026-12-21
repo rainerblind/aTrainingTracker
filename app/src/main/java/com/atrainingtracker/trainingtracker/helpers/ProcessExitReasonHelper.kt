@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 
@@ -232,6 +233,7 @@ object ProcessExitReasonHelper {
      * Prioritizes direct specific intent Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (Rule 21).
      */
     fun openBatteryOptimizationSettings(context: Context) {
+        LauncherIconManager.notifyExternalNavigationLaunched()
         try {
             val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = Uri.parse("package:${context.packageName}")
@@ -252,6 +254,7 @@ object ProcessExitReasonHelper {
                     }
                     context.startActivity(fallbackIntent)
                 } catch (e3: Throwable) {
+                    LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
                     Log.e(TAG, "Failed to launch battery settings or application details", e3)
                 }
             }

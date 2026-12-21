@@ -15,6 +15,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.sync.Mutex
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.DeviceLocalPermissionPrefs
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -415,6 +416,7 @@ object BackupManager {
 
     private fun isExcludedFromBackup(fileName: String, includeWal: Boolean): Boolean =
         fileName.startsWith("auth_credentials_prefs") ||
+            fileName.startsWith(DeviceLocalPermissionPrefs.PREFS_NAME) ||
             (!includeWal && fileName.endsWith("-wal")) ||
             excludedSuffixes.any { fileName.endsWith(it) }
 

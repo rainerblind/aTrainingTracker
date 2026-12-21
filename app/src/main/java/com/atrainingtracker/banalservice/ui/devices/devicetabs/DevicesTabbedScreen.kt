@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.helpers.UIHelper
@@ -543,6 +544,7 @@ fun DevicesTabbedScreen(
                                         )
                                         Button(
                                             onClick = {
+                                                LauncherIconManager.notifyExternalNavigationLaunched()
                                                 bluetoothScanLauncher.launch(
                                                     arrayOf(
                                                         Manifest.permission.BLUETOOTH_SCAN,
@@ -625,6 +627,7 @@ fun DevicesTabbedScreen(
                             showProtocolSheet = false
                             if (selectedProtocol == Protocol.BLUETOOTH_LE && !hasBluetoothScanPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 pendingPairingProtocol = selectedProtocol
+                                LauncherIconManager.notifyExternalNavigationLaunched()
                                 bluetoothScanLauncher.launch(
                                     arrayOf(
                                         Manifest.permission.BLUETOOTH_SCAN,

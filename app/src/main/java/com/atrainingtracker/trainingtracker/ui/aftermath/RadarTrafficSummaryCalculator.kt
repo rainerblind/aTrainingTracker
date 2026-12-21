@@ -61,11 +61,15 @@ internal class RadarTrafficSummaryCalculator(
             pendingSample = null
         }
         if (currentOvertakeMinPassDist != null && currentOvertakeMinPassDist!! < closePassThresholdM) closePasses++
-        if (!hasRadar || maxVehicles <= 0) return null
+        if (!hasRadar) return null
 
-        val distanceKm = totalDistanceM / METERS_PER_KILOMETER
+        val distanceKm = if (totalDistanceM.isFinite() && totalDistanceM > 0.0) {
+            totalDistanceM / METERS_PER_KILOMETER
+        } else {
+            0.0
+        }
         val vehiclesPerKm = if (distanceKm > 0.0) maxVehicles / distanceKm else 0.0
-        val durationHours = activeTimeSec / SECONDS_PER_HOUR
+        val durationHours = if (activeTimeSec > 0L) activeTimeSec / SECONDS_PER_HOUR else 0.0
         val vehiclesPerHour = if (durationHours > 0.0) maxVehicles / durationHours else 0.0
 
         return RadarTrafficSummary(
@@ -88,10 +92,13 @@ internal class RadarTrafficSummaryCalculator(
         updateVehicleCounts(sample)
     }
 
-    private fun hasAnyRadarField(sample: WorkoutSampleRecord): Boolean {
-        if (sample.radarVehicleCount != null || sample.radarThreatCount != null) return true
-        return sample.radarPassingDistanceM != null || sample.radarApproachSpeedMps != null
-    }
+    private fun hasAnyRadarField(sample: WorkoutSampleRecord): Boolean =
+        sample.radarVehicleCount != null ||
+            sample.radarThreatCount != null ||
+            sample.radarPassingDistanceM != null ||
+            sample.radarApproachSpeedMps != null ||
+            sample.radarClosestDistanceM != null ||
+            sample.radarLargeVehicleCount != null
 
     private fun updatePassingDistance(passDist: Double?) {
         if (passDist == null || !passDist.isFinite()) return
@@ -154,5 +161,84 @@ internal class RadarTrafficSummaryCalculator(
         const val HIGH_THREAT_CLEAR_CARRY_TICKS = 4
         private const val METERS_PER_KILOMETER = 1000.0
         private const val SECONDS_PER_HOUR = 3600.0
+
+        internal val RADAR_PRESENCE_COLUMNS = listOf(
+            "RADAR_VEHICLE_COUNT",
+            "RADAR_THREAT_COUNT",
+            "RADAR_CLOSEST_DISTANCE_m",
+            "RADAR_APPROACH_SPEED_mps",
+            "RADAR_PASSING_DISTANCE_m",
+            "RADAR_LARGE_VEHICLE_COUNT"
+        )
+
+        internal fun isFiniteNonNegative(value: Double?): Boolean =
+            value != null && value.isFinite() && value >= 0.0
+
+        /**
+         * Derives [RadarTrafficSummary] from persisted `ExtremumValues` (`REQ-RAD-005.2.1`, `ATT-10732`).
+         * Returns `null` when no valid radar extrema exist or `totalVehiclesVal` is negative/non-finite.
+         */
+        internal fun fromExtrema(input: RadarTrafficExtrema): RadarTrafficSummary? {
+            val rawVehicles = input.totalVehiclesVal
+            val invalidVehicles = rawVehicles != null && !isFiniteNonNegative(rawVehicles)
+            val validMaxApproach = input.maxApproachSpeedVal.finiteNonNegativeOrNull()
+            val validMaxVehicle = input.maxVehicleSpeedVal?.takeIf { it.isFinite() && it > 0.0 }
+            val validHighThreat = input.highThreatPassVal.finiteNonNegativeOrNull()
+            val validMinPassDist = input.minPassingDistanceVal.finiteNonNegativeOrNull()
+            val validHeavy = input.heavyVehicleCountVal.finiteNonNegativeOrNull()
+            val hasTelemetry = listOf(
+                rawVehicles, validMaxApproach, validMaxVehicle, validHighThreat, validMinPassDist, validHeavy
+            ).any { it != null }
+            if (invalidVehicles || !hasTelemetry) return null
+
+            val totalVehicles = rawVehicles?.toInt() ?: 0
+            val maxApproachSpeed = validMaxApproach ?: 0.0
+            return RadarTrafficSummary(
+                totalVehicles = totalVehicles,
+                vehiclesPerKm = computeRate(totalVehicles, input.totalDistanceM, METERS_PER_KILOMETER),
+                vehiclesPerHour = computeRate(totalVehicles, input.activeTimeSec.toDouble(), SECONDS_PER_HOUR),
+                maxApproachSpeedMps = maxApproachSpeed,
+                maxVehicleSpeedMps = resolveMaxVehicleSpeed(validMaxVehicle, input.riderMaxSpeedMps, maxApproachSpeed),
+                highThreatPassCount = validHighThreat?.toInt() ?: 0,
+                closePassCount = input.closePassCountVal.coerceAtLeast(0),
+                minPassingDistanceM = validMinPassDist,
+                heavyVehicleCount = validHeavy?.toInt() ?: 0
+            )
+        }
+
+        private fun Double?.finiteNonNegativeOrNull(): Double? =
+            this?.takeIf { it.isFinite() && it >= 0.0 }
+
+        private fun computeRate(count: Int, numeratorRaw: Double, unitDivisor: Double): Double {
+            val units = if (numeratorRaw.isFinite() && numeratorRaw > 0.0) numeratorRaw / unitDivisor else 0.0
+            return if (units > 0.0) count / units else 0.0
+        }
+
+        private fun resolveMaxVehicleSpeed(
+            explicitMaxVehicle: Double?,
+            riderMaxSpeedMps: Double?,
+            maxApproachSpeed: Double
+        ): Double {
+            val validRiderMax = riderMaxSpeedMps?.takeIf { it.isFinite() && it > 0.0 }
+            return when {
+                explicitMaxVehicle != null -> explicitMaxVehicle
+                validRiderMax != null && maxApproachSpeed > 0.0 -> validRiderMax + maxApproachSpeed
+                else -> maxApproachSpeed
+            }
+        }
     }
 }
+
+/** Input container for extrema-based [RadarTrafficSummary] resolution (`REQ-RAD-005`). */
+internal data class RadarTrafficExtrema(
+    val totalVehiclesVal: Double? = null,
+    val maxApproachSpeedVal: Double? = null,
+    val maxVehicleSpeedVal: Double? = null,
+    val highThreatPassVal: Double? = null,
+    val totalDistanceM: Double = 0.0,
+    val activeTimeSec: Long = 0L,
+    val riderMaxSpeedMps: Double? = null,
+    val minPassingDistanceVal: Double? = null,
+    val closePassCountVal: Int = 0,
+    val heavyVehicleCountVal: Double? = null
+)

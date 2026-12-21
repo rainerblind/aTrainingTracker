@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.58  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.60  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
@@ -656,24 +656,24 @@
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `RadarTrafficSummaryCard.kt`, `MetricFormatterContext.kt`, `SpeedFormatter.kt`, `WorkoutDetailTabbedContent.kt`
-- **Rationale**: `RadarTrafficSummaryCard.kt` (`L131`, `L138`) hardcoded `String.format(locale, "%.1f km/h", ... * 3.6)` for `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps`, showing `km/h` to Imperial (`MyUnits.IMPERIAL`) athletes in violation of `Rule 36` (Single Source of Truth). Delegating speed formatting to `LocalMetricFormatter.current.speed.format_with_units(...)` aligns `RadarTrafficSummaryCard` with sibling aftermath cards (`TrackOnMapScreen.kt`, `WorkoutSummaryCompact.kt`) (`ATT-8440`, refining `REQ-RAD-005`):
+- **Rationale**: `RadarTrafficSummaryCard.kt` (`L131`, `L138`) hardcoded `String.format(locale, "%.1f km/h", ... * 3.6)` for `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps`, showing `km/h` to Imperial (`MyUnits.IMPERIAL`) athletes in violation of `Rule 36` (Single Source of Truth). Delegating speed formatting to `LocalMetricFormatter.current.speed.format_with_units(...)` aligns `RadarTrafficSummaryCard` with sibling aftermath cards (`TrackOnMapScreen.kt`, `WorkoutSummaryCompact.kt`) (`ATT-8440`, refining `REQ-RAD-005`; reconciled in `ATT-10732` so `summary == null` remains the sole early-return guard while `totalVehicles == 0` renders full statistics):
 - **Description**:
   1. *Canonical Speed Formatting (`REQ-UI-2784.1`)*:
      - `RadarTrafficSummaryCard.kt` SHALL format `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps` using `LocalMetricFormatter.current.speed.format_with_units(...)` (`SpeedFormatter.kt` via `MetricFormatterContext.kt`), emitting `km/h` (`* 3.6`) under `MyUnits.METRIC` and `mile/h` (`* 2.23693629` via `MyHelper.mps2userUnit`) under `MyUnits.IMPERIAL`.
   2. *Scope & Guard Preservation (`REQ-UI-2784.2`)*:
-     - `RadarTrafficSummaryCard` SHALL preserve its early-return guard `if (summary == null || summary.totalVehicles <= 0) return`, `locale` formatting on `vehiclesPerKm` / `vehiclesPerHour` (`L110`, `L117`), `minPassingDistanceM` (`L157`), and `WorkoutDetailTabbedContent.kt:932` integration; `RadarTrafficSummaryFormatter.kt` (`REQ-RAD-007`) remains untouched.
+     - `RadarTrafficSummaryCard` SHALL omit rendering strictly when `summary == null` (while rendering finite `vehiclesPerKm`, `vehiclesPerHour`, `minPassingDistanceM` with `"–"` fallback when `null`, and canonical speed units whenever `summary != null`, including `totalVehicles == 0`), leaving `RadarTrafficSummaryFormatter.kt` (`REQ-RAD-007`) zero-vehicle Strava/share suppression intact.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new `REQ-UI-2784` refining `REQ-RAD-005` (`ATT-5088`) and enforcing `Rule 36`; targets `RadarTrafficSummaryCard.kt:131,138`.
-2. *Historical Origin & Commit Trace*: Commit `624bea5e` (`ATT-5088`) introduced `RadarTrafficSummaryCard.kt`; commit `6a694bb1` added `LocalConfiguration.current.locales[0]`.
-3. *Root Reason for Existing Formulation*: Initial implementation hardcoded `* 3.6` and `"km/h"` prior to `LocalMetricFormatter.current.speed` alignment.
-4. *Preservation of Core Invariants*: Preserves null/zero-vehicle early return (`L56`), non-speed density/clearance formatting (`L110`, `L117`, `L157`), `Locale.getDefault()` in `SpeedFormatter`, and `RadarTrafficSummaryFormatter.kt` untouched.
+1. *Original Requirement ID & Target*: Net-new `REQ-UI-2784` refining `REQ-RAD-005` (`ATT-5088`, `ATT-8440`, reconciled by `ATT-10732`); targets `RadarTrafficSummaryCard.kt`.
+2. *Historical Origin & Commit Trace*: Commit `624bea5e` (`ATT-5088`) introduced `RadarTrafficSummaryCard.kt`; commit `6a694bb1` added `LocalConfiguration.current.locales[0]`; commit `e3c278bb` (`ATT-8440`) delegated speeds to `LocalMetricFormatter.current.speed`.
+3. *Root Reason for Existing Formulation*: Initial implementation used `summary.totalVehicles <= 0` as a proxy for missing radar telemetry before `ATT-10732` separated `summary == null` (no radar) from `totalVehicles == 0` (radar recorded, 0 overtakes).
+4. *Preservation of Core Invariants*: Preserves `summary == null` early return (zero layout shift on non-radar workouts), canonical `SpeedFormatter` units, `locale` formatting on densities and `minPassingDistanceM`, and `RadarTrafficSummaryFormatter.kt` (`REQ-RAD-007.2`) zero-vehicle omission.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* `RadarTrafficSummary` with `totalVehicles > 0`, `maxApproachSpeedMps = 10.0`, `maxVehicleSpeedMps = 20.0`,
+• *Given* `RadarTrafficSummary` with `totalVehicles >= 0`, `maxApproachSpeedMps = 10.0`, `maxVehicleSpeedMps = 20.0`,
   - *When* `TrainingApplication.getUnit()` is `MyUnits.METRIC`, *Then* `RadarTrafficSummaryCard` displays `36.0 km/h` (or `36,0 km/h`) and `72.0 km/h` (or `72,0 km/h`).
   - *When* `TrainingApplication.getUnit()` is `MyUnits.IMPERIAL`, *Then* `RadarTrafficSummaryCard` displays `22.4 mile/h` (or `22,4 mile/h`) and `44.7 mile/h` (or `44,7 mile/h`).
-• *Given* `summary == null` or `summary.totalVehicles <= 0`, *When* `RadarTrafficSummaryCard` composes, *Then* nothing is rendered.
+• *Given* `summary == null`, *When* `RadarTrafficSummaryCard` composes, *Then* nothing is rendered; *Given* `summary != null` with `totalVehicles == 0`, *Then* full statistics are rendered cleanly (`0`, `0.0`/`0,0`, canonical speeds, and `"–"` when `minPassingDistanceM == null`).
 
 **Invariants**: Zero SQLite/DTO changes; `TrainingApplication.setUnitForTesting(null)` cleanup in tests; Light/Dark theme readability preserved; `ANT-Android-SDKs` untouched.
 
@@ -1936,3 +1936,5 @@
 | `1.0.56` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 55 requirements into 4 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), and removed `Q3`/`Q4` leakage. |
 | `1.0.57` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Added `REQ-UI-2812` (`[Planned]`, `.1`–`.4`, refining `REQ-UI-367`, `REQ-UI-181`, and `REQ-UI-2810`) for two-row non-truncated `StopTrackingCoachmarkBanner` with concise 9-locale copy and width-adaptive, responsive-stacking, auto-scaled `SensorFieldView` 3-column tile header preserving `ATT-10681` 1-Hz zero-recomposition invariants. |
 | `1.0.58` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Promoted `REQ-UI-2812` (`.1`–`.4`) to `[Verified]` (`65/65` PASS across 9 targeted Compose/layout/recomposition/parity suites incl. `CockpitTextClippingComposeTest` `5/5`, `SensorGridRecompositionComposeTest` `6/6`, `CockpitRecompositionBoundsComposeTest` `2/2`, `StopTrackingCoachmarkTest` `9/9`, `TranslationParityTest` `12/12`; 5 compressed `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` `:app:installPlayDebug` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10683/`). |
+| `1.0.59` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Reconciled `REQ-UI-2784.2` (`[Planned]`, with `REQ-RAD-005.3`) so `RadarTrafficSummaryCard` guards strictly on `summary == null` and renders full statistics with `"–"` clearance fallback when `totalVehicles == 0` (`N/A - 0 string changes`). |
+| `1.0.60` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Promoted `REQ-UI-2784` (`.1`, `.2`) to `[Verified]` (`RadarTrafficSummaryCardTest 13/13`, `RadarTrafficSummaryTest 8/8`, `RadarTrafficSummaryFormatterTest 7/7`, `SpeedFormatterTest 3/3` within `78/78` Tier-1 PASS; DE `360.dp` `100%`/`130%` Light/Dark `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10732/`). |

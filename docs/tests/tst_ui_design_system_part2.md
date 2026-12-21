@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.19  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.20  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part2`  
 **Prefixes**: `UI`, `UNT`  
@@ -1159,10 +1159,10 @@
   6. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-UI-316: **Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification** [Verified]
+### TST-UI-316: **Cold-Launch, Pre-Start, In-Ride & Modal-Deferred Post-Workout Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-356`
-- **Component**: **Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification**
-- **Jira**: ``ATT-3313`, `ATT-3451`, `ATT-9938``
+- **Component**: **Cold-Launch, Pre-Start, In-Ride & Modal-Deferred Post-Workout Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification**
+- **Jira**: ``ATT-3313`, `ATT-3451`, `ATT-9938`, `ATT-10754``
 - **Test Description**:
   1. *Once-Per-Cold-Launch & Severity Classification (`MainActivityBatteryAlertLifecycleTest.kt`, `SensorBatteryAlertTest.kt`)*:
   • Verify cold launch alerts paired sensors with battery $\le 10\%$ as `BatteryAlertSeverity.CRITICAL` and $11\dots 20\%$ as `BatteryAlertSeverity.WARNING` off the main thread once per process.
@@ -1183,7 +1183,12 @@
   • Verify `WorkoutNavigationEvents.consumeLowBatteryAlert()` is called upon alert handling.
   6. *Localization Parity Audit (`TranslationParityTest.kt`)*:
   • Verify 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT for all sensor battery alert strings.
-  7. *Clean-Room Full Suite Regression Execution*:
+  7. *Modal-Deferred Post-Workout Low-Battery Snackbar UI Verification (`WorkoutSummariesLowBatteryAlertUiTest.kt`, `ATT-10754`)*:
+  • Verify via Robolectric `createComposeRule()` that when `LowBatteryAlert` is emitted while `EditWorkoutDialog` (`selectedWorkoutIdForEdit != null`) or another blocking modal (`isExternalModalActive = true`, e.g., Jubilee/Quota/Garage) is open for `> 15 s` virtual clock, zero snackbar renders on `Scaffold` and `lowBatteryAlert` remains unconsumed.
+  • Verify that once `EditWorkoutDialog` closes (via Save or Cancel) or the external modal dismisses, the pending `BatterySnackbarVisuals` renders cleanly on the unobstructed `Scaffold` with the `"Meine Sensoren"` / `"View Sensors"` action button and calls `consumeLowBatteryAlert()` only after dismissal or action execution.
+  • Verify that when `LowBatteryAlert` is emitted with zero blocking modals open, the snackbar displays immediately and tapping the action navigates to sensors and consumes the alert.
+  • Verify that if a blocking modal opens mid-display (cancelling `showSnackbar`), the alert is NOT silently consumed and re-displays once the modal closes; verify `CRITICAL` preempts active `WARNING` without wiping the `CRITICAL` alert; capture a visual verification screenshot via `GoldenScreenshotOutput`.
+  8. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
 ### TST-UI-317: **Dedicated Full-Screen Advanced Settings Screen Architecture, Zero-Dismissal Scrolling, and Lifecycle Category Reorganization Verification** [Verified]
@@ -3200,3 +3205,4 @@
 | `1.0.17` | 2026-12-07 | Lane 3 Author (`ATT-10078`, `--as agent1`) | `ATT-10078` | Updated `TST-UI-279` (`[Verified]`) for Climb Two-Layer X-Ray z-index sandwich verification: `CLIMB_BASE_Z_INDEX = 4.5f` (`4.0f < 4.5f < 5.0f`), `CLIMB_Z_INDEX = 28.0f`, `CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]`), `CLIMB_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(20f)]`), `resolveClimbHighlightStrokeStyle` anti-double-darkening proof, triple-overlap LCM `280px` visibility proof (`52/52 PASS` across 9 targeted suites + `:app:detekt` `0` issues), and 4 live `emulator-5554` Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10078/screenshots/`, `Rule 8.5`). |
 | `1.0.18` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Updated and verified `TST-UI-331` (`[Verified]`, `TST-UI-331.1`) for `CropWorkoutMathTest.kt`: verified `NaN`/`Infinity` finite sanitization in `zeroAnchorAndShiftCumulative`, `§5.9` Null-Island `(0.0, 0.0)` and non-finite/out-of-range rejection in `recalculateLineDistance`/`haversineDistanceMeters`, and negative/overflow clamping in `calculateRequiredStorageBytes`. |
 | `1.0.19` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Updated `TST-UI-336` (`.3`, `.5`, linked to `REQ-UI-373` & `REQ-SET-136`): corrected `validatePowerZoneStack` boundary to `< 2500 W` (`>= 2500 W` throws) and `ZoneNumberParser` decimal rounding + thousands-grouping (`"1,200"`/`"1.200"`/`"250,5"`/`"1,234.5"`/`"250.9"`) via `LocaleNumberParser`. |
+| `1.0.20` | 2026-12-21 | Lane 2 Author (`ATT-10754`, `--as agent1`) | `ATT-10754` | Updated & verified `TST-UI-316` (`[Verified]`) with behavioral Robolectric Compose UI suite (`WorkoutSummariesLowBatteryAlertUiTest.kt`, `8/8` PASS) covering modal-deferred post-workout low-battery snackbar presentation (`> 15 s`), Save/Cancel close, cancellation-safe non-consumption, CRITICAL preemption, tab switch resilience, and `Rule 8.5` DE screenshot verification (`docs/engineering/test_evidence/tickets/ATT-10754/screenshots/ATT-10754_post_modal_low_battery_snackbar_de.png`). |

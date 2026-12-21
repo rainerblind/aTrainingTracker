@@ -37,10 +37,11 @@ class RadarTrafficSummaryTest {
     )
 
     @Test
-    fun resolveRadarTrafficSummary_returnsNull_whenTotalVehiclesIsNull() {
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun resolveRadarTrafficSummary_returnsNull_whenNoRadarExtremaExist() {
         val result = mapper.resolveRadarTrafficSummary(
             totalVehiclesVal = null,
-            maxApproachSpeedVal = 10.0,
+            maxApproachSpeedVal = null,
             maxVehicleSpeedVal = null,
             highThreatPassVal = null,
             totalDistanceM = 25000.0,
@@ -50,17 +51,8 @@ class RadarTrafficSummaryTest {
     }
 
     @Test
-    fun resolveRadarTrafficSummary_returnsNull_whenTotalVehiclesIsZeroOrNegative() {
-        assertNull(
-            mapper.resolveRadarTrafficSummary(
-                totalVehiclesVal = 0.0,
-                maxApproachSpeedVal = 8.0,
-                maxVehicleSpeedVal = null,
-                highThreatPassVal = null,
-                totalDistanceM = 10000.0,
-                activeTimeSec = 1800
-            )
-        )
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun resolveRadarTrafficSummary_returnsNull_whenTotalVehiclesIsNegativeOrNonFinite() {
         assertNull(
             mapper.resolveRadarTrafficSummary(
                 totalVehiclesVal = -5.0,
@@ -71,6 +63,79 @@ class RadarTrafficSummaryTest {
                 activeTimeSec = 1800
             )
         )
+        assertNull(
+            mapper.resolveRadarTrafficSummary(
+                totalVehiclesVal = Double.NaN,
+                maxApproachSpeedVal = 8.0,
+                maxVehicleSpeedVal = null,
+                highThreatPassVal = null,
+                totalDistanceM = 10000.0,
+                activeTimeSec = 1800
+            )
+        )
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun resolveRadarTrafficSummary_returnsFullFiniteSummary_whenTotalVehiclesIsZero() {
+        val trailingResult = mapper.resolveRadarTrafficSummary(
+            totalVehiclesVal = 0.0,
+            maxApproachSpeedVal = 6.0,
+            maxVehicleSpeedVal = null,
+            highThreatPassVal = null,
+            totalDistanceM = 1680.0,
+            activeTimeSec = 340L,
+            riderMaxSpeedMps = 7.0
+        )
+        assertNotNull("0-overtake radar workout with recorded extrema must return a summary", trailingResult)
+        trailingResult!!
+        assertEquals(0, trailingResult.totalVehicles)
+        assertEquals(0.0, trailingResult.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, trailingResult.vehiclesPerHour, 0.0001)
+        assertEquals(6.0, trailingResult.maxApproachSpeedMps, 0.001)
+        assertEquals(13.0, trailingResult.maxVehicleSpeedMps, 0.001)
+        assertEquals(0, trailingResult.highThreatPassCount)
+        assertEquals(0, trailingResult.closePassCount)
+        assertNull(trailingResult.minPassingDistanceM)
+        assertEquals(0, trailingResult.heavyVehicleCount)
+
+        val quietResult = mapper.resolveRadarTrafficSummary(
+            totalVehiclesVal = 0.0,
+            maxApproachSpeedVal = 0.0,
+            maxVehicleSpeedVal = null,
+            highThreatPassVal = null,
+            totalDistanceM = Double.NaN,
+            activeTimeSec = 0L,
+            riderMaxSpeedMps = 8.0
+        )
+        assertNotNull(quietResult)
+        quietResult!!
+        assertEquals(0, quietResult.totalVehicles)
+        assertEquals(0.0, quietResult.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, quietResult.vehiclesPerHour, 0.0001)
+        assertEquals(0.0, quietResult.maxApproachSpeedMps, 0.0001)
+        assertEquals(0.0, quietResult.maxVehicleSpeedMps, 0.0001)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun resolveRadarTrafficSummary_returnsZeroVehicleSummary_whenOtherRadarExtremaPresent() {
+        val result = mapper.resolveRadarTrafficSummary(
+            totalVehiclesVal = null,
+            maxApproachSpeedVal = 6.0,
+            maxVehicleSpeedVal = null,
+            highThreatPassVal = null,
+            totalDistanceM = 25000.0,
+            activeTimeSec = 3600,
+            riderMaxSpeedMps = 8.0
+        )
+        assertNotNull("Presence of maxApproachSpeedVal indicates radar telemetry even if count extremum is absent", result)
+        result!!
+        assertEquals(0, result.totalVehicles)
+        assertEquals(0.0, result.vehiclesPerKm, 0.0001)
+        assertEquals(0.0, result.vehiclesPerHour, 0.0001)
+        assertEquals(6.0, result.maxApproachSpeedMps, 0.001)
+        assertEquals(14.0, result.maxVehicleSpeedMps, 0.001)
     }
 
     @Test

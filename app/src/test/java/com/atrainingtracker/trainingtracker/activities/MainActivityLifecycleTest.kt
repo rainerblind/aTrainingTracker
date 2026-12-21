@@ -639,4 +639,56 @@ class MainActivityLifecycleTest {
         controller.destroy()
         com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-055.1")
+    fun testExternalStartActivityAndLifecycleHooks_armAndPreserveChainedSuppression() {
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val mockPm = mockk<android.content.pm.PackageManager>(relaxed = true)
+        val mockContext = mockk<android.content.Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns activity.packageName
+        val manager = com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            isTrackingProvider = { false },
+            hasExternalActivityOnTaskStack = { false }
+        )
+        com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.setInstanceForTesting(manager)
+        try {
+            // Internal intent targeting own package is NOT classified as external
+            val internalIntent = Intent(activity, MainActivityWithNavigation::class.java)
+            assertFalse(isExternalActivityIntent(internalIntent, activity.packageName))
+
+            // External Settings intent IS classified as external and arms suppression
+            val settingsIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", activity.packageName, null)
+            }
+            assertTrue(isExternalActivityIntent(settingsIntent, activity.packageName))
+
+            activity.startActivity(settingsIntent)
+            assertTrue("External startActivity must arm suppression", manager.isExternalNavigationSuppressed())
+
+            // Pause transitions ARMED_IN_FOREGROUND -> PENDING_STOP (still suppressed)
+            controller.pause()
+            assertTrue("Suppression must remain active across onPause", manager.isExternalNavigationSuppressed())
+
+            // Simulate chained ActivityResult firing BEFORE onResume() -> arms ARMED_IN_FOREGROUND
+            com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.notifyExternalNavigationLaunched()
+            controller.resume()
+            assertTrue(
+                "Chained ActivityResult suppression armed prior to onResume must survive onResume()",
+                manager.isExternalNavigationSuppressed()
+            )
+
+            // Non-chained pause -> resume clears PENDING_STOP -> IDLE
+            controller.pause()
+            controller.resume()
+            assertFalse("Non-chained return to onResume must clear suppression", manager.isExternalNavigationSuppressed())
+        } finally {
+            com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.setInstanceForTesting(null)
+            controller.destroy()
+        }
+    }
 }

@@ -4956,32 +4956,81 @@ def check_release_acceptance(
     role="coordinator",
     issue_fetcher=None,
     print_output=True,
+    offline=False,
 ):
     """
-    ATT-9516 / REQ-PRO-142.1:
+    ATT-9516 / REQ-PRO-142.1 & ATT-10792 / REQ-PRO-170.3:
     Hard release gate ensuring every product ticket in `<from_ref>..<to_ref>` is in terminal
-    human-accepted Jira status (`Erledigt` / `Done` / `Closed`). Ceremony `Review & Retro` /
-    `Wochen Review & Retro` tickets and container `ATT-232` are ignored; missing or non-accepted
-    product tickets (including `Final Review (Human)` or `Abgelehnt`) block the release.
+    human-accepted Jira status (`Erledigt` / `Done` / `Closed`) and no OPEN row in
+    `docs/releases/*/sys_verification_record.md` references an `Erledigt` `human-execution`
+    systemtest ticket. Ceremony `Review & Retro` / `Wochen Review & Retro` tickets and
+    container `ATT-232` are ignored; missing or non-accepted product tickets (including
+    `Final Review (Human)` or `Abgelehnt`) block the release.
     Returns `(passed: bool, report: dict)`.
     """
     effective_root = repo_root or os.path.abspath(os.path.join(_tools_dir, ".."))
     resolved_from = from_ref.strip() if from_ref and from_ref.strip() else resolve_latest_release_tag(to_ref=to_ref, repo_root=effective_root)
     ticket_keys = extract_commit_ticket_keys(resolved_from, to_ref=to_ref, repo_root=effective_root)
 
+    if _tools_dir not in sys.path:
+        sys.path.insert(0, _tools_dir)
+    try:
+        from tools import verify_requirement_governance as _vrg
+    except ImportError:
+        import verify_requirement_governance as _vrg
+
+    sync_fetcher = issue_fetcher
+    if sync_fetcher is None and not offline and _vrg._has_repo_jira_config(effective_root, role=role):
+        def _sync_issue_fetcher(keys):
+            cfg = get_config(role=role)
+            res = []
+            for idx in range(0, len(keys), 50):
+                chunk = keys[idx : idx + 50]
+                jql = f"key in ({', '.join(chunk)})"
+                res.extend(paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=cfg) or [])
+            return res
+        sync_fetcher = _sync_issue_fetcher
+
+    sync_ok, sync_diag = _vrg.verify_sys_verification_record_sync(
+        repo_root=effective_root,
+        issue_fetcher=sync_fetcher,
+        role=role,
+        offline=offline,
+    )
+    sync_blocked = []
+    if not sync_ok:
+        for msg in sync_diag:
+            m_ref = re.search(r":\s*(SYS-VRF-\d+)\b.*?\b(ATT-\d+)\b", msg)
+            sync_blocked.append({
+                "key": m_ref.group(2) if m_ref else "SYS-VRF",
+                "status": f"OPEN_IN_SYS_VERIFICATION_RECORD ({m_ref.group(1)})" if m_ref else "OPEN_IN_SYS_VERIFICATION_RECORD",
+                "summary": msg,
+                "issuetype": "Systemtest (human-execution)",
+            })
+
     if not ticket_keys:
+        passed = sync_ok
         report = {
-            "passed": True,
+            "passed": passed,
             "from_ref": resolved_from,
             "to_ref": to_ref,
-            "total_tickets": 0,
+            "total_tickets": len(sync_blocked),
             "accepted_tickets": [],
             "ignored_ceremony_keys": [],
-            "blocked_tickets": [],
+            "blocked_tickets": sync_blocked,
+            "sys_verification_sync": {"passed": sync_ok, "diagnostics": sync_diag},
         }
         if print_output:
-            print(f"PASS: Zero product tickets in range '{resolved_from}..{to_ref}'.")
-        return True, report
+            if passed:
+                print(f"PASS: Zero product tickets in range '{resolved_from}..{to_ref}' and SYS.5 verification record is in sync.")
+            else:
+                print(
+                    f"BLOCKED: SYS.5 verification record drift detected in '{resolved_from}..{to_ref}':",
+                    file=sys.stderr,
+                )
+                for b in sync_blocked:
+                    print(f"  - {b['summary']}", file=sys.stderr)
+        return passed, report
 
     issues_by_key = {}
     if issue_fetcher is not None:
@@ -5033,6 +5082,9 @@ def check_release_acceptance(
                 "issuetype": itype_name,
             })
 
+    if sync_blocked:
+        blocked_tickets.extend(sync_blocked)
+
     passed = len(blocked_tickets) == 0
     report = {
         "passed": passed,
@@ -5042,6 +5094,7 @@ def check_release_acceptance(
         "accepted_tickets": accepted_tickets,
         "ignored_ceremony_keys": ignored_ceremony_keys,
         "blocked_tickets": blocked_tickets,
+        "sys_verification_sync": {"passed": sync_ok, "diagnostics": sync_diag},
     }
     if print_output:
         if passed:
@@ -11725,7 +11778,7 @@ USAGE_TEXT = (
     "                                                        List active ID reservations from the shared ledger\n"
     "  record-review [--sprint <ID|NAME>] [--ticket KEY] [--reviewer NAME] [--review-type human|cross-vendor-ai] [--vendor VENDOR] [--model MODEL] [--version VER] [--scope SCOPE] [--verdict PASS|FAIL|NOT PERFORMED|SKIPPED|PARTIAL] [--findings FINDINGS] [--out FILE]\n"
     "                                                        Record Human Sprint Review or Cross-Vendor AI Review in docs/engineering/reviews/\n"
-    "  check-release-acceptance [--from-ref TAG] [--to-ref REF] [--json]\n"
+    "  check-release-acceptance [--from-ref TAG] [--to-ref REF] [--offline] [--json]\n"
     "                                                        Block release creation/tagging if any product ticket in git range is not Erledigt (ATT-9516)\n"
     "  revert-verified-reqs KEY [--bug BUG_KEY] [--reason TEXT] [--post-jira]\n"
     "                                                        Revert [Verified] REQ/TST entries linked to KEY back to [Implemented] (ATT-9516)\n"
@@ -12785,6 +12838,7 @@ if __name__ == "__main__":
         to_arg = "HEAD"
         repo_arg = None
         as_json = "--json" in remaining_argv
+        offline_arg = "--offline" in remaining_argv
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -12810,6 +12864,7 @@ if __name__ == "__main__":
             repo_root=repo_arg,
             role=active_role,
             print_output=(not as_json),
+            offline=offline_arg,
         )
         if as_json:
             print(json.dumps(report, indent=2, ensure_ascii=False))
