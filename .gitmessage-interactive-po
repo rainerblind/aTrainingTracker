@@ -1,0 +1,10 @@
+ATT-<N>: <Short summary of Interactive-PO change>
+
+# Optional body / rationale (explain non-obvious context; keep subject <= 72 chars).
+# For Rule 1.4 urgent un-ticketed changes, replace ATT-<N> with [PO-OVERRIDE: NO-TICKET].
+
+Interactive-PO: Rainer Blind (PO)
+Agent-Model: human-only
+# If touching gated paths (app/src/, tools/, build.gradle*, *Test.kt/.java, test_*.py)
+# without a per-ticket evidence manifest.json, uncomment and fill Verification:
+# Verification: <command & result>

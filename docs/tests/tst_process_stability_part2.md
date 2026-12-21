@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.230  
+**Version**: 1.0.231  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 165
+**Total Tests**: 166
 
 ---
 
@@ -3031,10 +3031,31 @@
 
 ---
 
+### TST-PRO-171: **`--weekly` First-Parent Sign-Off Lineage, Post-Baseline TST Timing Tolerance, `Rule 1.5` PO Commit Helper & `FAIL` Manifest Disposition Suite (`ATT-10795`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-171` (`REQ-PRO-171.1`–`REQ-PRO-171.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/po_weekly_session.py`, `.gitmessage-interactive-po`, `.agents/rules/aspice_governance.md`, `docs/engineering/reviews/po_deviation_ATT-9882.md`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_po_weekly_session.py`
+- **Jira**: `ATT-10795`
+- **Test Description**:
+  1. *First-Parent Sign-Off Lineage Regression (`TST-PRO-171.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Simulate in a temp git repo: (a) a pre-week `KW49` baseline on `develop`, (b) a parallel sprint branch carrying the stale `KW49` header, (c) a signed PO baseline commit on `develop` (`Human-Approved:` + `Interactive-PO:`) updating `Last-Approved-Baseline` to `KW50`, and (d) `--no-ff` merge of the sprint branch into `develop` retaining `KW50`; verify `verify_work_product_headers()` and `--weekly` pass (`exit 0`) with zero oscillation false positives, while unauthorized `Approved`/`Last-Approved-Baseline` tampering on a branch or merge still fails. Tag `@tst("TST-PRO-171.1")`.
+  2. *`--weekly` Post-Baseline `[Verified]` TST Tolerance (`TST-PRO-171.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Simulate in a temp git repo an archived weekly baseline JSON followed by a new post-baseline `[Verified]` TST whose test file was modified/added after `baseline_commit` alongside unrelated live JUnit XMLs: verify `verify_verified_test_evidence(..., weekly=True)` passes (`pending baseline rerun`) mirroring default mode, while still failing if the TST's own linked class ran in live XMLs without passing or if unlinked/pre-baseline. Tag `@tst("TST-PRO-171.2")`.
+  3. *`Rule 1.3` Deviation Record & `Rule 1.5` PO Commit Template / Helper (`TST-PRO-171.3`, `tools/test_po_weekly_session.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `.gitmessage-interactive-po` exists with `Interactive-PO:` and `Agent-Model:` placeholders, verify `po_weekly_session.py po-commit` formats/commits valid `Interactive-PO:` + `Agent-Model:` (+ optional `Verification:`) trailers passing `verify_commit_hygiene(require_trailers=True)` and rejects synthetic/missing PO identities, and verify `Rule 1.3` SHA-pinned exemption applies exclusively to documented deviation commits without weakening arbitrary trailerless commits. Tag `@tst("TST-PRO-171.3")`.
+  4. *`FAIL` Manifest Disposition Validation & Emission (`TST-PRO-171.4`, `tools/test_baseline_manager.py`)*:
+     • Verify `generate_baseline_manifest()` and `baseline_manager.py manifest --governance-disposition` accept canonical `accepted-deviation:<KEY>` / `fixed-by:<sha>`, reject invalid/placeholder dispositions fail-closed (`exit 1`), record `Governance Disposition` in `manifest.md` whenever `Governance Status` is `FAIL`, and verify KW51 `FAIL` manifests carry valid recorded dispositions. Tag `@tst("TST-PRO-171.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.231` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `TST-PRO-171` (`TST-PRO-171.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) covering first-parent sign-off lineage regression, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition. |
 | `1.0.229` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `TST-PRO-170` (`TST-PRO-170.1`–`.3`) to `[Verified]` following `147/147` PASS (`test_jira_util.py`, `test_baseline_manager.py`, `test_generate_release_verification_summary.py`), `test_verify_requirement_governance.py` `TestSysVerificationRecordSyncGuard` + `test_scenario_5` PASS, and live `verify_sys_verification_record_sync()` PASS. |
 | `1.0.228` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `TST-PRO-170` (`TST-PRO-170.1`–`.3`) covering V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation parity, offline-safe `verify_sys_verification_record_sync()` positive/negative/offline cases, and `check-release-acceptance` integration (`Q51-05`/`Q51-06`). |
 | `1.0.218` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `TST-STB-053` (`TST-STB-053.1`–`.4`, `@Tst`-linked across `MapStabilityAndGeometryResilienceTest`, `WorkoutShareBottomSheetContractTest`, `MapDetailLayoutSnapshotContractTest`, `TrackOnMapAftermathViewModelTest`) to `[Verified]` after `181/181` Tier-1 tests PASS (`19` suites), live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors), `Rule 8.5` PNG audit (`ATT-10234_emulator_map.png`), and `auto_gate.py` bundle PASS. |

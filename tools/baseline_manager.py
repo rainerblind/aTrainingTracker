@@ -1049,6 +1049,8 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
     baseline = _m(r"^\-\s+\*\*Baseline Tag\*\*:\s*`([^`]+)`")
     commit_sha = _m(r"^\-\s+\*\*Baseline Commit\*\*:\s*`([^`]+)`")
     generated_utc = _m(r"^\-\s+\*\*Generated \(UTC\)\*\*:\s*`([^`]+)`")
+    governance_status = _m(r"^\-\s+\*\*Governance Status[^*]*\*\*:\s*`([^`]+)`")
+    governance_disposition = _m(r"^\-\s+\*\*Governance Disposition\*\*:\s*`([^`]+)`")
     tier2_mode_raw = _m(r"^\-\s+\*\*Tier-2 Mode\*\*:\s*`([^`]+)`")
     evidence_artifact = _m(r"^\-\s+\*\*Test Evidence Artifact\*\*:\s*`([^`]+)`")
     evidence_summary = _m(r"^\-\s+\*\*Test Evidence Summary\*\*:\s*(.+)$")
@@ -1076,6 +1078,11 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
         "commit_sha": commit_sha,
         "generated_utc": generated_utc,
         "generated_dt": _parse_utc_iso8601(generated_utc),
+        "governance_status": governance_status,
+        "governance_disposition": governance_disposition,
+        "has_valid_fail_disposition": bool(
+            governance_disposition and parse_governance_disposition(governance_disposition)[0]
+        ),
         "tier2_mode_raw": tier2_mode_raw,
         "is_daily_tier2": is_daily,
         "test_evidence_artifact": evidence_artifact,
@@ -1411,6 +1418,99 @@ def _collect_ticket_evidence_bundles(
     return results
 
 
+_GOVERNANCE_DISPOSITION_TOKEN_RE = re.compile(r"^(?:accepted-deviation:ATT-\d+|fixed-by:[0-9a-fA-F]{7,40})$")
+
+
+def parse_governance_disposition(raw: Optional[str]) -> Tuple[bool, str, str]:
+    """
+    ATT-10795 (C51-05): Validate explicit manifest FAIL disposition tokens:
+    `accepted-deviation:<ATT-N>` or `fixed-by:<sha>` (comma-separated allowed).
+    Returns (valid, normalized_disposition, error_msg).
+    """
+    cleaned = str(raw or "").strip().strip("`").strip()
+    if not cleaned:
+        return False, "", "ERROR: Governance disposition cannot be empty (expected accepted-deviation:<KEY> or fixed-by:<sha>)."
+    tokens = [t.strip() for t in cleaned.split(",") if t.strip()]
+    if not tokens:
+        return False, "", "ERROR: Governance disposition cannot be empty (expected accepted-deviation:<KEY> or fixed-by:<sha>)."
+    normalized: List[str] = []
+    for tok in tokens:
+        if not _GOVERNANCE_DISPOSITION_TOKEN_RE.match(tok):
+            return (
+                False,
+                "",
+                f"ERROR: Invalid governance disposition '{tok}' (expected 'accepted-deviation:ATT-<N>' or 'fixed-by:<sha>').",
+            )
+        if tok.startswith("fixed-by:"):
+            tok = f"fixed-by:{tok[len('fixed-by:'):].lower()}"
+        normalized.append(tok)
+    return True, ", ".join(normalized), ""
+
+
+def set_manifest_disposition(
+    manifest_or_baseline: str,
+    disposition: str,
+    repo_root: str = ".",
+) -> Tuple[bool, str, str]:
+    """
+    ATT-10795 (C51-05): Record or update `- **Governance Disposition**:` on a FAIL manifest.md.
+    """
+    ok_disp, norm_disp, err_disp = parse_governance_disposition(disposition)
+    if not ok_disp:
+        return False, "", err_disp
+
+    cand = manifest_or_baseline.strip()
+    if os.path.isfile(cand):
+        manifest_path = cand
+    else:
+        rel_cand = os.path.join(repo_root, cand)
+        if os.path.isfile(rel_cand):
+            manifest_path = rel_cand
+        else:
+            norm_dir = sanitize_baseline_dirname(cand)
+            manifest_path = os.path.join(repo_root, "docs", "releases", norm_dir, "manifest.md")
+
+    if not os.path.isfile(manifest_path):
+        return False, "", f"ERROR: Manifest not found: {manifest_path}"
+
+    with open(manifest_path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+
+    if not re.search(r"^\-\s+\*\*Governance Status[^*]*\*\*:\s*`FAIL", text, re.MULTILINE):
+        return False, manifest_path, f"ERROR: Manifest {manifest_path} does not log Governance Status: FAIL."
+
+    lines = text.splitlines()
+    disp_line = f"- **Governance Disposition**: `{norm_disp}`"
+    existing_idx = next(
+        (i for i, ln in enumerate(lines) if ln.startswith("- **Governance Disposition**:")),
+        None,
+    )
+    if existing_idx is not None:
+        lines[existing_idx] = disp_line
+    else:
+        insert_idx = None
+        for i, ln in enumerate(lines):
+            if ln.startswith("- **Governance Failure Diagnostics**:"):
+                j = i + 1
+                while j < len(lines) and lines[j].startswith("  - "):
+                    j += 1
+                insert_idx = j
+                break
+        if insert_idx is None:
+            for i, ln in enumerate(lines):
+                if re.match(r"^\-\s+\*\*Governance Status[^*]*\*\*:", ln):
+                    insert_idx = i + 1
+                    break
+        if insert_idx is None:
+            insert_idx = len(lines)
+        lines.insert(insert_idx, disp_line)
+
+    with open(manifest_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + ("\n" if text.endswith("\n") or True else ""))
+
+    return True, manifest_path, f"UPDATED Governance Disposition on {manifest_path} -> {norm_disp}"
+
+
 def generate_baseline_manifest(
     baseline: str,
     target_ref: str = "HEAD",
@@ -1427,6 +1527,7 @@ def generate_baseline_manifest(
     base_ref: str = "develop",
     release_artifacts_path: Optional[str] = None,
     governance_diagnostics: Optional[List[str]] = None,
+    governance_disposition: Optional[str] = None,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -1438,6 +1539,12 @@ def generate_baseline_manifest(
     baseline_name = baseline.strip()
     if not baseline_name:
         return False, "", "ERROR: Baseline name cannot be empty."
+
+    norm_disposition = ""
+    if governance_disposition is not None:
+        ok_disp, norm_disposition, err_disp = parse_governance_disposition(governance_disposition)
+        if not ok_disp:
+            return False, "", err_disp
 
     commit_res = _run_git(["rev-parse", "--verify", f"{target_ref}^{{commit}}"], repo_root, check=False)
     if commit_res.returncode != 0:
@@ -1576,6 +1683,8 @@ def generate_baseline_manifest(
         lines.append("- **Governance Failure Diagnostics**:")
         for d_line in diag_items:
             lines.append(f"  - `{d_line}`")
+        disp_value = norm_disposition or "PENDING (requires accepted-deviation:<KEY> or fixed-by:<sha>)"
+        lines.append(f"- **Governance Disposition**: `{disp_value}`")
     if gate_info:
         lines.append(f"- **Tier-2 Mode**: `{gate_info['mode_label']}`")
         lines.append(
@@ -1633,7 +1742,8 @@ def generate_baseline_manifest(
     deviations_out = list(risks_devs["deviations"])
     if gov_failed:
         first_diag = gov_diags[0] if gov_diags else "see Governance Failure Diagnostics above"
-        deviations_out.append(f"Governance verification failed ({gov_status}): {first_diag}")
+        disp_suffix = f" [disposition: {norm_disposition}]" if norm_disposition else " [disposition: PENDING]"
+        deviations_out.append(f"Governance verification failed ({gov_status}): {first_diag}{disp_suffix}")
     if remote_lag_exceeded:
         deviations_out.append(
             f"origin/develop sync lag exceeds {REMOTE_SYNC_LAG_THRESHOLD} commits: "
@@ -3574,7 +3684,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     p_man.add_argument("--base-ref", default="develop", help="Base integration branch for Schicht diff & ticket extraction (default: develop)")
     p_man.add_argument("--release-artifacts", default=None, help="Optional path to staged release_artifacts.json for release manifests")
+    p_man.add_argument(
+        "--governance-disposition",
+        default=None,
+        help="Explicit disposition when Governance Status is FAIL (accepted-deviation:<KEY> or fixed-by:<sha>)",
+    )
     p_man.add_argument("--out", default=None, help="Explicit output path")
+
+    p_disp = sub.add_parser(
+        "set-manifest-disposition",
+        help="Record an explicit accepted-deviation:<KEY> or fixed-by:<sha> disposition on an existing FAIL manifest.md (ATT-10795).",
+    )
+    p_disp.add_argument("target", help="Baseline name (e.g. sprint/2026-12-19_02_Spät) or path to manifest.md")
+    p_disp.add_argument("--disposition", required=True, help="Canonical disposition (accepted-deviation:ATT-<N> or fixed-by:<sha>)")
 
     p_t2 = sub.add_parser(
         "check-tier2-mode",
@@ -3738,7 +3860,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             ticket_keys=args.tickets,
             base_ref=args.base_ref,
             release_artifacts_path=args.release_artifacts,
+            governance_disposition=args.governance_disposition,
         )
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "set-manifest-disposition":
+        ok, _, msg = set_manifest_disposition(args.target, args.disposition, repo_root=args.repo_root)
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 

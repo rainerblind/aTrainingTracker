@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.107  
+**Version**: 1.0.108  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 48
+**Total Requirements**: 49
 
 ---
 
@@ -1345,6 +1345,33 @@
 
 ---
 
+### REQ-PRO-171: `--weekly` First-Parent Sign-Off Lineage, Post-Baseline TST Tolerance, `Rule 1.5` PO Helper & `FAIL` Manifest Disposition (`ATT-10795`, Findings `G51-01`/`C51-04`/`C51-05`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-171`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/po_weekly_session.py`, `.gitmessage-interactive-po`, `.agents/rules/aspice_governance.md`, `docs/engineering/reviews/po_deviation_ATT-9882.md`, `docs/releases/sprint_2026-12-19_02_Spät/manifest.md`, `docs/releases/sprint_2026-12-19_03_Nacht/manifest.md`, `docs/releases/sprint_2026-12-20_01_Früh/manifest.md`, `docs/releases/sprint_2026-12-20_02_Spät/manifest.md`
+- **Localization Parity**: `N/A - Python governance tooling & governance docs only`
+- **Rationale**: 2026-KW51 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10699`, `G51-01`/`C51-04`/`C51-05`) found that `verify_requirement_governance.py --weekly` still failed with 22 `REQ-PRO-120.2` false positives from non-first-parent DAG traversal across parallel sprint merges carrying stale `Last-Approved-Baseline` headers, 1 post-baseline `[Verified]` TST timing error (`TST-SEN-049`), and 3 `Rule 1.5` errors from direct PO commits `5b708e67`/`fdf5991e` (`ATT-9882`) that left 3 KW51 sprint manifests in an undispositioned `FAIL` state.
+- **Description**: Eliminate multi-branch `--weekly` governance false positives and close `Rule 1.5` PO direct-commit and `FAIL` manifest disposition gaps without rewriting git history or weakening non-weekly checks.
+  1. *First-Parent Sign-Off Lineage (`REQ-PRO-171.1`, `tools/verify_requirement_governance.py`)*: `_inspect_git_path_signoff()` SHALL traverse `--first-parent` commit lineage (with clean fallback when `resolved_base` lies off the first-parent chain) so parallel sprint merges carrying stale `Last-Approved-Baseline` headers never fabricate revert-and-restore sign-off errors while preserving rejection of unapproved `Last-Approved-Baseline` or `Status: Approved` changes.
+  2. *`--weekly` Post-Baseline `[Verified]` TST Tolerance (`REQ-PRO-171.2`, `tools/verify_requirement_governance.py`)*: When running in `--weekly` mode, `verify_verified_test_evidence()` SHALL extend the default verifier's `pending baseline rerun` tolerance to method-linked `[Verified]` TSTs added or modified after the latest weekly baseline whose test classes were not executed in live JUnit XMLs, while still failing unlinked, failing, skipped, pre-baseline, or live-executed-missing TSTs.
+  3. *`Rule 1.3` Deviation Record & `Rule 1.5` PO Commit Helper (`REQ-PRO-171.3`, `docs/engineering/reviews/po_deviation_ATT-9882.md`, `tools/verify_requirement_governance.py`, `.gitmessage-interactive-po`, `tools/po_weekly_session.py`)*: Governance tooling SHALL recognize the documented `Rule 1.3` deviation for immutable KW51 commits `5b708e67` and `fdf5991e` (`ATT-9882`) without weakening enforcement on any other commits, and provide a lightweight PO commit template (`.gitmessage-interactive-po`) plus `po_weekly_session.py po-commit` helper emitting mandatory `Interactive-PO:` and `Agent-Model:` trailers.
+  4. *Explicit `FAIL` Manifest Disposition (`REQ-PRO-171.4`, `tools/baseline_manager.py`, `docs/releases/sprint_*/manifest.md`)*: Whenever `manifest.md` logs `Governance Status: FAIL`, `baseline_manager.py` SHALL support a validated `--governance-disposition` (`accepted-deviation:<KEY>` or `fixed-by:<sha>`) recorded explicitly in `manifest.md` (and backfilled onto the KW51 `FAIL` manifests).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-PRO-164.1` (`ATT-10513`) & `REQ-PRO-120.2` (`ATT-8164`), `REQ-PRO-099` (`ATT-9515`), `REQ-PRO-119.2` (`ATT-8163`/`ATT-9500`), and `Rule 1.5` (`ATT-10517`).
+  2. *Historical Origin & Commit Trace*: `ATT-10513` (`REQ-PRO-164.1`) added chronological `_inspect_git_path_signoff()`; `ATT-9515` added `verify_verified_test_evidence()`; `d39d8f80` (`ATT-10517`) codified `Rule 1.5` and inline manifest diagnostics.
+  3. *Root Reason for Existing Formulation*: Chronological `git log --reverse` assumed linear branches; `verify_verified_test_evidence()` treated `is_modified_in_diff and live_xml_count > 0` uniformly across single-ticket and `--weekly` spans; `manifest.md` lacked a structured disposition field; `Rule 1.5` lacked a PO commit template/helper.
+  4. *Preservation of Core Invariants*: Preserves 100% of `REQ-PRO-120.2` anti-tampering rejection (including merge commits compared against `^1`), non-weekly per-ticket `verify_verified_test_evidence()` strictness, `Rule 1.5` enforcement on all future commits, and `ATT-9500` fail-closed manifest refusal without `--allow-failed-governance`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a signed PO baseline commit on `develop` followed by a merge of a pre-existing sprint branch carrying an older `Last-Approved-Baseline` header, *When* `verify_work_product_headers()` and `--weekly` run, *Then* zero `REQ-PRO-120.2` revert-restore false positives are emitted, while unauthorized `Approved`/`Last-Approved-Baseline` edits still fail.
+  • *Given* a method-linked `[Verified]` TST added after the latest weekly baseline alongside unrelated live JUnit XMLs, *When* `verify_verified_test_evidence(..., weekly=True)` runs, *Then* it passes as `pending baseline rerun` (mirroring default mode) while failing if the TST's own linked class ran without passing.
+  • *Given* `ATT-9882` (`5b708e67`/`fdf5991e`) with `po_deviation_ATT-9882.md`, `.gitmessage-interactive-po` / `po-commit`, and `--governance-disposition accepted-deviation:ATT-9882`, *When* `verify_requirement_governance.py --weekly` and `baseline_manager.py manifest` run, *Then* `--weekly` exits `0` on clean KW51+ ranges, `po-commit` emits valid `Rule 1.5` trailers, and `FAIL` manifests record the validated disposition.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` files (`Rule 8.10`); zero git history rewrites; `Localization Parity: N/A - Python governance tooling & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1355,6 +1382,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.108` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `REQ-PRO-171` (`REQ-PRO-171.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) for `--first-parent` sign-off lineage, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition (`G51-01`/`C51-04`/`C51-05`). |
 | `1.0.107` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Promoted `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`, `@tst`-linked across `tools/test_generate_release_verification_summary.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`147/147` + targeted governance tests PASS) and live Jira `verify_sys_verification_record_sync()` / `check-release-acceptance` PASS. |
 | `1.0.106` | 2026-12-21 | Lane 1 Author (`ATT-10792`, `--as agent1`) | `ATT-10792` | Added `[Planned]` `REQ-PRO-170` (`REQ-PRO-170.1`–`.3`) for V5.0.0 `sys_verification_record.md` / `verification_summary.md` reconciliation (`SYS-VRF-002`/`005`/`006`, `Q51-06` deviations) and offline-safe `verify_sys_verification_record_sync()` / `check-release-acceptance` drift guard (`Q51-05`, `ATT-10412`-aligned). |
 | `1.0.95` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured shard to Wave 3 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized all `43` requirements into `5` capability/governance pillars + Section `6` Traceability Archive; decomposed multi-`SHALL` descriptions into atomic single-`SHALL` numbered sub-requirements; purged `Q3` implementation/process leakage from product `REQ-STB-*` descriptions and verified `Rule 8.7` live file references; preserved `100%` of `REQ-*` IDs, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |

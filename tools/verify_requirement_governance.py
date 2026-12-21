@@ -2297,6 +2297,13 @@ def verify_post_cutoff_ticket_evidence_bundles(
             if all_ipo_valid:
                 exempted += len(commit_recs)
                 continue
+            if all(
+                _has_documented_rule_1_3_commit_deviation(cwd, c_sha)
+                and not any(_is_gated_code_or_test_path(p) for p in _get_commit_changed_files(cwd, c_sha))
+                for c_sha, _c_ts, _c_msg in commit_recs
+            ):
+                exempted += len(commit_recs)
+                continue
 
         ticket_changed = None
         if ticket_commits.get(key):
@@ -8110,6 +8117,7 @@ def verify_verified_test_evidence(
     base_ref=None,
     ratchet_path=None,
     baseline_json_path=None,
+    weekly=False,
 ):
     """
     Enforces that all [Verified] TST specifications are backed by method-level test linkage and
@@ -8164,6 +8172,7 @@ def verify_verified_test_evidence(
 
     # Load test results: overlay live JUnit XML ON TOP OF archived weekly baseline JSON (ATT-9515 Bounce 1)
     baseline_info = None
+    parsed_live = None
     has_explicit_results = test_results is not None
     explicit_cli_results = results_dir is not None or archive_path is not None
     live_xml_count = 0
@@ -8196,6 +8205,9 @@ def verify_verified_test_evidence(
     baseline_matches_head = baseline_has_method_granularity and _commits_match(baseline_commit, head_commit)
     exec_fqcn_set, exec_leaf_set, exec_unqualified_set = _build_executed_class_sets(test_results)
     baseline_exec_fqcn, baseline_exec_leaf, baseline_exec_unqual = _build_executed_class_sets(baseline_info)
+    live_exec_fqcn, live_exec_leaf, live_exec_unqual = (
+        _build_executed_class_sets(parsed_live) if (parsed_live and live_xml_count > 0) else (set(), set(), set())
+    )
     changed_since_baseline = (
         _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test", "app/src/testPlay", "app/src/testOpensource"])
         if (baseline_has_method_granularity and not baseline_matches_head and baseline_commit)
@@ -8319,13 +8331,25 @@ def verify_verified_test_evidence(
                 else:
                     # Gradle JVM unit-test links (app/src/test/) in default mode (ATT-9515 Bounce 2 & 3):
                     # Enforce AC 2 strictly when:
-                    #   (a) TST is added/modified in current diff AND live Gradle XMLs are present, OR
+                    #   (a) TST is added/modified in current diff AND live Gradle XMLs are present
+                    #       (in --weekly mode, only when a linked class actually executed in live XMLs so
+                    #       post-baseline [Verified] TSTs mirror default 'pending baseline rerun'
+                    #       tolerance when unrelated single-ticket XMLs sit on disk — ATT-10795), OR
                     #   (b) archived method-granularity baseline matches current HEAD commit, OR
                     #   (c) any linked Gradle test class in an UNMODIFIED file (since baseline_commit) was
                     #       executed in baseline_info (catching unexecuted @Tst helpers in unmodified classes
                     #       without deadlocking post-baseline new methods added to existing test files or
                     #       polluting with stale --verify-warm auto_gate_batches/ XMLs).
-                    if is_modified_in_diff and live_xml_count > 0:
+                    any_linked_gradle_class_in_live = (
+                        live_xml_count > 0
+                        and any(
+                            _is_loc_class_executed(loc, live_exec_fqcn, live_exec_leaf, live_exec_unqual)
+                            for loc in gradle_locs
+                        )
+                    )
+                    if is_modified_in_diff and live_xml_count > 0 and (
+                        not weekly or any_linked_gradle_class_in_live
+                    ):
                         should_enforce_missing_pass = True
                     elif baseline_has_method_granularity and (
                         baseline_matches_head or any_unchanged_gradle_class_executed_in_baseline
@@ -9523,6 +9547,23 @@ PNG_CAP_MAX_BYTES = 250 * 1024  # 250 KB cap aligned with ATT-10129
 PNG_CAP_EXTENSION_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 PNG cap on walkthroughs/img & emulator_sweeps/img
 INTERACTIVE_PO_LANE_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 Interactive-PO direct-commit lane trailers
 TIER_A_EXPLICIT_MODEL_CUTOFF_TS = 1797867200  # 2026-12-21T15:33:20Z (post ATT-10820); enforces explicit Agent-Model & vendor-qualified Reviewed-by on tier-a commits (ATT-10510 / Q50-12)
+# Rule 1.3 Dokumentierte Abweichungserlaubnis (ATT-10795 / C51-05): exact immutable KW51 PO direct-commit SHAs for ATT-9882
+# (.github/FUNDING.yml & README.md only; zero gated code/test/tool paths). Never exempts any other commit or gated path.
+_RULE_1_3_DOCUMENTED_COMMIT_DEVIATIONS = {
+    "5b708e67f9e7b1d8930b10a2d709ec8c20471320": os.path.join("docs", "engineering", "reviews", "po_deviation_ATT-9882.md"),
+    "fdf5991eb8cea1faee361452c8cf41a7efde7d48": os.path.join("docs", "engineering", "reviews", "po_deviation_ATT-9882.md"),
+}
+
+
+def _has_documented_rule_1_3_commit_deviation(repo_root, commit_sha):
+    """Return True strictly for SHA-pinned immutable commits backed by a recorded Rule 1.3 deviation file."""
+    sha_norm = (commit_sha or "").strip().lower()
+    if not sha_norm or not repo_root:
+        return False
+    rel_doc = _RULE_1_3_DOCUMENTED_COMMIT_DEVIATIONS.get(sha_norm)
+    if not rel_doc:
+        return False
+    return os.path.isfile(os.path.join(repo_root, rel_doc))
 PNG_CAP_GOVERNED_PREFIXES = (
     "docs/engineering/walkthroughs/img/",
     "docs/engineering/emulator_sweeps/img/",
@@ -10234,10 +10275,44 @@ def _git_show_path_at(rev, rel_path, repo_root):
         return None
 
 
-def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
+def _resolve_first_parent_log_base(resolved_base, repo_root):
     """
-    Inspects working-tree status, base snapshot, and chronological commits in `resolved_base..HEAD`
-    for `rel_path`.
+    Resolve `resolved_base` onto HEAD's `--first-parent` lineage so `git log --first-parent`
+    never traverses past a side-branch base ref to repository root (ATT-10795).
+    Returns (effective_base, use_first_parent).
+    """
+    if not resolved_base:
+        return resolved_base, True
+    try:
+        base_sha = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{resolved_base}^{{commit}}"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip().lower()
+        fp_out = subprocess.check_output(
+            ["git", "rev-list", "--first-parent", "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").splitlines()
+        fp_set = {ln.strip().lower() for ln in fp_out if ln.strip()}
+        if base_sha in fp_set:
+            return base_sha, True
+        mb_sha = subprocess.check_output(
+            ["git", "merge-base", base_sha, "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip().lower()
+        if mb_sha in fp_set:
+            return mb_sha, True
+    except Exception:
+        pass
+    return resolved_base, False
+
+
+def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts, first_parent_info=None):
+    """
+    Inspects working-tree status, base snapshot, and chronological first-parent commits in
+    `resolved_base..HEAD` for `rel_path` (ATT-10795: avoids parallel sprint-branch header oscillations).
     Returns (wt_dirty, old_text, commit_steps, all_pre_cutoff), where `commit_steps` is a
     chronological list of `(sha_or_None, commit_ts_or_None, has_human_trailer, text_at_step)`.
     """
@@ -10257,8 +10332,16 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
     commit_steps = []
     all_pre_cutoff = False
     try:
+        if first_parent_info is not None:
+            eff_base, use_fp = first_parent_info
+        else:
+            eff_base, use_fp = _resolve_first_parent_log_base(resolved_base, repo_root)
+        log_cmd = ["git", "log"]
+        if use_fp:
+            log_cmd.append("--first-parent")
+        log_cmd.extend(["--reverse", "--format=%H%x1f%ct", f"{eff_base}..HEAD", "--", rel_path])
         log_out = subprocess.check_output(
-            ["git", "log", "--reverse", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
+            log_cmd,
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
         ).decode("utf-8", errors="replace").splitlines()
@@ -10421,10 +10504,11 @@ def verify_work_product_headers(
     if check_diff:
         resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root)
         if resolved_base:
+            fp_info = _resolve_first_parent_log_base(resolved_base, repo_root)
             # Guard po_sessions.jsonl against agent-forged APPROVED entries, deletion, and in-place rewrites
             if po_sessions_path is None:
                 s_dirty, s_old, s_steps, s_pre_cutoff = _inspect_git_path_signoff(
-                    sessions_rel, resolved_base, repo_root, cutoff_ts
+                    sessions_rel, resolved_base, repo_root, cutoff_ts, first_parent_info=fp_info
                 )
                 s_cur = None
                 if os.path.isfile(resolved_sessions_path):
@@ -10472,7 +10556,7 @@ def verify_work_product_headers(
                     continue
 
                 wt_dirty, old_text, commit_steps, all_pre_cutoff = _inspect_git_path_signoff(
-                    rel_path, resolved_base, repo_root, cutoff_ts
+                    rel_path, resolved_base, repo_root, cutoff_ts, first_parent_info=fp_info
                 )
 
                 if old_text is not None and old_text == new_text and not wt_dirty:
@@ -11525,6 +11609,7 @@ def _evaluate_commit_hygiene_entry(
     enforce_trailers=False,
     is_tier_a=False,
     tier_a_cutoff_ts=TIER_A_EXPLICIT_MODEL_CUTOFF_TS,
+    has_rule_1_3_deviation=False,
 ):
     """
     Validate a single post-cutoff commit against ticket-key, chore-smuggling, and
@@ -11581,6 +11666,8 @@ def _evaluate_commit_hygiene_entry(
                 )
 
         if enforce_trailers and not is_chore and not has_po_override:
+            if has_rule_1_3_deviation and not gated_files:
+                return None
             if has_interactive_po:
                 has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
                 if has_ipo and not ipo_ok:
@@ -11870,6 +11957,7 @@ def verify_commit_hygiene(
             enforce_trailers=enforce_trailers,
             is_tier_a=(commit_tier == "tier-a"),
             tier_a_cutoff_ts=tier_a_cutoff_ts,
+            has_rule_1_3_deviation=_has_documented_rule_1_3_commit_deviation(repo_root, full_sha),
         )
         if err:
             errors.append(err)
@@ -12300,6 +12388,7 @@ def verify_governance(
         repo_root=repo_root,
         diff_text=diff_text,
         base_ref=base_ref,
+        weekly=weekly,
     )
     _record(verified_tst_ok, verified_tst_diag)
 
@@ -13100,6 +13189,7 @@ def main(argv=None):
             archive_path=args.test_archive_path,
             diff_text=diff_content,
             base_ref=args.base_ref,
+            weekly=args.weekly,
         )
         _record_check(ok, diag, error_prefix_only=True)
 
