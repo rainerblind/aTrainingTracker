@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
-import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
@@ -64,7 +63,10 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.DeviceLocalPermissionPrefs
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
+import com.atrainingtracker.trainingtracker.ui.onboarding.permission.openAppPermissionSettings
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
@@ -205,8 +207,7 @@ fun ControlTrackingScreen(
         )
         when (nextStep) {
             RationaleStep.FOREGROUND -> {
-                val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-                val hasRequestedForeground = prefs.getBoolean("pref_has_requested_foreground_perms", false)
+                val hasRequestedForeground = DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(context)
                 val activity = context.findActivity()
                 isCoarseOnly = checkIsCoarseOnly()
                 if (activity != null && hasRequestedForeground) {
@@ -241,8 +242,7 @@ fun ControlTrackingScreen(
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
+        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
         val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
         hasLocationPermission = fineGranted
         isCoarseOnly = checkIsCoarseOnly()
@@ -294,6 +294,7 @@ fun ControlTrackingScreen(
 
     val handleSearchClick = {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !checkHasBluetoothScan()) {
+            LauncherIconManager.notifyExternalNavigationLaunched()
             bluetoothScanPermissionLauncher.launch(
                 arrayOf(
                     android.Manifest.permission.BLUETOOTH_CONNECT,
@@ -520,10 +521,7 @@ fun ControlTrackingScreen(
         }
 
         val openSettingsAction = {
-            val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = android.net.Uri.fromParts("package", context.packageName, null)
-            }
-            context.startActivity(intent)
+            openAppPermissionSettings(context)
             rationaleStep = RationaleStep.NONE
         }
 
@@ -535,12 +533,13 @@ fun ControlTrackingScreen(
             onContinue = {
                 when (rationaleStep) {
                     RationaleStep.FOREGROUND -> {
-                        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-                        prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
+                        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+                        LauncherIconManager.notifyExternalNavigationLaunched()
                         permissionLauncher.launch(permissionsToRequest)
                     }
                     RationaleStep.NOTIFICATION -> {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             proceedAfterPermissions()
@@ -548,6 +547,7 @@ fun ControlTrackingScreen(
                     }
                     RationaleStep.BLUETOOTH -> {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             bluetoothPermissionLauncher.launch(
                                 arrayOf(
                                     android.Manifest.permission.BLUETOOTH_CONNECT,
@@ -603,6 +603,7 @@ enum class RationaleStep {
  * Fail-safe battery optimization intent launcher with 3-tier fallback cascading (ATT-2075).
  */
 fun launchBatteryOptimizationIntent(context: android.content.Context) {
+    LauncherIconManager.notifyExternalNavigationLaunched()
     try {
         val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = android.net.Uri.parse("package:${context.packageName}")
@@ -619,7 +620,7 @@ fun launchBatteryOptimizationIntent(context: android.content.Context) {
                 }
                 context.startActivity(details)
             } catch (e3: Exception) {
-                // Safeguard against extreme OEM ROM restrictions
+                LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
             }
         }
     }

@@ -1,16 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.224  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.227  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 163
+**Total Tests**: 164
 
 ---
 
@@ -2688,6 +2688,31 @@
 
 ---
 
+### TST-STB-055: **Task-Safe Launcher Alias Switching, Device-Local Permission Backup Exclusion & Runtime-First Permission Detour Suite (`ATT-10635`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-055` (`REQ-STB-055.1`, `REQ-STB-055.2`, `REQ-STB-055.3`, `REQ-STB-055.4.1`, `REQ-STB-055.4.2`)
+- **Component**: `LauncherIconManager.kt`, `MainActivityWithNavigation.kt`, `DeviceLocalPermissionPrefs.kt`, `ControlTrackingScreen.kt`, `BackgroundReliabilityPromptCard.kt`, `PermissionOnboardingSheet.kt`, `DevicesTabbedScreen.kt`, `ProcessExitReasonHelper.kt`, `BackupManager.kt`, `data_extraction_rules.xml`, `full_backup_content.xml`
+- **Jira**: `ATT-10635`
+- **Test Description**:
+  1. *Task-Stack Guard & Chained External-Navigation Suppression Lifecycle (`TST-STB-055.1`, `LauncherIconManagerTest.kt`, `MainActivityLifecycleTest.kt`)*:
+     • Verify `LauncherIconManager.onStop()` runs zero Main-thread Binder IPC and defers component mutation on `ioDispatcher` (`0` `setComponentEnabledSetting` calls) whenever `appTasks` reports `numActivities > 1` or `topActivity.packageName != context.packageName` (while preserving strict `mockk<Context>()` tests when `getSystemService` throws/returns `null`).
+     • Verify `ExternalNavState` (`IDLE` / `ARMED_IN_FOREGROUND` / `PENDING_STOP`) preserves suppression across Android's chained `onPause -> deliverResults/arm -> onResume -> onPause -> onStop` sequence (and `onResume -> checkPreferences -> StravaHelper`), while clearing non-chained returns on `onHostActivityResumed()` / `onStart()` so a subsequent clean Home `onStop()` executes the swap.
+     • Verify foreground / `ProcessLifecycleOwner` `STARTED` re-check inside `componentMutationLock` aborts a queued `ioDispatcher` swap if the app returns to foreground or `isTracking` becomes `true` before execution. Tag `@Tst("TST-STB-055.1")`.
+  2. *Synchronized Enable-Before-Disable Ordering & Dual-Flavor `COMPONENT_ENABLED_STATE_DEFAULT` No-Op (`TST-STB-055.2`, `LauncherIconManagerTest.kt`)*:
+     • Verify switching from manifest-default `STANDARD` (`COMPONENT_ENABLED_STATE_DEFAULT`) to `PIONEER` (or `GOLD`) calls `setComponentEnabledSetting(PIONEER, ENABLED, DONT_KILL_APP)` strictly **before** `setComponentEnabledSetting(STANDARD, DISABLED, DONT_KILL_APP)` via MockK `verifyOrder`, skips already-disabled manifest-default aliases, and aborts disabling others if enabling target throws.
+     • Verify flavor-independent default-state matching (`STANDARD` on Play, `OPEN_SOURCE` on Open Source) with `COMPONENT_ENABLED_STATE_DEFAULT` executes `0` `setComponentEnabledSetting` calls and returns `false`. Tag `@Tst("TST-STB-055.2")`.
+  3. *Device-Local Permission State Exclusion in Auto Backup & `.attbackup` (`TST-STB-055.3`, `BackupRulesXmlValidationTest.kt`, `BackupManagerCredentialExclusionTest.kt`, `BackgroundReliabilityPromptTest.kt`)*:
+     • Parse `data_extraction_rules.xml` (`<cloud-backup>` and `<device-transfer>`) and `full_backup_content.xml` via XML DOM and assert `<exclude domain="sharedpref" path="device_local_permission_state.xml" />` is declared in all three sections alongside existing `auth_credentials_prefs.xml` / debug exclusions.
+     • Verify `BackupManager` excludes `device_local_permission_state.xml` from staged `.attbackup` archives, and verify `ControlTrackingScreen` and `PostWorkoutReliabilityBannerHost` share `DeviceLocalPermissionPrefs` so restored legacy `pref_has_requested_foreground_perms = true` in default `SharedPreferences` does NOT mark location permanently denied on reinstall. Tag `@Tst("TST-STB-055.3")`.
+  4. *Guarded Settings Launch, `ContextWrapper` Unwrapping, 3-Tier Battery Rollback & Runtime-First Fine Location Flow (`TST-STB-055.4`, `BackgroundReliabilityPromptTest.kt`, `ControlTrackingPermissionTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `openAppPermissionSettings(context)` catches `ActivityNotFoundException` and rolls back suppression, and `launchBatteryOptimizationIntent` / `ProcessExitReasonHelper.openBatteryOptimizationSettings` arm suppression without constructing `ProFeatureManager` (§5.5) and clear suppression ONLY when all 3 fallback tiers throw.
+     • Verify `PostWorkoutReliabilityBannerHost` unwraps `ContextWrapper` via `context.findActivity()`, invokes Android's native runtime `ACCESS_FINE_LOCATION` launcher FIRST (`0` premature Settings launches) when `finishedWorkoutCount >= 1` and `!hasFineLocation`, cascades to `ACCESS_BACKGROUND_LOCATION` once fine location is granted, and falls back to Settings only on permanent denial or immediate OS auto-denial. Tag `@Tst("TST-STB-055.4")`.
+- **Verification Evidence**: Verified (`ATT-10635`, `103/103 PASS` across 10 Tier-1 unit/Robolectric/Compose/contract suites + `:app:detekt` `0` unbaselined issues, `@Tst("TST-STB-055.1"`–`.4")` across `LauncherIconManagerTest`, `MainActivityLifecycleTest`, `BackupRulesXmlValidationTest`, `BackupManagerCredentialExclusionTest`, `BackgroundReliabilityPromptTest`, `ControlTrackingPermissionTest`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10635/`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3221,3 +3246,6 @@
 | `1.0.222` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Amended `TST-SIM-002` (`.1`, `.4`) and `TST-SIM-003` (`.3`) (`[Planned]`, symmetric with `REQ-SIM-002` `v1.0.127`) for authentic Garmin V2 `byte[1]` threat-class enum (`36/26/23/16/13/4`), `byte[5]`/`byte[6]` physical dimensions, off-corridor phantom preset `'g'`, and `replay_workout.py` authentic V2 payload verification. |
 | `1.0.223` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Promoted `TST-SIM-002` & `TST-SIM-003` (symmetric with `REQ-SIM-002` `v1.0.128`) to `[Verified]` following `87/87` Python unittest PASS across `tools/test_ble_radar_simulator.py` and `tools/test_replay_workout.py` (`docs/engineering/test_evidence/tickets/ATT-10651/`). |
 | `1.0.224` | 2026-12-20 | Lane 3 Author (`ATT-10655`, `--as agent1`) | `ATT-10655` | Updated `TST-PRO-132.4` description in-place for retired `radar_overlay_clear_mode` selector in `RadarSettingsSectionTest` (`ATT-10655`). |
+| `1.0.225` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Added `[Planned]` `TST-STB-055` (`TST-STB-055.1`–`.4`) covering `LauncherIconManager` `appTasks` & external-navigation suppression deferral, enable-before-disable & `COMPONENT_ENABLED_STATE_DEFAULT` no-op ordering, `device_local_permission_state.xml` Auto Backup / `.attbackup` exclusion, guarded Settings launch, and runtime-first fine location flow in `PostWorkoutReliabilityBannerHost`. |
+| `1.0.226` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `TST-STB-055`: added chained `onActivityResult -> onResume -> onStop` suppression test, off-Main `appTasks` & `STARTED` re-check + strict-mock / dual-flavor tests, `ContextWrapper` `findActivity()`, and 3-tier battery rollback verification. |
+| `1.0.227` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `TST-STB-055` (`TST-STB-055.1`–`.4`, `@Tst`-linked across `LauncherIconManagerTest`, `MainActivityLifecycleTest`, `BackupRulesXmlValidationTest`, `BackupManagerCredentialExclusionTest`, `BackgroundReliabilityPromptTest`, `ControlTrackingPermissionTest`) to `[Verified]` (`103/103 PASS` across 10 Tier-1 suites, `:app:detekt` `0` unbaselined issues, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10635/`). |

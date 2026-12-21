@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
@@ -156,6 +157,7 @@ fun PermissionOnboardingSheet(
         val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (fineGranted && !checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             lastBgLaunchMs = android.os.SystemClock.elapsedRealtime()
+            LauncherIconManager.notifyExternalNavigationLaunched()
             bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         } else {
             isCurrentGranted = isStepPermissionGranted(context, OnboardingStep.LOCATION)
@@ -203,19 +205,23 @@ fun PermissionOnboardingSheet(
                     OnboardingStep.LOCATION -> {
                         val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                         if (!hasFine) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         } else if (!checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             lastBgLaunchMs = android.os.SystemClock.elapsedRealtime()
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         } else advanceOrFinish()
                     }
                     OnboardingStep.BLUETOOTH -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             bluetoothLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
                         } else advanceOrFinish()
                     }
                     OnboardingStep.NOTIFICATION -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            LauncherIconManager.notifyExternalNavigationLaunched()
                             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else advanceOrFinish()
                     }
@@ -225,8 +231,10 @@ fun PermissionOnboardingSheet(
                                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                                     data = Uri.parse("package:${context.packageName}")
                                 }
+                                LauncherIconManager.notifyExternalNavigationLaunched()
                                 batteryLauncher.launch(intent)
                             } catch (_: Exception) {
+                                LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
                                 advanceOrFinish()
                             }
                         } else advanceOrFinish()

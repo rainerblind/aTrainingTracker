@@ -82,6 +82,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.monetization.findActivity
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleStep
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.launchBatteryOptimizationIntent
@@ -169,6 +171,7 @@ fun checkIsIgnoringBatteryOptimizationsSafe(
  * (last-resort fallback when direct runtime permission requests are permanently denied; Coding Standards §3.1).
  */
 fun openAppPermissionSettings(context: Context) {
+    LauncherIconManager.notifyExternalNavigationLaunched()
     try {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", context.packageName, null)
@@ -178,7 +181,7 @@ fun openAppPermissionSettings(context: Context) {
         }
         context.startActivity(intent)
     } catch (_: Exception) {
-        // Safeguard against restricted OEM ROMs
+        LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
     }
 }
 
@@ -192,6 +195,81 @@ fun shouldOpenSettingsForBackgroundLocation(
     hasRequestedBefore: Boolean,
     shouldShowRationale: Boolean
 ): Boolean = !hasFineLocation || (hasRequestedBefore && !shouldShowRationale)
+
+/**
+ * Runtime-first location action for [PostWorkoutReliabilityBannerHost] (REQ-STB-055.4.2 / ATT-10635).
+ */
+enum class ReliabilityLocationAction {
+    REQUEST_FINE_LOCATION,
+    REQUEST_BACKGROUND_LOCATION,
+    OPEN_APP_SETTINGS
+}
+
+/**
+ * Resolves the next location permission action for [PostWorkoutReliabilityBannerHost]:
+ * requests native runtime `ACCESS_FINE_LOCATION` first when missing (unless permanently denied on
+ * this device), then `ACCESS_BACKGROUND_LOCATION`, falling back to App Info Settings only when blocked.
+ */
+fun resolveReliabilityLocationAction(
+    hasFineLocation: Boolean,
+    hasRequestedFineBefore: Boolean,
+    shouldShowFineRationale: Boolean,
+    hasRequestedBgBefore: Boolean,
+    shouldShowBgRationale: Boolean
+): ReliabilityLocationAction = when {
+    !hasFineLocation -> {
+        if (hasRequestedFineBefore && !shouldShowFineRationale) {
+            ReliabilityLocationAction.OPEN_APP_SETTINGS
+        } else {
+            ReliabilityLocationAction.REQUEST_FINE_LOCATION
+        }
+    }
+    hasRequestedBgBefore && !shouldShowBgRationale -> ReliabilityLocationAction.OPEN_APP_SETTINGS
+    else -> ReliabilityLocationAction.REQUEST_BACKGROUND_LOCATION
+}
+
+private fun hasFineLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
+private fun shouldShowPermissionRationaleSafe(context: Context, permission: String): Boolean =
+    context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } ?: false
+
+private fun shouldFallbackToSettingsOnDenial(context: Context, permission: String, launchElapsedMs: Long): Boolean {
+    val elapsedMs = SystemClock.elapsedRealtime() - launchElapsedMs
+    return elapsedMs < 500L || !shouldShowPermissionRationaleSafe(context, permission)
+}
+
+private fun needsBackgroundLocationRequest(context: Context): Boolean =
+    !checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+private fun resolveHostLocationAction(
+    context: Context,
+    hasFineLocation: Boolean,
+    hasRequestedBgInSession: Boolean
+): ReliabilityLocationAction = resolveReliabilityLocationAction(
+    hasFineLocation = hasFineLocation,
+    hasRequestedFineBefore = DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(context),
+    shouldShowFineRationale = shouldShowPermissionRationaleSafe(context, Manifest.permission.ACCESS_FINE_LOCATION),
+    hasRequestedBgBefore = hasRequestedBgInSession,
+    shouldShowBgRationale = shouldShowPermissionRationaleSafe(
+        context,
+        Manifest.permission.ACCESS_BACKGROUND_LOCATION
+    )
+)
+
+private fun dispatchReliabilityLocationAction(
+    action: ReliabilityLocationAction,
+    onRequestFine: () -> Unit,
+    onRequestBackground: () -> Unit,
+    onOpenSettings: () -> Unit
+) = when (action) {
+    ReliabilityLocationAction.REQUEST_FINE_LOCATION -> onRequestFine()
+    ReliabilityLocationAction.REQUEST_BACKGROUND_LOCATION -> onRequestBackground()
+    ReliabilityLocationAction.OPEN_APP_SETTINGS -> onOpenSettings()
+}
 
 /**
  * Reusable stateful host rendering [BackgroundReliabilityPromptCard] on Start and Aftermath screens
@@ -217,28 +295,15 @@ fun PostWorkoutReliabilityBannerHost(
         }
     }
 
-    var hasFineLocation by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-    var hasBgLocation by remember {
-        mutableStateOf(checkHasBackgroundLocationPermission(context))
-    }
-    var isBatteryExempt by remember {
-        mutableStateOf(checkIsIgnoringBatteryOptimizationsSafe(context))
-    }
+    var hasFineLocation by remember { mutableStateOf(hasFineLocationPermission(context)) }
+    var hasBgLocation by remember { mutableStateOf(checkHasBackgroundLocationPermission(context)) }
+    var isBatteryExempt by remember { mutableStateOf(checkIsIgnoringBatteryOptimizationsSafe(context)) }
     var hasRequestedBgInSession by rememberSaveable { mutableStateOf(false) }
+    var lastFineLaunchElapsedMs by remember { mutableLongStateOf(0L) }
     var lastBgLaunchElapsedMs by remember { mutableLongStateOf(0L) }
 
     val refreshStates = {
-        hasFineLocation = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
+        hasFineLocation = hasFineLocationPermission(context)
         hasBgLocation = checkHasBackgroundLocationPermission(context)
         isBatteryExempt = checkIsIgnoringBatteryOptimizationsSafe(context)
     }
@@ -247,19 +312,36 @@ fun PostWorkoutReliabilityBannerHost(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         refreshStates()
-        if (!granted && !checkHasBackgroundLocationPermission(context)) {
-            val elapsedMs = SystemClock.elapsedRealtime() - lastBgLaunchElapsedMs
-            val activity = context as? Activity
-            val showRationale = activity?.let {
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    it,
-                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-            } ?: false
-            // Fall back to App Details Settings if OS auto-denied immediately or permission is permanently blocked
-            if (elapsedMs < 500L || !showRationale) {
-                openSettingsFallback()
-            }
+        val bgMissing = !granted && !checkHasBackgroundLocationPermission(context)
+        if (bgMissing && shouldFallbackToSettingsOnDenial(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                lastBgLaunchElapsedMs
+            )
+        ) {
+            openSettingsFallback()
+        }
+    }
+
+    val fineLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+        refreshStates()
+        val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            hasFineLocationPermission(context)
+        if (fineGranted && needsBackgroundLocationRequest(context)) {
+            hasRequestedBgInSession = true
+            lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
+            LauncherIconManager.notifyExternalNavigationLaunched()
+            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        } else if (!fineGranted && shouldFallbackToSettingsOnDenial(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                lastFineLaunchElapsedMs
+            )
+        ) {
+            openSettingsFallback()
         }
     }
 
@@ -288,26 +370,28 @@ fun PostWorkoutReliabilityBannerHost(
         missingBackgroundLocation = !hasBgLocation,
         missingBatteryExemption = !isBatteryExempt,
         onEnableClick = {
-            if (!hasBgLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val activity = context as? Activity
-                val showRationale = activity?.let {
-                    ActivityCompat.shouldShowRequestPermissionRationale(
-                        it,
-                        Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                    )
-                } ?: false
-                if (shouldOpenSettingsForBackgroundLocation(
-                        hasFineLocation = hasFineLocation,
-                        hasRequestedBefore = hasRequestedBgInSession,
-                        shouldShowRationale = showRationale
-                    )
-                ) {
-                    openSettingsFallback()
-                } else {
-                    hasRequestedBgInSession = true
-                    lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
-                    bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                }
+            if (needsBackgroundLocationRequest(context)) {
+                dispatchReliabilityLocationAction(
+                    action = resolveHostLocationAction(context, hasFineLocation, hasRequestedBgInSession),
+                    onRequestFine = {
+                        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+                        lastFineLaunchElapsedMs = SystemClock.elapsedRealtime()
+                        LauncherIconManager.notifyExternalNavigationLaunched()
+                        fineLocationLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    },
+                    onRequestBackground = {
+                        hasRequestedBgInSession = true
+                        lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
+                        LauncherIconManager.notifyExternalNavigationLaunched()
+                        bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    },
+                    onOpenSettings = openSettingsFallback
+                )
             } else if (!isBatteryExempt) {
                 launchBatteryOptimizationIntent(context)
             }

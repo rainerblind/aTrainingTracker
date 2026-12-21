@@ -19,6 +19,7 @@
 
 <full-backup-content>
     <exclude domain="sharedpref" path="auth_credentials_prefs.xml" />
+    <exclude domain="sharedpref" path="device_local_permission_state.xml" />
     <exclude domain="file" path="debug_heap" />
     <exclude domain="file" path="debug_hprof" />
     <exclude domain="file" path="raw_sensor" />

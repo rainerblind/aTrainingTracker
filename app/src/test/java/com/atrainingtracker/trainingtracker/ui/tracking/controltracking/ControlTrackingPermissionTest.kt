@@ -33,11 +33,14 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import io.mockk.coEvery
 import io.mockk.every
@@ -91,6 +94,7 @@ class ControlTrackingPermissionTest {
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
@@ -362,5 +366,45 @@ class ControlTrackingPermissionTest {
 
         assertTrue("launchBatteryOptimizationIntent must handle ActivityNotFoundException without crashing (was: ${caughtException?.message})", caughtException == null)
         verify(atLeast = 1) { mockContext.startActivity(any()) }
+    }
+
+    @Test
+    @Tst("TST-STB-055.4")
+    fun testLaunchBatteryOptimizationIntent_armsSuppressionAndClearsOnlyWhenAllThreeTiersFail() {
+        mockkStatic(android.net.Uri::class)
+        val mockUri = mockk<android.net.Uri>()
+        every { android.net.Uri.parse(any()) } returns mockUri
+        every { android.net.Uri.fromParts(any(), any(), any()) } returns mockUri
+        every { anyConstructed<Intent>().setData(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().addFlags(any()) } answers { self as Intent }
+
+        val mockManager = mockk<LauncherIconManager>(relaxed = true)
+        LauncherIconManager.setInstanceForTesting(mockManager)
+        try {
+            // Tier 1 fails, Tier 2 succeeds -> suppression stays armed (0 clear calls)
+            val tier2Context = mockk<Context>(relaxed = true)
+            every { tier2Context.packageName } returns "com.atrainingtracker"
+            every { tier2Context.startActivity(any()) } throws ActivityNotFoundException("tier1") andThen Unit
+
+            launchBatteryOptimizationIntent(tier2Context)
+            verify(exactly = 1) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 0) { mockManager.clearExternalNavigationSuppression() }
+
+            // All 3 tiers fail in launchBatteryOptimizationIntent -> suppression cleared
+            val allFailContext = mockk<Context>(relaxed = true)
+            every { allFailContext.packageName } returns "com.atrainingtracker"
+            every { allFailContext.startActivity(any()) } throws ActivityNotFoundException("no settings")
+
+            launchBatteryOptimizationIntent(allFailContext)
+            verify(exactly = 2) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 1) { mockManager.clearExternalNavigationSuppression() }
+
+            // ProcessExitReasonHelper.openBatteryOptimizationSettings: all 3 tiers fail -> suppression cleared
+            ProcessExitReasonHelper.openBatteryOptimizationSettings(allFailContext)
+            verify(exactly = 3) { mockManager.suppressNextStopForExternalNavigation() }
+            verify(exactly = 2) { mockManager.clearExternalNavigationSuppression() }
+        } finally {
+            LauncherIconManager.setInstanceForTesting(null)
+        }
     }
 }

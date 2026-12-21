@@ -27,6 +27,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -81,6 +82,7 @@ import com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.monetization.evaluatePostWorkoutGarageNudgeIfUnpreempted
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManager
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
@@ -659,6 +661,7 @@ class MainActivityWithNavigation :
     override fun onResume() {
         super.onResume()
         if (DEBUG) Log.d(TAG, "onResume")
+        LauncherIconManager.notifyHostActivityResumed()
 
         mHandler.removeCallbacks(mDisconnectFromBANALServiceRunnable)
         syncForegroundBanalBinding()
@@ -860,7 +863,47 @@ class MainActivityWithNavigation :
         super.onSaveInstanceState(outState)
     }
 
+    private inline fun runGuardedExternalLaunch(isExternal: Boolean, launch: () -> Unit) {
+        val armedHere = isExternal && LauncherIconManager.armExternalNavigationIfIdleForSingleton()
+        var succeeded = false
+        try {
+            launch()
+            succeeded = true
+        } finally {
+            if (armedHere && !succeeded) LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
+        }
+    }
+
+    override fun startActivity(intent: Intent, options: Bundle?) =
+        runGuardedExternalLaunch(isExternalActivityIntent(intent, packageName)) {
+            super.startActivity(intent, options)
+        }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) =
+        runGuardedExternalLaunch(isExternalActivityIntent(intent, packageName)) {
+            super.startActivityForResult(intent, requestCode, options)
+        }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startIntentSenderForResult(
+        intent: IntentSender,
+        requestCode: Int,
+        fillInIntent: Intent?,
+        flagsMask: Int,
+        flagsValues: Int,
+        extraFlags: Int,
+        options: Bundle?
+    ) = runGuardedExternalLaunch(isExternal = true) {
+        super.startIntentSenderForResult(
+            intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options
+        )
+    }
+
     public override fun onPause() {
+        LauncherIconManager.notifyHostActivityPaused()
         super.onPause()
         if (DEBUG) Log.d(TAG, "onPause")
 
@@ -1392,4 +1435,9 @@ class MainActivityWithNavigation :
             }
         }
     }
+}
+
+internal fun isExternalActivityIntent(intent: Intent?, ownPackageName: String): Boolean {
+    val targetPackage = intent?.component?.packageName ?: intent?.`package`
+    return intent != null && (targetPackage == null || targetPackage != ownPackageName)
 }
