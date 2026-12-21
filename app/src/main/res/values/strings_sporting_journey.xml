@@ -218,7 +218,21 @@
     <string name="sporting_journey_radar_farthest_prefix">Farthest: %1$s</string>
     <string name="sporting_journey_radar_explore_hint">Tap radar or arrows to explore</string>
     <string name="sporting_journey_radar_unnamed_destination">Destination</string>
+    <string name="sporting_journey_radar_unnamed_unlinked">Unlinked workouts</string>
     <string name="sporting_journey_radar_cluster_meta">%1$d× · %2$s %3$s</string>
+    <string name="sporting_journey_radar_cluster_meta_typed">%1$s · %2$d× · %3$s %4$s</string>
+    <string name="sporting_journey_radar_tag_route">Route</string>
+    <string name="sporting_journey_radar_tag_unlinked">Unlinked</string>
+    <string name="sporting_journey_radar_source_routes">Favorite Routes</string>
+    <string name="sporting_journey_radar_source_unlinked">Unlinked</string>
+    <plurals name="sporting_journey_radar_source_route_groups">
+        <item quantity="one">%1$d route</item>
+        <item quantity="other">%1$d routes</item>
+    </plurals>
+    <plurals name="sporting_journey_radar_source_unlinked_groups">
+        <item quantity="one">%1$d area</item>
+        <item quantity="other">%1$d areas</item>
+    </plurals>
     <string name="sporting_journey_radar_prev_cd">Previous destination</string>
     <string name="sporting_journey_radar_next_cd">Next destination</string>
     <string name="sporting_journey_radar_open_workout_cd">Open workout</string>

@@ -150,8 +150,9 @@ class TuningPreferencesDataStoreRoundTripTest {
                 dfaA1ThresholdT1 = 0.95f,
                 dfaA1ThresholdT2 = 0.65f,
                 hrvArtifactGateThresholdPercent = 4.0f,
-                radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
+                radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
                 radarEdgeSide = RadarEdgeSide.LEFT,
+                radarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
                 radarAudioAlertMode = RadarAudioAlertMode.FAST_ONLY,
                 radarAlertVolume = 55,
                 radarSpeakerBoost = false,
@@ -194,7 +195,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 115 TuningConfig backing fields to be inspected", 115, fields.size)
+            assertEquals("Expected all 116 TuningConfig backing fields to be inspected", 116, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {
@@ -530,5 +531,66 @@ class TuningPreferencesDataStoreRoundTripTest {
                 false
             }
             assertFalse("Retired RadarFullScreenMarkerStyle enum must be completely removed", classFound)
+        }
+
+    /**
+     * TST-TRK-098.1 / REQ-TRK-062.5.1 (ATT-10692, AC-1 & AC-2):
+     * Fresh install with empty preferences defaults to SMART_OVERLAY + TOP_DOWN_VEHICLES,
+     * existing user's explicit COMPACT_STRIP preference is strictly preserved,
+     * RadarSmartOverlayVehicleStyle persists under dedicated key with safeEnumValueOf fallback,
+     * and legacy COMPACT_BADGE never resurfaces.
+     */
+    @Test
+    @Tst("TST-TRK-098.1")
+    fun freshInstallDefaultsSmartOverlayTopDown_preservesExplicitCompactStripAndRetroStyle_tstTrk098_1() =
+        runTest(UnconfinedTestDispatcher()) {
+            // 1. Fresh install (empty DataStore) -> SMART_OVERLAY + TOP_DOWN_VEHICLES
+            val (freshStore, _) = createStore(InMemoryPreferencesDataStore(preferencesOf()))
+            val freshConfig = freshStore.tuningConfigFlow.first()
+            assertEquals(RadarOverlayMode.SMART_OVERLAY, freshConfig.radarOverlayMode)
+            assertEquals(RadarOverlayMode.SMART_OVERLAY, freshStore.radarOverlayModeFlow.first())
+            assertEquals(RadarEdgeSide.RIGHT, freshConfig.radarEdgeSide)
+            assertEquals(RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES, freshConfig.radarSmartOverlayVehicleStyle)
+            assertEquals(
+                RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                freshStore.radarSmartOverlayVehicleStyleFlow.first()
+            )
+
+            // 2. Existing user who explicitly saved COMPACT_STRIP keeps COMPACT_STRIP
+            val existingPrefs = preferencesOf(
+                TuningPreferencesDataStore.KEY_RADAR_OVERLAY_MODE to RadarOverlayMode.COMPACT_STRIP.name,
+                TuningPreferencesDataStore.KEY_RADAR_EDGE_SIDE to RadarEdgeSide.LEFT.name,
+                TuningPreferencesDataStore.LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE to "COMPACT_BADGE"
+            )
+            val (upgradeStore, _) = createStore(InMemoryPreferencesDataStore(existingPrefs))
+            val upgraded = upgradeStore.tuningConfigFlow.first()
+            assertEquals(RadarOverlayMode.COMPACT_STRIP, upgraded.radarOverlayMode)
+            assertEquals(RadarEdgeSide.LEFT, upgraded.radarEdgeSide)
+            assertEquals(
+                "Legacy COMPACT_BADGE must never override TOP_DOWN_VEHICLES default",
+                RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                upgraded.radarSmartOverlayVehicleStyle
+            )
+
+            // 3. Dedicated RadarSmartOverlayVehicleStyle persistence & safeEnumValueOf fallback
+            freshStore.updateRadarSmartOverlayVehicleStyle(RadarSmartOverlayVehicleStyle.RETRO_PIXEL)
+            assertEquals(
+                RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                freshStore.radarSmartOverlayVehicleStyleFlow.first()
+            )
+            assertEquals(
+                RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                freshStore.tuningConfigFlow.first().radarSmartOverlayVehicleStyle
+            )
+
+            val corruptStylePrefs = preferencesOf(
+                TuningPreferencesDataStore.KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE to "COMPACT_BADGE"
+            )
+            val (corruptStore, _) = createStore(InMemoryPreferencesDataStore(corruptStylePrefs))
+            assertEquals(
+                "Unknown/retired style string must safely deserialize to TOP_DOWN_VEHICLES",
+                RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                corruptStore.radarSmartOverlayVehicleStyleFlow.first()
+            )
         }
 }

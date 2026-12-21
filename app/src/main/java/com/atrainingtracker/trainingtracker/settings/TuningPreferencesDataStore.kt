@@ -73,6 +73,15 @@ enum class RadarOverlayMode {
 }
 
 /**
+ * Curated 2-way vehicle style for Smart Overlay radar markers (REQ-TRK-062.5, REQ-TRK-098, ATT-10692).
+ * Note: Legacy `COMPACT_BADGE` (`RadarFullScreenMarkerStyle`) remains permanently retired per ATT-10654.
+ */
+enum class RadarSmartOverlayVehicleStyle {
+    TOP_DOWN_VEHICLES,
+    RETRO_PIXEL
+}
+
+/**
  * Radar edge overlay positioning on screen (REQ-TRK-062.5).
  * Note: [FULL_SCREEN] is retained for legacy DataStore upgrade compatibility and resolves to [RadarOverlayMode.SMART_OVERLAY].
  */
@@ -211,6 +220,8 @@ data class TuningConfig(
     val hrvArtifactGateThresholdPercent: Float = TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
     val radarOverlayMode: RadarOverlayMode = TuningPreferencesDefaults.RADAR_OVERLAY_MODE,
     val radarEdgeSide: RadarEdgeSide = TuningPreferencesDefaults.RADAR_EDGE_SIDE,
+    val radarSmartOverlayVehicleStyle: RadarSmartOverlayVehicleStyle =
+        TuningPreferencesDefaults.RADAR_SMART_OVERLAY_VEHICLE_STYLE,
     val radarAudioAlertMode: RadarAudioAlertMode = TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE,
     val radarAlertVolume: Int = TuningPreferencesDefaults.RADAR_ALERT_VOLUME,
     val radarSpeakerBoost: Boolean = TuningPreferencesDefaults.RADAR_SPEAKER_BOOST,
@@ -454,6 +465,8 @@ class TuningPreferencesDataStore private constructor(
         val KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT: Preferences.Key<Float> = floatPreferencesKey("tuning_hrv_artifact_gate_threshold_percent")
         val KEY_RADAR_OVERLAY_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_overlay_mode")
         val KEY_RADAR_EDGE_SIDE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_edge_side")
+        val KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE: Preferences.Key<String> =
+            stringPreferencesKey("tuning_radar_smart_overlay_vehicle_style")
 
         /** Legacy retired Smart Overlay marker-style key purged on migration, save & factory reset (ATT-10654). */
         internal val LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE: Preferences.Key<String> =
@@ -679,6 +692,7 @@ class TuningPreferencesDataStore private constructor(
             KEY_DFA_A1_THRESHOLD_T2,
             KEY_RADAR_OVERLAY_MODE,
             KEY_RADAR_EDGE_SIDE,
+            KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE,
             KEY_RADAR_AUDIO_ALERT_MODE,
             KEY_RADAR_ALERT_VOLUME,
             KEY_RADAR_SPEAKER_BOOST,
@@ -1104,6 +1118,7 @@ data class AutoPausePreferences(
 
         val radarOverlayMode = resolveRadarOverlayMode(prefs)
         val radarEdgeSide = resolveRadarEdgeSide(prefs)
+        val radarSmartOverlayVehicleStyle = resolveRadarSmartOverlayVehicleStyle(prefs)
 
         val rawAudioAlertModeStr = prefs[KEY_RADAR_AUDIO_ALERT_MODE]
         val radarAudioAlertMode = safeEnumValueOf(rawAudioAlertModeStr, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)
@@ -1256,6 +1271,7 @@ data class AutoPausePreferences(
             hrvArtifactGateThresholdPercent = prefs[KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT] ?: TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT,
             radarOverlayMode = radarOverlayMode,
             radarEdgeSide = radarEdgeSide,
+            radarSmartOverlayVehicleStyle = radarSmartOverlayVehicleStyle,
             radarAudioAlertMode = radarAudioAlertMode,
             radarAlertVolume = radarAlertVolume,
             radarSpeakerBoost = radarSpeakerBoost,
@@ -1557,6 +1573,7 @@ data class AutoPausePreferences(
             val effectiveEdgeSide = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else config.radarEdgeSide
             prefs[KEY_RADAR_OVERLAY_MODE] = effectiveOverlayMode.name
             prefs[KEY_RADAR_EDGE_SIDE] = effectiveEdgeSide.name
+            prefs[KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE] = config.radarSmartOverlayVehicleStyle.name
             prefs.remove(LEGACY_KEY_RADAR_FULL_SCREEN_MARKER_STYLE)
             prefs.remove(LEGACY_KEY_RADAR_CLEAR_MODE)
             prefs[KEY_RADAR_AUDIO_ALERT_MODE] = config.radarAudioAlertMode.name
@@ -1788,7 +1805,7 @@ data class AutoPausePreferences(
         return if (safeEnumValueOf(prefs[KEY_RADAR_EDGE_SIDE], TuningPreferencesDefaults.RADAR_EDGE_SIDE) == RadarEdgeSide.FULL_SCREEN) {
             RadarOverlayMode.SMART_OVERLAY
         } else {
-            RadarOverlayMode.COMPACT_STRIP
+            TuningPreferencesDefaults.RADAR_OVERLAY_MODE
         }
     }
 
@@ -1797,9 +1814,24 @@ data class AutoPausePreferences(
         return if (parsed == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else parsed
     }
 
+    private fun resolveRadarSmartOverlayVehicleStyle(prefs: Preferences): RadarSmartOverlayVehicleStyle =
+        safeEnumValueOf(
+            prefs[KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE],
+            TuningPreferencesDefaults.RADAR_SMART_OVERLAY_VEHICLE_STYLE
+        )
+
     val radarOverlayModeFlow: Flow<RadarOverlayMode> = dataStore.data.map { resolveRadarOverlayMode(it) }
 
     val radarEdgeSideFlow: Flow<RadarEdgeSide> = dataStore.data.map { resolveRadarEdgeSide(it) }
+
+    val radarSmartOverlayVehicleStyleFlow: Flow<RadarSmartOverlayVehicleStyle> =
+        dataStore.data.map { resolveRadarSmartOverlayVehicleStyle(it) }
+
+    suspend fun updateRadarSmartOverlayVehicleStyle(style: RadarSmartOverlayVehicleStyle) {
+        editAndSync { prefs ->
+            prefs[KEY_RADAR_SMART_OVERLAY_VEHICLE_STYLE] = style.name
+        }
+    }
 
     suspend fun updateRadarOverlayMode(mode: RadarOverlayMode) {
         editAndSync { prefs ->

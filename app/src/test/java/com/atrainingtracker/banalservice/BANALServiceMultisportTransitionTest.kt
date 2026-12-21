@@ -21,12 +21,16 @@ package com.atrainingtracker.banalservice
 import android.content.Intent
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.devices.DeviceManager
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor
 import com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor
+import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
@@ -192,6 +196,93 @@ class BANALServiceMultisportTransitionTest {
             controller.destroy()
             throw t
         }
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartSportEstablished_updatesBSportTypeWithoutLapSplitAndPreservesUserLock_tstFil031_6() {
+        val controller = Robolectric.buildService(BANALService::class.java).create()
+        val service = controller.get()
+        val binder = service.onBind(Intent()) as BANALService.BANALServiceComm
+        try {
+            shadowOf(service).clearBroadcastIntents()
+            assertEquals(BSportType.UNKNOWN, service.bSportType)
+
+            service.onColdStartSportEstablished(BSportType.BIKE)
+            assertEquals(BSportType.BIKE, service.bSportType)
+            assertEquals(BSportType.UNKNOWN, service.authoritativeBSportType)
+            val broadcasts = shadowOf(service).broadcastIntents
+            assertTrue(
+                "Cold start must emit COLD_START_SPORT_ESTABLISHED_INTENT",
+                broadcasts.any { it.action == BANALService.COLD_START_SPORT_ESTABLISHED_INTENT }
+            )
+            assertTrue(
+                "Cold start must NEVER emit lap-splitting MULTISPORT_TRANSITION_INTENT",
+                broadcasts.none { it.action == BANALService.MULTISPORT_TRANSITION_INTENT }
+            )
+            assertTrue(
+                "Cold start must NEVER emit LAP_SUMMARY",
+                broadcasts.none { it.action == BANALService.LAP_SUMMARY }
+            )
+
+            // Tier 1 user lock blocks cold-start overwrite
+            shadowOf(service).clearBroadcastIntents()
+            service.mResetAccumulatorsReceiver.onReceive(service, Intent(BANALService.RESET_ACCUMULATORS_INTENT))
+            binder.setUserSelectedSportType(BSportType.RUN)
+            service.onColdStartSportEstablished(BSportType.BIKE)
+            assertEquals(BSportType.RUN, service.bSportType)
+            assertTrue(
+                shadowOf(service).broadcastIntents.none { it.action == BANALService.COLD_START_SPORT_ESTABLISHED_INTENT }
+            )
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun inspectRemoteDevices_detectsActiveBikeExclusiveSensorsAndRejectsStationaryOrRadar_tstFil031_6() {
+        val powerSensor = MySensor<Number>(null, SensorType.POWER).apply { newValue(215) }
+        val activePowerDev = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { isReceivingData } returns true
+            every { deviceType } returns DeviceType.BIKE_POWER
+            every { getSensor(SensorType.POWER) } returns powerSensor
+            every { getSensor(SensorType.CADENCE) } returns null
+            every { getSensor(SensorType.SPEED_mps) } returns null
+        }
+        val sigPower = MultisportTransitionBridge.inspectRemoteDevices(listOf(activePowerDev), BSportType.BIKE)
+        assertTrue(sigPower.hasActiveBikeHardware)
+        assertTrue(sigPower.hasActiveBikeExclusiveHardware)
+
+        val speedSensor = MySensor<Number>(null, SensorType.SPEED_mps).apply { newValue(6.2) }
+        val activeCscDev = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { isReceivingData } returns true
+            every { deviceType } returns DeviceType.BIKE_SPEED_AND_CADENCE
+            every { getSensor(SensorType.POWER) } returns null
+            every { getSensor(SensorType.CADENCE) } returns null
+            every { getSensor(SensorType.SPEED_mps) } returns speedSensor
+        }
+        val sigCsc = MultisportTransitionBridge.inspectRemoteDevices(listOf(activeCscDev), BSportType.BIKE)
+        assertTrue(sigCsc.hasActiveBikeHardware)
+        assertTrue(sigCsc.hasActiveBikeExclusiveHardware)
+
+        // Stationary connected bike power/CSC sensor on rack (0 W / 0 m/s) -> must stay false
+        val zeroPower = MySensor<Number>(null, SensorType.POWER).apply { newValue(0) }
+        val zeroSpeed = MySensor<Number>(null, SensorType.SPEED_mps).apply { newValue(0.0) }
+        val stationaryDev = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { isReceivingData } returns true
+            every { deviceType } returns DeviceType.BIKE_POWER
+            every { getSensor(SensorType.POWER) } returns zeroPower
+            every { getSensor(SensorType.CADENCE) } returns null
+            every { getSensor(SensorType.SPEED_mps) } returns zeroSpeed
+        }
+        val radarDev = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { isReceivingData } returns true
+            every { deviceType } returns DeviceType.BIKE_RADAR
+        }
+        val sigStationary = MultisportTransitionBridge.inspectRemoteDevices(listOf(stationaryDev, radarDev), BSportType.BIKE)
+        assertTrue(!sigStationary.hasActiveBikeHardware)
+        assertTrue(!sigStationary.hasActiveBikeExclusiveHardware)
     }
 
     private fun setStaticDeviceManager(dm: DeviceManager?) {

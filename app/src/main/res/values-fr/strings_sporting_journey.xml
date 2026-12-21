@@ -218,7 +218,21 @@
     <string name="sporting_journey_radar_farthest_prefix">Plus loin : %1$s</string>
     <string name="sporting_journey_radar_explore_hint">Touchez le radar ou les flèches</string>
     <string name="sporting_journey_radar_unnamed_destination">Destination</string>
+    <string name="sporting_journey_radar_unnamed_unlinked">Sorties sans parcours</string>
     <string name="sporting_journey_radar_cluster_meta">%1$d× · %2$s %3$s</string>
+    <string name="sporting_journey_radar_cluster_meta_typed">%1$s · %2$d× · %3$s %4$s</string>
+    <string name="sporting_journey_radar_tag_route">Parcours</string>
+    <string name="sporting_journey_radar_tag_unlinked">Sans parcours</string>
+    <string name="sporting_journey_radar_source_routes">Parcours favoris</string>
+    <string name="sporting_journey_radar_source_unlinked">Sans parcours</string>
+    <plurals name="sporting_journey_radar_source_route_groups">
+        <item quantity="one">%1$d parcours</item>
+        <item quantity="other">%1$d parcours</item>
+    </plurals>
+    <plurals name="sporting_journey_radar_source_unlinked_groups">
+        <item quantity="one">%1$d zone</item>
+        <item quantity="other">%1$d zones</item>
+    </plurals>
     <string name="sporting_journey_radar_prev_cd">Destination précédente</string>
     <string name="sporting_journey_radar_next_cd">Destination suivante</string>
     <string name="sporting_journey_radar_open_workout_cd">Ouvrir l\'entraînement</string>

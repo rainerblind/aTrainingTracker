@@ -317,12 +317,15 @@ class AttFusedCarriageCoordinator(
             due
         }
         if (!shouldTick) return
+        val prevEstablished = multisportDetector.currentEstablishedSport
         val event = MultisportTransitionBridge.evaluateAndDispatch(
             context, multisportDetector, mode, sport,
             timestampNormalizer.toWallClockEpochMs(timestampMs),
             carriageClassifier.hasActiveRunFootstrike(timestampMs)
         )
-        if (event != null) host.onSportHintChanged(timestampMs)
+        if (event != null || prevEstablished != multisportDetector.currentEstablishedSport) {
+            host.onSportHintChanged(timestampMs)
+        }
     }
 
     private fun clearBanalInferredTelemetry() {

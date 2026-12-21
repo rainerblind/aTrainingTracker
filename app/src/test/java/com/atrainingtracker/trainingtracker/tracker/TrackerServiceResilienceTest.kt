@@ -557,13 +557,13 @@ class TrackerServiceResilienceTest {
             service.unregisteredReceivers
         )
 
-        // Retry succeeds atomically for all 5 receivers
+        // Retry succeeds atomically for all 6 receivers
         failOnThird = false
         registered.clear()
         service.unregisteredReceivers.clear()
         service.registerTransientReceivers()
         assertTrue("Retry must set mReceiversRegistered = true", regField.getBoolean(service))
-        assertEquals(5, registered.size)
+        assertEquals(6, registered.size)
 
         // Mismatched array sizes in helper return false safely
         assertFalse(

@@ -67,10 +67,12 @@ import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.SmartRadarLightEngine
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -1281,5 +1283,435 @@ class RadarTopDownVehicleMarkerTest {
             }
         }
         return false
+    }
+
+    private fun countBrightPixelsAbove(bmp: Bitmap, yTop: Int, yBottom: Int, xLeft: Int, xRight: Int): Int {
+        val safeTop = yTop.coerceIn(0, bmp.height - 1)
+        val safeBottom = yBottom.coerceIn(safeTop, bmp.height - 1)
+        val safeLeft = xLeft.coerceIn(0, bmp.width - 1)
+        val safeRight = xRight.coerceIn(safeLeft, bmp.width - 1)
+        var count = 0
+        for (y in safeTop..safeBottom) {
+            for (x in safeLeft..safeRight) {
+                val p = bmp.getPixel(x, y)
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                if (r > 70 && g > 70 && b > 50) {
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    /**
+     * TST-TRK-098.2 / REQ-TRK-098.2 (ATT-10692, AC-3):
+     * Verifies TOP_DOWN_VEHICLES renders solid silhouettes in Light theme vs. automatic translucent
+     * Neon Wireframe in Dark/AMOLED, with SmartRadarLightEngine-driven Day (zero headlight cones)
+     * vs. DUSK_NIGHT / isTunnelActive (prominent glowing forward headlight beams above front bumper).
+     */
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun topDownDarkAndAmoled_neonWireframeAndSmartEngineDayVsNightTunnelBeams_tstTrk098_2() {
+        SmartRadarLightEngine.reset()
+        try {
+            val singleCarState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(
+                    RadarTarget(
+                        targetId = 1,
+                        rangeMeters = 65f,
+                        approachSpeedMps = 14f,
+                        threatLevel = ThreatLevel.APPROACHING,
+                        lateralOffsetMeters = 0.0f,
+                        laneState = LaneState.IN_RIDER_LANE,
+                        vehicleSizeCategory = VehicleSizeCategory.CAR
+                    )
+                ),
+                source = RadarSource.BLE
+            )
+
+            composeTestRule.setContent {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(180.dp).height(420.dp).testTag("Att10692LightPanel")) {
+                            RadarEdgeOverlay(
+                                radarState = singleCarState,
+                                edgeSide = RadarEdgeSide.RIGHT,
+                                overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES
+                            )
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                        Surface(
+                            color = Color.Black,
+                            modifier = Modifier.width(180.dp).height(420.dp).testTag("Att10692AmoledLiveEnginePanel")
+                        ) {
+                            RadarEdgeOverlay(
+                                radarState = singleCarState,
+                                edgeSide = RadarEdgeSide.RIGHT,
+                                overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES
+                            )
+                        }
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Measure forward region directly above the 65m car inside the AMOLED panel
+            val amoledBounds = composeTestRule.onNodeWithTag("Att10692AmoledLiveEnginePanel").getUnclippedBoundsInRoot()
+            val carBounds = composeTestRule.onAllNodesWithTag("RadarTopDownCanvas_1", useUnmergedTree = true)[1]
+                .getUnclippedBoundsInRoot()
+            val dayBmp = composeTestRule.onNodeWithTag("Att10692AmoledLiveEnginePanel")
+                .captureToImage().asAndroidBitmap()
+            val pxPerDpX = dayBmp.width.toFloat() / amoledBounds.width.value
+            val pxPerDpY = dayBmp.height.toFloat() / amoledBounds.height.value
+            val carTopPx = ((carBounds.top.value - amoledBounds.top.value) * pxPerDpY).toInt()
+            val carLeftPx = ((carBounds.left.value - amoledBounds.left.value) * pxPerDpX).toInt()
+            val carRightPx = ((carBounds.right.value - amoledBounds.left.value) * pxPerDpX).toInt()
+
+            val dayBeamPixels = countBrightPixelsAbove(
+                bmp = dayBmp,
+                yTop = (carTopPx - 70).coerceAtLeast(0),
+                yBottom = (carTopPx - 8).coerceAtLeast(0),
+                xLeft = carLeftPx,
+                xRight = carRightPx
+            )
+            assertEquals("AMOLED DAY must render zero headlight beam cone pixels ahead of vehicle", 0, dayBeamPixels)
+
+            // Switch SmartRadarLightEngine to DUSK_NIGHT -> reactive StateFlow must trigger glowing beams!
+            SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782083160000L, nowMs = 1_000L)
+            composeTestRule.waitForIdle()
+
+            val nightBmp = composeTestRule.onNodeWithTag("Att10692AmoledLiveEnginePanel")
+                .captureToImage().asAndroidBitmap()
+            val nightBeamPixels = countBrightPixelsAbove(
+                bmp = nightBmp,
+                yTop = (carTopPx - 70).coerceAtLeast(0),
+                yBottom = (carTopPx - 8).coerceAtLeast(0),
+                xLeft = carLeftPx,
+                xRight = carRightPx
+            )
+            assertTrue(
+                "AMOLED DUSK_NIGHT must project glowing forward headlight beam pixels ahead of vehicle (got $nightBeamPixels)",
+                nightBeamPixels > 200
+            )
+            assertTrue("Dark/AMOLED DAY and NIGHT bitmaps must visibly differ", bitmapsDiffer(dayBmp, nightBmp))
+
+            // Switch back to DAY, then trigger sustained tunnel (< 50 lx for >= 1.5s) -> glowing beams must return!
+            SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782122400000L, nowMs = 2_000L)
+            SmartRadarLightEngine.onAmbientLightChanged(lux = 12f, isScreenInteractive = true, isProximityNear = false, nowMs = 5_000L)
+            SmartRadarLightEngine.onAmbientLightChanged(lux = 12f, isScreenInteractive = true, isProximityNear = false, nowMs = 6_600L)
+            composeTestRule.waitForIdle()
+
+            val tunnelBmp = composeTestRule.onNodeWithTag("Att10692AmoledLiveEnginePanel")
+                .captureToImage().asAndroidBitmap()
+            val tunnelBeamPixels = countBrightPixelsAbove(
+                bmp = tunnelBmp,
+                yTop = (carTopPx - 70).coerceAtLeast(0),
+                yBottom = (carTopPx - 8).coerceAtLeast(0),
+                xLeft = carLeftPx,
+                xRight = carRightPx
+            )
+            assertTrue(
+                "AMOLED tunnel mode must project glowing forward headlight beam pixels (got $tunnelBeamPixels)",
+                tunnelBeamPixels > 200
+            )
+        } finally {
+            SmartRadarLightEngine.reset()
+        }
+    }
+
+    /**
+     * TST-TRK-098.3 / REQ-TRK-098.3 (ATT-10692, AC-4):
+     * Verifies opt-in RETRO_PIXEL renders crisp 8-bit pixel-art car and truck silhouettes distinct
+     * from TOP_DOWN_VEHICLES with logarithmic scaling, readable RadarStatusBadge, accessibility
+     * distance descriptions, and Dark/AMOLED Day vs. Night stepped headlight beams.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    fun retroPixelStyle_rendersDistinct8BitSilhouettesWithBeamsAndBadge_tstTrk098_3() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val carDesc = context.getString(R.string.radar_vehicle_size_car)
+        val truckDesc = context.getString(R.string.radar_vehicle_size_truck)
+        val state = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 35f,
+                    approachSpeedMps = 14f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -1.6f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                ),
+                RadarTarget(
+                    targetId = 2,
+                    rangeMeters = 75f,
+                    approachSpeedMps = 22f,
+                    threatLevel = ThreatLevel.FAST_APPROACHING,
+                    lateralOffsetMeters = 0.0f,
+                    laneState = LaneState.IN_RIDER_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                )
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(200.dp).height(460.dp).testTag("Att10692RetroLightPanel")) {
+                        RadarEdgeOverlay(
+                            radarState = state,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                            isNightOrTunnel = false
+                        )
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(200.dp).height(460.dp).testTag("Att10692ModernLightPanel")) {
+                        RadarEdgeOverlay(
+                            radarState = state,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                            isNightOrTunnel = false
+                        )
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(200.dp).height(460.dp).testTag("Att10692RetroAmoledDay")) {
+                        RadarEdgeOverlay(
+                            radarState = state,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                            isNightOrTunnel = false
+                        )
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(200.dp).height(460.dp).testTag("Att10692RetroAmoledNight")) {
+                        RadarEdgeOverlay(
+                            radarState = state,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                            isNightOrTunnel = true
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val retroLightBmp = composeTestRule.onNodeWithTag("Att10692RetroLightPanel").captureToImage().asAndroidBitmap()
+        val modernLightBmp = composeTestRule.onNodeWithTag("Att10692ModernLightPanel").captureToImage().asAndroidBitmap()
+        val retroDayBmp = composeTestRule.onNodeWithTag("Att10692RetroAmoledDay").captureToImage().asAndroidBitmap()
+        val retroNightBmp = composeTestRule.onNodeWithTag("Att10692RetroAmoledNight").captureToImage().asAndroidBitmap()
+
+        assertTrue("RETRO_PIXEL artwork must visually differ from TOP_DOWN_VEHICLES", bitmapsDiffer(retroLightBmp, modernLightBmp))
+        assertTrue("RETRO_PIXEL AMOLED night beams must visibly differ from AMOLED day", bitmapsDiffer(retroDayBmp, retroNightBmp))
+
+        // Accessibility descriptions & status pill preserved
+        assertEquals(4, composeTestRule.onAllNodesWithTag("RadarStatusBadge", useUnmergedTree = true).fetchSemanticsNodes().size)
+        composeTestRule.onAllNodesWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)[0].assertIsDisplayed()
+        composeTestRule.onAllNodesWithTag("RadarFullScreenMarker_2", useUnmergedTree = true)[0].assertIsDisplayed()
+        assertEquals(4, composeTestRule.onAllNodesWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(
+            "Accessibility content descriptions must retain vehicle + distance",
+            composeTestRule.onAllNodesWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)[0]
+                .fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+                ?.firstOrNull() == "$carDesc, 35m"
+        )
+        assertTrue(
+            "Accessibility content descriptions must retain truck + distance",
+            composeTestRule.onAllNodesWithTag("RadarFullScreenMarker_2", useUnmergedTree = true)[0]
+                .fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+                ?.firstOrNull() == "$truckDesc, 75m"
+        )
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-098.3 (ATT-10692, AC-5): Captures 2 multi-panel visual verification PNGs:
+     * 1) `att10692_topdown_light_dark_amoled_day_night.png`: TOP_DOWN_VEHICLES across Light Solid,
+     *    Dark Neon Wireframe (DAY), Dark Neon Wireframe (NIGHT beams), and AMOLED Neon Wireframe (TUNNEL beams)
+     *    with underlying cockpit telemetry demonstrating wireframe translucency.
+     * 2) `att10692_retro_8bit_light_dark_amoled.png`: RETRO_PIXEL 8-bit car + truck across Light,
+     *    Dark (DAY), and AMOLED (NIGHT beams).
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    fun captureAtt10692VisualParityComposites_rule85_tstTrk098_3() {
+        val showcaseState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 28f,
+                    approachSpeedMps = 22f,
+                    threatLevel = ThreatLevel.FAST_APPROACHING,
+                    lateralOffsetMeters = -1.8f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                ),
+                RadarTarget(
+                    targetId = 2,
+                    rangeMeters = 62f,
+                    approachSpeedMps = 13f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = 0.0f,
+                    laneState = LaneState.IN_RIDER_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                ),
+                RadarTarget(
+                    targetId = 3,
+                    rangeMeters = 135f,
+                    approachSpeedMps = 10f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -1.2f,
+                    laneState = LaneState.CHANGING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                )
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .width(860.dp)
+                        .background(TTColor.RadarRailTrack)
+                        .padding(8.dp)
+                        .testTag("Att10692TopDown4Panel"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val panels = listOf(
+                        Triple("Light Classic", false, false) to false,
+                        Triple("Dark Neon (DAY)", true, false) to false,
+                        Triple("Dark Neon (NIGHT)", true, true) to false,
+                        Triple("AMOLED (TUNNEL)", true, true) to true
+                    )
+                    for ((meta, isAmoled) in panels) {
+                        val (title, isDark, isNight) = meta
+                        ATrainingTrackerTheme(darkTheme = isDark, amoled = isAmoled) {
+                            Surface(
+                                color = if (isAmoled) Color.Black else androidx.compose.material3.MaterialTheme.colorScheme.background,
+                                modifier = Modifier.width(205.dp).height(460.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                    Text(title, fontSize = 10.sp)
+                                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(top = 80.dp, start = 16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(52.dp)
+                                        ) {
+                                            Text("28.4 km/h", fontSize = 22.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f))
+                                            Text("235 W", fontSize = 22.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f))
+                                            Text("154 bpm", fontSize = 22.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f))
+                                        }
+                                        RadarEdgeOverlay(
+                                            radarState = showcaseState,
+                                            edgeSide = RadarEdgeSide.RIGHT,
+                                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                            vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                                            isNightOrTunnel = isNight
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .width(720.dp)
+                        .background(TTColor.RadarRailTrack)
+                        .padding(8.dp)
+                        .testTag("Att10692Retro3Panel"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val retroPanels = listOf(
+                        Triple("Retro 8-Bit Light", false, false) to false,
+                        Triple("Retro 8-Bit Dark (DAY)", true, false) to false,
+                        Triple("Retro 8-Bit AMOLED (NIGHT)", true, true) to true
+                    )
+                    for ((meta, isAmoled) in retroPanels) {
+                        val (title, isDark, isNight) = meta
+                        ATrainingTrackerTheme(darkTheme = isDark, amoled = isAmoled) {
+                            Surface(
+                                color = if (isAmoled) Color.Black else androidx.compose.material3.MaterialTheme.colorScheme.background,
+                                modifier = Modifier.width(228.dp).height(460.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                    Text(title, fontSize = 10.sp)
+                                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                        RadarEdgeOverlay(
+                                            radarState = showcaseState,
+                                            edgeSide = RadarEdgeSide.RIGHT,
+                                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                            vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                                            isNightOrTunnel = isNight
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val topDownBmp = composeTestRule.onNodeWithTag("Att10692TopDown4Panel").captureToImage().asAndroidBitmap()
+        val topDownFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = topDownBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10692/screenshots/att10692_topdown_light_dark_amoled_day_night.png"
+        )
+        assertTrue("Top-Down 4-panel PNG must exist", topDownFile.exists() && topDownFile.length() > 1000L)
+
+        val retroBmp = composeTestRule.onNodeWithTag("Att10692Retro3Panel").captureToImage().asAndroidBitmap()
+        val retroFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = retroBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10692/screenshots/att10692_retro_8bit_light_dark_amoled.png"
+        )
+        assertTrue("Retro 8-Bit 3-panel PNG must exist", retroFile.exists() && retroFile.length() > 1000L)
+    }
+
+    /**
+     * TST-TRK-098.2 / REQ-TRK-098.4 (ATT-10692):
+     * Structural horizontal-symmetry invariant across all 3 Retro 8-Bit pixel-art vehicle grids
+     * (`COMPACT_VEHICLE`, `SEDAN`, `TRUCK_OR_BUS`) normalizing only the intentional windshield gleam `'S'`.
+     */
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun retroPixelGrids_areHorizontallySymmetricAcrossAllVehicleArchetypes_tstTrk098_2() {
+        for (silhouette in TopDownSilhouetteKind.values()) {
+            val grid = retroPixelGridFor(silhouette)
+            assertTrue("$silhouette grid must be non-empty", grid.isNotEmpty())
+            val expectedWidth = grid[0].length
+            assertTrue("$silhouette grid width must be even and >= 12", expectedWidth >= 12 && expectedWidth % 2 == 0)
+            for ((rowIndex, row) in grid.withIndex()) {
+                assertEquals("$silhouette row $rowIndex width mismatch", expectedWidth, row.length)
+                val normalized = row.replace('S', 'G')
+                assertEquals(
+                    "$silhouette row $rowIndex ('$row') must be horizontally symmetric",
+                    normalized,
+                    normalized.reversed()
+                )
+            }
+        }
     }
 }

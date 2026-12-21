@@ -110,6 +110,7 @@ public class BANALService
     // public static final String RESUME_TRACKING_INTENT            = "com.atrainingtracker.banalservice.RESUME_TRACKING_INTENT";
     public static final String SPORT_TYPE_CHANGED_BY_USER_INTENT = "com.atrainingtracker.banalservice.SPORT_TYPE_CHANGED_BY_USER_INTENT";
     public static final String MULTISPORT_TRANSITION_INTENT = "com.atrainingtracker.banalservice.MULTISPORT_TRANSITION_INTENT";
+    public static final String COLD_START_SPORT_ESTABLISHED_INTENT = "com.atrainingtracker.banalservice.COLD_START_SPORT_ESTABLISHED_INTENT";
     public static final String VEHICLE_DRIVING_DETECTED_INTENT = "com.atrainingtracker.banalservice.VEHICLE_DRIVING_DETECTED_INTENT";
 
     public static final String LAP_SUMMARY = "com.atrainingtracker.banalservice.LAP_SUMMARY";
@@ -533,6 +534,11 @@ public class BANALService
         if (inst != null) inst.onConfirmedMultisportTransition(event);
     }
 
+    public static void notifyActiveColdStartSportEstablished(@NonNull BSportType target) {
+        BANALService inst = activeInstance();
+        if (inst != null) inst.onColdStartSportEstablished(target);
+    }
+
     public static void forwardActiveVehicleGnssSample(@Nullable Double speedMps, @Nullable Double accuracyMeters,
                                                       @Nullable Double altitudeM, @NonNull AltitudeSource source,
                                                       long monotonicTimestampMs) {
@@ -849,6 +855,20 @@ public class BANALService
         mActivityTypeMax = ActivityType.getDefaultActivityType();
         getActivityType();
         sendBroadcast(MultisportTransitionBridge.toIntent(event, getPackageName()));
+    }
+
+    /** Commits cold-start UNKNOWN -> BIKE/RUN lock without emitting a lap-splitting transition (REQ-FIL-031.6). */
+    public void onColdStartSportEstablished(@NonNull BSportType target) {
+        if (mHaveUserSelectedSportType || mMultisportBSportType != BSportType.UNKNOWN) return;
+        if (target != BSportType.BIKE && target != BSportType.RUN) return;
+        mMultisportBSportType = target;
+        mActivityTypeMax = ActivityType.getDefaultActivityType();
+        getActivityType();
+        try {
+            sendBroadcast(new Intent(COLD_START_SPORT_ESTABLISHED_INTENT).setPackage(getPackageName()));
+        } catch (Throwable ignored) {
+            // Minimal JVM test contexts may omit broadcast infrastructure.
+        }
     }
 
     public void clearInferredSportTelemetry() {

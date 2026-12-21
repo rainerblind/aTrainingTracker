@@ -218,7 +218,25 @@
     <string name="sporting_journey_radar_farthest_prefix">Najdalej: %1$s</string>
     <string name="sporting_journey_radar_explore_hint">Dotknij radaru lub strzałek</string>
     <string name="sporting_journey_radar_unnamed_destination">Cel</string>
+    <string name="sporting_journey_radar_unnamed_unlinked">Treningi bez trasy</string>
     <string name="sporting_journey_radar_cluster_meta">%1$d× · %2$s %3$s</string>
+    <string name="sporting_journey_radar_cluster_meta_typed">%1$s · %2$d× · %3$s %4$s</string>
+    <string name="sporting_journey_radar_tag_route">Trasa</string>
+    <string name="sporting_journey_radar_tag_unlinked">Bez trasy</string>
+    <string name="sporting_journey_radar_source_routes">Ulubione trasy</string>
+    <string name="sporting_journey_radar_source_unlinked">Bez trasy</string>
+    <plurals name="sporting_journey_radar_source_route_groups">
+        <item quantity="one">%1$d trasa</item>
+        <item quantity="few">%1$d trasy</item>
+        <item quantity="many">%1$d tras</item>
+        <item quantity="other">%1$d tras</item>
+    </plurals>
+    <plurals name="sporting_journey_radar_source_unlinked_groups">
+        <item quantity="one">%1$d obszar</item>
+        <item quantity="few">%1$d obszary</item>
+        <item quantity="many">%1$d obszarów</item>
+        <item quantity="other">%1$d obszarów</item>
+    </plurals>
     <string name="sporting_journey_radar_prev_cd">Poprzedni cel</string>
     <string name="sporting_journey_radar_next_cd">Następny cel</string>
     <string name="sporting_journey_radar_open_workout_cd">Otwórz trening</string>

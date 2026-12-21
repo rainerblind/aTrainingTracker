@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3fb74336479ee070580d1070ab087c159ded41e8",
+  "files": {
+    "evidence_summary.json": "6657d8e0d2aa23dbb33f4117f0bd5fbb4bc06c0523cbf47d319b93a5a65526ae",
+    "junit_summary.json": "ff82b9b19722fe90de45d796e7c6d097353554a88b0545af429b51110215fd68",
+    "screenshots/01_polar_radar_routes_vs_unlinked_en_light_360dp.png": "d99067a4e055fef1145004b0dc33a545b94532d703551f67621011bfeedd14e9",
+    "screenshots/02_polar_radar_unlinked_filtered_en_dark_360dp.png": "bc732c6fd96ecbd79e799d84011126eb8ed5a5d2756ffe10e71befb16c23a302",
+    "screenshots/03_polar_radar_routes_filtered_en_amoled_imperial_360dp.png": "5bd6ae299fab19c28d5ea1d4f3974698d5a58ff739a67ec3dbeff0a98c6b0472",
+    "screenshots/04_polar_radar_routes_vs_unlinked_de_130pct_360dp.png": "b08ccb52569766fdd6b6e832f838739c68ccabfba5ebf6e190e70c1b15621ff3",
+    "screenshots/05_polar_radar_routes_vs_unlinked_pl_130pct_360dp.png": "b0e5c03feb755e41704a8563c3cb1882af3c3d204bb7d012138dd69e232b51b6"
+  },
+  "generated_by": {
+    "script_sha256": "c43e798f97110b74d13c17620bd35a20e348328aa08da3328963d4dc58d7134c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "ad719775e65bc20721d089f677e9f898194b4705",
+  "integrated_source_tree_sha": "9b83e43634ae123490e30ac042acebadccdd4f70dd6b9512fbd601804af9f01e",
+  "integrated_sprint": "sprint/2026-12-20_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "3fb74336479ee070580d1070ab087c159ded41e8",
+  "run_started_utc": "2026-12-21T01:18:33.000452+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10634"
+}

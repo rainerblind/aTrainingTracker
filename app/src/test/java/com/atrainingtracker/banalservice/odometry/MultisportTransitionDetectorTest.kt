@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.odometry
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -589,5 +590,252 @@ class MultisportTransitionDetectorTest {
 
         hwDet.reset()
         assertEquals("reset() must retain loaded SportSpeedPriors", customPriors, hwDet.currentSportSpeedPriors)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartUnknownToBike_withActiveBikeExclusiveHardwareAndSpeedOver2Mps_commitsWithin3sWithoutLapSplit_tstFil031_6() {
+        assertEquals(3_000L, MultisportTransitionDetector.DEFAULT_COLD_START_CONFIRMATION_WINDOW_MS)
+        assertEquals(15_000L, MultisportTransitionDetector.DEFAULT_CONFIRMATION_WINDOW_MS)
+
+        // AC 1: Cold start in UNKNOWN with active BIKE_POWER / BIKE_SPEED_AND_CADENCE streaming & v > 2.0 m/s
+        // even while PhoneCarriageMode is still UNKNOWN and KinematicSportTypeDiscriminator is still UNKNOWN.
+        val det = MultisportTransitionDetector()
+        val activeBikeExclusiveHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = true,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = true
+        )
+        // t = 0..2 s (active < 3 s): must stay UNKNOWN
+        for (s in 0..2) {
+            assertNull(
+                tick(det, s, PhoneCarriageMode.UNKNOWN, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = s * 4.5)
+            )
+        }
+        assertEquals("Must not commit BIKE before 3 s window", BSportType.UNKNOWN, det.currentEstablishedSport)
+
+        // t = 3 s (3 s unpaused >= 3 s, mean speed = 4.5 m/s > 2.0 m/s): commits BIKE without emitting lap-split event
+        assertNull(
+            tick(det, 3, PhoneCarriageMode.UNKNOWN, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 3 * 4.5)
+        )
+        assertEquals("Active bike-exclusive hardware + v > 2.0 m/s must commit BIKE within <= 8 s", BSportType.BIKE, det.currentEstablishedSport)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartUnknownToBike_with13sDrivewayAutoPause_commitsWithin3sAfterResumingOver2Mps_tstFil031_6() {
+        // Mirrors 2026-12-20_095929: 2 s initial motion -> 13 s auto-pause -> active riding >= 2.0 m/s
+        val det = MultisportTransitionDetector()
+        val activeBikeExclusiveHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = true,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = true
+        )
+        // t = 0..1 s: brief roll before auto-pause (only 1 s active)
+        assertNull(tick(det, 0, PhoneCarriageMode.UNKNOWN, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 0.0, activeS = 0))
+        assertNull(tick(det, 1, PhoneCarriageMode.UNKNOWN, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 2.5, activeS = 1))
+        assertEquals(BSportType.UNKNOWN, det.currentEstablishedSport)
+
+        // t = 2..14 s: 13 s auto-pause at driveway (timers freeze, never confirm while paused)
+        for (s in 2..14) {
+            assertNull(tick(det, s, PhoneCarriageMode.STATIONARY, BSportType.UNKNOWN, hw = MultisportHardwareSignals(hardwareSportType = BSportType.BIKE), distM = 2.5, activeS = 1, isPaused = true))
+        }
+        assertEquals(BSportType.UNKNOWN, det.currentEstablishedSport)
+
+        // t = 15..18 s: riding resumes at 5.5 m/s -> commits BIKE in 3 s unpaused (by t = 18 s)
+        for (s in 15..18) {
+            assertNull(tick(det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 2.5 + (s - 14) * 5.5, activeS = 1 + (s - 14)))
+        }
+        assertEquals(BSportType.BIKE, det.currentEstablishedSport)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartUnknownToRun_commitsWithin3sAndPreserves15sMidWorkoutSwitch_tstFil031_6() {
+        val det = MultisportTransitionDetector()
+        // Cold-start UNKNOWN -> RUN commits in 3 s unpaused (with footstrike corroboration & v >= 1.60 m/s)
+        for (s in 0..2) {
+            assertNull(tick(det, s, PhoneCarriageMode.RUN_WAIST_HIP, BSportType.UNKNOWN, distM = s * 3.0, hasActiveRunFootstrike = true))
+        }
+        assertEquals(BSportType.UNKNOWN, det.currentEstablishedSport)
+        assertNull(tick(det, 3, PhoneCarriageMode.RUN_WAIST_HIP, BSportType.UNKNOWN, distM = 3 * 3.0, hasActiveRunFootstrike = true))
+        assertEquals("Cold-start UNKNOWN -> RUN must commit in 3 s", BSportType.RUN, det.currentEstablishedSport)
+
+        // Committed RUN -> BIKE still requires full 15 s confirmation window (not 3 s!)
+        var d = 9.0
+        for (s in 4..18) {
+            d += 6.0
+            assertNull("Mid-workout RUN -> BIKE must not confirm before 15 s (t=$s)", tick(det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, distM = d))
+        }
+        assertEquals(BSportType.RUN, det.currentEstablishedSport)
+        d += 6.0
+        val transition = tick(det, 19, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, distM = d)
+        assertNotNull("Mid-workout RUN -> BIKE must confirm at 15 s", transition)
+        assertEquals(BSportType.BIKE, transition!!.toSport)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartGarageRoll_under1_5MpsOrUnder3s_neverFalselyCommitsBike_tstFil031_6() {
+        val activeBikeExclusiveHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = true,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = true
+        )
+
+        // AC 2a: Wheel sensor rotating at <= 1.5 m/s for 8 s while pushing bike out of garage -> stays UNKNOWN
+        val slowRollDet = MultisportTransitionDetector()
+        for (s in 0..8) {
+            assertNull(tick(slowRollDet, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = s * 1.5))
+        }
+        assertEquals("<= 1.5 m/s garage roll with active wheel/power sensor must NOT commit BIKE", BSportType.UNKNOWN, slowRollDet.currentEstablishedSport)
+
+        // AC 2a continued: post-garage-roll recovery — once genuine > 2.0 m/s riding begins at t=9, commits within 3 s
+        var d = 8 * 1.5
+        for (s in 9..12) {
+            d += 4.5
+            assertNull(tick(slowRollDet, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = d))
+        }
+        assertEquals("Post-garage-roll riding > 2.0 m/s must recover and commit BIKE within 3 s", BSportType.BIKE, slowRollDet.currentEstablishedSport)
+
+        // AC 2b: Brief 2 s (< 3 s) burst even at 3.0 m/s followed by stop -> stays UNKNOWN
+        val shortBurstDet = MultisportTransitionDetector()
+        assertNull(tick(shortBurstDet, 0, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 0.0))
+        assertNull(tick(shortBurstDet, 1, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 3.0))
+        assertNull(tick(shortBurstDet, 2, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.UNKNOWN, hw = activeBikeExclusiveHw, distM = 6.0))
+        assertEquals(BSportType.UNKNOWN, shortBurstDet.currentEstablishedSport)
+        assertNull(tick(shortBurstDet, 3, PhoneCarriageMode.STATIONARY, BSportType.UNKNOWN, hw = MultisportHardwareSignals(hardwareSportType = BSportType.BIKE), distM = 6.0))
+        assertEquals("< 3 s roll before stop must NOT commit BIKE", BSportType.UNKNOWN, shortBurstDet.currentEstablishedSport)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun stationaryConnectedBikeSensorInT2_andMidWorkout15sAnd160sStopImmunity_preserved_tstFil031_6() {
+        val det = MultisportTransitionDetector()
+        val activeBikeExclusiveHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = true,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = true
+        )
+        // Stationary connected bike sensor (0 W / 0 RPM / 0 m/s) -> flags stay false
+        val stationaryConnectedHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = false,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = false
+        )
+
+        // 1. Stationary connected sensor at start (10 s) -> never commits BIKE
+        for (s in 0..10) {
+            assertNull(tick(det, s, PhoneCarriageMode.STATIONARY, BSportType.UNKNOWN, hw = stationaryConnectedHw, distM = 0.0))
+        }
+        assertEquals(BSportType.UNKNOWN, det.currentEstablishedSport)
+
+        // 2. Ride begins at t = 11..14 (> 2.0 m/s, active bike hw) -> commits BIKE in 3 s
+        var d = 0.0
+        for (s in 11..14) {
+            if (s > 11) d += 6.0
+            assertNull(tick(det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, hw = activeBikeExclusiveHw, distM = d))
+        }
+        assertEquals(BSportType.BIKE, det.currentEstablishedSport)
+
+        // 3. 160 s bakery stop -> 0 transitions
+        for (s in 15..174) {
+            val mode = if (s in 30..160) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.WALKING_TRANSITION
+            assertNull(tick(det, s, mode, BSportType.BIKE, hw = stationaryConnectedHw, distM = d))
+        }
+        // Back on bike -> clears transition cleanly
+        for (s in 175..185) {
+            d += 6.0
+            assertNull(tick(det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, hw = activeBikeExclusiveHw, distM = d))
+        }
+        assertEquals(BSportType.BIKE, det.currentEstablishedSport)
+        assertNull(det.pendingExitAnchor)
+
+        // 4. < 15 s RUN blip (10 s) after T2 with stationary bike sensor still connected -> 0 transitions
+        for (s in 186..195) assertNull(tick(det, s, PhoneCarriageMode.WALKING_TRANSITION, BSportType.BIKE, hw = stationaryConnectedHw, distM = d))
+        for (s in 196..205) {
+            d += 3.0
+            assertNull(tick(det, s, PhoneCarriageMode.RUN_WAIST_HIP, BSportType.RUN, hw = stationaryConnectedHw, distM = d, hasActiveRunFootstrike = true))
+        }
+        assertNull(tick(det, 206, PhoneCarriageMode.WALKING_TRANSITION, BSportType.BIKE, hw = stationaryConnectedHw, distM = d))
+        for (s in 207..220) {
+            d += 6.0
+            assertNull(tick(det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, hw = activeBikeExclusiveHw, distM = d))
+        }
+        assertEquals(BSportType.BIKE, det.currentEstablishedSport)
+
+        // 5. Genuine T2 with parked stationary bike sensor still connected -> requires full 15 s, confirms at +15 s
+        for (s in 221..235) assertNull(tick(det, s, PhoneCarriageMode.WALKING_TRANSITION, BSportType.BIKE, hw = stationaryConnectedHw, distM = d))
+        var t2Event: MultisportTransitionEvent? = null
+        for (s in 236..251) {
+            if (s > 236) d += 3.5
+            val ev = tick(det, s, PhoneCarriageMode.WALKING_TRANSITION, BSportType.RUN, hw = stationaryConnectedHw, distM = d, hasActiveRunFootstrike = true)
+            if (s < 251) assertNull("T2 must wait full 15 s (t=$s)", ev) else t2Event = ev
+        }
+        assertNotNull("T2 with stationary connected bike sensor must still confirm BIKE -> RUN at 15 s", t2Event)
+        assertEquals(BSportType.BIKE, t2Event!!.fromSport)
+        assertEquals(BSportType.RUN, t2Event.toSport)
+    }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun hasActiveBikeExclusiveHardware_withoutHasActiveBikeHardware_maintainsSymmetricClassifyAndPhase2Behavior_tstFil031_6() {
+        val det = MultisportTransitionDetector()
+        val exclusiveOnlyBikeHw = MultisportHardwareSignals(
+            hasActiveBikeHardware = false,
+            hardwareSportType = BSportType.BIKE,
+            hasActiveBikeExclusiveHardware = true
+        )
+
+        // 1. Conflicting active bike-exclusive + active run hardware must NOT fast-classify RUN at line 398,
+        //    and cycling carriage + kinematic RUN must NOT treat bike-exclusive hw as parked at line 412.
+        var d = 0.0
+        for (s in 0..4) {
+            if (s > 0) d += 3.5
+            assertNull(
+                tick(
+                    det, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.RUN,
+                    hw = exclusiveOnlyBikeHw, distM = d, hasActiveRunFootstrike = true
+                )
+            )
+        }
+        assertEquals(
+            "Active bike-exclusive hardware must prevent cycling carriage from classifying RUN",
+            BSportType.BIKE,
+            det.currentEstablishedSport
+        )
+
+        // 2. While active bike-exclusive hardware is transmitting, WALKING_TRANSITION + kinematic RUN
+        //    must remain neutral (line 426) instead of fast-classifying RUN.
+        for (s in 5..25) {
+            d += 2.5
+            assertNull(
+                "WALKING_TRANSITION with active bike-exclusive hw must stay BIKE (neutral, no RUN transition)",
+                tick(
+                    det, s, PhoneCarriageMode.WALKING_TRANSITION, BSportType.RUN,
+                    hw = exclusiveOnlyBikeHw, distM = d, hasActiveRunFootstrike = true
+                )
+            )
+        }
+        assertEquals(BSportType.BIKE, det.currentEstablishedSport)
+
+        // 3. Phase 2 RUN -> BIKE with exclusiveOnlyBikeHw (hasActiveBikeHardware=false) bypasses speed floor at 15 s (line 357)
+        val runToBikeDet = MultisportTransitionDetector()
+        var d2 = 0.0
+        for (s in 0..4) {
+            if (s > 0) d2 += 3.2
+            assertNull(tick(runToBikeDet, s, PhoneCarriageMode.RUN_WAIST_HIP, BSportType.RUN, distM = d2, hasActiveRunFootstrike = true))
+        }
+        assertEquals(BSportType.RUN, runToBikeDet.currentEstablishedSport)
+
+        // Slow 1.5 m/s steep MTB climb with active bike-exclusive hardware -> confirms RUN -> BIKE at 15 s
+        var ev: MultisportTransitionEvent? = null
+        for (s in 5..20) {
+            d2 += 1.5
+            val res = tick(runToBikeDet, s, PhoneCarriageMode.BIKE_HANDLEBAR, BSportType.BIKE, hw = exclusiveOnlyBikeHw, distM = d2)
+            if (s < 20) assertNull(res) else ev = res
+        }
+        assertNotNull("Phase 2 RUN -> BIKE with hasActiveBikeExclusiveHardware=true must bypass speed floor at 15 s", ev)
+        assertEquals(BSportType.BIKE, ev!!.toSport)
     }
 }

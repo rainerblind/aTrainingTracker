@@ -335,6 +335,7 @@ internal fun BoxScope.RadarBelowHeaderOverlayHost(
         onBadgeClick = onBadgeClick,
         renderSmartOverlayVehicles = false,
         sessionState = sessionState,
+        vehicleStyle = tuningConfig.radarSmartOverlayVehicleStyle,
         modifier = Modifier
             .align(overlayAlignment)
             .then(if (isSmartOverlay) Modifier.fillMaxSize() else Modifier.fillMaxHeight())

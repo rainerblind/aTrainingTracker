@@ -37,6 +37,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -90,6 +93,21 @@ object SmartRadarLightEngine : SensorEventListener {
     @Volatile
     var currentSolarProfile: SolarElevationCalculator.SolarProfile = SolarElevationCalculator.SolarProfile.DAY
         private set
+
+    private val _isDarkEnvironmentFlow = MutableStateFlow(false)
+
+    /**
+     * Reactive dark-environment stream (`true` during [SolarElevationCalculator.SolarProfile.DUSK_NIGHT]
+     * or [isTunnelActive]) powering Dark/AMOLED Smart Overlay headlight beams (`REQ-TRK-098.2`, `ATT-10692`).
+     */
+    val isDarkEnvironmentFlow: StateFlow<Boolean> = _isDarkEnvironmentFlow.asStateFlow()
+
+    val isDarkEnvironment: Boolean
+        get() = isTunnelActive || (currentSolarProfile == SolarElevationCalculator.SolarProfile.DUSK_NIGHT)
+
+    private fun syncDarkEnvironmentFlow() {
+        _isDarkEnvironmentFlow.value = isDarkEnvironment
+    }
 
     @Volatile
     var currentThreatStage: Int = 0
@@ -234,6 +252,7 @@ object SmartRadarLightEngine : SensorEventListener {
             }
             if (nowMs - tunnelDarkSinceRealtimeMs >= TUNNEL_ENTRY_HYSTERESIS_MS && !isTunnelActive) {
                 isTunnelActive = true
+                syncDarkEnvironmentFlow()
                 tunnelBrightSinceRealtimeMs = 0L
                 Log.i(TAG, "Fast tunnel entry detected (< 50 lx sustained); activating tunnel profile")
                 evaluateAndDispatch(nowMs)
@@ -246,6 +265,7 @@ object SmartRadarLightEngine : SensorEventListener {
                 }
                 if (nowMs - tunnelBrightSinceRealtimeMs >= TUNNEL_EXIT_HYSTERESIS_MS) {
                     isTunnelActive = false
+                    syncDarkEnvironmentFlow()
                     tunnelBrightSinceRealtimeMs = 0L
                     Log.i(TAG, "Tunnel exit detected (> 300 lx sustained); returning to daytime profile")
                     evaluateAndDispatch(nowMs)
@@ -272,6 +292,7 @@ object SmartRadarLightEngine : SensorEventListener {
         val newProfile = SolarElevationCalculator.getSolarProfile(latitudeDeg, longitudeDeg, epochTimeMs)
         if (newProfile != currentSolarProfile) {
             currentSolarProfile = newProfile
+            syncDarkEnvironmentFlow()
             Log.i(TAG, "Solar profile updated to: $newProfile")
             evaluateAndDispatch(nowMs)
         }
@@ -660,6 +681,10 @@ object SmartRadarLightEngine : SensorEventListener {
             isWorkoutActive = false
             isWorkoutPaused = false
             isAutomationEnabledField = false
+            isTunnelActive = false
+            tunnelDarkSinceRealtimeMs = 0L
+            tunnelBrightSinceRealtimeMs = 0L
+            isProximityNear = false
             lastDispatchedMode = null
             pendingModeToDispatch = null
             threatCooldownUntilRealtimeMs = 0L
@@ -667,6 +692,7 @@ object SmartRadarLightEngine : SensorEventListener {
             scopeToCancel = observationScope
             observationScope = null
             appContext = null
+            syncDarkEnvironmentFlow()
         }
         removeRateLimitCallback()
         stopListening()
@@ -702,6 +728,7 @@ object SmartRadarLightEngine : SensorEventListener {
             isAutomationEnabledField = false
             isTunnelActive = false
             currentSolarProfile = SolarElevationCalculator.SolarProfile.DAY
+            syncDarkEnvironmentFlow()
             currentThreatStage = 0
             isManualOverridden = false
             isProximityNear = false

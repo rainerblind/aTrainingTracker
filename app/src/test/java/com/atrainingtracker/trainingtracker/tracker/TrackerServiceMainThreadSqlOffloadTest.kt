@@ -454,4 +454,93 @@ class TrackerServiceMainThreadSqlOffloadTest {
         val resumingField = TrackerService::class.java.getDeclaredField("mIsResumingState").apply { isAccessible = true }
         assertFalse("mIsResumingState must clear on live-reuse rejection", resumingField.getBoolean(service))
     }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun testColdStartSportEstablished_preservesExplicitIndoorOverrideAndSyncsNormalSportOffMainThread_tstFil031_6() {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockSportRepo = mockk<SportTypesRepository>(relaxed = true)
+        val mockRrRepo = mockk<WorkoutRrRepository>(relaxed = true)
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        mockkObject(EquipmentAndSportTypeDiscoveryManager.Companion)
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns mockDiscovery
+        every { mockDiscovery.resolveSportType(any(), any(), any()) } answers {
+            recordSqlCall("resolveSportType(3)")
+            2L
+        }
+        every { mockDiscovery.resolveSportType(any(), any()) } answers {
+            recordSqlCall("resolveSportType(2)")
+            2L
+        }
+        every { mockSportRepo.getBSportType(2L) } answers {
+            recordSqlCall("getBSportType")
+            BSportType.BIKE
+        }
+        every { mockSportRepo.isIndoorSportType(2L) } answers {
+            recordSqlCall("isIndoorSportType")
+            false
+        }
+        every { mockRepo.updateWorkoutSport(any(), any(), any(), any()) } answers {
+            recordSqlCall("updateWorkoutSport")
+        }
+
+        val service = OffloadTestableTrackerService(mockRepo, mockSportRepo, mockRrRepo)
+        TrackerService::class.java.getDeclaredField("mDbExecutor").apply {
+            isAccessible = true
+            set(service, bgExecutor)
+        }
+        val indoorModesSet = CopyOnWriteArrayList<Boolean>()
+        val mockBanal = mockk<BANALServiceComm>(relaxed = true)
+        every { mockBanal.getBSportType() } returns BSportType.BIKE
+        every { mockBanal.getUserSelectedBSportType() } returns null
+        every { mockBanal.getExplicitUserSelectedSportTypeId() } returns 0L
+        every { mockBanal.getDatabaseIdsOfActiveRemoteDevices() } returns emptyList()
+        every { mockBanal.isUserSportLocked() } returns false
+        every { mockBanal.setIndoorMode(any()) } answers {
+            indoorModesSet.add(firstArg())
+        }
+        service.setBanalComm(mockBanal)
+        service.setWorkoutIdForTest(55L)
+        service.setTableInitFutureForTest(CompletableFuture.completedFuture(null))
+
+        val explicitIndoorField = TrackerService::class.java.getDeclaredField("mExplicitIndoorOverride").apply {
+            isAccessible = true
+        }
+
+        // 1. Explicit indoor override active (EXTRA_INDOOR = true) -> preserve indoor mode & TRAINER column (isTrainer = null)
+        explicitIndoorField.set(service, true)
+        service.mColdStartSportEstablishedReceiver.onReceive(
+            appContext,
+            Intent(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT)
+        )
+        awaitDbExecutor()
+
+        assertEquals(emptyList<String>(), mainThreadSqlViolations.toList())
+        assertTrue("Cold-start sync must NOT clobber explicit indoor mode: $indoorModesSet", indoorModesSet.isEmpty())
+        verify(exactly = 1) { mockRepo.updateWorkoutSport(55L, 2L, BSportType.BIKE, null) }
+
+        // 2. Normal Auto-sport without explicit override -> resolves sport indoor flag & updates TRAINER = false
+        io.mockk.clearMocks(mockRepo, mockBanal, answers = false, recordedCalls = true)
+        explicitIndoorField.set(service, null)
+        service.mColdStartSportEstablishedReceiver.onReceive(
+            appContext,
+            Intent(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT)
+        )
+        awaitDbExecutor()
+
+        assertEquals(emptyList<String>(), mainThreadSqlViolations.toList())
+        assertEquals(listOf(false), indoorModesSet.toList())
+        verify(exactly = 1) { mockRepo.updateWorkoutSport(55L, 2L, BSportType.BIKE, false) }
+
+        // 3. Tier 1 user sport lock active -> cold-start receiver must skip DB updates
+        io.mockk.clearMocks(mockRepo, answers = false, recordedCalls = true)
+        every { mockBanal.isUserSportLocked() } returns true
+        service.mColdStartSportEstablishedReceiver.onReceive(
+            appContext,
+            Intent(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT)
+        )
+        awaitDbExecutor()
+
+        verify(exactly = 0) { mockRepo.updateWorkoutSport(any(), any(), any(), any()) }
+    }
 }

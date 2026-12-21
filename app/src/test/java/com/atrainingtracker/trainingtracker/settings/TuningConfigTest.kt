@@ -65,10 +65,15 @@ class TuningConfigTest {
         assertEquals(true, TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE)
         assertEquals(true, config.clusterUseAltitudePos)
         assertEquals(true, TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS)
-        assertEquals(RadarOverlayMode.COMPACT_STRIP, config.radarOverlayMode)
-        assertEquals(RadarOverlayMode.COMPACT_STRIP, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, config.radarOverlayMode)
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
         assertEquals(RadarEdgeSide.RIGHT, config.radarEdgeSide)
         assertEquals(RadarEdgeSide.RIGHT, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+        assertEquals(RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES, config.radarSmartOverlayVehicleStyle)
+        assertEquals(
+            RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+            TuningPreferencesDefaults.RADAR_SMART_OVERLAY_VEHICLE_STYLE
+        )
         assertEquals(RadarAudioAlertMode.ALL_ALERTS, config.radarAudioAlertMode)
         assertEquals(RadarAudioAlertMode.ALL_ALERTS, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)
         assertEquals(90, config.radarAlertVolume)

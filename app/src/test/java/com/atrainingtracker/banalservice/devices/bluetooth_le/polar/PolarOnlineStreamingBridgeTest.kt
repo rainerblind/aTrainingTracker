@@ -6701,4 +6701,49 @@ class PolarOnlineStreamingBridgeTest {
             verify(exactly = 1) { mockApi.shutDown() }
             assertEquals(0, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
         }
+
+    @Test
+    @Tst("TST-FIL-031.6")
+    fun coldStartSportEstablishedBroadcast_updatesConnectedH10RunningCadenceAndDynamics_tstFil031_6() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:76"
+        val polarId = "250FA776"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 95, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        var currentSport = BSportType.UNKNOWN
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = mac,
+            dispatcher = Dispatchers.Unconfined,
+            sdkIntProvider = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            sportTypeProvider = { currentSport },
+            apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -50, "Polar H10 $polarId", true)
+        try {
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            assertNull("UNKNOWN start must not register running CADENCE", bridge.getSensor(SensorType.CADENCE))
+            assertNull("UNKNOWN start must not register running STRIDES", bridge.getSensor(SensorType.STRIDES))
+            assertFalse("UNKNOWN start must not activate 200 Hz running dynamics", bridge.highRateRunningDynamicsActive)
+
+            // Cold start resolves UNKNOWN -> RUN and emits COLD_START_SPORT_ESTABLISHED_INTENT (no MULTISPORT_TRANSITION_INTENT)
+            currentSport = BSportType.RUN
+            context.sendBroadcast(Intent(BANALService.COLD_START_SPORT_ESTABLISHED_INTENT).setPackage(context.packageName))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertNotNull("Cold-start RUN must register Polar H10 CADENCE", bridge.getSensor(SensorType.CADENCE))
+            assertNotNull("Cold-start RUN must register Polar H10 STRIDES", bridge.getSensor(SensorType.STRIDES))
+            assertNotNull("Cold-start RUN must register VERTICAL_OSCILLATION", bridge.getSensor(SensorType.VERTICAL_OSCILLATION))
+            assertNotNull("Cold-start RUN must register GROUND_CONTACT_TIME", bridge.getSensor(SensorType.GROUND_CONTACT_TIME))
+            assertNotNull("Cold-start RUN must register GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+            assertTrue("Cold-start RUN must activate 200 Hz H10 running dynamics", bridge.highRateRunningDynamicsActive)
+        } finally {
+            bridge.shutDown()
+        }
+    }
 }

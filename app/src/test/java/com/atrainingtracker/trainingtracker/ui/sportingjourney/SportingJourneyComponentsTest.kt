@@ -232,4 +232,126 @@ class SportingJourneyComponentsTest {
         assertEquals(1, computeSteppedClusterId(listOf(c1, c2), 2, 1))
         assertEquals(2, computeSteppedClusterId(listOf(c1, c2), 1, -1))
     }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testPolarRadarSourceAndZoneFilterState_composesAndAvoidsDeadEnds() {
+        val routeLocal = SportingFootprintCluster(
+            id = 1,
+            workoutCount = 200,
+            distanceKm = 2.4,
+            bearingDeg = 42.0,
+            zone = FootprintDistanceZone.HOME_TURF,
+            label = "#bike2work direkt",
+            latestWorkoutId = 10L,
+            routeClusterId = 9L
+        )
+        val routeRegion = SportingFootprintCluster(
+            id = 2,
+            workoutCount = 40,
+            distanceKm = 48.0,
+            bearingDeg = 165.0,
+            zone = FootprintDistanceZone.REGION,
+            label = "Tegernsee Loop",
+            latestWorkoutId = 20L,
+            routeClusterId = 12L
+        )
+        val unlinkedTravel = SportingFootprintCluster(
+            id = 3,
+            workoutCount = 4,
+            distanceKm = 285.0,
+            bearingDeg = 195.0,
+            zone = FootprintDistanceZone.TRAVEL,
+            label = "Sella Ronda Epic",
+            latestWorkoutId = 30L,
+            routeClusterId = null
+        )
+        val all = listOf(routeLocal, routeRegion, unlinkedTravel)
+
+        // Filter to Favorite Routes -> selects farthest route (routeRegion)
+        val routesOnly = toggleRadarSourceFilter(all, RadarFilterState(), FootprintClusterSource.ROUTE_CLUSTER)
+        assertEquals(FootprintClusterSource.ROUTE_CLUSTER, routesOnly.activeSource)
+        assertEquals(null, routesOnly.activeZone)
+        assertEquals(2, routesOnly.selectedClusterId)
+
+        // Compose with HOME_TURF zone -> narrows strictly to routeLocal
+        val routesHome = toggleRadarZoneFilter(all, routesOnly, FootprintDistanceZone.HOME_TURF)
+        assertEquals(FootprintClusterSource.ROUTE_CLUSTER, routesHome.activeSource)
+        assertEquals(FootprintDistanceZone.HOME_TURF, routesHome.activeZone)
+        assertEquals(1, routesHome.selectedClusterId)
+
+        // Switch source to UNLINKED while HOME_TURF (which has 0 unlinked) is active -> clears incompatible zone
+        val unlinkedResolved = toggleRadarSourceFilter(all, routesHome, FootprintClusterSource.UNLINKED)
+        assertEquals(FootprintClusterSource.UNLINKED, unlinkedResolved.activeSource)
+        assertEquals(null, unlinkedResolved.activeZone)
+        assertEquals(3, unlinkedResolved.selectedClusterId)
+
+        // Tapping UNLINKED again clears source filter back to All
+        val cleared = toggleRadarSourceFilter(all, unlinkedResolved, FootprintClusterSource.UNLINKED)
+        assertEquals(null, cleared.activeSource)
+        assertEquals(null, cleared.activeZone)
+        assertEquals(null, cleared.selectedClusterId)
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testPolarRadarBubbleZOrder_activeBubblesAlwaysDrawAboveDimmedColocatedBubbles() {
+        val activeLargeRoute = SportingFootprintCluster(
+            id = 1,
+            workoutCount = 629,
+            distanceKm = 2.4,
+            bearingDeg = 42.0,
+            zone = FootprintDistanceZone.HOME_TURF,
+            label = "#bike2work direkt",
+            latestWorkoutId = 10L,
+            routeClusterId = 9L
+        )
+        val activeSmallRoute = SportingFootprintCluster(
+            id = 2,
+            workoutCount = 24,
+            distanceKm = 22.0,
+            bearingDeg = 80.0,
+            zone = FootprintDistanceZone.REGION,
+            label = "Isar Valley Classic",
+            latestWorkoutId = 20L,
+            routeClusterId = 15L
+        )
+        val dimmedSmallUnlinked = SportingFootprintCluster(
+            id = 3,
+            workoutCount = 14,
+            distanceKm = 2.4,
+            bearingDeg = 42.0,
+            zone = FootprintDistanceZone.HOME_TURF,
+            label = "Westpark Gravel Explore",
+            latestWorkoutId = 30L,
+            routeClusterId = null
+        )
+        val dimmedHugeUnlinked = SportingFootprintCluster(
+            id = 4,
+            workoutCount = 900,
+            distanceKm = 2.4,
+            bearingDeg = 42.0,
+            zone = FootprintDistanceZone.HOME_TURF,
+            label = "Legacy Unlinked",
+            latestWorkoutId = 40L,
+            routeClusterId = null
+        )
+        val input = listOf(activeSmallRoute, dimmedSmallUnlinked, activeLargeRoute, dimmedHugeUnlinked)
+
+        // With Favorite Routes active: ALL dimmed unlinked bubbles render FIRST (back), active routes LAST (front)
+        val routesOrder = sortRadarBubblesBackToFront(input, null, FootprintClusterSource.ROUTE_CLUSTER)
+        assertEquals(listOf(4, 3, 1, 2), routesOrder.map { it.id })
+
+        // With Unlinked active: ALL dimmed route bubbles render FIRST (back), active unlinked LAST (front)
+        val unlinkedOrder = sortRadarBubblesBackToFront(input, null, FootprintClusterSource.UNLINKED)
+        assertEquals(listOf(1, 2, 4, 3), unlinkedOrder.map { it.id })
+
+        // With Region zone active: dimmed HOME_TURF bubbles render behind active REGION route
+        val regionOrder = sortRadarBubblesBackToFront(input, FootprintDistanceZone.REGION, null)
+        assertEquals(listOf(4, 1, 3, 2), regionOrder.map { it.id })
+
+        // With no filter active: pure workoutCount descending so smaller bubbles remain visible above larger ones
+        val unfilteredOrder = sortRadarBubblesBackToFront(input, null, null)
+        assertEquals(listOf(4, 1, 2, 3), unfilteredOrder.map { it.id })
+    }
 }

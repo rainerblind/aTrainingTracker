@@ -34,8 +34,9 @@ object TuningPreferencesDefaults {
     val COCKPIT_FONT_FAMILY = CockpitFontFamily.SYSTEM_DEFAULT
     val COCKPIT_FONT_WEIGHT = CockpitFontWeight.SEMI_BOLD
     val SENSOR_FIELD_VARIANT = SensorFieldVariant.CLASSIC_SEAMLESS
-    val RADAR_OVERLAY_MODE = RadarOverlayMode.COMPACT_STRIP
+    val RADAR_OVERLAY_MODE = RadarOverlayMode.SMART_OVERLAY
     val RADAR_EDGE_SIDE = RadarEdgeSide.RIGHT
+    val RADAR_SMART_OVERLAY_VEHICLE_STYLE = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES
     val RADAR_AUDIO_ALERT_MODE = RadarAudioAlertMode.ALL_ALERTS
     const val RADAR_ALERT_VOLUME = 90
     const val RADAR_SPEAKER_BOOST = true

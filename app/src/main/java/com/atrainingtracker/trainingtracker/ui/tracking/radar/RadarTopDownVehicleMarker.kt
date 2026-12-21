@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +56,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -137,13 +140,23 @@ internal fun RadarTopDownVehicleMarker(
     exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
-    overrideStartRangeMeters: Float? = null
+    overrideStartRangeMeters: Float? = null,
+    vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+    isNightOrTunnel: Boolean = false
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
     val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
     val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val renderSpec = SmartOverlayVehicleRenderSpec(
+        silhouette = spec.silhouette,
+        threatLevel = target.threatLevel,
+        baseThreatColor = baseThreatColor,
+        isDarkSurface = isDarkSurface,
+        isNightOrTunnel = isNightOrTunnel
+    )
     val motionState = rememberSmartOverlayMarkerMotionState(
         target = target,
         maxRangeMeters = maxRangeMeters,
@@ -165,7 +178,7 @@ internal fun RadarTopDownVehicleMarker(
             .testTag("RadarFullScreenMarker_${target.targetId}"),
         contentAlignment = Alignment.Center
     ) {
-        RadarTopDownSilhouetteCanvas(target.targetId, spec, baseThreatColor, motionState)
+        RadarTopDownSilhouetteCanvas(target.targetId, spec, vehicleStyle, renderSpec, motionState)
     }
 }
 
@@ -173,9 +186,11 @@ internal fun RadarTopDownVehicleMarker(
 private fun RadarTopDownSilhouetteCanvas(
     targetId: Int,
     spec: TopDownVehicleVisualSpec,
-    baseThreatColor: Color,
+    vehicleStyle: RadarSmartOverlayVehicleStyle,
+    renderSpec: SmartOverlayVehicleRenderSpec,
     motionState: SmartOverlayMarkerMotionState
 ) {
+    val drawCache = remember { NeonVehicleDrawCache() }
     Canvas(
         modifier = Modifier
             .testTag("RadarTopDownCanvas_$targetId")
@@ -190,10 +205,22 @@ private fun RadarTopDownSilhouetteCanvas(
             }
             .size(width = spec.canvasWidth, height = spec.canvasHeight)
     ) {
-        when (spec.silhouette) {
-            TopDownSilhouetteKind.COMPACT_VEHICLE -> drawCompactVehicleOverhead(baseThreatColor)
-            TopDownSilhouetteKind.SEDAN -> drawSedanOverhead(baseThreatColor)
-            TopDownSilhouetteKind.TRUCK_OR_BUS -> drawTruckOverhead(baseThreatColor)
+        when (vehicleStyle) {
+            RadarSmartOverlayVehicleStyle.RETRO_PIXEL -> drawRetroPixelVehicle(renderSpec, drawCache)
+            RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES -> {
+                if (renderSpec.isDarkSurface) {
+                    drawNeonWireframeVehicle(renderSpec, drawCache)
+                } else {
+                    when (spec.silhouette) {
+                        TopDownSilhouetteKind.COMPACT_VEHICLE ->
+                            drawCompactVehicleOverhead(renderSpec.baseThreatColor)
+                        TopDownSilhouetteKind.SEDAN ->
+                            drawSedanOverhead(renderSpec.baseThreatColor)
+                        TopDownSilhouetteKind.TRUCK_OR_BUS ->
+                            drawTruckOverhead(renderSpec.baseThreatColor)
+                    }
+                }
+            }
         }
     }
 }

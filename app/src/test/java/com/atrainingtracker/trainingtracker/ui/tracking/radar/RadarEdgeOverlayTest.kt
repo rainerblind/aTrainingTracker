@@ -192,9 +192,13 @@ class RadarEdgeOverlayTest {
 
     @Test
     fun defaultPreferences_conformToSpecification() {
-        // REQ-TRK-062.5 / TST-TRK-062.4 (ATT-10655): Default overlay mode is COMPACT_STRIP, default side is RIGHT
-        assertEquals(RadarOverlayMode.COMPACT_STRIP, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
+        // REQ-TRK-062.5 / TST-TRK-062.5 (ATT-10692): Fresh-install defaults are SMART_OVERLAY, RIGHT, TOP_DOWN_VEHICLES
+        assertEquals(RadarOverlayMode.SMART_OVERLAY, TuningPreferencesDefaults.RADAR_OVERLAY_MODE)
         assertEquals(RadarEdgeSide.RIGHT, TuningPreferencesDefaults.RADAR_EDGE_SIDE)
+        assertEquals(
+            com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+            TuningPreferencesDefaults.RADAR_SMART_OVERLAY_VEHICLE_STYLE
+        )
     }
 
     @Test

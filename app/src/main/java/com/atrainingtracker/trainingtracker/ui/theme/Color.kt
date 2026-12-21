@@ -595,6 +595,27 @@ object TTColor {
     val RadarTopDownRoofHighlight = Color(0x38FFFFFF)
     val RadarTopDownTrailerRib = Color(0x30000000)
 
+    // Dark/AMOLED Neon Wireframe & Night/Tunnel Headlight Beam Tokens (REQ-TRK-098.2, ATT-10692)
+    val RadarNeonAmber = Color(0xFFFFB703)
+    val RadarNeonRed = Color(0xFFFF2A4B)
+    val RadarNeonHeadlightCore = Color(0xFFFFFBE6)
+    val RadarNeonHeadlightBeamStart = Color(0xD9FFF8C5)
+    val RadarNeonHeadlightBeamMid = Color(0x52FFE899)
+    val RadarNeonHeadlightBeamEnd = Color(0x00FFF8C5)
+    val RadarNeonTaillight = Color(0xFFFF1744)
+    val RadarNeonTireDark = Color(0xCC0D1117)
+
+    // Opt-In Retro 8-Bit Pixel-Art Vehicle Tokens (REQ-TRK-098.3, ATT-10692)
+    val RadarRetroOutlineLight = Color(0xFF141619)
+    val RadarRetroOutlineDark = Color(0xFFF4F7FA)
+    val RadarRetroAmberDark = Color(0xFFC76B00)
+    val RadarRetroAmberHighlight = Color(0xFFFFD54F)
+    val RadarRetroRedDark = Color(0xFF8E001A)
+    val RadarRetroRedHighlight = Color(0xFFFF6E7F)
+    val RadarRetroGlass = Color(0xFF1E293B)
+    val RadarRetroGlassGleam = Color(0xFFE2F1FF)
+    val RadarRetroTire = Color(0xFF111317)
+
     /**
      * Resolves the authoritative threat color token for a given [ThreatLevel] (REQ-TRK-062.2).
      */
