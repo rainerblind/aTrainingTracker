@@ -1078,6 +1078,7 @@ fun TrackingTabsScreen(
                     sessionState = radarSessionState,
                     preferredEdgeSide = preferredEdgeSide,
                     trafficOrientation = tuningConfig.radarTrafficOrientation,
+                    vehicleStyle = tuningConfig.radarSmartOverlayVehicleStyle,
                     modifier = Modifier.zIndex(RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX)
                 )
             }

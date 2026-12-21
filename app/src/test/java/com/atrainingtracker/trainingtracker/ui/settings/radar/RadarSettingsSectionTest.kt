@@ -42,8 +42,10 @@ import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.Runs
@@ -105,6 +107,9 @@ class RadarSettingsSectionTest {
         }
         coEvery { mockDataStore.updateRadarEdgeSide(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarEdgeSide = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarSmartOverlayVehicleStyle(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarSmartOverlayVehicleStyle = firstArg())
         }
         coEvery { mockDataStore.updateRadarSpatialAudioEnabled(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarSpatialAudioEnabled = firstArg())
@@ -412,12 +417,14 @@ class RadarSettingsSectionTest {
     }
 
     /**
-     * TST-TRK-098.1 / REQ-TRK-062.5.2 (ATT-10654): Smart Overlay Vehicle Style selector is retired
-     * and never rendered in either Compact Strip or Smart Overlay mode.
+     * TST-TRK-098.1 / REQ-TRK-062.5.2 (ATT-10654, ATT-10692 Option A):
+     * Curated 2-way Smart Overlay Vehicle Style selector (Top-Down [Default] | Retro 8-Bit) is hidden
+     * in Compact Strip mode, visible strictly in Smart Overlay mode, updates DataStore on click,
+     * and keeps retired COMPACT_BADGE / Clear State Display permanently absent.
      */
     @Test
     @Tst("TST-TRK-098.1")
-    fun smartOverlayVehicleStyleSelector_retiredAcrossCompactStripAndSmartOverlay_tstTrk098_1() {
+    fun smartOverlayVehicleStyleSelector_2WayTopDownAndRetroPixelStrictlyInSmartOverlay_tstTrk098_1() {
         renderSection(
             initialConfig = TuningConfig(
                 radarOverlayMode = RadarOverlayMode.COMPACT_STRIP,
@@ -425,21 +432,42 @@ class RadarSettingsSectionTest {
             )
         )
 
-        composeTestRule.onNodeWithText("Smart Overlay Vehicle Style").assertDoesNotExist()
+        val styleTitle = context.getString(R.string.radar_smart_overlay_vehicle_style_title)
+        val topDownLabel = context.getString(R.string.radar_smart_overlay_vehicle_style_top_down)
+        val retroLabel = context.getString(R.string.radar_smart_overlay_vehicle_style_retro_pixel)
+        val topDownDesc = context.getString(R.string.radar_smart_overlay_vehicle_style_top_down_desc)
+        val retroDesc = context.getString(R.string.radar_smart_overlay_vehicle_style_retro_pixel_desc)
+
+        // Hidden in Compact Strip mode
+        composeTestRule.onNodeWithText(styleTitle).assertDoesNotExist()
+        composeTestRule.onNodeWithText(retroLabel).assertDoesNotExist()
         composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Top-Down Vehicles").assertDoesNotExist()
         composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
 
-        // Switch to Smart Overlay -> Vehicle Marker Style and Clear State Display both remain absent
+        // Switch to Smart Overlay -> 2-way selector appears with Top-Down selected by default and zero Compact Badge
         composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_fullscreen)).performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_mode_smart_overlay_desc)).assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.radar_overlay_edge_side)).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Smart Overlay Vehicle Style").assertDoesNotExist()
+        composeTestRule.onNodeWithText(styleTitle).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(topDownLabel).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(retroLabel).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(topDownDesc).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Top-Down Vehicles").assertDoesNotExist()
         composeTestRule.onNodeWithText("Clear State Display").assertDoesNotExist()
+
+        // Selecting Retro 8-Bit persists RETRO_PIXEL and updates helper text
+        composeTestRule.onNodeWithText(retroLabel).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        coVerify { mockDataStore.updateRadarSmartOverlayVehicleStyle(RadarSmartOverlayVehicleStyle.RETRO_PIXEL) }
+        composeTestRule.onNodeWithText(retroDesc).performScrollTo().assertIsDisplayed()
+
+        // Switching back to Top-Down persists TOP_DOWN_VEHICLES
+        composeTestRule.onNodeWithText(topDownLabel).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        coVerify { mockDataStore.updateRadarSmartOverlayVehicleStyle(RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES) }
+        composeTestRule.onNodeWithText(topDownDesc).performScrollTo().assertIsDisplayed()
     }
 
     /**
@@ -482,6 +510,12 @@ class RadarSettingsSectionTest {
                     getXmlString(file, retiredKey)
                 )
             }
+            val topDownStyle = getXmlString(file, "radar_smart_overlay_vehicle_style_top_down")
+            val retroStyle = getXmlString(file, "radar_smart_overlay_vehicle_style_retro_pixel")
+            assertNotNull("radar_smart_overlay_vehicle_style_top_down missing in $loc", topDownStyle)
+            assertNotNull("radar_smart_overlay_vehicle_style_retro_pixel missing in $loc", retroStyle)
+            assertTrue("Top-Down style label '$topDownStyle' in $loc must fit <= 16 chars", topDownStyle!!.length <= 16)
+            assertTrue("Retro 8-Bit style label '$retroStyle' in $loc must fit <= 16 chars", retroStyle!!.length <= 16)
         }
     }
 
@@ -902,5 +936,83 @@ class RadarSettingsSectionTest {
             }
         }
         assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 / TST-TRK-098.3 (ATT-10692): Captures EN 360dp visual verification PNG
+     * of RadarSettingsSection showing the clean 2-way Top-Down | Retro 8-Bit selector in Smart Overlay.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h900dp-xhdpi")
+    fun smartOverlayVehicleStyleSelector_en360dpRendersClean2WayRow_capturesPng_rule85_tstTrk098_3() {
+        captureAtt10692VehicleStyleSettingsPng(
+            rootTag = "Att10692RadarSettingsEnRoot",
+            filename = "att10692_radar_settings_en.png"
+        )
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-062.9 / TST-TRK-098.3 (ATT-10692): Captures German stress-locale 360dp PNG
+     * of RadarSettingsSection confirming single-line 2-way Fahrzeugstil (Top-Down | Retro 8-Bit) with zero orphan breaks.
+     */
+    @Test
+    @Tst("TST-TRK-098.3")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h900dp-xhdpi")
+    fun smartOverlayVehicleStyleSelector_de360dpRendersClean2WayRow_capturesPng_rule85_tstTrk098_3() {
+        captureAtt10692VehicleStyleSettingsPng(
+            rootTag = "Att10692RadarSettingsDeRoot",
+            filename = "att10692_radar_settings_de.png"
+        )
+    }
+
+    private fun captureAtt10692VehicleStyleSettingsPng(
+        rootTag: String,
+        filename: String
+    ) {
+        configFlow.value = TuningConfig(
+            radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
+            radarEdgeSide = RadarEdgeSide.RIGHT,
+            radarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .height(640.dp)
+                        .testTag(rootTag)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    ) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_overlay_vehicle_style_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_overlay_vehicle_style_top_down))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_overlay_vehicle_style_retro_pixel))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Compact Badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Kompakt-Badge").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag(rootTag)
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10692/screenshots/$filename"
+        )
+        assertTrue("Captured ATT-10692 settings PNG must exist", outFile.exists() && outFile.length() > 1000L)
     }
 }

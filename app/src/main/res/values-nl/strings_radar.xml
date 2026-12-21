@@ -51,6 +51,11 @@
     <string name="radar_overlay_edge_left">Linkerrand</string>
     <string name="radar_overlay_edge_right">Rechterrand</string>
     <string name="radar_overlay_edge_smart_overlay_desc">Lijnt 1D-radars (ANT+/V1) uit langs deze rand met de badge in de tegenoverliggende hoek; 2D V2-radars gebruiken volledige rijstroken</string>
+    <string name="radar_smart_overlay_vehicle_style_title">Voertuigstijl</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Bovenaanzicht</string>
+    <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down_desc">Moderne bovenaanzicht-voertuigen met neon-draadmodel in donker/AMOLED-thema en lichtbundels bij nacht of tunnel</string>
+    <string name="radar_smart_overlay_vehicle_style_retro_pixel_desc">Klassieke 8-bit pixel-art auto\'s en vrachtwagens met lichtbundels bij nacht of tunnel in donker/AMOLED-thema</string>
     <string name="radar_overlay_threats_format">%1$d gevaren</string>
     <string name="radar_overlay_threats_fast_format">%1$d gevaren (hoge snelheid)</string>
 

@@ -627,4 +627,81 @@ class SmartRadarLightEngineTest {
         )
         assertTrue("Active brake light must preempt SmartRadarLightEngine automation dispatch", dispatchedModes.isEmpty())
     }
+
+    /**
+     * TST-TRK-098.2 / REQ-TRK-098.2 (ATT-10692):
+     * SmartRadarLightEngine.isDarkEnvironmentFlow reactively reflects DUSK_NIGHT solar profile,
+     * sustained tunnel entry/exit hysteresis, and clean reset().
+     */
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun testIsDarkEnvironmentFlow_reactsToDayNightTunnelAndReset_tstTrk098_2() {
+        SmartRadarLightEngine.reset()
+        assertFalse(SmartRadarLightEngine.isDarkEnvironment)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Berlin midnight -> DUSK_NIGHT -> true
+        SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782083160000L, nowMs = 1_000L)
+        assertEquals(SolarElevationCalculator.SolarProfile.DUSK_NIGHT, SmartRadarLightEngine.currentSolarProfile)
+        assertTrue(SmartRadarLightEngine.isDarkEnvironment)
+        assertTrue(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Berlin midday -> DAY -> false
+        SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782122400000L, nowMs = 2_000L)
+        assertEquals(SolarElevationCalculator.SolarProfile.DAY, SmartRadarLightEngine.currentSolarProfile)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironment)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Sustained tunnel (< 50 lx for >= 1.5s) -> true
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 10f, isScreenInteractive = true, isProximityNear = false, nowMs = 5_000L)
+        assertFalse("Sub-hysteresis dark spike must not activate tunnel", SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 10f, isScreenInteractive = true, isProximityNear = false, nowMs = 6_600L)
+        assertTrue(SmartRadarLightEngine.isTunnelActive)
+        assertTrue(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Sustained bright exit (> 300 lx for >= 10s) -> false
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 800f, isScreenInteractive = true, isProximityNear = false, nowMs = 10_000L)
+        assertTrue(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 800f, isScreenInteractive = true, isProximityNear = false, nowMs = 20_500L)
+        assertFalse(SmartRadarLightEngine.isTunnelActive)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Re-enter night and verify reset() clears flow back to false
+        SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782083160000L, nowMs = 25_000L)
+        assertTrue(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+        SmartRadarLightEngine.reset()
+        assertFalse(SmartRadarLightEngine.isDarkEnvironment)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+    }
+
+    /**
+     * TST-TRK-098.2 / REQ-TRK-098.3 (ATT-10692):
+     * Stopping a workout inside a dark garage/tunnel resets `isTunnelActive`, tunnel hysteresis
+     * timestamps, and `isDarkEnvironmentFlow` so subsequent daytime rides do not stay latched dark.
+     */
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun testStop_clearsTunnelStateAndDarkEnvironmentFlowForSubsequentDaytimeRide_tstTrk098_2() {
+        SmartRadarLightEngine.reset()
+        // Berlin midday -> DAY
+        SmartRadarLightEngine.onLocationAndTimeChanged(52.52, 13.405, epochTimeMs = 1782122400000L, nowMs = 1_000L)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Enter tunnel (< 50 lx sustained >= 1.5 s)
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 10f, isScreenInteractive = true, isProximityNear = false, nowMs = 2_000L)
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 10f, isScreenInteractive = true, isProximityNear = false, nowMs = 3_600L)
+        assertTrue("Tunnel must be active before workout stop", SmartRadarLightEngine.isTunnelActive)
+        assertTrue("isDarkEnvironmentFlow must be true inside tunnel", SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Stopping workout inside tunnel/garage must immediately clear tunnel & dark-env latch
+        SmartRadarLightEngine.stop()
+        assertFalse("stop() must clear isTunnelActive", SmartRadarLightEngine.isTunnelActive)
+        assertFalse("stop() must clear isDarkEnvironment", SmartRadarLightEngine.isDarkEnvironment)
+        assertFalse("stop() must clear isDarkEnvironmentFlow on daytime profile", SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+
+        // Subsequent daytime ride with brief dark sample (< 1.5 s) must not prematurely re-latch via stale timestamp
+        SmartRadarLightEngine.onAmbientLightChanged(lux = 10f, isScreenInteractive = true, isProximityNear = false, nowMs = 4_000L)
+        assertFalse("Fresh daytime ride must start tunnel entry hysteresis from zero", SmartRadarLightEngine.isTunnelActive)
+        assertFalse(SmartRadarLightEngine.isDarkEnvironmentFlow.value)
+    }
 }

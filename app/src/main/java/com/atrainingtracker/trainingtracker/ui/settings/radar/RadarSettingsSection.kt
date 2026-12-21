@@ -48,6 +48,7 @@ import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
@@ -156,6 +157,37 @@ fun RadarSettingsSection(
                 }
             }
         )
+
+        if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
+            // Smart Overlay Vehicle Style (Top-Down [Default] vs. Retro 8-Bit — ATT-10692, Option A)
+            TuningSegmentedButtonRow(
+                title = stringResource(R.string.radar_smart_overlay_vehicle_style_title),
+                options = listOf(
+                    RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                    RadarSmartOverlayVehicleStyle.RETRO_PIXEL
+                ),
+                selectedOption = tuningConfig.radarSmartOverlayVehicleStyle,
+                onOptionSelected = { style ->
+                    coroutineScope.launch {
+                        actualDataStore.updateRadarSmartOverlayVehicleStyle(style)
+                    }
+                },
+                helperText = when (tuningConfig.radarSmartOverlayVehicleStyle) {
+                    RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES ->
+                        stringResource(R.string.radar_smart_overlay_vehicle_style_top_down_desc)
+                    RadarSmartOverlayVehicleStyle.RETRO_PIXEL ->
+                        stringResource(R.string.radar_smart_overlay_vehicle_style_retro_pixel_desc)
+                },
+                labelProvider = { style ->
+                    when (style) {
+                        RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES ->
+                            stringResource(R.string.radar_smart_overlay_vehicle_style_top_down)
+                        RadarSmartOverlayVehicleStyle.RETRO_PIXEL ->
+                            stringResource(R.string.radar_smart_overlay_vehicle_style_retro_pixel)
+                    }
+                }
+            )
+        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

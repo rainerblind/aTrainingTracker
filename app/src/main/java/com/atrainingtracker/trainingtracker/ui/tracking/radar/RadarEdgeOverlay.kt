@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -86,10 +87,12 @@ import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.SmartRadarLightEngine
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -105,11 +108,15 @@ fun RadarSmartOverlayVehicleLayer(
     sessionState: RadarOverlaySessionState,
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+    isNightOrTunnel: Boolean? = null
 ) {
     if (!sessionState.isConnected || (!sessionState.hasActiveThreats && sessionState.passingExitTargets.isEmpty())) {
         return
     }
+    val engineNightOrTunnel by SmartRadarLightEngine.isDarkEnvironmentFlow.collectAsState()
+    val effectiveNightOrTunnel = isNightOrTunnel ?: engineNightOrTunnel
     RadarFullScreenThreatOverlay(
         radarState = sessionState.effectiveRadarState,
         maxRangeMeters = sessionState.maxRangeMeters,
@@ -121,6 +128,8 @@ fun RadarSmartOverlayVehicleLayer(
         onPassingExitFinished = sessionState.onPassingExitFinished,
         longitudinalCoastSession = sessionState.longitudinalCoastSession,
         coastFrameClockMsState = sessionState.coastFrameClockMsState,
+        vehicleStyle = vehicleStyle,
+        isNightOrTunnel = effectiveNightOrTunnel,
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -154,7 +163,9 @@ fun RadarEdgeOverlay(
         RadarOverlayMode.COMPACT_STRIP
     },
     renderSmartOverlayVehicles: Boolean = true,
-    sessionState: RadarOverlaySessionState? = null
+    sessionState: RadarOverlaySessionState? = null,
+    vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+    isNightOrTunnel: Boolean? = null
 ) {
     val isSmartOverlay = overlayMode == RadarOverlayMode.SMART_OVERLAY || edgeSide == RadarEdgeSide.FULL_SCREEN
     val preferredEdgeSide = if (edgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
@@ -166,11 +177,15 @@ fun RadarEdgeOverlay(
     if (!resolvedSession.isConnected) return
 
     if (isSmartOverlay) {
+        val engineNightOrTunnel by SmartRadarLightEngine.isDarkEnvironmentFlow.collectAsState()
+        val effectiveNightOrTunnel = isNightOrTunnel ?: engineNightOrTunnel
         SmartRadarEdgeOverlayContent(
             sessionState = resolvedSession,
             preferredEdgeSide = preferredEdgeSide,
             trafficOrientation = trafficOrientation,
             renderVehicles = renderSmartOverlayVehicles,
+            vehicleStyle = vehicleStyle,
+            isNightOrTunnel = effectiveNightOrTunnel,
             onBadgeClick = onBadgeClick,
             modifier = modifier
         )
@@ -196,6 +211,8 @@ private fun SmartRadarEdgeOverlayContent(
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
     renderVehicles: Boolean,
+    vehicleStyle: RadarSmartOverlayVehicleStyle,
+    isNightOrTunnel: Boolean,
     onBadgeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -231,6 +248,8 @@ private fun SmartRadarEdgeOverlayContent(
                 onPassingExitFinished = sessionState.onPassingExitFinished,
                 longitudinalCoastSession = sessionState.longitudinalCoastSession,
                 coastFrameClockMsState = sessionState.coastFrameClockMsState,
+                vehicleStyle = vehicleStyle,
+                isNightOrTunnel = isNightOrTunnel,
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -401,6 +420,8 @@ private fun RadarFullScreenThreatOverlay(
     onPassingExitFinished: (Long) -> Unit = {},
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
+    vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+    isNightOrTunnel: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -437,7 +458,9 @@ private fun RadarFullScreenThreatOverlay(
                     usableWidthPx = usableWidthPx,
                     usableHeightPx = usableHeightPx,
                     longitudinalCoastSession = longitudinalCoastSession,
-                    coastFrameClockMsState = coastFrameClockMsState
+                    coastFrameClockMsState = coastFrameClockMsState,
+                    vehicleStyle = vehicleStyle,
+                    isNightOrTunnel = isNightOrTunnel
                 )
             }
         }
@@ -449,6 +472,8 @@ private fun RadarFullScreenThreatOverlay(
                     trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     usableHeightPx = usableHeightPx,
+                    vehicleStyle = vehicleStyle,
+                    isNightOrTunnel = isNightOrTunnel,
                     onPassingExitFinished = onPassingExitFinished
                 )
             }
@@ -463,6 +488,8 @@ private fun RadarPassingExitMarkerItem(
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float,
+    vehicleStyle: RadarSmartOverlayVehicleStyle,
+    isNightOrTunnel: Boolean,
     onPassingExitFinished: (Long) -> Unit
 ) {
     val exitAnimatable = remember { Animatable(0f) }
@@ -486,7 +513,9 @@ private fun RadarPassingExitMarkerItem(
         usableHeightPx = usableHeightPx,
         exitProgressState = exitAnimatable.asState(),
         exitStyle = exit.exitStyle,
-        overrideStartRangeMeters = exit.startRangeMeters
+        overrideStartRangeMeters = exit.startRangeMeters,
+        vehicleStyle = vehicleStyle,
+        isNightOrTunnel = isNightOrTunnel
     )
 }
 
