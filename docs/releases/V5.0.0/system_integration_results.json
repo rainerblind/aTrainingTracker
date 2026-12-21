@@ -13,9 +13,9 @@
     "api_level": "35",
     "abi": "x86_64"
   },
-  "timestamp": "2026-11-27T13:05:22Z",
-  "timestamp_utc": "2026-11-27T13:05:22Z",
-  "git_commit": "d4858b880e35218cd5d88ce5354d74395ee1d9f5",
+  "timestamp": "2026-12-21T12:47:10Z",
+  "timestamp_utc": "2026-12-21T12:47:10Z",
+  "git_commit": "cf411bebcda9d272151798b9a80b54093b9d341f",
   "overall_status": "PASS",
   "total_test_cases": 6,
   "passed_test_cases": 6,
@@ -55,7 +55,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt001_bleGattTelemetryAndRadarWatchdog",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 34.0,
+      "duration_ms": 109.0,
       "pass_criteria": "BLE HR (0x2A37 BPM+RR), Cycling Power (0x2A63 Watts/Balance/Cadence), and Varia Radar V2 (6a4e3204) packets decode into MySensorManager and RadarStateRepository on APK ART runtime; 3,500 ms watchdog transitions to DISCONNECTED_ERROR.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     },
@@ -73,7 +73,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt002_antPlusRadarIpcAndLightControl",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 3.0,
+      "duration_ms": 191.0,
       "pass_criteria": "ANT+ Radar (0x28) Page 0x30 multi-target frames decode into RadarStateRepository (source=ANT_PLUS) with watchdog fail-safe; ANT+ Bike Light (0x23) builds valid mode-control command payloads and honors device filtering.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     },
@@ -93,7 +93,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt003_gnssLocationProviderAndNullIslandRejection",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 31.0,
+      "duration_ms": 48.0,
       "pass_criteria": "GeoUtils.isValidGpsCoordinate(0.0, 0.0) rejects null-island coordinates while accepting Munich fixes; SpeedAndLocationDevice_GPS binds Android LocationManager.GPS_PROVIDER on APK runtime and propagates consecutive Munich route fixes into MySensorManager LATITUDE/LONGITUDE/SPEED_mps/DISTANCE_m.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     },
@@ -117,7 +117,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt004_platformFgsBarometerAndAudioLifecycle",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 12479.0,
+      "duration_ms": 13234.0,
       "pass_criteria": "MainActivityWithNavigation launches and TrackerService enters active Foreground Service state with live OS notification, barometric altitude sensor initialization, and USAGE_MEDIA/USAGE_ALARM audio attributes, followed by clean stop and workout cleanup.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     },
@@ -137,7 +137,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt005_cloudRestStravaAndDemMockEndpoint",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 211.0,
+      "duration_ms": 463.0,
       "pass_criteria": "StravaUploader multipart FIT upload (/api/v3/uploads -> 201, poll -> ready) persists strava_activity_id in real APK SQLite and classifies HTTP 429/503 retryably; ElevationService parses mocked Open-Meteo DEM response into ElevationCacheDatabaseManager.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     },
@@ -165,7 +165,7 @@
       "android_test": "com.atrainingtracker.trainingtracker.SystemInterfaceIntegrationAndroidTest#sysInt006_sqlitePersistenceExportAndBackupSecurity",
       "status": "PASS",
       "passed": true,
-      "duration_ms": 591.0,
+      "duration_ms": 1197.0,
       "pass_criteria": "Real Android SQLite workout exports decodable FIT (Garmin Decode CRC valid), well-formed TCX/GPX XML, and CSV; BackupManager .attbackup excludes auth_credentials_prefs.xml; SecureZipExtractor rejects Zip Slip path traversal.",
       "message": "Verified on real debug APK via AndroidJUnit4 instrumentation"
     }

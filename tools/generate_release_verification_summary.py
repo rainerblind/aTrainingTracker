@@ -87,6 +87,69 @@ def normalize_release_tag(
     return raw_tag, dossier_tag, version_code
 
 
+_WEEKLY_EVIDENCE_JSON_RE = re.compile(r"^weekly_(\d{4})_KW(\d+)\.json$")
+
+
+def _resolve_committed_test_evidence_json(
+    repo_root: str,
+    tag: str,
+    dossier_tag: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Resolves committed JSON unit-test evidence under docs/engineering/test_evidence/
+    in priority order: <raw_tag>.json -> <dossier_tag>.json -> latest weekly_YYYY_KWww.json.
+    """
+    evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
+    if not os.path.isdir(evidence_dir):
+        return None
+    candidates: List[str] = [os.path.join(evidence_dir, f"{tag}.json")]
+    if dossier_tag and dossier_tag != tag:
+        candidates.append(os.path.join(evidence_dir, f"{dossier_tag}.json"))
+    for cand in candidates:
+        if os.path.isfile(cand):
+            return cand
+
+    weekly_matches: List[Tuple[int, int, str]] = []
+    for fname in os.listdir(evidence_dir):
+        m = _WEEKLY_EVIDENCE_JSON_RE.match(fname)
+        if m:
+            fpath = os.path.join(evidence_dir, fname)
+            if os.path.isfile(fpath):
+                weekly_matches.append((int(m.group(1)), int(m.group(2)), fpath))
+    if weekly_matches:
+        weekly_matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return weekly_matches[0][2]
+    return None
+
+
+def _parse_junit_tree(
+    tree: ET.ElementTree,
+    totals: Dict[str, Any],
+    failed_cases: List[Dict[str, str]],
+) -> None:
+    root = tree.getroot()
+    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+    for suite in suites:
+        totals["total"] += int(suite.attrib.get("tests", 0))
+        totals["failures"] += int(suite.attrib.get("failures", 0))
+        totals["errors"] += int(suite.attrib.get("errors", 0))
+        totals["skipped"] += int(suite.attrib.get("skipped", 0))
+        totals["time"] += float(suite.attrib.get("time", 0.0))
+
+        for tc in suite.findall("testcase"):
+            failure_elem = tc.find("failure")
+            error_elem = tc.find("error")
+            if failure_elem is not None or error_elem is not None:
+                elem = failure_elem if failure_elem is not None else error_elem
+                failed_cases.append(
+                    {
+                        "classname": tc.attrib.get("classname", "UnknownClass"),
+                        "name": tc.attrib.get("name", "UnknownTest"),
+                        "message": elem.attrib.get("message", "Test assertion failed") if elem is not None else "",
+                    }
+                )
+
+
 def collect_unit_test_summary(
     repo_root: str,
     tag: str,
@@ -95,13 +158,20 @@ def collect_unit_test_summary(
     dossier_tag: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Parses JUnit XML files or versioned zip archive to extract unit test metrics.
-    Checks raw-tag archive (junit-test-results-<tag>.zip) first with fallback to
-    normalized dossier_tag archive when provided.
+    Parses JUnit XML files, versioned zip archive, or committed docs/engineering/test_evidence/
+    JSON evidence to extract unit test metrics.
+    Checks app/build/test-results/{testDebugUnitTest,testPlayDebugUnitTest} first, then
+    raw-tag archive (junit-test-results-<tag>.zip) with fallback to normalized dossier_tag
+    archive, and finally committed docs/engineering/test_evidence/ JSON when neither
+    directory XMLs nor zip archives are present and results_dir/archive_path were not overridden.
     """
-    effective_results_dir = results_dir or os.path.join(
-        repo_root, "app", "build", "test-results", "testDebugUnitTest"
-    )
+    default_results_dirs = [
+        os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest"),
+        os.path.join(repo_root, "app", "build", "test-results", "testPlayDebugUnitTest"),
+    ]
+    candidate_results_dirs = [results_dir] if results_dir else default_results_dirs
+    effective_results_dir = results_dir or default_results_dirs[0]
+
     if archive_path:
         effective_archive = archive_path
     else:
@@ -116,49 +186,32 @@ def collect_unit_test_summary(
             if os.path.isfile(fallback_archive):
                 effective_archive = fallback_archive
 
-    total_tests = 0
-    failures = 0
-    errors = 0
-    skipped = 0
-    total_time = 0.0
+    totals: Dict[str, Any] = {"total": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0}
     failed_cases: List[Dict[str, str]] = []
     xml_sources_found = False
+    passed_override: Optional[int] = None
+    evidence_commit: Optional[str] = None
+    evidence_timestamp: Optional[str] = None
+    evidence_overall_result: Optional[str] = None
+    json_overall_failed = False
 
-    # 1. Try parsing directly from test-results directory
-    if os.path.isdir(effective_results_dir):
-        xml_files = [
-            os.path.join(effective_results_dir, f)
-            for f in os.listdir(effective_results_dir)
-            if f.endswith(".xml")
-        ]
-        if xml_files:
-            xml_sources_found = True
-            for xf in xml_files:
-                try:
-                    tree = ET.parse(xf)
-                    root = tree.getroot()
-                    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
-                    for suite in suites:
-                        total_tests += int(suite.attrib.get("tests", 0))
-                        failures += int(suite.attrib.get("failures", 0))
-                        errors += int(suite.attrib.get("errors", 0))
-                        skipped += int(suite.attrib.get("skipped", 0))
-                        total_time += float(suite.attrib.get("time", 0.0))
-
-                        for tc in suite.findall("testcase"):
-                            failure_elem = tc.find("failure")
-                            error_elem = tc.find("error")
-                            if failure_elem is not None or error_elem is not None:
-                                elem = failure_elem if failure_elem is not None else error_elem
-                                failed_cases.append(
-                                    {
-                                        "classname": tc.attrib.get("classname", "UnknownClass"),
-                                        "name": tc.attrib.get("name", "UnknownTest"),
-                                        "message": elem.attrib.get("message", "Test assertion failed") if elem is not None else "",
-                                    }
-                                )
-                except Exception as e:
-                    print(f"Warning: Failed to parse XML file {xf}: {e}", file=sys.stderr)
+    # 1. Try parsing directly from test-results directory (single-flavor or play-flavor)
+    for cand_dir in candidate_results_dirs:
+        if os.path.isdir(cand_dir):
+            xml_files = sorted(
+                os.path.join(cand_dir, f)
+                for f in os.listdir(cand_dir)
+                if f.endswith(".xml")
+            )
+            if xml_files:
+                effective_results_dir = cand_dir
+                xml_sources_found = True
+                for xf in xml_files:
+                    try:
+                        _parse_junit_tree(ET.parse(xf), totals, failed_cases)
+                    except Exception as e:
+                        print(f"Warning: Failed to parse XML file {xf}: {e}", file=sys.stderr)
+                break
 
     # 2. If no directory XMLs found, check versioned zip archive
     if not xml_sources_found and os.path.isfile(effective_archive):
@@ -169,40 +222,61 @@ def collect_unit_test_summary(
                     xml_sources_found = True
                     for xn in xml_names:
                         with z.open(xn) as zf:
-                            tree = ET.parse(zf)
-                            root = tree.getroot()
-                            suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
-                            for suite in suites:
-                                total_tests += int(suite.attrib.get("tests", 0))
-                                failures += int(suite.attrib.get("failures", 0))
-                                errors += int(suite.attrib.get("errors", 0))
-                                skipped += int(suite.attrib.get("skipped", 0))
-                                total_time += float(suite.attrib.get("time", 0.0))
-
-                                for tc in suite.findall("testcase"):
-                                    failure_elem = tc.find("failure")
-                                    error_elem = tc.find("error")
-                                    if failure_elem is not None or error_elem is not None:
-                                        elem = failure_elem if failure_elem is not None else error_elem
-                                        failed_cases.append(
-                                            {
-                                                "classname": tc.attrib.get("classname", "UnknownClass"),
-                                                "name": tc.attrib.get("name", "UnknownTest"),
-                                                "message": elem.attrib.get("message", "Test assertion failed") if elem is not None else "",
-                                            }
-                                        )
+                            _parse_junit_tree(ET.parse(zf), totals, failed_cases)
         except Exception as e:
             print(f"Warning: Failed to read archive {effective_archive}: {e}", file=sys.stderr)
 
+    # 3. Fallback to committed docs/engineering/test_evidence/ JSON when no live XMLs or zip exist
+    if not xml_sources_found and results_dir is None and archive_path is None:
+        json_evidence = _resolve_committed_test_evidence_json(
+            repo_root=repo_root, tag=tag, dossier_tag=dossier_tag
+        )
+        if json_evidence:
+            try:
+                with open(json_evidence, "r", encoding="utf-8") as jf:
+                    ev_data = json.load(jf)
+                ut = ev_data.get("unit_tests") if isinstance(ev_data, dict) else None
+                if isinstance(ut, dict) and int(ut.get("total", 0) or 0) > 0:
+                    totals["total"] = int(ut.get("total", 0) or 0)
+                    totals["failures"] = int(ut.get("failures", 0) or 0)
+                    totals["errors"] = int(ut.get("errors", 0) or 0)
+                    totals["skipped"] = int(ut.get("skipped", 0) or 0)
+                    totals["time"] = float(ut.get("time", 0.0) or 0.0)
+                    if "passed" in ut and ut["passed"] is not None:
+                        passed_override = int(ut["passed"])
+                    evidence_commit = str(
+                        (ev_data.get("commit_metadata") or {}).get("integrated_commit")
+                        or ev_data.get("commit")
+                        or ""
+                    ).strip() or None
+                    evidence_timestamp = str(ev_data.get("timestamp") or "").strip() or None
+                    evidence_overall_result = str(ev_data.get("overall_result") or "").strip() or None
+                    if evidence_overall_result and evidence_overall_result.upper() == "FAIL":
+                        json_overall_failed = True
+                    effective_archive = json_evidence
+                    xml_sources_found = True
+            except Exception as e:
+                print(f"Warning: Failed to read committed test evidence {json_evidence}: {e}", file=sys.stderr)
+
+    total_tests = int(totals["total"])
+    failures = int(totals["failures"])
+    errors = int(totals["errors"])
+    skipped = int(totals["skipped"])
+    total_time = float(totals["time"])
+
     archive_exists = os.path.isfile(effective_archive)
-    passed_tests = max(0, total_tests - (failures + errors + skipped))
+    passed_tests = (
+        passed_override
+        if passed_override is not None
+        else max(0, total_tests - (failures + errors + skipped))
+    )
 
     deviations: List[str] = []
     if not xml_sources_found:
         deviations.append(
             f"Unit test evidence missing: No JUnit test reports found in {os.path.relpath(effective_results_dir, repo_root)} or {os.path.relpath(effective_archive, repo_root)}."
         )
-    elif (failures + errors) > 0:
+    elif (failures + errors) > 0 or json_overall_failed:
         deviations.append(
             f"Unit test failures: {failures + errors} test(s) failed out of {total_tests} executed."
         )
@@ -217,6 +291,9 @@ def collect_unit_test_summary(
         "failed_cases": failed_cases,
         "archive_path": os.path.relpath(effective_archive, repo_root),
         "archive_exists": archive_exists,
+        "evidence_commit": evidence_commit,
+        "evidence_timestamp": evidence_timestamp,
+        "evidence_overall_result": evidence_overall_result,
         "deviations": deviations,
     }
 
@@ -642,14 +719,28 @@ def render_markdown_summary(
     ])
 
     if unit_summary.get("available"):
+        arc_path = str(unit_summary.get("archive_path") or "")
         lines.extend([
             f"* **Total Tests Executed**: `{unit_summary.get('total_tests', 0)}`",
             f"* **Passed**: `{unit_summary.get('passed_tests', 0)}`",
             f"* **Failed / Errors**: `{unit_summary.get('failed_tests', 0)}`",
             f"* **Skipped**: `{unit_summary.get('skipped_tests', 0)}`",
             f"* **Execution Duration**: `{unit_summary.get('execution_time_sec', 0.0)} s`",
-            f"* **Versioned JUnit Archive**: [`{unit_summary.get('archive_path')}`](../../../{unit_summary.get('archive_path')}) (Archived per ATT-6137)",
         ])
+        if arc_path.endswith(".json"):
+            lines.append(
+                f"* **Committed Test Evidence**: [`{arc_path}`](../../../{arc_path})"
+            )
+            if unit_summary.get("evidence_commit"):
+                lines.append(f"* **Evidence Baseline Commit**: `{unit_summary['evidence_commit']}`")
+            if unit_summary.get("evidence_timestamp"):
+                lines.append(f"* **Evidence Timestamp**: `{unit_summary['evidence_timestamp']}`")
+            if unit_summary.get("evidence_overall_result"):
+                lines.append(f"* **Recorded Evidence Result**: `{unit_summary['evidence_overall_result']}`")
+        else:
+            lines.append(
+                f"* **Versioned JUnit Archive**: [`{arc_path}`](../../../{arc_path}) (Archived per ATT-6137)"
+            )
         if unit_summary.get("failed_cases"):
             lines.extend(["", "### Failed Test Cases:"])
             for fc in unit_summary["failed_cases"]:

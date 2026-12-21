@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.229  
+**Version**: 1.0.230  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -470,12 +470,12 @@
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-074`
 - **Component**: `tools/generate_release_verification_summary.py`, `tools/test_generate_release_verification_summary.py`, `.agents/skills/release-manager/SKILL.md`, `docs/releases/README.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseManagerSystemEvidenceContractTest.kt`
-- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`, `ATT-9495`
+- **Jira**: `ATT-6138`, `ATT-8157`, `ATT-8200`, `ATT-9495`, `ATT-10796`
 - **Test Description**:
   1. *CLI Argument Parsing, Tag Normalization & Default Output Path Test (`TST-PRO-074.1` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify CLI accepts `--tag`, `--commit`, `--out`, `--check-release-gate`, and coverage threshold flags, normalizing canonical `V<versionName>__<versionCode>` tags (e.g. `V5.0.0__273`) to dossier directory `docs/releases/V5.0.0/` (unless `docs/releases/<raw_tag>/` explicitly exists) while recording raw tag, `versionCode`, and dossier path in the generated summary header.
-  2. *Unit Test Report Parsing & Raw/Normalized Archival Link Test (`TST-PRO-074.2` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
-  • Verify parsing of JUnit XML reports and versioned archive lookup checking raw-tag `build-evidence/junit-test-results-<raw_tag>.zip` first with fallback to `build-evidence/junit-test-results-<dossier_tag>.zip`.
+  2. *Unit Test Report Parsing & Raw/Normalized Archival Link Test (`TST-PRO-074.2` [Verified (ATT-10796)], test_generate_release_verification_summary.py)*:
+  • Verify parsing of JUnit XML reports across `testDebugUnitTest/` and flavor-qualified `testPlayDebugUnitTest/`, versioned archive lookup checking raw-tag `build-evidence/junit-test-results-<raw_tag>.zip` first with fallback to `build-evidence/junit-test-results-<dossier_tag>.zip`, and fail-closed committed `docs/engineering/test_evidence/` JSON fallback (`<raw_tag>.json`, `<dossier_tag>.json`, or latest `weekly_*.json`, rejecting `total <= 0` or `FAIL`/`failures > 0`).
   3. *Coverage JSON Key Parity, `ERROR:`/`FAIL:` Gate Detection & Subprocess Fallback Test (`TST-PRO-074.3` [Verified (ATT-8200)], test_generate_release_verification_summary.py)*:
   • Verify `collect_coverage_summary()` catches `"ERROR: Gate violated: ..."` diagnostics (and non-empty fallback when `gate_ok=False`), parses `stdout` JSON even on non-zero subprocess exit, extracts exact non-zero `category_3_code_tags_without_spec` and `category_4_tsts_not_cited_back` dicts, renders `[ FAIL ]` / `BLOCKED`, and returns exit code `1` under `--fail-on-deviations`.
   4. *SYS.5 Normalized Dossier Gate, QA Sign-Off Placeholder Rejection & Non-Blocking Legacy Simulator Summary Test (`TST-PRO-074.4` [Verified (ATT-9495)], test_generate_release_verification_summary.py)*:
@@ -3269,3 +3269,4 @@
 | `1.0.225` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Added `[Planned]` `TST-STB-055` (`TST-STB-055.1`–`.4`) covering `LauncherIconManager` `appTasks` & external-navigation suppression deferral, enable-before-disable & `COMPONENT_ENABLED_STATE_DEFAULT` no-op ordering, `device_local_permission_state.xml` Auto Backup / `.attbackup` exclusion, guarded Settings launch, and runtime-first fine location flow in `PostWorkoutReliabilityBannerHost`. |
 | `1.0.226` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `TST-STB-055`: added chained `onActivityResult -> onResume -> onStop` suppression test, off-Main `appTasks` & `STARTED` re-check + strict-mock / dual-flavor tests, `ContextWrapper` `findActivity()`, and 3-tier battery rollback verification. |
 | `1.0.227` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `TST-STB-055` (`TST-STB-055.1`–`.4`, `@Tst`-linked across `LauncherIconManagerTest`, `MainActivityLifecycleTest`, `BackupRulesXmlValidationTest`, `BackupManagerCredentialExclusionTest`, `BackgroundReliabilityPromptTest`, `ControlTrackingPermissionTest`) to `[Verified]` (`103/103 PASS` across 10 Tier-1 suites, `:app:detekt` `0` unbaselined issues, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10635/`). |
+| `1.0.230` | 2026-12-21 | Lane 1 Author (`ATT-10796`, `--as agent1`) | `ATT-10796` | Refined and verified `TST-PRO-074.2` (`[Verified]`, `@tst`-linked in `tools/test_generate_release_verification_summary.py`) covering `testPlayDebugUnitTest/` discovery and fail-closed committed `docs/engineering/test_evidence/` JSON fallback (`<raw_tag>.json`, `<dossier_tag>.json`, latest `weekly_*.json`). |

@@ -390,7 +390,7 @@ def execute_live_emulator_sys4(
     env["ANDROID_SERIAL"] = serial
     gradle_cmd = [
         "./gradlew",
-        ":app:connectedDebugAndroidTest",
+        ":app:connectedPlayDebugAndroidTest",
         f"-Pandroid.testInstrumentationRunnerArguments.class={TARGET_TEST_CLASS}",
     ]
     proc = subprocess.run(
