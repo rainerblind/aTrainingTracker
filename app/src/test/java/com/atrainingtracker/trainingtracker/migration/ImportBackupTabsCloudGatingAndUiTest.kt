@@ -33,6 +33,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
@@ -132,9 +133,13 @@ class ImportBackupTabsCloudGatingAndUiTest {
         composeRule.onNodeWithText(context.getString(R.string.restore_warning_title)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
 
-        composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive)).performScrollTo().performClick()
-        composeRule.onNodeWithText(context.getString(R.string.restore_warning_title)).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
+        if (GoogleDriveAuthManager.isSupported) {
+            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive)).performScrollTo().performClick()
+            composeRule.onNodeWithText(context.getString(R.string.restore_warning_title)).assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
+        } else {
+            composeRule.onNodeWithText(context.getString(R.string.restore_from_google_drive)).assertDoesNotExist()
+        }
 
         // Backup tab: backup uploads are OFF -> clicking cloud upload shows NoCloudConnected dialog
         composeRule.onNodeWithText(context.getString(R.string.tab_backup)).performClick()
@@ -144,12 +149,13 @@ class ImportBackupTabsCloudGatingAndUiTest {
         composeRule.onNodeWithText(context.getString(R.string.cloud_backup_no_provider_dialog_title)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.OK)).performClick()
 
-        // Auto-Import tab: Dropbox & Google Drive MUST show localized "Connected" (not "Connected (Connected)")
+        // Auto-Import tab: Dropbox & (Play-only) Google Drive MUST show localized "Connected" (not "Connected (Connected)")
         composeRule.onNodeWithText(context.getString(R.string.tab_auto_import)).performClick()
         composeRule.mainClock.advanceTimeBy(1000)
         composeRule.waitForIdle()
         val connectedNodes = composeRule.onAllNodesWithText(context.getString(R.string.auto_import_cloud_connected_status))
-        assertEquals(2, connectedNodes.fetchSemanticsNodes().size)
+        val expectedConnectedCount = if (GoogleDriveAuthManager.isSupported) 2 else 1
+        assertEquals(expectedConnectedCount, connectedNodes.fetchSemanticsNodes().size)
         assertTrue(composeRule.onAllNodesWithText("Connected (Connected)").fetchSemanticsNodes().isEmpty())
 
         // Import tab: Dropbox scan MUST open PreImportTuningBottomSheet (not DropboxDisconnected)

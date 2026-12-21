@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -131,18 +132,18 @@ class NavigationDrawerStateTest {
         assertEquals(R.drawable.ic_equipment_combined, equipmentItem.iconRes)
         assertEquals(R.string.equipment_management_title, equipmentItem.titleRes)
 
-        // Verify Online Communities ordering: Strava, Dropbox, Google Drive, Health Connect, Export/Import & Backup (REQ-UI-463.1, REQ-SET-103, REQ-MIG-059)
+        // Verify Online Communities ordering: Strava, Dropbox, (Google Drive in play), Health Connect, Export/Import & Backup (REQ-UI-463.1, REQ-SET-103, REQ-MIG-059, REQ-BLD-004)
         val onlineIds = onlineGroup.items.map { it.id }
-        assertEquals(
-            listOf(
-                R.id.drawer_strava,
-                R.id.drawer_dropbox,
-                R.id.drawer_google_drive,
-                R.id.drawer_health_connect,
-                R.id.drawer_backup_restore
-            ),
-            onlineIds
-        )
+        val expectedOnlineIds = buildList {
+            add(R.id.drawer_strava)
+            add(R.id.drawer_dropbox)
+            if (GoogleDriveAuthManager.isSupported) {
+                add(R.id.drawer_google_drive)
+            }
+            add(R.id.drawer_health_connect)
+            add(R.id.drawer_backup_restore)
+        }
+        assertEquals(expectedOnlineIds, onlineIds)
 
         // Verify Settings ordering: Training Zones, Sport Types, Tracking Layouts, Display, Offline Maps, Auto-Pause, Units, Advanced Tuning, and Developer Menu in debug (REQ-UI-513.2, REQ-MAP-072.4, REQ-SET-087.2, ATT-9862)
         val settingsIds = settingsGroup.items.map { it.id }
@@ -209,7 +210,8 @@ class NavigationDrawerStateTest {
         assertEquals("Default visible destination items when secondary groups are collapsed must be 10", 10, defaultVisibleCount)
 
         val allItems = groups.flatMap { it.items.map { item -> item.id } }
-        val expectedTotalItems = if (BuildConfig.DEBUG) 29 else 28
+        val baseTotalItems = if (BuildConfig.DEBUG) 29 else 28
+        val expectedTotalItems = if (GoogleDriveAuthManager.isSupported) baseTotalItems else baseTotalItems - 1
         assertEquals("Navigation drawer item count check (ATT-8103 / REQ-MIG-059 / ATT-9023 / ATT-9862)", expectedTotalItems, allItems.size)
         assertEquals("All navigation items must have distinct IDs", expectedTotalItems, allItems.toSet().size)
         org.junit.Assert.assertFalse(

@@ -1,16 +1,16 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.10  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.11  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `process_stability_part1`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 110
+**Total Requirements**: 111
 
 ---
 
@@ -1106,6 +1106,31 @@
 • *Then* `ACCESS_BACKGROUND_LOCATION` satisfies system requirements preventing SecurityException crashes.
 
 **Invariants**: FGS Android 14+ location recovery (`REQ-TRK-015`), large heap budget (`REQ-PER-012`), OEM accessibility patch (`REQ-UI-164`), GPX content URI import compatibility, and 100% clean-room test pass rate.
+
+### REQ-BLD-004: GitHub Releases `opensource` APK CI Attachment & `playImplementation` Proprietary Dependency Scoping (`ATT-10819`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-BLD-004`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration, Review
+- **Implementation**: `.github/workflows/android-release.yml`, `app/build.gradle`, `FirstJubileeCelebrationDialog.kt`, `PlayInAppReviewLauncher.kt`, `SupporterPurchaseProcessor.kt`, `SupporterBillingOfferProvider.kt`, `SupporterBillingClient.kt`, `GoogleMapsAvailabilityGuard.kt`, `FlavorCrashReporter.kt`, `SpeedAndLocationDevice_GoogleFused.java`, `DeviceManager.java`, `DevicesDatabaseManager.java`, `MainActivityWithNavigation.kt`, `AuthCredentialsStore.kt`, `AppNavigationDrawer.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `GoogleDriveSettingsDialog.kt`, `ImportBackupTabsScreen.kt`, `AutoImportTabContent.kt`, `RestoreTabContent.kt`, `GoogleDriveAuthManager.kt`, `GoogleDriveAuthErrorResolver.kt`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `ReleaseCiAndLintConfigContractTest.kt`, `ManifestAndBuildConfigContractTest.kt`
+- **Localization Parity**: Verified across all 9 languages (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) for `google_drive_unavailable_opensource` via `TranslationParityTest`.
+- **Rationale**: `.github/workflows/android-release.yml` previously uploaded and attached only `app/build/outputs/apk/release/*.apk` (Play flavor mirror), omitting `app-opensource-release.apk` (`app/build/outputs/apk/opensource/release/*.apk`) needed by GitHub Releases and Obtainium users, while `app/build.gradle` declared proprietary Play Review, Play Billing, Firebase Crashlytics, GMS Location, and GMS Auth libraries under `implementation` instead of `playImplementation` (KW51 Reddit scan `ATT-10702` Section B5; extending `REQ-BLD-002`, `REQ-PRO-090`, `REQ-PRO-168`, and `REQ-SET-151`).
+- **Description**:
+  1. *GitHub Releases CI `opensource` APK & Checksum Attachment (`REQ-BLD-004.1`)*: `.github/workflows/android-release.yml` SHALL verify that `:app:assembleRelease :app:bundleRelease` produces `app/build/outputs/apk/opensource/release/*.apk`, generate a matching `.sha256` checksum artifact, upload `app/build/outputs/apk/opensource/release/*.apk` via `actions/upload-artifact@v4`, and attach `app/build/outputs/apk/opensource/release/*.apk` and its `.sha256` file to tagged GitHub Releases via `softprops/action-gh-release@v2` alongside Play release artifacts.
+  2. *Flavor-Scoped `playImplementation` Isolation for Non-Maps Proprietary SDKs (`REQ-BLD-004.2`)*: `app/build.gradle` SHALL declare `com.google.android.play:review-ktx:2.0.2`, `com.android.billingclient:billing-ktx:9.1.0`, `com.google.firebase:firebase-bom:34.18.0`, `com.google.firebase:firebase-crashlytics`, `com.google.android.gms:play-services-location:21.4.0`, and `com.google.android.gms:play-services-auth:21.3.0` exclusively with `playImplementation` so `opensourceReleaseRuntimeClasspath` contains zero `com.android.billingclient`, `com.google.android.play:review`, `com.google.firebase`, `com.google.android.gms:play-services-location`, or `com.google.android.gms:play-services-auth` coordinates and the merged `opensource` manifest omits `com.android.vending.BILLING`.
+  3. *Flavor Source-Set Adapters, Google Drive UI Gating & Dual-Flavor Compilation/Test Parity (`REQ-BLD-004.3`)*: Production code in `app/src/main/` SHALL delegate Play Review, Play Billing, Firebase Crashlytics, Google Fused Location, and Google Sign-In exclusively to flavor source-set implementations under `app/src/play/` (retaining full Play runtime behavior) and `app/src/opensource/` (no-op / unavailable stubs without proprietary imports, preserving shared `Context.findActivity()`, Android GPS + ATT Fused, and `Class.forName` contracts) while hiding Google Drive UI entry points (`AppNavigationDrawer`, `NavRoutes.toBottomSheetType`, `ATrainingTrackerApp`, `AutoImportTabContent`, `RestoreTabContent`, `ImportBackupTabsScreen`) and displaying localized `google_drive_unavailable_opensource` in `GoogleDriveSettingsDialog` / `GoogleDriveAuthErrorResolver` when `!GoogleDriveAuthManager.isSupported`, so `:app:assemblePlayDebug`, `:app:assembleOpensourceDebug`, `:app:assembleOpensourceRelease` (R8 minify/shrink), `:app:testPlayDebugUnitTest` (`:app:testDebugUnitTest`), and `:app:testOpensourceDebugUnitTest` compile and pass with flavor-partitioned execution and scanning in `tools/auto_gate.py` and `tools/verify_requirement_governance.py`.
+  4. *Documented Maps SDK Deferred Blocker (`REQ-BLD-004.4`)*: `app/build.gradle` and `docs/architecture.md` SHALL explicitly document retention of `com.google.android.gms:play-services-maps:20.0.0`, `com.google.maps.android:maps-compose:8.6.0`, and `com.google.maps.android:android-maps-utils:5.2.0` on `implementation` as a tracked deferred F-Droid blocker (439 production/test files using `gms.maps.model.LatLng` and 7 `GoogleMap`-hosted map surfaces including `MapsforgeOfflineTileProvider`), while preserving `GoogleMapsAvailabilityGuard` non-GMS runtime degradation (`REQ-STB-029`, `REQ-STB-031`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-BLD-004` extending `REQ-BLD-002` (Release CI Gating), `REQ-PRO-090` (Release CI Parity), `REQ-PRO-168` (Dual-Flavor Release Tooling), and `REQ-SET-151.1` (Open Source Product Flavor dependencies) across `.github/workflows/android-release.yml`, `app/build.gradle`, and `app/src/{main,play,opensource}/`.
+  2. *Historical Origin & Commit Trace*: `ATT-10384` (`699c4c2e`) added `play`/`opensource` flavors keeping all dependencies on `implementation` pragmatically; `ATT-10385` (`d609e72e`) added dual-artifact staging to local `tools/baseline_manager.py` without modifying `.github/workflows/android-release.yml`.
+  3. *Root Reason for Existing Formulation*: Unconditional `implementation` avoided multi-flavor source-set refactors during initial flavor rollout and preserved `SystemArchitectureDesignContractTest` (`Class.forName`) and single-directory `app/src/test` scanning.
+  4. *Preservation of Core Invariants*: `play` remains the default flavor (`isDefault = true`); `./gradlew :app:assembleRelease :app:bundleRelease` and all mirrored legacy paths/tasks remain intact; all `play` runtime capabilities (Play Billing, Play Review, Crashlytics, Google Fused, Google Drive OAuth, Google Maps) remain 100% unchanged; Android GPS, ATT Fused, Dropbox, Strava, Health Connect, and `Class.forName("...SpeedAndLocationDevice_GoogleFused")` remain intact on `opensource`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `.github/workflows/android-release.yml`, *When* audited by `ReleaseCiAndLintConfigContractTest`, *Then* it executes `./gradlew :app:assembleRelease :app:bundleRelease`, verifies and hashes `app/build/outputs/apk/opensource/release/*.apk`, uploads it via `actions/upload-artifact@v4`, and attaches both `app/build/outputs/apk/opensource/release/*.apk` and its `.sha256` file in `softprops/action-gh-release@v2` alongside Play artifacts.
+  • *Given* `app/build.gradle`, *When* resolving `:app:dependencies --configuration opensourceReleaseRuntimeClasspath` and inspecting the merged `opensource` manifest, *Then* zero `com.android.billingclient`, `com.google.android.play:review`, `com.google.firebase`, `com.google.android.gms:play-services-location`, or `com.google.android.gms:play-services-auth` coordinates resolve, `com.android.vending.BILLING` is absent from the merged `opensource` manifest, `playReleaseRuntimeClasspath` retains all five SDKs, and `app/build.gradle` documents the deferred Maps SDK blocker.
+  • *Given* both `play` and `opensource` flavors, *When* running `:app:assembleOpensourceDebug`, `:app:assembleOpensourceRelease`, `:app:testOpensourceDebugUnitTest`, `:app:testDebugUnitTest`, and `python3 tools/verify_requirement_governance.py`, *Then* all builds (including R8 minification), unit/contract tests (including flavor-partitioned `testPlay`/`testOpensource` suites in `tools/auto_gate.py`), and governance checks exit `0`.
+- **Invariants**: `play` default flavor (`isDefault = true`); all existing `ReleaseCiAndLintConfigContractTest`, `ManifestAndBuildConfigContractTest`, `SystemContextContractTest`, `SystemArchitectureDesignContractTest`, and `TranslationParityTest` assertions pass; `ANT-Android-SDKs` stays `160000`.
 
 ### REQ-SEC-041: Zero-Leak Logging, PII & Credential Sanitization, Build-Scoped Debug Flags, and Proactive Token Invalidation [Verified]
 - **Tests**: `TST-SEC-038`
@@ -3039,3 +3064,4 @@
 | `1.0.8` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Corrective version bump & Requirement Archaeology entry for `ATT-9938` (`334ce444`), which modified `[Verified]` `REQ-STB-019.2` (`checkSensorBatteryOnStart` -> `checkSensorBatteryOnLaunch`, `Dispatchers.IO` -> `ioDispatcher`) without bumping `1.0.5` (`REQ-PRO-120.2`, KW49 audit `C49-02`). |
 | `1.0.9` | 2026-12-16 | Lane 3 Author (`ATT-5484`, `--as agent1`) | `ATT-5484` | Expanded `[Verified]` `REQ-PRO-033` (`.1`–`.5` with `REQ-PRO-161` Q1–Q5 Description structure) to 9-locale Online User Guide parity (`de, en, es, fr, it, ja, nl, pl, pt` = 90 Markdown files, shared `../img/` screenshots, 9-language switchers, and `TestOnlineUserGuideContract` enforcement). |
 | `1.0.10` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured Part 1 into capability-pillar sections (Q1-Q5 compliance): backfilled all 77 missing `- **Description**:` fields, decomposed bundled multi-`SHALL` descriptions into atomic single-`SHALL` sub-requirements, scrubbed Q3/Q4 violations and `|`-truncated blocks (`REQ-STB-002/004/014`, `REQ-SEC-042`), reconciled Rule 8.7 symbols to authentic live files, and added terminal Section 7 Traceability Archive. |
+| `1.0.11` | 2026-12-21 | Lane 3 Author (`ATT-10819`, `--as agent1`) | `ATT-10819` | Added and verified `REQ-BLD-004` (`.1`–`.4`, `[Verified]`, Q1–Q5 compliant) for GitHub Releases CI `app-opensource-release.apk` + `.sha256` attachment, `playImplementation` scoping of Play Review, Play Billing, Firebase Crashlytics, GMS Location, and GMS Auth via `app/src/{play,opensource}/` adapters (`PlayInAppReviewLauncher`, `FlavorCrashReporter`, `SupporterBillingOfferProvider`/`SupporterBillingClient`, `SpeedAndLocationDevice_GoogleFused`, `GoogleDriveAuthManager`/`GoogleDriveAuthErrorResolver`), flavor-partitioned `auto_gate.py`/`verify_requirement_governance.py`, and documented deferred Maps SDK blocker. |

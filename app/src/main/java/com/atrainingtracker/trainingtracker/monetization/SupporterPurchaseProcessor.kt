@@ -19,11 +19,9 @@
 package com.atrainingtracker.trainingtracker.monetization
 
 import android.content.Context
-import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.Purchase
 import java.util.UUID
 
-/** Pure-JVM snapshot of a Google Play Billing [Purchase] record (REQ-SET-086.9, ATT-6291). */
+/** Pure-JVM snapshot of a Google Play Billing purchase record (REQ-SET-086.9, ATT-6291). */
 data class SupporterPurchaseRecord(
     val products: List<String>,
     val purchaseToken: String,
@@ -141,6 +139,12 @@ object SupporterPurchaseProcessor {
 
     const val PROFILE_ID_PREFIX = "plan:"
     const val MAX_OBFUSCATED_ID_LENGTH = 64
+    /** Mirrors Play Billing `Purchase.PurchaseState.PURCHASED` (verified in `testPlay`). */
+    const val PURCHASE_STATE_PURCHASED = 1
+    /** Mirrors Play Billing `Purchase.PurchaseState.PENDING` (verified in `testPlay`). */
+    const val PURCHASE_STATE_PENDING = 2
+    /** Mirrors Play Billing `ReplacementMode.WITH_TIME_PRORATION` (verified in `testPlay`). */
+    const val REPLACEMENT_MODE_WITH_TIME_PRORATION = 1
     private val OBFUSCATED_ACCOUNT_ID_REGEX = Regex("^[A-Za-z0-9._-]+$")
 
     /** Generates a non-PII per-install RFC 4122 UUID v4 (36 chars <= 64) for `setObfuscatedAccountId`. */
@@ -186,10 +190,10 @@ object SupporterPurchaseProcessor {
     ): ResolvedPurchaseEntitlement {
         val productPurchases = purchases.filter { SupporterBasePlan.PRODUCT_ID in it.products }
         val hasPendingPurchase = productPurchases.any {
-            it.purchaseState == Purchase.PurchaseState.PENDING && !it.isSuspended
+            it.purchaseState == PURCHASE_STATE_PENDING && !it.isSuspended
         }
         val validActive = productPurchases.filter {
-            it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isSuspended && it.purchaseToken.isNotBlank()
+            it.purchaseState == PURCHASE_STATE_PURCHASED && !it.isSuspended && it.purchaseToken.isNotBlank()
         }
         if (validActive.isEmpty()) {
             return ResolvedPurchaseEntitlement(SupporterTier.FREE, null, null, emptyList(), hasPendingPurchase, false)
@@ -234,8 +238,7 @@ object SupporterPurchaseProcessor {
     fun selectReplacementMode(
         @Suppress("UNUSED_PARAMETER") currentBasePlanId: String?,
         @Suppress("UNUSED_PARAMETER") targetPlan: SupporterBasePlan
-    ): Int = BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
-        .ReplacementMode.WITH_TIME_PRORATION
+    ): Int = REPLACEMENT_MODE_WITH_TIME_PRORATION
 
     private fun resolveTierAndBasePlan(
         record: SupporterPurchaseRecord,

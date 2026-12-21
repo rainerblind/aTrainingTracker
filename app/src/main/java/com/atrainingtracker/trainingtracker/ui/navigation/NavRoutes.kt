@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 
 /**
  * Types of settings modal bottom sheets hosted in the single-activity architecture (REQ-UI-159).
@@ -260,7 +261,8 @@ object NavRoutes {
     fun toBottomSheetType(itemId: Int): SettingsBottomSheetType? = when (itemId) {
         R.id.drawer_strava -> SettingsBottomSheetType.STRAVA
         R.id.drawer_dropbox -> SettingsBottomSheetType.DROPBOX
-        R.id.drawer_google_drive -> SettingsBottomSheetType.GOOGLE_DRIVE
+        R.id.drawer_google_drive ->
+            if (GoogleDriveAuthManager.isSupported) SettingsBottomSheetType.GOOGLE_DRIVE else null
         R.id.drawer_health_connect -> SettingsBottomSheetType.HEALTH_CONNECT
         R.id.drawer_units -> SettingsBottomSheetType.UNITS
         R.id.drawer_display_settings -> SettingsBottomSheetType.DISPLAY

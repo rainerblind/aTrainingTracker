@@ -1486,4 +1486,41 @@ class ReleaseCiAndLintConfigContractTest {
             releaseWorkflowContent.contains("ndk;28.2.13676358")
         )
     }
+
+    /**
+     * Asserts that .github/workflows/android-release.yml verifies and hashes
+     * the opensource release APK (`app-opensource-release.apk`), uploads it via actions/upload-artifact@v4,
+     * and attaches both the APK and `.sha256` checksum to tagged GitHub Releases alongside Play
+     * release artifacts (REQ-BLD-004.1, TST-BLD-004.1, ATT-10819).
+     */
+    @Tst("TST-BLD-004.1")
+    @Test
+    fun testReleaseWorkflow_attachesOpensourceApkAndChecksum_tstBld004_1() {
+        val content = findReleaseWorkflowFile().readText()
+        val assembleIdx = content.indexOf("./gradlew :app:assembleRelease :app:bundleRelease")
+        val verifyIdx = content.indexOf("Verify opensource release APK and generate SHA-256 checksum")
+        val uploadIdx = content.indexOf("name: release-artifacts")
+        val ghReleaseIdx = content.indexOf("softprops/action-gh-release@v2")
+
+        assertTrue("Release workflow must retain assembleRelease + bundleRelease", assembleIdx != -1)
+        assertTrue("Release workflow must verify and hash opensource release APK", verifyIdx > assembleIdx)
+        assertTrue("Release workflow must upload release-artifacts after opensource checksum step", uploadIdx > verifyIdx)
+        assertTrue("Release workflow must attach GitHub Release artifacts after upload step", ghReleaseIdx > uploadIdx)
+
+        val verifySection = content.substring(verifyIdx, uploadIdx)
+        assertTrue("Checksum step must check opensource release APK glob", verifySection.contains("app/build/outputs/apk/opensource/release/*.apk"))
+        assertTrue("Checksum step must invoke sha256sum", verifySection.contains("sha256sum"))
+
+        val uploadSection = content.substring(uploadIdx, ghReleaseIdx)
+        assertTrue("Upload step must include opensource APK glob", uploadSection.contains("app/build/outputs/apk/opensource/release/*.apk"))
+        assertTrue("Upload step must include opensource SHA-256 glob", uploadSection.contains("app/build/outputs/apk/opensource/release/*.apk.sha256"))
+        assertTrue("Upload step must retain Play APK glob", uploadSection.contains("app/build/outputs/apk/release/*.apk"))
+        assertTrue("Upload step must retain Play AAB glob", uploadSection.contains("app/build/outputs/bundle/release/*.aab"))
+
+        val releaseSection = content.substring(ghReleaseIdx)
+        assertTrue("GitHub Release must attach opensource APK glob", releaseSection.contains("app/build/outputs/apk/opensource/release/*.apk"))
+        assertTrue("GitHub Release must attach opensource SHA-256 glob", releaseSection.contains("app/build/outputs/apk/opensource/release/*.apk.sha256"))
+        assertTrue("GitHub Release must retain Play APK glob", releaseSection.contains("app/build/outputs/apk/release/*.apk"))
+        assertTrue("GitHub Release must retain Play AAB glob", releaseSection.contains("app/build/outputs/bundle/release/*.aab"))
+    }
 }

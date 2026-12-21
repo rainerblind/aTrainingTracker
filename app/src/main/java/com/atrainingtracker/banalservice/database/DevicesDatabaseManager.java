@@ -1634,7 +1634,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         void addLocationDevicesToDb(SQLiteDatabase db) {
             boolean playServicesAvailable;
             try {
-                playServicesAvailable = GooglePlayServicesUtil.isGooglePlayServicesAvailable(mContext) == ConnectionResult.SUCCESS;
+                playServicesAvailable = !com.atrainingtracker.BuildConfig.IS_OPEN_SOURCE_BUILD && GooglePlayServicesUtil.isGooglePlayServicesAvailable(mContext) == ConnectionResult.SUCCESS;
             } catch (Exception e) {
                 playServicesAvailable = false;
             }

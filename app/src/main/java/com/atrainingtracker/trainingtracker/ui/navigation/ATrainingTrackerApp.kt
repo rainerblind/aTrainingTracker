@@ -87,6 +87,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheet
 import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepExternalSensorBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreen
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
@@ -974,9 +975,13 @@ fun ATrainingTrackerApp(
                 SettingsBottomSheetType.DROPBOX -> DropboxSettingsDialog(
                     onDismiss = { drawerController.activeBottomSheet = null }
                 )
-                SettingsBottomSheetType.GOOGLE_DRIVE -> GoogleDriveSettingsDialog(
-                    onDismiss = { drawerController.activeBottomSheet = null }
-                )
+                SettingsBottomSheetType.GOOGLE_DRIVE -> if (GoogleDriveAuthManager.isSupported) {
+                    GoogleDriveSettingsDialog(
+                        onDismiss = { drawerController.activeBottomSheet = null }
+                    )
+                } else {
+                    LaunchedEffect(Unit) { drawerController.activeBottomSheet = null }
+                }
                 SettingsBottomSheetType.UNITS -> UnitsSettingsDialog(
                     onDismiss = { drawerController.activeBottomSheet = null }
                 )

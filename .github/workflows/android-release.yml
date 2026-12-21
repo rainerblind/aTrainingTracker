@@ -207,12 +207,27 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :app:bundleRelease
 
+      - name: Verify opensource release APK and generate SHA-256 checksum
+        run: |
+          shopt -s nullglob
+          OPENSOURCE_APKS=(app/build/outputs/apk/opensource/release/*.apk)
+          if [ ${#OPENSOURCE_APKS[@]} -eq 0 ]; then
+            echo "ERROR: Expected opensource release APK under app/build/outputs/apk/opensource/release/*.apk" >&2
+            exit 1
+          fi
+          for apk in "${OPENSOURCE_APKS[@]}"; do
+            (cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
+            cat "${apk}.sha256"
+          done
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-artifacts
           path: |
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk.sha256
             app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
 
@@ -222,5 +237,7 @@ jobs:
         with:
           files: |
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk
+            app/build/outputs/apk/opensource/release/*.apk.sha256
             app/build/outputs/bundle/release/*.aab
             build-evidence/junit-test-results-*

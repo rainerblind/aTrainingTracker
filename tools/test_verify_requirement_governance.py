@@ -9663,6 +9663,56 @@ class TestSysVerificationRecordSyncGuard(unittest.TestCase):
                 if saved_tok2 is not None:
                     os.environ["JIRA_TOKEN"] = saved_tok2
 
+    # @tst("TST-BLD-004.4")
+    def test_flavor_source_and_test_scanning_support(self):
+        """TST-BLD-004.4 / ATT-10819: verify_requirement_governance scans play/opensource/testPlay/testOpensource."""
+        from tools import verify_requirement_governance as vrg
+        self.assertTrue(
+            vrg.is_unit_test_source_candidate(
+                "app/src/testPlay/java/com/atrainingtracker/trainingtracker/monetization/SupporterBillingClientTest.kt"
+            )
+        )
+        self.assertTrue(
+            vrg.is_unit_test_source_candidate(
+                "app/src/testOpensource/java/com/atrainingtracker/trainingtracker/build/OpensourceFlavorIsolationTest.kt"
+            )
+        )
+        self.assertFalse(
+            vrg.is_unit_test_source_candidate(
+                "app/src/androidTest/java/com/atrainingtracker/trainingtracker/AppSmokeAndroidTest.kt"
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            play_test = os.path.join(tmp, "app/src/testPlay/java/com/example/PlayOnlyTest.kt")
+            os_test = os.path.join(tmp, "app/src/testOpensource/java/com/example/OsOnlyTest.kt")
+            os.makedirs(os.path.dirname(play_test), exist_ok=True)
+            os.makedirs(os.path.dirname(os_test), exist_ok=True)
+            with open(play_test, "w", encoding="utf-8") as fh:
+                fh.write(
+                    'package com.example\nimport org.junit.Test\nclass PlayOnlyTest {\n'
+                    '    @Tst("TST-BLD-004.3")\n    @Test fun playWorks() {}\n}\n'
+                )
+            with open(os_test, "w", encoding="utf-8") as fh:
+                fh.write(
+                    'package com.example\nimport org.junit.Test\nclass OsOnlyTest {\n'
+                    '    @Tst("TST-BLD-004.3")\n    @Test fun osWorks() {}\n}\n'
+                )
+
+            required = vrg.discover_required_diff_test_classes(
+                [
+                    "app/src/testPlay/java/com/example/PlayOnlyTest.kt",
+                    "app/src/testOpensource/java/com/example/OsOnlyTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertEqual(required, ["com.example.OsOnlyTest", "com.example.PlayOnlyTest"])
+
+            scanned = vrg._collect_test_files_for_scanning(repo_root=tmp)
+            scanned_paths = {rel for rel, _ in scanned}
+            self.assertIn("app/src/testPlay/java/com/example/PlayOnlyTest.kt", scanned_paths)
+            self.assertIn("app/src/testOpensource/java/com/example/OsOnlyTest.kt", scanned_paths)
+
 
 if __name__ == "__main__":
     unittest.main()

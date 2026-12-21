@@ -989,7 +989,7 @@ def extract_runnable_test_classes_from_jvm_source(source_text, rel_path=None):
         pkg = m_pkg.group(1)
     elif rel_path:
         norm_rel = _normalize_repo_rel_path(rel_path)
-        m_dir = re.match(r"^app/src/test/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", norm_rel)
+        m_dir = re.match(r"^app/src/(?:test|testPlay|testOpensource)/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", norm_rel)
         pkg = m_dir.group(1).replace("/", ".") if m_dir else ""
     else:
         pkg = ""
@@ -1189,9 +1189,9 @@ def _normalize_repo_rel_with_root(path_str, repo_root=None):
 
 
 def is_unit_test_source_candidate(rel_path):
-    """Return True iff rel_path is a *Test*.kt/.java file under app/src/test/ (excluding androidTest/)."""
+    """Return True iff rel_path is a *Test*.kt/.java file under app/src/{test,testPlay,testOpensource}/ (excluding androidTest/)."""
     norm = _normalize_repo_rel_path(rel_path)
-    if not norm.startswith("app/src/test/") or norm.startswith("app/src/androidTest/"):
+    if not norm.startswith(("app/src/test/", "app/src/testPlay/", "app/src/testOpensource/")) or norm.startswith("app/src/androidTest/"):
         return False
     base = os.path.basename(norm)
     return ("Test" in base) and base.endswith((".kt", ".java"))
@@ -5033,7 +5033,11 @@ def find_code_traceability_orphans(
     if search_dirs is None:
         search_dirs = [
             "app/src/main",
+            "app/src/play",
+            "app/src/opensource",
             "app/src/test",
+            "app/src/testPlay",
+            "app/src/testOpensource",
             "app/src/androidTest",
             "tools",
         ]
@@ -6384,7 +6388,7 @@ def _collect_test_files_for_scanning(test_sources=None, repo_root=None):
 
     files_to_scan = []
     if test_sources is None:
-        for sub_dir in ("app/src/test", "app/src/androidTest"):
+        for sub_dir in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest"):
             abs_dir = os.path.join(repo_root, sub_dir)
             if os.path.isdir(abs_dir):
                 for root, _, files in os.walk(abs_dir):
@@ -8193,7 +8197,7 @@ def verify_verified_test_evidence(
     exec_fqcn_set, exec_leaf_set, exec_unqualified_set = _build_executed_class_sets(test_results)
     baseline_exec_fqcn, baseline_exec_leaf, baseline_exec_unqual = _build_executed_class_sets(baseline_info)
     changed_since_baseline = (
-        _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test"])
+        _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths=["app/src/test", "app/src/testPlay", "app/src/testOpensource"])
         if (baseline_has_method_granularity and not baseline_matches_head and baseline_commit)
         else set()
     )
@@ -8483,7 +8487,7 @@ def _collect_test_file_index(repo_root, test_sources=None):
         for rel_p, content in test_sources.items():
             test_files[rel_p] = content if isinstance(content, str) else "".join(content)
     else:
-        for base in ("app/src/test", "app/src/androidTest", "tools"):
+        for base in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest", "tools"):
             abs_base = os.path.join(repo_root, base)
             if not os.path.isdir(abs_base):
                 continue
@@ -11578,10 +11582,24 @@ def verify_develop_direct_commits_since_baseline(
         trailer_cutoff_ts=trailer_cutoff_ts,
         require_trailers=True,
     )
-    eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(
-        repo_root=cwd,
-        cutoff_ts=bundle_cutoff_ts,
-        refs_to_check=revs,
+    eb_revs = []
+    for r in revs:
+        anc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", r, "HEAD"],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if anc.returncode == 0:
+            eb_revs.append(r)
+    eb_ok, eb_diag = (
+        verify_post_cutoff_ticket_evidence_bundles(
+            repo_root=cwd,
+            cutoff_ts=bundle_cutoff_ts,
+            refs_to_check=eb_revs,
+        )
+        if eb_revs
+        else (True, ["PASS: No develop direct commits present in HEAD ancestry for working-tree bundle check."])
     )
     if ch_ok and eb_ok:
         return True, [

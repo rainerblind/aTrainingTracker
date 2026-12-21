@@ -5036,6 +5036,84 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
                 self.assertEqual(len(res["xml_files"]), 2)
                 self.assertEqual(len(res["prior_failing_xml_tests"]), 1)
 
+    # @tst("TST-BLD-004.4")
+    def test_flavor_partitioned_test_discovery_and_dual_task_execution(self):
+        """TST-BLD-004.4 / ATT-10819: auto_gate discovers testPlay/testOpensource and routes testOpensource to :app:testOpensourceDebugUnitTest."""
+        self.assertIn("app/src/testPlay/", auto_gate.DETEKT_SOURCE_PREFIXES)
+        self.assertIn("app/src/testOpensource/", auto_gate.DETEKT_SOURCE_PREFIXES)
+        self.assertTrue(
+            auto_gate.has_android_prod_or_test_changes(
+                ["app/src/testOpensource/java/com/example/OsOnlyTest.kt"]
+            )
+        )
+        self.assertEqual(
+            auto_gate._path_to_fqcn("app/src/testPlay/java/com/example/PlayOnlyTest.kt"),
+            "com.example.PlayOnlyTest",
+        )
+        self.assertEqual(
+            auto_gate._path_to_fqcn("app/src/testOpensource/java/com/example/OsOnlyTest.kt"),
+            "com.example.OsOnlyTest",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            play_test = os.path.join(tmp, "app/src/testPlay/java/com/example/PlayOnlyTest.kt")
+            os_test = os.path.join(tmp, "app/src/testOpensource/java/com/example/OsOnlyTest.kt")
+            os.makedirs(os.path.dirname(play_test), exist_ok=True)
+            os.makedirs(os.path.dirname(os_test), exist_ok=True)
+            with open(play_test, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass PlayOnlyTest { @Test fun a() {} }\n")
+            with open(os_test, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass OsOnlyTest { @Test fun b() {} }\n")
+
+            self.assertFalse(auto_gate._is_opensource_only_test("com.example.PlayOnlyTest", tmp))
+            self.assertTrue(auto_gate._is_opensource_only_test("com.example.OsOnlyTest", tmp))
+
+            found = set()
+            self.assertTrue(auto_gate._add_android_test_if_exists("com.example.PlayOnlyTest", tmp, found))
+            self.assertTrue(auto_gate._add_android_test_if_exists("com.example.OsOnlyTest", tmp, found))
+            self.assertEqual(found, {"com.example.PlayOnlyTest", "com.example.OsOnlyTest"})
+
+            selected = auto_gate.select_dependent_tests(
+                [
+                    "app/src/testPlay/java/com/example/PlayOnlyTest.kt",
+                    "app/src/testOpensource/java/com/example/OsOnlyTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertIn("com.example.PlayOnlyTest", selected["android_tests"])
+            self.assertIn("com.example.OsOnlyTest", selected["android_tests"])
+
+            invoked_tasks = []
+            play_xml_dir = os.path.join(tmp, "app/build/test-results/testDebugUnitTest")
+            os_xml_dir = os.path.join(tmp, "app/build/test-results/testOpensourceDebugUnitTest")
+            os.makedirs(play_xml_dir, exist_ok=True)
+            os.makedirs(os_xml_dir, exist_ok=True)
+
+            def _fake_dual_gradle(cmd, cwd, timeout=1800):
+                task = cmd[1]
+                invoked_tasks.append((task, list(cmd)))
+                if task == ":app:testDebugUnitTest":
+                    with open(os.path.join(play_xml_dir, "TEST-com.example.PlayOnlyTest.xml"), "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="com.example.PlayOnlyTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.PlayOnlyTest" name="a"/></testsuite>\n')
+                elif task == ":app:testOpensourceDebugUnitTest":
+                    with open(os.path.join(os_xml_dir, "TEST-com.example.OsOnlyTest.xml"), "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="com.example.OsOnlyTest" tests="1" failures="0" errors="0" skipped="0"><testcase classname="com.example.OsOnlyTest" name="b"/></testsuite>\n')
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with tempfile.TemporaryDirectory() as cache_dir, patch("auto_gate._run_cmd", side_effect=_fake_dual_gradle):
+                res = auto_gate.run_android_tests(
+                    ["com.example.PlayOnlyTest", "com.example.OsOnlyTest"],
+                    repo_root=tmp,
+                    batch_size=10,
+                    reuse_junit_xmls=False,
+                    ticket_key="ATT-10819",
+                    junit_cache_dir=cache_dir,
+                )
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["ran"], 2)
+            self.assertEqual(len(res["xml_files"]), 2)
+            self.assertEqual([t for t, _ in invoked_tasks], [":app:testDebugUnitTest", ":app:testOpensourceDebugUnitTest"])
+
 
 if __name__ == "__main__":
     unittest.main()

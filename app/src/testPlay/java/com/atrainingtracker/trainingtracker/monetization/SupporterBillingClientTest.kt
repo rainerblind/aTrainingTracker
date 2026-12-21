@@ -1158,4 +1158,16 @@ class SupporterBillingClientTest {
             assertEquals(newInstallAccountId, freshInstallCache.snapshot.obfuscatedAccountId)
         }
     }
+
+    @Tst("TST-BLD-004.3")
+    @Test
+    fun testSupporterPurchaseProcessor_constantsMatchPlayBillingSdk_tstBld004_3() {
+        assertEquals(Purchase.PurchaseState.PURCHASED, SupporterPurchaseProcessor.PURCHASE_STATE_PURCHASED)
+        assertEquals(Purchase.PurchaseState.PENDING, SupporterPurchaseProcessor.PURCHASE_STATE_PENDING)
+        assertEquals(
+            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+                .ReplacementMode.WITH_TIME_PRORATION,
+            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION
+        )
+    }
 }

@@ -414,12 +414,8 @@ object AuthCredentialsStore {
     }
 }
 
-@Suppress("DEPRECATION")
-internal fun hasActiveGoogleSignInAccount(context: Context): Boolean = try {
-    com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context) != null
-} catch (_: Throwable) {
-    false
-}
+internal fun hasActiveGoogleSignInAccount(context: Context): Boolean =
+    com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager.hasSignedInAccount(context)
 
 @Suppress("DEPRECATION")
 private fun defaultPrefsOrNull(context: Context): SharedPreferences? = try {

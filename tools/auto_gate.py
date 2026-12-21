@@ -48,7 +48,15 @@ PNG_CAP_BUNDLE_SCREENSHOT_RE = re.compile(
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
-DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/play/", "app/src/opensource/", "app/src/test/", "app/src/androidTest/")
+DETEKT_SOURCE_PREFIXES = (
+    "app/src/main/",
+    "app/src/play/",
+    "app/src/opensource/",
+    "app/src/test/",
+    "app/src/testPlay/",
+    "app/src/testOpensource/",
+    "app/src/androidTest/",
+)
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
 LINT_SOURCE_PREFIXES = ("app/src/main/", "app/src/play/", "app/src/opensource/")
 LINT_CONFIG_FILES = ("app/build.gradle", "app/lint-baseline.xml")
@@ -57,6 +65,7 @@ LINT_PLAY_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-p
 ANDROID_JUNIT_RESULTS_REL_DIRS = (
     os.path.join("app", "build", "test-results", "testDebugUnitTest"),
     os.path.join("app", "build", "test-results", "testPlayDebugUnitTest"),
+    os.path.join("app", "build", "test-results", "testOpensourceDebugUnitTest"),
 )
 CONNECTED_ANDROID_TEST_RESULTS_REL_DIR = os.path.join("app", "build", "outputs", "androidTest-results", "connected")
 FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
@@ -104,7 +113,15 @@ def has_android_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
     """Return True if any changed file modifies Android production, flavor, or test files under app/src/."""
     for path in (changed_files or []):
         norm = _normalize_repo_rel_path(path, repo_root=repo_root)
-        if norm and norm.startswith(("app/src/main/", "app/src/play/", "app/src/opensource/", "app/src/test/", "app/src/androidTest/")):
+        if norm and norm.startswith((
+            "app/src/main/",
+            "app/src/play/",
+            "app/src/opensource/",
+            "app/src/test/",
+            "app/src/testPlay/",
+            "app/src/testOpensource/",
+            "app/src/androidTest/",
+        )):
             return True
     return False
 
@@ -174,7 +191,7 @@ def is_ui_touching(changed_files):
 
 
 def _path_to_fqcn(rel_path):
-    m = re.match(r"app/src/test/(?:java|kotlin)/(.+)\.(?:kt|java)$", rel_path)
+    m = re.match(r"app/src/(?:test|testPlay|testOpensource)/(?:java|kotlin)/(.+)\.(?:kt|java)$", rel_path)
     return m.group(1).replace("/", ".") if m else None
 
 
@@ -238,13 +255,49 @@ _JVM_DECL_RE = re.compile(
 _JVM_NOISE_SYMBOLS = frozenset({"main", "test", "init", "equals", "hashCode", "toString", "copy", "values", "valueOf"})
 
 
+ANDROID_UNIT_TEST_SOURCE_ROOTS = (
+    "app/src/test/java/",
+    "app/src/test/kotlin/",
+    "app/src/testPlay/java/",
+    "app/src/testPlay/kotlin/",
+    "app/src/testOpensource/java/",
+    "app/src/testOpensource/kotlin/",
+)
+
+
+def _find_android_test_source(fqcn, repo_root):
+    """Return the first existing .kt/.java source path for fqcn across main/play/opensource unit test roots."""
+    rel_suffix = fqcn.replace(".", "/")
+    for root_prefix in ANDROID_UNIT_TEST_SOURCE_ROOTS:
+        for ext in (".kt", ".java"):
+            cand = os.path.join(repo_root, root_prefix + rel_suffix + ext)
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def _is_opensource_only_test(fqcn, repo_root):
+    """Return True iff fqcn exists under app/src/testOpensource/ and not under app/src/test/ or app/src/testPlay/."""
+    outer = str(fqcn or "").split("$", 1)[0]
+    if not outer:
+        return False
+    rel_suffix = outer.replace(".", "/")
+    for shared_or_play in ("app/src/test/java/", "app/src/test/kotlin/", "app/src/testPlay/java/", "app/src/testPlay/kotlin/"):
+        for ext in (".kt", ".java"):
+            if os.path.isfile(os.path.join(repo_root, shared_or_play + rel_suffix + ext)):
+                return False
+    for os_root in ("app/src/testOpensource/java/", "app/src/testOpensource/kotlin/"):
+        for ext in (".kt", ".java"):
+            if os.path.isfile(os.path.join(repo_root, os_root + rel_suffix + ext)):
+                return True
+    return False
+
+
 def _add_android_test_if_exists(fqcn, repo_root, android_tests):
     """Add fqcn to android_tests if the corresponding .kt or .java test source exists."""
-    rel_base = "app/src/test/java/" + fqcn.replace(".", "/")
-    for ext in (".kt", ".java"):
-        if os.path.isfile(os.path.join(repo_root, rel_base + ext)):
-            android_tests.add(fqcn)
-            return True
+    if _find_android_test_source(fqcn, repo_root) is not None:
+        android_tests.add(fqcn)
+        return True
     return False
 
 
@@ -559,7 +612,7 @@ def select_dependent_tests(
         if re.match(r"^app/src/(?:main|play|opensource)/res/values[^/]*/strings[^/]*\.xml$", f):
             strings_touched = True
 
-        if f.startswith(("app/src/test/java/", "app/src/test/kotlin/")) and f.endswith((".kt", ".java")):
+        if f.startswith(ANDROID_UNIT_TEST_SOURCE_ROOTS) and f.endswith((".kt", ".java")):
             full_test_path = os.path.join(repo_root, f)
             if os.path.isfile(full_test_path):
                 vrg = _get_vrg_module()
@@ -737,7 +790,10 @@ def select_dependent_tests(
     direct_prod_pkgs = {s["pkg"] for s in direct_prod_specs if s.get("pkg")}
 
     if direct_prod_specs or direct_prod_stems or shared_infra_touched:
-        test_root = os.path.join(repo_root, "app", "src", "test", "java")
+        test_roots = [
+            os.path.join(repo_root, "app", "src", src_dir, "java")
+            for src_dir in ("test", "testPlay", "testOpensource")
+        ]
         stem_pat = (
             re.compile(r"\b(?:" + "|".join(re.escape(s) for s in sorted(direct_prod_stems)) + r")\b")
             if direct_prod_stems
@@ -753,7 +809,10 @@ def select_dependent_tests(
             if all_syms
             else None
         )
-        if os.path.isdir(test_root):
+        for test_root in test_roots:
+            if not os.path.isdir(test_root):
+                continue
+            test_root_rel_prefix = os.path.relpath(test_root, repo_root).replace(os.sep, "/") + "/"
             for dirpath, _, filenames in os.walk(test_root):
                 for fname in filenames:
                     if not fname.endswith(("Test.kt", "Test.java")):
@@ -774,7 +833,7 @@ def select_dependent_tests(
                     is_infra_subtree = False
                     if shared_infra_touched:
                         pkg_dir = os.path.dirname(rel)
-                        pkg_dot = pkg_dir[len("app/src/test/java/"):].replace("/", ".") if len(pkg_dir) > len("app/src/test/java/") else ""
+                        pkg_dot = pkg_dir[len(test_root_rel_prefix):].replace("/", ".") if len(pkg_dir) > len(test_root_rel_prefix) else ""
                         if any(pkg_dot == sp or pkg_dot.startswith(sp + ".") for sp in shared_infra_pkgs):
                             is_infra_subtree = True
                         elif db_infra_touched and (
@@ -992,9 +1051,10 @@ def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
     violations = []
     checked = 0
 
-    main_prefix = "app/src/main/java/"
+    prod_prefixes = ("app/src/main/java/", "app/src/play/java/", "app/src/opensource/java/")
     for rel in changed_files:
-        if not (rel.startswith(main_prefix) and rel.endswith((".kt", ".java"))):
+        matched_prefix = next((p for p in prod_prefixes if rel.startswith(p)), None)
+        if not (matched_prefix and rel.endswith((".kt", ".java"))):
             continue
         full = os.path.join(repo_root, rel)
         if not os.path.isfile(full):
@@ -1002,7 +1062,7 @@ def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
         checked += 1
         with open(full, "r", encoding="utf-8", errors="replace") as fh:
             loc = sum(1 for _ in fh)
-        rel_from_java = rel[len(main_prefix):]
+        rel_from_java = rel[len(matched_prefix):]
         ceiling = baseline.get(rel_from_java, threshold)
         if loc > ceiling:
             kind = "monolith ceiling" if rel_from_java in baseline else "1,500 LoC cap"
@@ -3004,13 +3064,7 @@ def _extract_android_test_methods(test_fqcn, repo_root=REPO_ROOT):
     Parse @Test method names from the Kotlin/Java test file for test_fqcn.
     Handles @Test(...), intermediate annotations (e.g. @Tst(...)), and backticked Kotlin names.
     """
-    rel_base = "app/src/test/java/" + test_fqcn.replace(".", "/")
-    target_path = None
-    for ext in (".kt", ".java"):
-        cand = os.path.join(repo_root, rel_base + ext)
-        if os.path.isfile(cand):
-            target_path = cand
-            break
+    target_path = _find_android_test_source(test_fqcn, repo_root)
     if not target_path:
         return []
     try:
@@ -3155,15 +3209,23 @@ def run_android_tests(
 
     head_sha = get_head_sha(repo_root=repo_root)
     dirty_android_before = _has_dirty_android_build_inputs(repo_root=repo_root)
-    batches = partition_test_batches(pending_tests, batch_size=batch_size)
+    play_pending = [tc for tc in pending_tests if not _is_opensource_only_test(tc, repo_root)]
+    opensource_pending = [tc for tc in pending_tests if _is_opensource_only_test(tc, repo_root)]
+    play_xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
+    opensource_xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testOpensourceDebugUnitTest")
+    task_batches = []
+    for batch in partition_test_batches(play_pending, batch_size=batch_size):
+        task_batches.append((":app:testDebugUnitTest", play_xml_dir, batch))
+    for batch in partition_test_batches(opensource_pending, batch_size=batch_size):
+        task_batches.append((":app:testOpensourceDebugUnitTest", opensource_xml_dir, batch))
     batches_executed = 0
     failed_batch_idx = None
     batch_failure_msgs = []
 
-    for batch_idx, batch in enumerate(batches, start=1):
-        _clear_batch_junit_xmls(xml_dir, batch)
-        pre_xml_mtimes = _snapshot_junit_xml_mtimes(xml_dir)
-        cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
+    for batch_idx, (gradle_task, active_xml_dir, batch) in enumerate(task_batches, start=1):
+        _clear_batch_junit_xmls(active_xml_dir, batch)
+        pre_xml_mtimes = _snapshot_junit_xml_mtimes(active_xml_dir)
+        cmd = ["./gradlew", gradle_task, "--rerun"]
         for test_filter in resolve_gradle_test_filters(
             batch, deferred_benchmark_methods=deferred_benchmark_methods, repo_root=repo_root
         ):
@@ -3173,14 +3235,14 @@ def run_android_tests(
 
         batch_stage_dir = os.path.join(stage_root, f"batch_{batch_idx}")
         batch_xmls = _collect_batch_junit_xmls(
-            xml_dir=xml_dir,
+            xml_dir=active_xml_dir,
             batch=batch,
             batch_stage_dir=batch_stage_dir,
             staged_xml_by_tc=staged_xml_by_tc,
             pre_xml_mtimes=pre_xml_mtimes,
         )
-        if os.path.isdir(xml_dir):
-            _record_junit_freshness_stamps(batch, xml_dir, head_sha, repo_root=repo_root)
+        if os.path.isdir(active_xml_dir):
+            _record_junit_freshness_stamps(batch, active_xml_dir, head_sha, repo_root=repo_root)
 
         batch_parsed = parse_junit_xml_files(batch_xmls)
         batch_failing = list(batch_parsed["failing_tests"])
@@ -3194,7 +3256,7 @@ def run_android_tests(
                     batch_failing.extend(console_failing)
                 else:
                     batch_failing.append(
-                        f"Gradle :app:testDebugUnitTest batch {batch_idx}/{len(batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                        f"Gradle {gradle_task} batch {batch_idx}/{len(task_batches)} exited non-zero (rc={rc}; check compilation/test logs)"
                     )
             batch_failure_msgs.extend(batch_failing)
             failed_batch_idx = batch_idx
@@ -3208,13 +3270,15 @@ def run_android_tests(
         ):
             _persist_batch_junit_xmls(
                 batch,
-                xml_dir=xml_dir,
+                xml_dir=active_xml_dir,
                 ticket_key=ticket_key,
                 commit_sha=head_sha,
                 junit_cache_dir=junit_cache_dir,
                 junit_cache_max_entries=junit_cache_max_entries,
                 deferred_benchmark_methods=deferred_benchmark_methods,
             )
+
+    batches = [b for _, _, b in task_batches]
 
     xml_files = []
     seen_xml_files = set()

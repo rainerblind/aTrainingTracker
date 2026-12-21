@@ -906,7 +906,7 @@ public class DeviceManager {
                 break;
             case SPEED_AND_LOCATION_GOOGLE_FUSED:
                 mSpeedAndLocationDevice_GoogleFused = reconcileLocationDevice(mSpeedAndLocationDevice_GoogleFused, paired, shutdownIfUnpaired,
-                        () -> TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                        () -> !com.atrainingtracker.BuildConfig.IS_OPEN_SOURCE_BUILD && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)
                                 && (!checkPlayServices || GooglePlayServicesUtil.isGooglePlayServicesAvailable(mContext) == ConnectionResult.SUCCESS),
                         "Google Fused", () -> new SpeedAndLocationDevice_GoogleFused(mContext, mSensorManager));
                 break;

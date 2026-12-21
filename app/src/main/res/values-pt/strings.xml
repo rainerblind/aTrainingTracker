@@ -1815,6 +1815,7 @@
     <string name="google_drive_error_developer_config">Erro de configuração do Google Sign-In (status 10): Verifique o registro do cliente OAuth (nome do pacote com.atrainingtracker.debug e impressão digital SHA-1) no Google Cloud Console.</string>
     <string name="google_drive_error_network">Sem conexão com a Internet ou erro de rede durante o login com o Google.</string>
     <string name="google_drive_error_generic">Falha no login com o Google. Tente novamente.</string>
+    <string name="google_drive_unavailable_opensource">A sincronização com o Google Drive requer o Google Play Services e não está disponível na edição de código aberto.</string>
     <string name="google_drive_error_auth_expired">Sessão do Google Drive expirada ou não autorizada. Faça login novamente nas Configurações.</string>
     <string name="google_drive_error_api_disabled">A API do Google Drive está desativada no Google Cloud Console. Ative-a no projeto do Google Cloud.</string>
     <string name="google_drive_error_folder_hierarchy">Falha ao resolver a hierarquia de pastas do Google Drive</string>

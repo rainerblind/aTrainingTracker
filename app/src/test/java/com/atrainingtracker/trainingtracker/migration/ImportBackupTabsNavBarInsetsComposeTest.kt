@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
@@ -126,7 +127,9 @@ class ImportBackupTabsNavBarInsetsComposeTest {
     fun testRestoreTab_clearsNavigationBarWithoutDoubleInsets() {
         verifyTabNavBarInsetClearance(
             initialTab = ImportBackupTabIndex.RESTORE,
-            bottomAnchorText = context.getString(R.string.restore_from_google_drive)
+            bottomAnchorText = context.getString(
+                if (GoogleDriveAuthManager.isSupported) R.string.restore_from_google_drive else R.string.restore_from_dropbox
+            )
         )
     }
 
