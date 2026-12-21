@@ -52,10 +52,8 @@
     <string name="radar_overlay_edge_right">Right Edge</string>
     <string name="radar_overlay_edge_smart_overlay_desc">Aligns 1D radars (ANT+/V1) along this edge with the badge in the opposite corner; 2D V2 radars use full-width lanes</string>
     <string name="radar_smart_overlay_vehicle_style_title">Vehicle Style</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down">Top-Down</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standard</string>
     <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down_desc">Modern top-down vehicles with Dark/AMOLED neon wireframe and night or tunnel headlight beams</string>
-    <string name="radar_smart_overlay_vehicle_style_retro_pixel_desc">Classic 8-bit pixel-art cars and trucks with Dark/AMOLED night or tunnel headlight beams</string>
     <string name="radar_overlay_threats_format">%1$d threats</string>
     <string name="radar_overlay_threats_fast_format">%1$d threats (high speed)</string>
 

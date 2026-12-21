@@ -159,7 +159,7 @@ fun RadarSettingsSection(
         )
 
         if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
-            // Smart Overlay Vehicle Style (Top-Down [Default] vs. Retro 8-Bit — ATT-10692, Option A)
+            // Smart Overlay Vehicle Style (Standard [Default] vs. Retro 8-Bit — ATT-10692, ATT-10815)
             TuningSegmentedButtonRow(
                 title = stringResource(R.string.radar_smart_overlay_vehicle_style_title),
                 options = listOf(
@@ -171,12 +171,6 @@ fun RadarSettingsSection(
                     coroutineScope.launch {
                         actualDataStore.updateRadarSmartOverlayVehicleStyle(style)
                     }
-                },
-                helperText = when (tuningConfig.radarSmartOverlayVehicleStyle) {
-                    RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES ->
-                        stringResource(R.string.radar_smart_overlay_vehicle_style_top_down_desc)
-                    RadarSmartOverlayVehicleStyle.RETRO_PIXEL ->
-                        stringResource(R.string.radar_smart_overlay_vehicle_style_retro_pixel_desc)
                 },
                 labelProvider = { style ->
                     when (style) {

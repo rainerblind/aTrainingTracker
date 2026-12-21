@@ -52,10 +52,8 @@
     <string name="radar_overlay_edge_right">Rechte Kante</string>
     <string name="radar_overlay_edge_smart_overlay_desc">Richtet 1D-Radare (ANT+/V1) an dieser Kante aus und setzt das Badge gegenüber; 2D-V2-Radare nutzen volle Spurbreite</string>
     <string name="radar_smart_overlay_vehicle_style_title">Fahrzeugstil</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down">Top-Down</string>
+    <string name="radar_smart_overlay_vehicle_style_top_down">Standard</string>
     <string name="radar_smart_overlay_vehicle_style_retro_pixel">Retro 8-Bit</string>
-    <string name="radar_smart_overlay_vehicle_style_top_down_desc">Moderne Draufsicht-Fahrzeuge mit Neon-Drahtgitter im Dunkel-/AMOLED-Modus sowie Nacht- und Tunnellichtkegeln</string>
-    <string name="radar_smart_overlay_vehicle_style_retro_pixel_desc">Klassische 8-Bit-Pixel-Autos und -LKWs mit Nacht- und Tunnellichtkegeln im Dunkel-/AMOLED-Modus</string>
     <string name="radar_overlay_threats_format">%1$d Gefahren</string>
     <string name="radar_overlay_threats_fast_format">%1$d Gefahren (hohes Tempo)</string>
 
