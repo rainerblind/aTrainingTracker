@@ -49,9 +49,11 @@ private const val RADAR_BELOW_HEADER_Z_INDEX = 1.2f
 private const val NANOS_PER_MILLISECOND = 1_000_000L
 
 /**
- * Transient ghost marker descriptor for a close-range (`<= 18 m`) tracked vehicle that just
- * disappeared from the radar target list (passed the rider) and glides cleanly off the top screen
- * edge over ~250 ms before removal (`ATT-10550`, `REQ-TRK-089.1`, `REQ-TRK-098.2`).
+ * Transient ghost marker descriptor for a departing Smart Overlay vehicle classified via
+ * [RadarOverlayExitMath.resolveSmartOverlayExitStyle] (`PASS_OUT_TOP` for `<= 4.0 m` close passes
+ * or `(4.0 m, 18.0 m]` actively closing `>= 1.0 m/s` overtakes, or `LATERAL_FADE_OUT` for off-axis
+ * / sharp-turn exits) gliding smoothly over ~250 ms before removal (`ATT-10550`, `ATT-10652`,
+ * `ATT-10851`, `REQ-TRK-089.1`, `REQ-TRK-105.4`).
  */
 data class RadarPassingExitTarget(
     val target: RadarTarget,
@@ -414,9 +416,11 @@ internal class RadarThreatHysteresisSession {
 }
 
 /**
- * Plain non-Compose session tracker managing short-lived (`~250 ms`) ghost pass-out exits strictly
- * for tracked Smart Overlay targets disappearing after closing to `<= 18 m` (`ATT-10550`):
- * - Distant departures (`> 18 m`, e.g., turning off onto a side street) clear immediately.
+ * Plain non-Compose session tracker managing short-lived (`~250 ms`) ghost departure exits for
+ * tracked Smart Overlay targets via [RadarOverlayExitMath.resolveSmartOverlayExitStyle]
+ * (`ATT-10550`, `ATT-10652`, `ATT-10851`):
+ * - Distant departures (`> 18 m`) and non-closing pacing targets disappearing in `(4.0 m, 18.0 m]`
+ *   (`< 1.0 m/s` or non-finite speed) clear immediately (`RadarExitStyle.NONE`).
  * - Disconnects or switching away from Smart Overlay clear all active ghost exits immediately.
  * - Re-appearance of an active target with the same `targetId` evicts any in-flight ghost for that
  *   ID immediately to prevent duplicate semantics nodes or stale ghost leaks.
