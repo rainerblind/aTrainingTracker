@@ -477,7 +477,7 @@ object OfflineTelemetryReplayHarness {
         fun emitUpToSecond(targetSec: Long) {
             while (nextEmitSec <= targetSec) {
                 val secMs = nextEmitSec * 1_000L
-                // Mirror live AltitudeAndSlopeDevice_ATTFused.calculateMetrics tail-bucket flush (REQ-EXP-052.2).
+                // Mirror live AttFusedVerticalController.flushPendingBaroBucketIfDue (REQ-EXP-052.2, REQ-FIL-097.4).
                 if (!baroBucket.isBucketEmpty &&
                     lastBaroEmitMs >= 0L &&
                     secMs - lastBaroEmitMs >= BARO_AGGREGATION_WINDOW_MS
@@ -485,7 +485,8 @@ object OfflineTelemetryReplayHarness {
                     val flushTimestampMs = lastBaroBucketMs
                     if (secMs - lastBaroBucketMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
                         baroBucket.reset()
-                        lastBaroEmitMs = secMs
+                        lastBaroEmitMs = -1L
+                        lastBaroBucketMs = -1L
                     } else {
                         val flushSpeed = if (currentMode.profile.forceStationaryPinning) {
                             0.0
@@ -493,7 +494,7 @@ object OfflineTelemetryReplayHarness {
                             odometryEkf.speedMps.coerceAtLeast(0.0)
                         }
                         val flushed = baroBucket.flushBucket(flushTimestampMs, flushSpeed)
-                        lastBaroEmitMs = secMs
+                        lastBaroEmitMs = flushTimestampMs
                         if (flushed != null) {
                             ingestFilteredBaro(flushed.representativeAltitudeM, flushTimestampMs, flushed.dispersionVarM2)
                         }
@@ -832,7 +833,7 @@ object OfflineTelemetryReplayHarness {
                                 } else {
                                     odometryEkf.speedMps.coerceAtLeast(0.0)
                                 }
-                                if (lastBaroEmitMs < 0L || !altitudeEkf.isInitialized || tMs < lastBaroEmitMs) {
+                                if (!altitudeEkf.isInitialized) {
                                     baroBucket.reset()
                                     baroBucket.addSample(altM, tMs)
                                     val flushed = baroBucket.flushBucket(tMs, bucketSpeed)
@@ -841,17 +842,33 @@ object OfflineTelemetryReplayHarness {
                                     if (flushed != null) {
                                         ingestFilteredBaro(flushed.representativeAltitudeM, tMs, flushed.dispersionVarM2)
                                     }
-                                } else {
-                                    if (tMs - lastBaroEmitMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
-                                        baroBucket.reset()
-                                    }
+                                } else if (lastBaroEmitMs < 0L) {
+                                    baroBucket.reset()
                                     baroBucket.addSample(altM, tMs)
+                                    lastBaroEmitMs = tMs
                                     lastBaroBucketMs = tMs
-                                    if (tMs - lastBaroEmitMs >= BARO_AGGREGATION_WINDOW_MS) {
-                                        val flushed = baroBucket.flushBucket(tMs, bucketSpeed)
-                                        lastBaroEmitMs = tMs
-                                        if (flushed != null) {
-                                            ingestFilteredBaro(flushed.representativeAltitudeM, tMs, flushed.dispersionVarM2)
+                                } else {
+                                    val skewFloorMs = max(lastBaroEmitMs, lastBaroBucketMs)
+                                    val effTs = if (tMs < skewFloorMs) {
+                                        if (tMs >= skewFloorMs - 500L) skewFloorMs else -1L
+                                    } else {
+                                        tMs
+                                    }
+                                    if (effTs < 0L || effTs - lastBaroEmitMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
+                                        val seedTs = if (effTs < 0L) tMs else effTs
+                                        baroBucket.reset()
+                                        baroBucket.addSample(altM, seedTs)
+                                        lastBaroEmitMs = seedTs
+                                        lastBaroBucketMs = seedTs
+                                    } else {
+                                        baroBucket.addSample(altM, effTs)
+                                        lastBaroBucketMs = effTs
+                                        if (effTs - lastBaroEmitMs >= BARO_AGGREGATION_WINDOW_MS) {
+                                            val flushed = baroBucket.flushBucket(effTs, bucketSpeed)
+                                            lastBaroEmitMs = effTs
+                                            if (flushed != null) {
+                                                ingestFilteredBaro(flushed.representativeAltitudeM, effTs, flushed.dispersionVarM2)
+                                            }
                                         }
                                     }
                                 }

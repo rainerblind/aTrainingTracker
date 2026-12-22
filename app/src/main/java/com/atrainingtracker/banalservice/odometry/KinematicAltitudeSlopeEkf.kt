@@ -84,6 +84,7 @@ class KinematicAltitudeSlopeEkf(
         const val MAX_PHYSICAL_SLOPE = 0.35 // +/-35% grade clamp (REQ-FIL-023.3)
         const val MAX_SLOPE_VARIANCE = 0.015 // Prevents unbounded p11 growth over long rides
         const val STANDSTILL_SLOPE_GRACE_SEC = 2.0
+        const val STANDSTILL_BIAS_VAR_FLOOR_M2 = 4.0 // Conservative standstill baroBias update floor (REQ-FIL-097.3)
         const val STANDSTILL_SLOPE_DECAY_TAU_SEC = 2.5
         const val MAX_DT_SEC = 5.0 // Maximum allowable delta-time propagation step
         const val MAX_ADAPTIVE_VAR_BARO = 25.0 // Ceiling for cyclic pocket-jitter variance scaling (REQ-FIL-026.2)
@@ -477,11 +478,15 @@ class KinematicAltitudeSlopeEkf(
 
         if (isStandstill) {
             // In standstill mode: ground altitude is clamped (dh = 0).
-            // In 3-State mode (once anchored): barometric drift updates baroBias directly
-            // without collapsing bias variance below altitude uncertainty p00.
-            if (is3StateMode && hasReferenceAnchor) {
+            // In 3-State mode (once anchored): update baroBias only after settled standstill grace
+            // and clean baro variance with a conservative floor to prevent pre-stop filter lag or
+            // pocket-handling spikes from ratcheting baroBias (REQ-FIL-097.3, ATT-10750).
+            val canUpdateStandstillBias = standstillDurationSec >= STANDSTILL_SLOPE_GRACE_SEC &&
+                safeVarBaro <= DEM_BARO_TRUST_VAR_THRESHOLD
+            if (is3StateMode && hasReferenceAnchor && canUpdateStandstillBias) {
+                val effStandstillVar = max(safeVarBaro, STANDSTILL_BIAS_VAR_FLOOR_M2)
                 val y = baroAltM - (altitude + baroBias)
-                val s = p22 + safeVarBaro
+                val s = p22 + effStandstillVar
                 val yH = applyHuber(y, s)
                 val kBias = p22 / s
                 baroBias += kBias * yH

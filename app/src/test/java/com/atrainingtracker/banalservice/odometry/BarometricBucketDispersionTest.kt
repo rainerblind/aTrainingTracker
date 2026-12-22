@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -208,5 +209,66 @@ class BarometricBucketDispersionTest {
             "80 m jeans-pocket wave scaled dispersion must remain >> 16.0 m^2 (was $pocketWaveEff)",
             pocketWaveEff > KinematicAltitudeSlopeEkf.DEM_BARO_TRUST_VAR_THRESHOLD * 10.0
         )
+    }
+
+    @Tst("TST-FIL-097.1")
+    @Test
+    fun testAsymmetricWindGustImpulseRejectionTailInflationAndSymmetricWindowTrim_tstFil097_1() {
+        // 1. Symmetric two-sided impulse rejection on 5/12 asymmetric +/-11 m gusts (12.5 Hz)
+        for (sign in listOf(-1.0, 1.0)) {
+            val disp = BarometricBucketDispersion()
+            var tMs = 1_000L
+            val errs = mutableListOf<Double>()
+            for (sec in 0 until 20) {
+                for (k in 0 until 12) {
+                    val sample = if (k < 5) 440.0 + sign * 11.0 else 440.0 + (k - 8) * 0.03
+                    disp.addSample(sample, tMs)
+                    tMs += 80L
+                }
+                val res = disp.flushBucket(tMs - 80L, speedMps = 6.0)!!
+                errs.add(res.representativeAltitudeM - 440.0)
+            }
+            val meanBias = errs.average()
+            val worstErr = errs.maxOf { abs(it) }
+            assertTrue("5/12 sign=$sign asymmetric gust |meanBias| <= 0.35 m (was $meanBias)", abs(meanBias) <= 0.35)
+            assertTrue("5/12 sign=$sign asymmetric gust |worstErr| <= 0.80 m (was $worstErr)", worstErr <= 0.80)
+        }
+
+        // 2. Brief 2/12 -12 m handlebar wind gusts (IQR < 2.5 m) must inflate dispersionVarM2 >= 50 m^2
+        val brief = BarometricBucketDispersion()
+        var tMs = 1_000L
+        val briefErrs = mutableListOf<Double>()
+        var peakBriefDisp = 0.0
+        for (sec in 0 until 10) {
+            for (k in 0 until 12) {
+                val sample = if (k < 2) 440.0 - 12.0 else 440.0 + (k - 7) * 0.02
+                brief.addSample(sample, tMs)
+                tMs += 80L
+            }
+            val res = brief.flushBucket(tMs - 80L, speedMps = 6.0)!!
+            peakBriefDisp = maxOf(peakBriefDisp, res.dispersionVarM2)
+            briefErrs.add(res.representativeAltitudeM - 440.0)
+        }
+        assertTrue("2/12 -12 m brief gust must inflate dispersionVarM2 >= 50.0 m^2 (was $peakBriefDisp)", peakBriefDisp >= 50.0)
+        assertTrue("2/12 -12 m brief gust |meanBias| <= 0.25 m (was ${briefErrs.average()})", abs(briefErrs.average()) <= 0.25)
+
+        // 3. Outlier eviction only touches trailing bucket entries (prior calm bucket stays intact) & small buckets degrade safely
+        val orderDisp = BarometricBucketDispersion()
+        for (k in 0 until 12) orderDisp.addSample(450.0, 1_000L + k * 80L)
+        val firstRes = orderDisp.flushBucket(1_880L, speedMps = 5.0)!!
+        assertEquals(450.0, firstRes.representativeAltitudeM, 1e-6)
+        for (k in 0 until 12) {
+            orderDisp.addSample(if (k in 3..6) 435.0 else 450.0, 2_000L + k * 80L)
+        }
+        val secondRes = orderDisp.flushBucket(2_880L, speedMps = 5.0)!!
+        assertTrue("Prior calm bucket must keep representative near 450.0 m (was ${secondRes.representativeAltitudeM})", abs(secondRes.representativeAltitudeM - 450.0) <= 0.5)
+
+        val small = BarometricBucketDispersion()
+        small.addSample(Double.NaN, 1_000L)
+        small.addSample(440.0, 1_000L)
+        small.addSample(440.1, 1_200L)
+        small.addSample(428.0, 1_400L)
+        val smallRes = small.flushBucket(1_400L, speedMps = 5.0)!!
+        assertTrue("Small <5-sample bucket must stay finite", smallRes.representativeAltitudeM.isFinite())
     }
 }

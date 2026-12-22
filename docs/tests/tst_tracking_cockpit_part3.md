@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.100  
+**Version**: 1.0.103  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 66
+**Total Tests**: 67
 
 ---
 
@@ -1426,6 +1426,23 @@
 
 ---
 
+### TST-FIL-097: **Live ATT Fused Asymmetric Baro Impulse Rejection, Auto-Pause/Clock-Skew Guard & Standstill Bias Suite (`ATT-10750`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10750` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-097` (`REQ-FIL-097.1`–`REQ-FIL-097.4`)
+- **Component**: `BarometricBucketDispersion.kt`, `AttFusedVerticalController.kt`, `KinematicAltitudeSlopeEkf.kt`
+- **Test Methods (`@Tst("TST-FIL-097.*")`)**:
+  - `BarometricBucketDispersionTest#testAsymmetricWindGustImpulseRejectionTailInflationAndSymmetricWindowTrim_tstFil097_1`
+  - `AttFusedDeviceTest#testVerticalAutoPauseGuardChreClockSkewAndPostInitFullBucketSeeding_tstFil097_2`
+  - `KinematicAltitudeSlopeEkfTest#testStandstillBaroBiasGraceVarianceGateAndFloor_tstFil097_3`
+  - `OfflineTelemetryReplayHarnessTest#replay_att10750AsymmetricGustLoopClosureAndCorpusNonRegression_tstFil097_4`
+- **Test Description**:
+  1. *Symmetric Quiet-Half Impulse Rejection, Tail-Spike Inflation & Symmetric-Band Window Trimming (`TST-FIL-097.1` — `BarometricBucketDispersionTest`)*: Verify `12.5 Hz` buckets with `5/12` `-11 m` AND mirrored `+11 m` asymmetric gusts keep `|meanBias| <= 0.35 m` & `|worstErr| <= 0.8 m`; verify brief `2/12` `-12 m` gusts (`IQR < 2.5 m`) inflate `dispersionVarM2 >= 50.0 m²` with `|meanBias| <= 0.25 m`; verify confirmed outliers are evicted strictly from the current bucket's trailing `rollingWindow` entries without corrupting earlier buckets; verify `< 5`-sample small buckets and non-finite inputs degrade safely; verify `TST-FIL-040.1` (`80 m p-p 0.92 Hz` wave & `-12% @ 18 m/s` alpine descent zero-lag pass-through) remain intact.
+  2. *Non-Tracking & Auto-Pause Pressure Guard, Sensor-Domain Flush Clock & Post-Init Full-Bucket Seeding (`TST-FIL-097.2` — `AttFusedDeviceTest`)*: Using authentic `TrackingMode` semantics (`isTracking() = mode != READY`, `isPaused() = mode != TRACKING`), verify pre-start `READY` and `IDLE` drop `±18 m` spikes and keep `ekf.isInitialized == false` with `0.0 m` mutation; verify `READY -> TRACKING` cold-start with a `-15 m` first-sample gust initializes EKF cleanly with bounded transient excursion (`<= 10.5 m`) and DEM-anchored 90-s calm-bucket convergence (`altitude` within `±2.5 m`, `baroBias` within `±5.0 m`), while a `-15 m` gust on post-init sample #2 (`+80 ms`) is rejected within `±0.5 m` by the full `950 ms` bucket; verify `TRACKING + isAutoPaused() == true`, `PAUSED`, and post-tracking `READY` drop `±18 m` pressure spikes and clear `baroBucket` with `0.0 m` altitude/bias/ascent/descent mutation; verify `flushPendingBaroBucketIfDue(nowMs)` running `25 ms` ahead of CHRE sensor timestamps sets `lastBaroEmitTimestampMs = flushTimestampMs` and absorbs `<= 500 ms` clock skew without resetting `baroBucket` or flushing 1 raw `-14 m` spike; verify `> 500 ms` backward jump and post-`calibrate()` / post-pause resume seed a full `950 ms` bucket prior to flushing.
+  3. *Settled & Variance-Gated Standstill `baroBias` Protection (`TST-FIL-097.3` — `KinematicAltitudeSlopeEkfTest`)*: Verify anchored 3-state standstill with `standstillDurationSec < 2.0 s` lag (`-3.0 m`) OR `varBaro = 25.0 > 16.0` pocket spikes leaves `baroBias` unchanged (`0.0 m` delta) while clamping `altitude` and updating `lastBaroAltM`; verify settled clean standstill (`>= 2.0 s`, `varBaro = 0.75`) tracks steady weather drift using `effStandstillVar >= 4.0 m²` with `p22 >= p00`, symmetric SPD 3x3 covariance, and preserved Ref-before-Baro (`!hasBarometerSample`) initialization (`TST-FIL-016`, `TST-FIL-022`, `TST-FIL-037`).
+  4. *Live-to-Replay Parity, Committed Compact `2026-12-19_085437` CI Fixture & Multi-Suite Non-Regression (`TST-FIL-097.4` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Replay the committed compact `2026-12-19_085437` real Pixel 10 fixture (`app/src/test/resources/fixtures/att10750_2026-12-19_085437_compact.csv.gz`, plus conditional full archived sidecar when present; note: the compact fixture's DEM reference series is a detrended 7-s baro-median proxy anchored to the authentic `438.0 m` home DEM elevation, so RMSE/closure vs that proxy is partly self-referential while still exercising the full real 12.5-Hz gust/pause/CHRE stream) through `OfflineTelemetryReplayHarness` with mirrored sensor-clock `lastBaroEmitMs = flushTimestampMs` & post-init full-bucket seeding, asserting `|end - start| <= 1.5 m`, `RMSE vs DEM <= 2.0 m`, `|ASCENT - DESCENT| <= 2.0 m`, and no `-2.0 m` ratchet across the `09:11` handlebar-gust leg; verify `BarometricAltitudeFilterTest`, `PhoneCarriageClassifierTest`, `OfflineTelemetryReplayHarnessTest` (`TST-FIL-085.4`, `TST-FIL-093`, `TST-FIL-094`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest` (`fusion_ekf.md`), `InterfaceSignatureDriftContractTest`, and `:app:detekt` pass (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1531,3 +1548,6 @@
 | `1.0.98` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Gate 3 (`ATT-10825`) Rev 1 alignment on `[Planned]` `TST-CON-084` (`.1`–`.4`, symmetric with `REQ-CON-083` `v1.0.81`): aligned BLE Enhanced Offset Compensation tests to OpCode `0x10`, `[0x20, 0x10, 0x04, 0x01]` & `length >= 5`, `mHandler` dispatch, CCCD failure & custom `GattOperation` sync-write failure tests; added ANT+ per-PCC probe re-entry & two-phase completion tests; added `BANALService.getPowerMeterControlBridge()`, `DeviceDataRepository.updateCrankLengthMm`, and updated `FootPodCalibrationDbAndMigrationTest`/`ItpmsCalibrationCarryOverStoreTest` v20 compatibility checks. |
 | `1.0.99` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Promoted `TST-CON-084` (`.1`–`.4`, symmetric with `REQ-CON-083` `v1.0.82`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`68/68` Android Tier-1 PASS + `8/8` Python simulator PASS, `check_static_analysis_baselines.py --require-pmd` PASS, live `emulator-5554` `0` crashes, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-6077/`). |
 | `1.0.100` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Stage 6 Bounce 1/5 heal (symmetric with `REQ-CON-083` `v1.0.83`): expanded `ANTBikePowerCalibrationTest` for transient `SEARCHING -> TRACKING` PCC retention/recovery, post-dropout `onNewCalibrationFactor()` wheel resubscription, permanent `DEAD` release, and ANT+ `236.5`/`237.0 mm` crank-length boundary; added UI `!snapshot.isConnected` disable & ANT+ `236.5 mm` range assertions (`97/97` Tier-1 PASS, `0` Detekt, live seeded `BIKE_POWER` `EditDeviceDialog` on `emulator-5554` `0` crashes). |
+| `1.0.101` | 2026-12-21 | Lane 1 Author (`ATT-10750`, `--as agent1`) | `ATT-10750` | Added `[Planned]` `TST-FIL-097` (`.1`–`.4`, symmetric with `REQ-FIL-097` `v1.0.84`, `4` planned `@Tst("TST-FIL-097.*")` methods across `BarometricBucketDispersionTest`, `AttFusedDeviceTest`, `KinematicAltitudeSlopeEkfTest`, and `OfflineTelemetryReplayHarnessTest` + non-regression on vertical & contract suites) covering symmetric quiet-half barometric impulse rejection & skew trimming, auto-pause & CHRE clock-skew vertical controller protection, settled variance-gated standstill `baroBias` updates, and committed compact `2026-12-19_085437` closed-loop replay (`N/A - 0 string changes`). |
+| `1.0.102` | 2026-12-22 | Lane 1 Author (`ATT-10750`, `--as agent1`) | `ATT-10750` | Promoted `TST-FIL-097` (`.1`–`.4`, symmetric with `REQ-FIL-097` `v1.0.85`) to `[Verified]` with `4/4` passing `@Tst("TST-FIL-097.*")` methods (`183/183 PASS` across `9` targeted Tier-1 suites: `BarometricBucketDispersionTest`, `KinematicAltitudeSlopeEkfTest`, `BarometricAltitudeFilterTest`, `AttFusedDeviceTest`, `PhoneCarriageClassifierTest`, `OfflineTelemetryReplayHarnessTest` [`2026-12-19_085437`: `loop=0.71 m`, `RMSE=0.84 m`, `|ASC-DESC|=0.18 m`, `gustLegMinErr=-1.00 m`], `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`), clean static analysis (`:app:detekt` `0`, PMD baseline PASS), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10750/`; `N/A - 0 string changes`). |
+| `1.0.103` | 2026-12-22 | Lane 2 Author (`ATT-10750`, `--as agent1`) | `ATT-10750` | Stage 6 Bounce 1/5 heal (Claude Sonnet 5.5 High, symmetric with `REQ-FIL-097` `v1.0.86`): replaced unreachable `isTracking=false && isPaused=false` mock in `AttFusedDeviceTest#testVerticalAutoPauseGuardChreClockSkewAndPostInitFullBucketSeeding_tstFil097_2` with authentic `TrackingMode` states (`READY`, `IDLE`, `TRACKING`, `PAUSED`, `TRACKING + isAutoPaused`, post-tracking `READY`) plus `READY -> TRACKING` cold-start `-15 m` first-sample gust convergence assertions, documented the detrended 7-s baro-median DEM-proxy caveat in `TST-FIL-097.4`, and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10750/`). |

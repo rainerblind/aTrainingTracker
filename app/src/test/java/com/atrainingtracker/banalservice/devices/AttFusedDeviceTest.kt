@@ -2874,6 +2874,191 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Tst("TST-FIL-097.2")
+    @Test
+    fun testVerticalAutoPauseGuardChreClockSkewAndPostInitFullBucketSeeding_tstFil097_2() {
+        fun altToHpa(altM: Double): Float =
+            (1013.25 * (1.0 - altM / 44330.0).pow(1.0 / 0.19029495718363465)).toFloat()
+
+        fun setAuthenticTrackingState(mode: TrackingMode, autoPaused: Boolean = false) {
+            every { TrainingApplication.getTrackingMode() } returns mode
+            every { TrainingApplication.isTracking() } returns (mode != TrackingMode.READY)
+            every { TrainingApplication.isPaused() } returns (mode != TrackingMode.TRACKING)
+            every { TrainingApplication.isAutoPaused() } returns autoPaused
+        }
+
+        every { SensorManager.getAltitude(any(), any()) } answers {
+            (44330.0 * (1.0 - (secondArg<Float>() / 1013.25).pow(0.19029495718363465))).toFloat()
+        }
+
+        var emittedAlt: Double? = null
+        var emittedAsc = 0.0
+        var emittedDesc = 0.0
+        val speedMps = 5.0
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_BAROMETER] = true
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_DEM] = true
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_GPS] = false
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_SPEED] = true
+
+        fun createVerticalController(): AttFusedVerticalController = AttFusedVerticalController(
+            context = mockContext,
+            useDirectPreferences = true,
+            host = object : AttFusedVerticalController.VerticalHost {
+                override fun resolveSpeedMps(): Double = speedMps
+                override fun resolveCarriageMode() =
+                    com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+                override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                override fun currentAltitudeValue(): Double? = emittedAlt
+                override fun onEmitAltitude(altM: Double?) { emittedAlt = altM }
+                override fun onEmitSlope(slopePercent: Int) = Unit
+                override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                override fun onEmitAscentIncrement(deltaM: Double) { emittedAsc += deltaM }
+                override fun onEmitDescentIncrement(deltaM: Double) { emittedDesc += deltaM }
+            }
+        ).also { it.refreshCachedPreferences() }
+
+        val ctrl = createVerticalController()
+
+        // 1a. Authentic pre-start READY (isTracking=false, isPaused=true) & IDLE (isTracking=true, isPaused=true)
+        //     must discard +/-18 m baro spikes and leave EKF uninitialized with 0.0 m metric mutation.
+        for ((idx, preMode) in listOf(TrackingMode.READY, TrackingMode.IDLE).withIndex()) {
+            setAuthenticTrackingState(preMode, autoPaused = false)
+            val baseTs = idx * 1_000L + 100L
+            for (k in 0 until 12) {
+                val spike = if (k % 2 == 0) -18.0 else 18.0
+                ctrl.handlePressureMeasurement(altToHpa(560.0 + spike), baseTs + k * 70L)
+            }
+            assertNull("$preMode calculateMetrics must return null", ctrl.calculateMetrics(baseTs + 900L))
+            assertFalse("$preMode must drop baro and keep EKF uninitialized", ctrl.ekf.isInitialized)
+            assertNull("$preMode must not publish altitude", emittedAlt)
+            assertEquals("$preMode must not emit ascent", 0.0, emittedAsc, 1e-9)
+            assertEquals("$preMode must not emit descent", 0.0, emittedDesc, 1e-9)
+        }
+
+        // 1b. READY -> TRACKING cold-start single-sample behavior & convergence bound:
+        //     If a -15 m gust hits the exact first unbucketed TRACKING sample (!ekf.isInitialized),
+        //     DEM anchoring bounds the transient excursion (<= 10.5 m vs -15 m raw gust) and subsequent
+        //     calm anchored buckets converge altitude & baroBias back toward truth (no permanent ratchet).
+        val coldSpikeCtrl = createVerticalController()
+        setAuthenticTrackingState(TrackingMode.READY, autoPaused = false)
+        coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0 - 18.0), 500L)
+        assertFalse("READY must keep fresh controller uninitialized", coldSpikeCtrl.ekf.isInitialized)
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+        coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 1_000L)
+        coldSpikeCtrl.handleReferenceAltitude(438.0, isDem = true, nowMs = 1_000L)
+        coldSpikeCtrl.calculateMetrics(1_000L)
+        assertTrue("First TRACKING sample must cold-start EKF", coldSpikeCtrl.ekf.isInitialized)
+        assertEquals("DEM anchor must pin cold-start altitude", 438.0, coldSpikeCtrl.ekf.altitude, 1.0)
+        var peakColdStartErr = 0.0
+        for (sec in 2..90) {
+            for (k in 0 until 12) {
+                coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0), sec * 1_000L + k * 80L)
+            }
+            coldSpikeCtrl.handleReferenceAltitude(438.0, isDem = true, nowMs = sec * 1_000L + 960L)
+            coldSpikeCtrl.calculateMetrics(sec * 1_000L + 960L)
+            peakColdStartErr = maxOf(peakColdStartErr, kotlin.math.abs(coldSpikeCtrl.ekf.altitude - 438.0))
+        }
+        assertTrue(
+            "Transient cold-start single-sample gust excursion must stay <= 10.5 m (was $peakColdStartErr)",
+            peakColdStartErr <= 10.5
+        )
+        assertEquals(
+            "DEM-anchored calm buckets must converge cold-start altitude back within 2.5 m (was ${coldSpikeCtrl.ekf.altitude})",
+            438.0,
+            coldSpikeCtrl.ekf.altitude,
+            2.5
+        )
+        assertTrue(
+            "DEM-anchored calm buckets must recover baroBias from 107.0 toward 122.0 (was ${coldSpikeCtrl.ekf.baroBias})",
+            kotlin.math.abs(coldSpikeCtrl.ekf.baroBias - 122.0) <= 5.0
+        )
+
+        // Reset shared host accumulators before testing main controller's active TRACKING lifecycle
+        emittedAlt = null
+        emittedAsc = 0.0
+        emittedDesc = 0.0
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+        ctrl.handlePressureMeasurement(altToHpa(560.0), 2_000L)
+        ctrl.handleReferenceAltitude(438.0, isDem = true, nowMs = 2_000L)
+        ctrl.calculateMetrics(2_000L)
+        assertTrue("Active TRACKING must initialize EKF", ctrl.ekf.isInitialized)
+        assertEquals(438.0, emittedAlt ?: Double.NaN, 0.5)
+        // Once initialized, a -15 m gust on sample #2 (+80 ms) is absorbed by the full 950 ms bucket
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 2_080L)
+        for (k in 2..12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 2_000L + k * 80L)
+        }
+        ctrl.calculateMetrics(2_960L)
+        assertEquals("Post-init first bucket must reject -15 m sample-#2 gust", 438.0, ctrl.ekf.altitude, 0.5)
+        for (sec in 3..6) {
+            for (k in 0 until 12) {
+                ctrl.handlePressureMeasurement(altToHpa(560.0), sec * 1_000L + k * 80L)
+            }
+            ctrl.calculateMetrics(sec * 1_000L + 960L)
+        }
+        val altBeforePause = ctrl.ekf.altitude
+        val biasBeforePause = ctrl.ekf.baroBias
+        val ascBeforePause = emittedAsc
+        val descBeforePause = emittedDesc
+
+        // 2. Authentic auto-pause (TRACKING + isAutoPaused=true) & manual pause (PAUSED + isAutoPaused=false)
+        //    must drop +/-18 m pocket spikes with 0.0 m state/metric mutation.
+        val pauseStates = listOf(TrackingMode.TRACKING to true, TrackingMode.PAUSED to false)
+        for ((mode, autoPaused) in pauseStates) {
+            setAuthenticTrackingState(mode, autoPaused = autoPaused)
+            for (k in 0 until 24) {
+                val spike = if (k % 2 == 0) -18.0 else 18.0
+                ctrl.handlePressureMeasurement(altToHpa(560.0 + spike), 10_000L + k * 80L)
+            }
+            assertNull("Paused ($mode, auto=$autoPaused) calculateMetrics must return null", ctrl.calculateMetrics(12_000L))
+            assertEquals("Paused spikes must not mutate altitude", altBeforePause, ctrl.ekf.altitude, 1e-9)
+            assertEquals("Paused spikes must not mutate baroBias", biasBeforePause, ctrl.ekf.baroBias, 1e-9)
+            assertEquals("Paused spikes must not emit ascent", ascBeforePause, emittedAsc, 1e-9)
+            assertEquals("Paused spikes must not emit descent", descBeforePause, emittedDesc, 1e-9)
+        }
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+
+        // 3. Post-pause resume seeds a full 950 ms bucket (first raw -15 m spike does NOT flush solo)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 20_000L)
+        assertEquals("First post-pause spike must not flush unbucketed", altBeforePause, ctrl.ekf.altitude, 1e-9)
+        for (k in 1 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 20_000L + k * 80L)
+        }
+        ctrl.calculateMetrics(21_000L)
+        assertTrue("Full post-pause bucket must reject the initial -15 m spike (alt=${ctrl.ekf.altitude})", kotlin.math.abs(ctrl.ekf.altitude - altBeforePause) <= 0.5)
+
+        // 4. CHRE clock skew: calculateMetrics wall nowMs runs 25 ms ahead of CHRE sensor timestamps;
+        //    next sensor event + minor <= 500 ms skew must NOT reset baroBucket or flush a single -14 m spike.
+        val altBeforeSkew = ctrl.ekf.altitude
+        for (k in 0 until 10) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 21_100L + k * 80L)
+        }
+        ctrl.calculateMetrics(22_025L)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 14.0), 21_810L)
+        assertEquals("<= 500 ms CHRE skew must not single-sample flush a -14 m spike", altBeforeSkew, ctrl.ekf.altitude, 0.2)
+        for (k in 1 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 21_820L + k * 85L)
+        }
+        assertTrue("Skew-absorbed full bucket must keep altitude clean (alt=${ctrl.ekf.altitude})", kotlin.math.abs(ctrl.ekf.altitude - altBeforeSkew) <= 0.5)
+
+        // 5. Post-calibrate(), > 500 ms backward jump, and return to READY
+        ctrl.calibrate(440.0, 25_000L)
+        val altPostCal = ctrl.ekf.altitude
+        val biasPostCal = ctrl.ekf.baroBias
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 16.0), 25_100L)
+        assertEquals("First post-calibrate sample must seed bucket instead of solo flush", altPostCal, ctrl.ekf.altitude, 1e-9)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 16.0), 24_000L) // > 500 ms backward jump
+        assertEquals("> 500 ms backward jump must re-seed bucket instead of solo flush", altPostCal, ctrl.ekf.altitude, 1e-9)
+        setAuthenticTrackingState(TrackingMode.READY, autoPaused = false)
+        for (k in 0 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0 - 18.0), 26_000L + k * 80L)
+        }
+        assertNull("Post-tracking READY calculateMetrics must return null", ctrl.calculateMetrics(27_000L))
+        assertEquals("Post-tracking READY must not mutate altitude", altPostCal, ctrl.ekf.altitude, 1e-9)
+        assertEquals("Post-tracking READY must not mutate baroBias", biasPostCal, ctrl.ekf.baroBias, 1e-9)
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

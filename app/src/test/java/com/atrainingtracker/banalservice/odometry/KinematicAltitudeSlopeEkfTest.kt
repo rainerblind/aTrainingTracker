@@ -1055,4 +1055,60 @@ class KinematicAltitudeSlopeEkfTest {
         assertEquals(0.0, lifeEkf.lastReferenceDatumShiftM, 1e-12)
         assertSymmetricSpd3x3(ekf)
     }
+
+    @Tst("TST-FIL-097.3")
+    @Test
+    fun testStandstillBaroBiasGraceVarianceGateAndFloor_tstFil097_3() {
+        // 1. Anchored 3-state EKF: transient t < 2.0 s filter lag & noisy varBaro > 16 m^2 must NOT mutate baroBias
+        val f = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        f.updateBarometer(568.0, varBaro = 0.75, isStandstill = false, speedMps = 5.0)
+        f.updateReferenceAltitude(438.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        val biasBeforeStop = f.baroBias
+        val altBeforeStop = f.altitude
+
+        // Pre-grace standstill tick (standstillDurationSec = 1.0 < 2.0 s) with -3.0 m filter lag
+        f.predict(1.0, 0.0)
+        f.updateBarometer(565.0, varBaro = 0.75, isStandstill = true, speedMps = 0.0)
+        assertEquals("t < 2.0 s standstill must not mutate baroBias", biasBeforeStop, f.baroBias, 1e-9)
+        assertEquals("Altitude must stay clamped during standstill", altBeforeStop, f.altitude, 1e-9)
+
+        // Settled standstill (t >= 2.0 s) but noisy pocket spike (varBaro = 25.0 > 16.0 m^2) must NOT mutate baroBias
+        f.predict(1.0, 0.0)
+        f.predict(1.0, 0.0)
+        assertTrue(f.standstillDurationSec >= KinematicAltitudeSlopeEkf.STANDSTILL_SLOPE_GRACE_SEC)
+        f.updateBarometer(556.0, varBaro = 25.0, isStandstill = true, speedMps = 0.0)
+        assertEquals("Noisy standstill (varBaro > 16 m^2) must not mutate baroBias", biasBeforeStop, f.baroBias, 1e-9)
+        assertEquals("Altitude must stay clamped during noisy standstill", altBeforeStop, f.altitude, 1e-9)
+        assertSymmetricSpd3x3(f)
+
+        // Verify lastBaroAltM still updated unconditionally during gated standstill via calibrateReferenceAltitude()
+        val calProbe = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        calProbe.updateBarometer(568.0, varBaro = 0.75, isStandstill = false, speedMps = 5.0)
+        calProbe.updateReferenceAltitude(438.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        calProbe.predict(1.0, 0.0)
+        calProbe.updateBarometer(565.0, varBaro = 0.75, isStandstill = true, speedMps = 0.0)
+        assertTrue(calProbe.calibrateReferenceAltitude(440.0))
+        assertEquals("Gated standstill must still update internal lastBaroAltM", 565.0 - 440.0, calProbe.baroBias, 1e-6)
+
+        // 2. Settled clean standstill (t >= 2.0 s, varBaro = 0.75) tracks steady weather drift with >= 4.0 m^2 floor
+        val p22BeforeClean = f.p22
+        f.updateBarometer(570.0, varBaro = 0.75, isStandstill = true, speedMps = 0.0)
+        val expectedMaxGain = p22BeforeClean / (p22BeforeClean + KinematicAltitudeSlopeEkf.STANDSTILL_BIAS_VAR_FLOOR_M2)
+        val biasDelta = f.baroBias - biasBeforeStop
+        assertTrue("Clean settled standstill must track weather drift positively (delta=$biasDelta)", biasDelta > 0.0)
+        assertTrue(
+            "Standstill bias step must obey >= 4.0 m^2 floor (delta=$biasDelta, max=${2.0 * expectedMaxGain + 1e-6})",
+            biasDelta <= 2.0 * expectedMaxGain + 1e-6
+        )
+        assertTrue("p22 (${f.p22}) must never collapse below p00 (${f.p00})", f.p22 >= f.p00)
+        assertSymmetricSpd3x3(f)
+
+        // 3. Ref-before-Baro initialization remains intact at standstillDurationSec == 0
+        val refFirst = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        refFirst.updateReferenceAltitude(438.0, KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        refFirst.updateBarometer(568.4, varBaro = 0.75, isStandstill = true, speedMps = 0.0)
+        assertEquals(438.0, refFirst.altitude, 1e-6)
+        assertEquals(130.4, refFirst.baroBias, 1e-6)
+        assertSymmetricSpd3x3(refFirst)
+    }
 }

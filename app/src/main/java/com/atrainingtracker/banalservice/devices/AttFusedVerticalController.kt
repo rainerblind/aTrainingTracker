@@ -93,6 +93,7 @@ class AttFusedVerticalController(
         const val DEM_STALENESS_THRESHOLD_MS = 15_000L
         const val STANDSTILL_SLOPE_CLEAR_DELAY_MS = 10_000L
         const val BARO_AGGREGATION_WINDOW_MS = 950L
+        private const val CLOCK_SKEW_TOLERANCE_MS = 500L
         const val STARTUP_REFERENCE_GRACE_MS = 5_000L
     }
 
@@ -185,46 +186,77 @@ class AttFusedVerticalController(
         }
     }
 
-    /** Ingests a raw barometric pressure sample in hPa on [timestampMs]. */
+    /** Ingests a raw barometric pressure sample in hPa on [timestampMs] (`REQ-FIL-097.2`). */
     @Synchronized
     fun handlePressureMeasurement(pressureHpa: Float, timestampMs: Long) {
+        if (TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()) {
+            clearBaroBucketState()
+            return
+        }
         val rawAlt = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, pressureHpa).toDouble()
         if (!rawAlt.isFinite()) return
 
-        if (isActivelyRecording()) {
-            if (firstBaroTimestampMs < 0L || timestampMs < firstBaroTimestampMs) {
-                firstBaroTimestampMs = timestampMs
-            }
-            if (startupGraceStartTimestampMs < 0L || timestampMs < startupGraceStartTimestampMs) {
-                startupGraceStartTimestampMs = timestampMs
-            }
-        }
+        recordActiveBaroStartTimestamps(timestampMs)
 
-        if (lastBaroEmitTimestampMs < 0L || !ekf.isInitialized || timestampMs < lastBaroEmitTimestampMs) {
-            baroBucket.reset()
-            baroBucket.addSample(rawAlt, timestampMs)
-            val flushed = baroBucket.flushBucket(timestampMs, getCurrentSpeed())
-            lastBaroEmitTimestampMs = timestampMs
-            lastBaroBucketTimestampMs = timestampMs
+        if (!ekf.isInitialized) {
+            flushColdStartBaroSample(rawAlt, timestampMs)
+        } else {
+            accumulatePostInitBaroSample(rawAlt, timestampMs)
+        }
+    }
+
+    private fun accumulatePostInitBaroSample(rawAlt: Double, timestampMs: Long) {
+        val ts = resolveEffectiveBaroTimestampMs(rawAlt, timestampMs) ?: return
+        baroBucket.addSample(rawAlt, ts)
+        lastBaroBucketTimestampMs = ts
+        if (ts - lastBaroEmitTimestampMs >= BARO_AGGREGATION_WINDOW_MS) {
+            val flushed = baroBucket.flushBucket(ts, getCurrentSpeed())
+            lastBaroEmitTimestampMs = ts
             if (flushed != null) {
-                ingestFilteredBaroAltitude(flushed.representativeAltitudeM, timestampMs, flushed.dispersionVarM2)
+                ingestFilteredBaroAltitude(flushed.representativeAltitudeM, ts, flushed.dispersionVarM2)
             }
-            return
         }
+    }
 
-        if (timestampMs - lastBaroEmitTimestampMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
-            baroBucket.reset()
+    private fun recordActiveBaroStartTimestamps(timestampMs: Long) {
+        if (!isActivelyRecording()) return
+        if (firstBaroTimestampMs < 0L || timestampMs < firstBaroTimestampMs) firstBaroTimestampMs = timestampMs
+        if (startupGraceStartTimestampMs < 0L || timestampMs < startupGraceStartTimestampMs) {
+            startupGraceStartTimestampMs = timestampMs
         }
+    }
 
+    private fun flushColdStartBaroSample(rawAlt: Double, timestampMs: Long) {
+        baroBucket.reset()
         baroBucket.addSample(rawAlt, timestampMs)
+        val flushed = baroBucket.flushBucket(timestampMs, getCurrentSpeed())
+        lastBaroEmitTimestampMs = timestampMs
         lastBaroBucketTimestampMs = timestampMs
-        if (timestampMs - lastBaroEmitTimestampMs >= BARO_AGGREGATION_WINDOW_MS) {
-            val flushed = baroBucket.flushBucket(timestampMs, getCurrentSpeed())
-            lastBaroEmitTimestampMs = timestampMs
-            if (flushed != null) {
-                ingestFilteredBaroAltitude(flushed.representativeAltitudeM, timestampMs, flushed.dispersionVarM2)
+        if (flushed != null) {
+            ingestFilteredBaroAltitude(flushed.representativeAltitudeM, timestampMs, flushed.dispersionVarM2)
+        }
+    }
+
+    private fun resolveEffectiveBaroTimestampMs(rawAlt: Double, timestampMs: Long): Long? {
+        var resolved: Long? = null
+        if (lastBaroEmitTimestampMs < 0L) {
+            seedBaroBucket(rawAlt, timestampMs)
+        } else {
+            val skewFloorMs = max(lastBaroEmitTimestampMs, lastBaroBucketTimestampMs)
+            val candidateTs = when {
+                timestampMs >= skewFloorMs -> timestampMs
+                timestampMs >= skewFloorMs - CLOCK_SKEW_TOLERANCE_MS -> skewFloorMs
+                else -> -1L
+            }
+            if (candidateTs < 0L) {
+                seedBaroBucket(rawAlt, timestampMs)
+            } else if (candidateTs - lastBaroEmitTimestampMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
+                seedBaroBucket(rawAlt, candidateTs)
+            } else {
+                resolved = candidateTs
             }
         }
+        return resolved
     }
 
     /** Direct test hook for injecting a reference altitude (never used by live direct DEM/GPS paths). */
@@ -247,6 +279,7 @@ class AttFusedVerticalController(
     @Synchronized
     fun calculateMetrics(nowMs: Long): AttFusedAltitudePreferences.EffectiveState? {
         if (TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()) {
+            clearBaroBucketState()
             lastStepTimestampMs = nowMs
             return null
         }
@@ -413,6 +446,19 @@ class AttFusedVerticalController(
     fun resolvedCarriageModeForTest(): PhoneCarriageMode = lastObservedCarriageMode
     fun baroDispersionVarForTest(): Double = baroBucket.dispersionVarM2
 
+    private fun clearBaroBucketState() {
+        baroBucket.reset()
+        lastBaroEmitTimestampMs = -1L
+        lastBaroBucketTimestampMs = -1L
+    }
+
+    private fun seedBaroBucket(rawAltM: Double, timestampMs: Long) {
+        baroBucket.reset()
+        baroBucket.addSample(rawAltM, timestampMs)
+        lastBaroEmitTimestampMs = timestampMs
+        lastBaroBucketTimestampMs = timestampMs
+    }
+
     private fun flushPendingBaroBucketIfDue(nowMs: Long) {
         if (baroBucket.isBucketEmpty ||
             lastBaroEmitTimestampMs < 0L ||
@@ -422,11 +468,10 @@ class AttFusedVerticalController(
         }
         val flushTimestampMs = lastBaroBucketTimestampMs
         if (nowMs - lastBaroBucketTimestampMs > BarometricBucketDispersion.MULTI_SECOND_WINDOW_MS) {
-            baroBucket.reset()
-            lastBaroEmitTimestampMs = nowMs
+            clearBaroBucketState()
         } else {
             val flushed = baroBucket.flushBucket(flushTimestampMs, getCurrentSpeed())
-            lastBaroEmitTimestampMs = nowMs
+            lastBaroEmitTimestampMs = flushTimestampMs
             if (flushed != null) {
                 ingestFilteredBaroAltitude(flushed.representativeAltitudeM, flushTimestampMs, flushed.dispersionVarM2)
             }
