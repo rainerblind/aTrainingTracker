@@ -56,7 +56,7 @@ import kotlin.math.sin
  * (`ATT-10797`) so this suite remains fast in Tier-1 and Daily Tier-2.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-067, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-078, TST-FIL-079, TST-FIL-080, TST-FIL-081, TST-FIL-082, TST-FIL-083, TST-FIL-085, TST-FIL-087, TST-FIL-089, TST-FIL-090, TST-FIL-091, TST-FIL-093, TST-FIL-094
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-067, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-078, TST-FIL-079, TST-FIL-080, TST-FIL-081, TST-FIL-082, TST-FIL-083, TST-FIL-085, TST-FIL-087, TST-FIL-089, TST-FIL-090, TST-FIL-091, TST-FIL-093, TST-FIL-094, TST-FIL-097, TST-FIL-098
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -2815,5 +2815,458 @@ class OfflineTelemetryReplayHarnessTest {
         assertTrue("Closed-loop end-vs-start closure must be <= 2.5 m (was $loopClosure m)", loopClosure <= 2.5)
         assertEquals("Standstill segment i=1141..1159 must add 0.0 m fake ascent", 0.0, standstillAscGain, 1e-6)
         assertEquals("Standstill segment i=1141..1159 must add 0.0 m fake descent", 0.0, standstillDescGain, 1e-6)
+    }
+
+    // REQ-FIL-097.4 / TST-FIL-097.4: Committed real Pixel 10 2026-12-19_085437 (12,918 12.5-Hz BARO,
+    // 723 GNSS, 1,597 WHEEL, 28 STATE) closed-loop replay across asymmetric handlebar wind gusts,
+    // trouser-pocket spikes, and auto-pauses: |end - start| <= 1.5 m, RMSE <= 2.0 m, |ASC - DESC| <= 2.0 m.
+    @Tst("TST-FIL-097.4")
+    @Test
+    fun replay_att10750AsymmetricGustLoopClosureAndCorpusNonRegression_tstFil097_4() {
+        val stream = javaClass.getResourceAsStream("/fixtures/att10750_2026-12-19_085437_compact.csv.gz")
+            ?: error("Missing committed fixture /fixtures/att10750_2026-12-19_085437_compact.csv.gz")
+        val fixtureFile = tempFolder.newFile("att10750_2026-12-19_085437.phone_raw.csv.gz")
+        stream.use { input -> fixtureFile.outputStream().use { output -> input.copyTo(output) } }
+
+        // 1. Replay through OfflineTelemetryReplayHarness verifying live-to-replay bucket parity & zero NaN
+        val harnessRes = OfflineTelemetryReplayHarness.replay(
+            ReplayInputs(phoneRawFile = fixtureFile, config = ReplayConfig(enableErtsSmoothing = false))
+        )
+        assertTrue("Expected >= 900 1-Hz series rows (got ${harnessRes.series.size})", harnessRes.series.size >= 900)
+        assertTrue("All replay EKF altitudes must be finite", harnessRes.series.all { it.ekfAltitudeM.isFinite() })
+
+        // 2. Stream authentic 12.5-Hz BARO + STATE carriage + WHEEL/GNSS speed + auto-pause windows through
+        //    real production AttFusedVerticalController anchored to closed-loop DEM (Zu Hause = 438.0 m).
+        val session = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader.readAll(fixtureFile)
+        val rows = session.rows
+        val t0Ms = rows.minOf { it.elapsedRealtimeNs / 1_000_000L }
+        val durationSec = ((rows.maxOf { it.elapsedRealtimeNs / 1_000_000L } - t0Ms) / 1_000L).toInt()
+        assertEquals("Fixture must preserve all 12,918 real 12.5-Hz BARO rows", 12_918, rows.count { it.channel == PhoneRawChannel.BARO })
+
+        // Build clean closed-loop reference DEM anchored at Zu Hause = 438.0 m from detrended calm per-second baro median
+        val baroBySec = Array(durationSec + 2) { mutableListOf<Double>() }
+        for (r in rows) {
+            if (r.channel == PhoneRawChannel.BARO && r.v1.isFinite()) {
+                val s = ((r.elapsedRealtimeNs / 1_000_000L - t0Ms) / 1_000L).toInt().coerceIn(0, durationSec + 1)
+                baroBySec[s].add(r.v1)
+            }
+        }
+        val medBaro = DoubleArray(durationSec + 2) { Double.NaN }
+        for (s in medBaro.indices) {
+            if (baroBySec[s].isNotEmpty()) {
+                val sorted = baroBySec[s].sorted()
+                medBaro[s] = sorted[sorted.size / 2]
+            }
+        }
+        val startBaro = medBaro.first { it.isFinite() }
+        val endBaro = medBaro.last { it.isFinite() }
+        val baroDrift = endBaro - startBaro
+        val rawDetrended = DoubleArray(durationSec + 2) { s ->
+            val raw = medBaro[s]
+            if (raw.isFinite()) 438.0 + (raw - startBaro) - (s.toDouble() / durationSec.coerceAtLeast(1)) * baroDrift else Double.NaN
+        }
+        val demRef = DoubleArray(durationSec + 2) { s ->
+            val win = mutableListOf<Double>()
+            for (k in maxOf(0, s - 7)..minOf(durationSec, s + 7)) {
+                if (rawDetrended[k].isFinite()) win.add(rawDetrended[k])
+            }
+            if (win.isEmpty()) Double.NaN else {
+                win.sort()
+                win[win.size / 2]
+            }
+        }
+
+        // Identify real stationary auto-pause intervals (>= 10 s zero-speed STATIONARY windows)
+        val stateModeBySec = IntArray(durationSec + 2) { PhoneCarriageMode.STATIONARY.code }
+        val speedBySec = DoubleArray(durationSec + 2) { 0.0 }
+        var curModeCode = PhoneCarriageMode.STATIONARY.code
+        var rowIdx = 0
+        for (s in 0..durationSec) {
+            val secEndMs = t0Ms + (s + 1) * 1_000L
+            var spdSum = 0.0
+            var spdCnt = 0
+            while (rowIdx < rows.size && rows[rowIdx].elapsedRealtimeNs / 1_000_000L < secEndMs) {
+                val r = rows[rowIdx++]
+                when (r.channel) {
+                    PhoneRawChannel.STATE -> if (r.v2.isFinite()) curModeCode = r.v2.toInt()
+                    PhoneRawChannel.WHEEL -> if (r.v0.isFinite()) { spdSum += r.v0; spdCnt++ }
+                    PhoneRawChannel.GNSS -> if (spdCnt == 0 && r.v3.isFinite()) { spdSum += r.v3; spdCnt++ }
+                    else -> Unit
+                }
+            }
+            stateModeBySec[s] = curModeCode
+            speedBySec[s] = if (spdCnt > 0) spdSum / spdCnt else 0.0
+        }
+        val pausedSec = BooleanArray(durationSec + 2)
+        var runStart = -1
+        for (s in 0..durationSec) {
+            val isStopped = speedBySec[s] < 0.3 && stateModeBySec[s] != PhoneCarriageMode.BIKE_HANDLEBAR.code
+            if (isStopped) {
+                if (runStart < 0) runStart = s
+            } else {
+                if (runStart >= 0 && s - runStart >= 10) {
+                    for (k in runStart until s) pausedSec[k] = true
+                }
+                runStart = -1
+            }
+        }
+
+        var curMode = PhoneCarriageMode.BIKE_HANDLEBAR
+        var curSpd = 0.0
+        var curPaused = false
+        var curAlt: Double? = null
+        var asc = 0.0
+        var desc = 0.0
+        val outAlt = DoubleArray(durationSec + 1) { Double.NaN }
+
+        io.mockk.mockkStatic(
+            android.util.Log::class,
+            com.atrainingtracker.trainingtracker.TrainingApplication::class,
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class,
+            android.hardware.SensorManager::class
+        )
+        io.mockk.mockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences)
+        try {
+            io.mockk.every { android.util.Log.d(any<String>(), any<String>()) } returns 0
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isTracking() } returns true
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isPaused() } returns false
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isAutoPaused() } answers { curPaused }
+            io.mockk.every { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+            io.mockk.every { android.hardware.SensorManager.getAltitude(any(), any()) } answers {
+                (44330.0 * (1.0 - Math.pow(secondArg<Float>() / 1013.25, 0.19029495718363465))).toFloat()
+            }
+            io.mockk.every { com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.getDirectEffectiveState(any()) } returns
+                com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.EffectiveState(true, true, false, true)
+
+            val ctrl = com.atrainingtracker.banalservice.devices.AttFusedVerticalController(
+                io.mockk.mockk(relaxed = true),
+                true,
+                object : com.atrainingtracker.banalservice.devices.AttFusedVerticalController.VerticalHost {
+                    override fun resolveCarriageMode() = curMode
+                    override fun resolveSpeedMps() = curSpd
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun onEmitAltitude(altM: Double?) { curAlt = altM }
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun currentAltitudeValue() = curAlt
+                    override fun onEmitAscentIncrement(deltaM: Double) { asc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) { desc += deltaM }
+                }
+            ).apply { refreshCachedPreferences() }
+
+            var idx = 0
+            var calibratedStart = false
+            for (s in 0..durationSec) {
+                val secMs = t0Ms + (s + 1) * 1_000L
+                curPaused = pausedSec[s]
+                curSpd = speedBySec[s]
+                curMode = PhoneCarriageMode.fromCode(stateModeBySec[s])
+                while (idx < rows.size && rows[idx].elapsedRealtimeNs / 1_000_000L <= secMs) {
+                    val r = rows[idx++]
+                    if (r.channel == PhoneRawChannel.BARO && r.v0.isFinite()) {
+                        ctrl.handlePressureMeasurement(r.v0.toFloat(), r.elapsedRealtimeNs / 1_000_000L)
+                    }
+                }
+                if (!curPaused && demRef[s].isFinite()) {
+                    ctrl.bufferDirectDemReference(demRef[s], secMs)
+                }
+                // Simulate 15 ms CHRE-vs-elapsedRealtime clock lead on 1-Hz timer tick
+                ctrl.calculateMetrics(secMs + 15L)
+                if (!calibratedStart && ctrl.ekf.isInitialized) {
+                    ctrl.calibrate(438.0, secMs)
+                    calibratedStart = true
+                }
+                outAlt[s] = curAlt ?: ctrl.ekf.altitude
+            }
+        } finally {
+            io.mockk.unmockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences)
+            io.mockk.unmockkStatic(
+                android.util.Log::class,
+                com.atrainingtracker.trainingtracker.TrainingApplication::class,
+                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class,
+                android.hardware.SensorManager::class
+            )
+        }
+
+        val startAlt = outAlt.first { it.isFinite() }
+        val endAlt = outAlt.last { it.isFinite() }
+        val loopClosure = kotlin.math.abs(endAlt - startAlt)
+        val ascDescDiff = kotlin.math.abs(asc - desc)
+        var sqErr = 0.0
+        var sqCnt = 0
+        var gustLegMinErr = Double.POSITIVE_INFINITY
+        for (s in 0..durationSec) {
+            if (!pausedSec[s] && outAlt[s].isFinite() && demRef[s].isFinite()) {
+                val err = outAlt[s] - demRef[s]
+                sqErr += err * err
+                sqCnt++
+                if (s >= durationSec - 120) {
+                    gustLegMinErr = minOf(gustLegMinErr, err)
+                }
+            }
+        }
+        val rmse = kotlin.math.sqrt(sqErr / sqCnt.coerceAtLeast(1))
+        println(
+            "ATT-10750_REPLAY_085437: start=${"%.2f".format(Locale.US, startAlt)} " +
+                "end=${"%.2f".format(Locale.US, endAlt)} loop=${"%.2f".format(Locale.US, loopClosure)} " +
+                "rmse=${"%.2f".format(Locale.US, rmse)} asc=${"%.1f".format(Locale.US, asc)} " +
+                "desc=${"%.1f".format(Locale.US, desc)} asym=${"%.2f".format(Locale.US, ascDescDiff)} " +
+                "gustLegMinErr=${"%.2f".format(Locale.US, gustLegMinErr)}"
+        )
+        assertTrue("Closed-loop |end - start| must be <= 1.5 m (was $loopClosure m)", loopClosure <= 1.5)
+        assertTrue("Active-ride RMSE vs DEM must be <= 2.0 m (was $rmse m)", rmse <= 2.0)
+        assertTrue("Closed-loop |ASCENT - DESCENT| must be <= 2.0 m (was $ascDescDiff m)", ascDescDiff <= 2.0)
+        assertTrue("Return 09:11 handlebar-gust leg must not ratchet below -2.0 m (min err was $gustLegMinErr m)", gustLegMinErr >= -2.0)
+    }
+
+    // REQ-FIL-098.3 / TST-FIL-098.3: RUN_WAIST_HIP 4.32 m waist-pocket stride noise + +11 m mid-run drift under
+    // calibrated DEM anchoring, flat sub-IQR pocket-wave damping, and conditional archived Pixel 10 RUN_WAIST_HIP runs.
+    @Tst("TST-FIL-098.3")
+    @Test
+    fun replay_runWaistHipStrideNoiseDriftSuppressionAndCorpusNonRegression_tstFil098_3() {
+        val durationSec = 2_644
+        val trueAlt = DoubleArray(durationSec) { t ->
+            when {
+                t < 300 -> 409.0 + 25.0 * (0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * t / 300.0))
+                t < 600 -> 409.0 + 25.0 * (0.5 + 0.5 * kotlin.math.cos(kotlin.math.PI * (t - 300) / 300.0))
+                t < 1_400 -> 409.0 + 38.3 * (0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * (t - 600) / 800.0))
+                else -> 409.0 + 38.3 * (0.5 + 0.5 * kotlin.math.cos(kotlin.math.PI * (t - 1_400) / 1_244.0))
+            }
+        }
+        val rng = java.util.Random(123L)
+        var curAlt: Double? = null
+        var asc = 0.0
+        var desc = 0.0
+        var maxErrM = 0.0
+        var subIqrMaxErrM = 0.0
+        io.mockk.mockkStatic(
+            android.util.Log::class,
+            com.atrainingtracker.trainingtracker.TrainingApplication::class,
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class,
+            android.hardware.SensorManager::class
+        )
+        io.mockk.mockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences)
+        try {
+            io.mockk.every { android.util.Log.d(any<String>(), any<String>()) } returns 0
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isTracking() } returns true
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isPaused() } returns false
+            io.mockk.every { com.atrainingtracker.trainingtracker.TrainingApplication.isAutoPaused() } returns false
+            io.mockk.every { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+            io.mockk.every { android.hardware.SensorManager.getAltitude(any(), any()) } answers {
+                (44330.0 * (1.0 - Math.pow(secondArg<Float>() / 1013.25, 0.19029495718363465))).toFloat()
+            }
+            io.mockk.every { com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.getDirectEffectiveState(any()) } returns
+                com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences.EffectiveState(true, true, false, true)
+
+            fun altToHpa(altM: Double): Float =
+                (1013.25 * Math.pow(1.0 - altM / 44330.0, 1.0 / 0.19029495718363465)).toFloat()
+
+            // 1. 2,644 s RUN_WAIST_HIP closed-loop run (+63.3/-63.3 m) with 12.6 Hz sigma~=4.32 m stride noise + +11 m waist-pocket drift
+            val ctrl = com.atrainingtracker.banalservice.devices.AttFusedVerticalController(
+                io.mockk.mockk(relaxed = true),
+                true,
+                object : com.atrainingtracker.banalservice.devices.AttFusedVerticalController.VerticalHost {
+                    override fun resolveCarriageMode() = PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun resolveSpeedMps() = 3.0
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun onEmitAltitude(altM: Double?) { curAlt = altM }
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun currentAltitudeValue() = curAlt
+                    override fun onEmitAscentIncrement(deltaM: Double) { asc += deltaM }
+                    override fun onEmitDescentIncrement(deltaM: Double) { desc += deltaM }
+                }
+            ).apply { refreshCachedPreferences() }
+
+            var calibrated = false
+            for (t in 0 until durationSec) {
+                val baseMs = (t + 1) * 1_000L
+                val drift = when {
+                    t in 560..1_680 -> 11.0 * kotlin.math.min(1.0, (t - 560) / 120.0)
+                    t in 1_681..1_920 -> 11.0 * kotlin.math.max(0.0, 1.0 - (t - 1_680) / 240.0)
+                    else -> 0.0
+                }
+                for (k in 0 until 13) {
+                    val sampleMs = baseMs + (k * 79L)
+                    val tsSec = t + k / 12.6
+                    val strideNoise = 5.6 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.7 * tsSec) + rng.nextGaussian() * 1.7
+                    ctrl.handlePressureMeasurement(altToHpa(trueAlt[t] + drift + strideNoise), sampleMs)
+                }
+                ctrl.bufferDirectDemReference(trueAlt[t], baseMs + 960L)
+                ctrl.calculateMetrics(baseMs + 1_000L)
+                if (!calibrated && ctrl.ekf.isInitialized) {
+                    ctrl.calibrate(trueAlt[0], baseMs + 1_000L)
+                    calibrated = true
+                }
+                val est = curAlt ?: ctrl.ekf.altitude
+                if (t >= 10) {
+                    maxErrM = kotlin.math.max(maxErrM, kotlin.math.abs(est - trueAlt[t]))
+                }
+            }
+
+            // 2. Flat sub-IQR pocket-wave damping (12 Hz sigma~=1.6 m, IQR < 2.5 m -> disp == 0, slow +6 m wave)
+            val subRng = java.util.Random(7L)
+            var subAlt: Double? = null
+            val subCtrl = com.atrainingtracker.banalservice.devices.AttFusedVerticalController(
+                io.mockk.mockk(relaxed = true),
+                true,
+                object : com.atrainingtracker.banalservice.devices.AttFusedVerticalController.VerticalHost {
+                    override fun resolveCarriageMode() = PhoneCarriageMode.RUN_WAIST_HIP
+                    override fun resolveSpeedMps() = 3.0
+                    override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                    override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                    override fun onEmitAltitude(altM: Double?) { subAlt = altM }
+                    override fun onEmitSlope(slopePercent: Int) = Unit
+                    override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                    override fun currentAltitudeValue() = subAlt
+                    override fun onEmitAscentIncrement(deltaM: Double) = Unit
+                    override fun onEmitDescentIncrement(deltaM: Double) = Unit
+                }
+            ).apply { refreshCachedPreferences() }
+            for (t in 0 until 600) {
+                val baseMs = (t + 1) * 1_000L
+                val wave = 6.0 * kotlin.math.sin(2.0 * kotlin.math.PI * t / 400.0)
+                for (k in 0 until 12) {
+                    subCtrl.handlePressureMeasurement(altToHpa(410.0 + wave + subRng.nextGaussian() * 1.6), baseMs + k * 80L)
+                }
+                subCtrl.bufferDirectDemReference(410.0, baseMs + 950L)
+                subCtrl.calculateMetrics(baseMs + 1_000L)
+                val est = subAlt ?: subCtrl.ekf.altitude
+                if (t >= 15) {
+                    subIqrMaxErrM = kotlin.math.max(subIqrMaxErrM, kotlin.math.abs(est - 410.0))
+                }
+            }
+        } finally {
+            io.mockk.unmockkObject(com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences)
+            io.mockk.unmockkStatic(
+                android.util.Log::class,
+                com.atrainingtracker.trainingtracker.TrainingApplication::class,
+                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class,
+                android.hardware.SensorManager::class
+            )
+        }
+
+        println(
+            "ATT-10835_RUN_WAIST_HIP: maxErr=${"%.2f".format(Locale.US, maxErrM)} m, " +
+                "asc=${"%.1f".format(Locale.US, asc)} m, desc=${"%.1f".format(Locale.US, desc)} m, " +
+                "subIqrMaxErr=${"%.2f".format(Locale.US, subIqrMaxErrM)} m"
+        )
+        assertTrue("Max |ALTITUDE_ekf - ALTITUDE_true| under 4.32 m stride + 11 m drift must be <= 3.5 m (was $maxErrM m)", maxErrM <= 3.5)
+        assertTrue("Live ASCENT must stay within <= 5.0 m of 63.3 m true climb (was $asc m)", kotlin.math.abs(asc - 63.3) <= 5.0)
+        assertTrue("Live DESCENT must stay within <= 5.0 m of 63.3 m true descent (was $desc m)", kotlin.math.abs(desc - 63.3) <= 5.0)
+        assertTrue("Flat sub-IQR pocket-wave max error must be <= 3.0 m (was $subIqrMaxErrM m)", subIqrMaxErrM <= 3.0)
+
+        // 3. Conditional real Pixel 10 RUN_WAIST_HIP captures (2026-12-12_135458 & 2026-12-14_164520)
+        //    explicitly calibrated at start via calibrateReferenceAltitude(...) to exercise the calibrated taper
+        val realSidecars = listOf(
+            "2026-12-12_135458",
+            "2026-12-14_164520"
+        )
+        for (sidecarId in realSidecars) {
+            val realRunFile = java.io.File(
+                "/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/$sidecarId.phone_raw.csv.gz"
+            )
+            if (!realRunFile.exists()) continue
+            val realEkf = com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf(is3StateMode = true)
+            val realBucket = com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion()
+            val realFilter = com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter().apply {
+                val p = PhoneCarriageMode.RUN_WAIST_HIP.profile
+                setFilterParameters(p.baroMaxSlewRateMps, p.baroMedianWindowSize)
+            }
+            val whProfile = PhoneCarriageMode.RUN_WAIST_HIP.profile
+            var t0Ns = Long.MIN_VALUE
+            var lastEmitMs = -1L
+            var lastStepMs = Long.MIN_VALUE
+            var curSpd = 0.0
+            var calibrated = false
+            var diffSum = 0.0
+            var absDiffSum = 0.0
+            var sqDiffSum = 0.0
+            var diffCnt = 0
+            java.io.BufferedReader(
+                java.io.InputStreamReader(java.util.zip.GZIPInputStream(realRunFile.inputStream()), Charsets.UTF_8)
+            ).use { br ->
+                var line = br.readLine()
+                while (line != null) {
+                    if (!line.startsWith("#") && !line.startsWith("elapsed")) {
+                        val p = line.split(",")
+                        val ch = if (p.size >= 5) p[2] else ""
+                        val isRelevant = ch == "BARO" || (ch == "GNSS" && p.size >= 9)
+                        val tNs = if (isRelevant) p[0].toLongOrNull() else null
+                        if (tNs != null) {
+                            if (t0Ns == Long.MIN_VALUE) t0Ns = tNs
+                            val tMs = (tNs - t0Ns) / 1_000_000L
+                            if (ch == "GNSS") {
+                                val alt = p[5].toDoubleOrNull()
+                                val spd = p[6].toDoubleOrNull()
+                                val acc = p[8].toDoubleOrNull()
+                                if (alt != null && spd != null && acc != null && acc <= 20.0) {
+                                    curSpd = spd.coerceAtLeast(0.0)
+                                    if (lastStepMs != Long.MIN_VALUE && tMs > lastStepMs) {
+                                        realEkf.predict((tMs - lastStepMs) / 1000.0, curSpd)
+                                    }
+                                    lastStepMs = tMs
+                                    if (!calibrated && realEkf.isInitialized) {
+                                        realEkf.calibrateReferenceAltitude(alt)
+                                        calibrated = true
+                                    } else {
+                                        realEkf.updateReferenceAltitude(
+                                            alt,
+                                            com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
+                                                .DEFAULT_VAR_GPS
+                                        )
+                                    }
+                                    if (calibrated && realEkf.hasReferenceAnchor) {
+                                        val err = realEkf.altitude - alt
+                                        diffSum += err
+                                        absDiffSum += kotlin.math.abs(err)
+                                        sqDiffSum += err * err
+                                        diffCnt++
+                                    }
+                                }
+                            } else {
+                                val baroAlt = p[4].toDoubleOrNull()
+                                if (baroAlt != null && baroAlt.isFinite()) {
+                                    realBucket.addSample(baroAlt, tMs)
+                                    val shouldFlush = !realEkf.isInitialized || tMs - lastEmitMs >= 950L
+                                    if (shouldFlush) {
+                                        val fl = realBucket.flushBucket(tMs, curSpd)
+                                        lastEmitMs = tMs
+                                        if (fl != null) {
+                                            val effSpd = if (fl.dispersionVarM2 > 0.0) 0.0 else curSpd
+                                            val sa = realFilter.filterSlewOnly(fl.representativeAltitudeM, tMs, effSpd)
+                                            val dispVar = com.atrainingtracker.banalservice.odometry
+                                                .BarometricBucketDispersion
+                                                .ekfEffectiveDispersionVarM2(fl.dispersionVarM2)
+                                            val vb = whProfile.rBaroM2 + dispVar
+                                            if (realEkf.isInitialized && lastStepMs != Long.MIN_VALUE && tMs > lastStepMs) {
+                                                realEkf.predict((tMs - lastStepMs) / 1000.0, curSpd)
+                                            }
+                                            lastStepMs = tMs
+                                            realEkf.updateBarometer(sa, vb, isStandstill = curSpd < 0.3, speedMps = curSpd)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    line = br.readLine()
+                }
+            }
+            assertTrue("Archived $sidecarId must activate explicit calibrated anchor", calibrated && realEkf.isExplicitlyCalibratedAnchor)
+            assertTrue("Archived $sidecarId RUN_WAIST_HIP replay must evaluate >= 1,000 GNSS points (got $diffCnt)", diffCnt >= 1_000)
+            val meanBias = kotlin.math.abs(diffSum / diffCnt)
+            val mae = absDiffSum / diffCnt
+            val rmse = kotlin.math.sqrt(sqDiffSum / diffCnt)
+            println(
+                "ATT-10835_REAL_$sidecarId: n=$diffCnt meanBias=${"%.2f".format(Locale.US, meanBias)} m " +
+                    "mae=${"%.2f".format(Locale.US, mae)} m rmse=${"%.2f".format(Locale.US, rmse)} m"
+            )
+            assertTrue("Archived $sidecarId |mean(alt - GPS)| must be <= 2.5 m (was $meanBias m)", meanBias <= 2.5)
+            assertTrue("Archived $sidecarId MAE |alt - GPS| must be <= 4.5 m (was $mae m)", mae <= 4.5)
+            assertTrue("Archived $sidecarId RMSE(alt - GPS) must be <= 6.0 m (was $rmse m)", rmse <= 6.0)
+        }
     }
 }

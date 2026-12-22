@@ -556,19 +556,143 @@ class CscRevolutionTrackerTest {
         assertEquals(CscRevolutionTracker.CrankStatus.IDENTICAL_TICK_ZEROED, crankZero.status)
         assertEquals(0.0, crankZero.cadenceRpm, 0.0)
 
-        // 4. Stalled-notification evaluateWheelDecay on CPS 2048 Hz tracker decays cleanly without incoming packets
+        // 4. Stalled-notification evaluateWheelDecay on CPS 2048 Hz tracker respects 1.35 s cadence grace
         val cpsTracker = CscRevolutionTracker(wheelTimeResolution = 2048)
         var cpsNowMs = 80_000L
         cpsTracker.processWheel(20L, 1000L, 2.136, cpsNowMs)
         cpsNowMs += 1_124L
         cpsTracker.processWheel(22L, 3302L, 2.136, cpsNowMs) // 2 revs / (2302/2048 s) = 3.80 m/s
-        val stalled1s = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 1_000L)
-        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, stalled1s.status)
-        assertTrue(stalled1s.speedMps <= 2.1)
+        assertEquals(
+            "Stalled evaluation at +1.0 s (no packet) must stay NO_UPDATE inside 1.35 s cadence grace",
+            CscRevolutionTracker.WheelStatus.NO_UPDATE,
+            cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 1_000L).status
+        )
+        val firstWakeDelayMs = cpsTracker.nextWheelDecayDelayMs(cpsNowMs)
+        assertTrue("First stalled wakeup delay ($firstWakeDelayMs ms) must be >= 1351 ms", firstWakeDelayMs >= 1_351L)
+        val stalledFirstWake = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + firstWakeDelayMs)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, stalledFirstWake.status)
+        assertTrue("First post-grace wakeup (${stalledFirstWake.speedMps}) must be <= 2.1 m/s", stalledFirstWake.speedMps <= 2.1)
+        assertTrue("First post-grace wakeup must remain >= 0.5 m/s", stalledFirstWake.speedMps >= 0.5)
+        val stalled2s = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 2_000L)
+        assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, stalled2s.status)
+        assertTrue("Stalled speed at 2.0 s (${stalled2s.speedMps}) must be <= 1.1 m/s", stalled2s.speedMps <= 1.1)
+        assertTrue(stalled2s.speedMps < stalledFirstWake.speedMps)
         val stalled2_5s = cpsTracker.evaluateWheelDecay(2.136, cpsNowMs + 2_500L)
         assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, stalled2_5s.status)
         assertEquals(0.0, stalled2_5s.speedMps, 0.0)
         assertEquals(CscRevolutionTracker.NO_DECAY_TIMER_MS, cpsTracker.nextWheelDecayDelayMs(cpsNowMs + 2_500L))
+    }
+
+    @Tst("TST-SEN-048.4")
+    @Test
+    fun testWheel_steady1HzHighSpeedWithJitter_noMidIntervalDecayAndCadenceGraceAdapts_tstSen048_4() {
+        val cal = 2.136
+        val jitterPatternMs = longArrayOf(-150L, 150L, -120L, 140L, -90L, 150L, 0L, -150L, 130L, -100L)
+
+        // 1. Steady 60 s at 5.7 m/s (~20.5 km/h) and 10.0 m/s (36 km/h) on 1 Hz with +/-150 ms jitter (gaps up to 1300 ms)
+        for (targetSpeedMps in listOf(5.7, 10.0)) {
+            val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+            var revs = 100L
+            var hwTime = 1_000L
+            var exactRevs = 0.0
+            var prevArrivalMs = 10_000L
+            tracker.processWheel(revs, hwTime, cal, prevArrivalMs)
+
+            for (sec in 1..60) {
+                val arrivalMs = 10_000L + sec * 1_000L + jitterPatternMs[(sec - 1) % jitterPatternMs.size]
+                val gapMs = arrivalMs - prevArrivalMs
+                if (sec > 1) {
+                    val delayMs = tracker.nextWheelDecayDelayMs(prevArrivalMs)
+                    assertTrue(
+                        "Scheduled decay delay ($delayMs ms) at $targetSpeedMps m/s must exceed 1 Hz jitter gap ($gapMs ms)",
+                        delayMs > gapMs
+                    )
+                    assertEquals(
+                        "Mid-interval +500 ms timer check at $targetSpeedMps m/s must be NO_UPDATE",
+                        CscRevolutionTracker.WheelStatus.NO_UPDATE,
+                        tracker.evaluateWheelDecay(cal, prevArrivalMs + 500L).status
+                    )
+                    assertEquals(
+                        "Pre-packet check at ${gapMs - 1} ms at $targetSpeedMps m/s must be NO_UPDATE",
+                        CscRevolutionTracker.WheelStatus.NO_UPDATE,
+                        tracker.evaluateWheelDecay(cal, arrivalMs - 1L).status
+                    )
+                }
+
+                exactRevs += targetSpeedMps / cal
+                val nextRevs = 100L + exactRevs.toLong()
+                val revDiff = nextRevs - revs
+                val hwDeltaTicks = kotlin.math.round((revDiff * cal / targetSpeedMps) * 1024.0).toLong()
+                revs = nextRevs
+                hwTime = (hwTime + hwDeltaTicks) and 0xFFFFL
+                val update = tracker.processWheel(revs, hwTime, cal, arrivalMs)
+                assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, update.status)
+                assertEquals(
+                    "Reported speed at $targetSpeedMps m/s (sec=$sec) must stay within +/-0.1 m/s",
+                    targetSpeedMps,
+                    update.speedMps,
+                    0.1
+                )
+                prevArrivalMs = arrivalMs
+            }
+
+            // Braking from steady high speed: NO_UPDATE at +1.0 s, DECAYED at first post-grace wakeup, <= 1.1 @ 2.0 s, 0.0 by 2.5 s
+            assertEquals(CscRevolutionTracker.WheelStatus.NO_UPDATE, tracker.evaluateWheelDecay(cal, prevArrivalMs + 1_000L).status)
+            val wakeDelayMs = tracker.nextWheelDecayDelayMs(prevArrivalMs)
+            assertTrue("Post-cruise wakeup delay ($wakeDelayMs ms) must be >= 1351 ms", wakeDelayMs >= 1_351L)
+            val firstDecay = tracker.evaluateWheelDecay(cal, prevArrivalMs + wakeDelayMs)
+            assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, firstDecay.status)
+            assertTrue(firstDecay.speedMps < targetSpeedMps)
+            val at2s = tracker.evaluateWheelDecay(cal, prevArrivalMs + 2_000L)
+            assertEquals(CscRevolutionTracker.WheelStatus.DECAYED, at2s.status)
+            assertTrue("Stalled speed at 2.0 s (${at2s.speedMps}) must be <= 1.1 m/s", at2s.speedMps <= 1.1)
+            val at2_5s = tracker.evaluateWheelDecay(cal, prevArrivalMs + 2_500L)
+            assertEquals(CscRevolutionTracker.WheelStatus.IDENTICAL_TICK_ZEROED, at2_5s.status)
+            assertEquals(0.0, at2_5s.speedMps, 0.0)
+        }
+
+        // 2. EWMA cadence adaptation (1.25 s nominal -> delay > 1500 ms, capped <= 2001 ms), pause resume, & IGNORED/reset cleanup
+        val slowCadence = CscRevolutionTracker(wheelTimeResolution = 1024)
+        var tMs = 50_000L
+        var r = 10L
+        var hw = 1_000L
+        slowCadence.processWheel(r, hw, cal, tMs)
+        repeat(10) {
+            tMs += 1_250L
+            r += 3L
+            hw = (hw + 1_280L) and 0xFFFFL
+            assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, slowCadence.processWheel(r, hw, cal, tMs).status)
+        }
+        val adaptedDelay = slowCadence.nextWheelDecayDelayMs(tMs)
+        assertTrue("1.25 s cadence EWMA must adapt delay > 1550 ms (got $adaptedDelay ms)", adaptedDelay in 1_551L..2_001L)
+
+        // Long 20 s pause gap ignored by EWMA, but lastWheelPacketTimestampMs advances so subsequent 1.25 s packets track cleanly
+        tMs += 20_000L
+        r += 3L
+        hw = (hw + 1_280L) and 0xFFFFL
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, slowCadence.processWheel(r, hw, cal, tMs).status)
+        assertEquals("Long pause must not distort EWMA delay", adaptedDelay, slowCadence.nextWheelDecayDelayMs(tMs))
+
+        // IGNORED_OUT_OF_RANGE resets cadence without mutating EWMA first
+        tMs += 1_450L
+        assertEquals(
+            CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE,
+            slowCadence.processWheel(r + 15_000L, (hw + 1_024L) and 0xFFFFL, cal, tMs).status
+        )
+        tMs += 1_000L
+        val recovered = slowCadence.processWheel(r + 15_003L, (hw + 2_048L) and 0xFFFFL, cal, tMs)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, recovered.status)
+        assertEquals(
+            "IGNORED_OUT_OF_RANGE must restore default 1351 ms grace",
+            1_351L,
+            slowCadence.nextWheelDecayDelayMs(tMs)
+        )
+
+        // reset() restores default cadence cleanly
+        slowCadence.reset()
+        slowCadence.processWheel(10L, 1_000L, cal, 90_000L)
+        slowCadence.processWheel(13L, 2_024L, cal, 91_000L)
+        assertEquals(1_351L, slowCadence.nextWheelDecayDelayMs(91_000L))
     }
 
     // REQ-SEN-040.2 / TST-SEN-040.2: Lower-envelope hardware wheelEventTime alignment, rollover re-anchor & post-out-of-range recovery

@@ -21,6 +21,8 @@ package com.atrainingtracker.banalservice.sensor;
 import android.content.Context;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.devices.MyDevice;
@@ -182,6 +184,7 @@ public class MySensorManager extends MyDevice {
     protected final List<WheelMeasurementListener> mWheelMeasurementListeners = new CopyOnWriteArrayList<>();
     protected final Map<MySensor<?>, MySensor.SensorListener<?>> mWheelSensorListeners = new ConcurrentHashMap<>();
     protected final ConcurrentHashMap<Long, Long> mPendingWheelEventMonoMs = new ConcurrentHashMap<>();
+    protected final ThreadLocal<Long> mSyntheticWheelDecaySensorId = new ThreadLocal<>();
     protected final List<FootPodMeasurementListener> mFootPodMeasurementListeners = new CopyOnWriteArrayList<>();
     protected final Map<MySensor<?>, MySensor.SensorListener<?>> mFootPodSensorListeners = new ConcurrentHashMap<>();
 
@@ -252,6 +255,7 @@ public class MySensorManager extends MyDevice {
         detachSensorListeners(mWheelSensorListeners);
         mWheelMeasurementListeners.clear();
         mPendingWheelEventMonoMs.clear();
+        mSyntheticWheelDecaySensorId.remove();
         detachSensorListeners(mFootPodSensorListeners);
         mFootPodMeasurementListeners.clear();
         mAllSensorsMapMap.clear();
@@ -300,6 +304,20 @@ public class MySensorManager extends MyDevice {
 
     public void clearPendingWheelEventTimestampMonoMs(long sensorId) {
         mPendingWheelEventMonoMs.remove(sensorId);
+    }
+
+    /** Marks synthetic {@code WheelStatus.DECAYED} emission active on the calling thread ({@code REQ-SEN-048.4}). */
+    @Nullable
+    public Long beginSyntheticWheelDecay(long sensorId) {
+        Long previous = mSyntheticWheelDecaySensorId.get();
+        mSyntheticWheelDecaySensorId.set(sensorId);
+        return previous;
+    }
+
+    /** Restores or clears the calling thread's synthetic wheel decay state inside {@code finally} ({@code REQ-SEN-048.4}). */
+    public void endSyntheticWheelDecay(@Nullable Long previousSensorId) {
+        if (previousSensorId == null) mSyntheticWheelDecaySensorId.remove();
+        else mSyntheticWheelDecaySensorId.set(previousSensorId);
     }
 
     public void notifyWheelDistance(double accumulatedDistanceMeters, long timestampMs) {
@@ -437,6 +455,10 @@ public class MySensorManager extends MyDevice {
         if (sensorType == SensorType.SPEED_mps) {
             MySensor.SensorListener<Double> listener = speed -> {
                 if (speed != null) {
+                    Long syntheticSensorId = mSyntheticWheelDecaySensorId.get();
+                    if (syntheticSensorId != null && syntheticSensorId == sensorId) {
+                        return;
+                    }
                     notifyWheelMeasurement(sensorId, speed, 0.05, System.currentTimeMillis());
                 }
             };

@@ -5207,6 +5207,254 @@ class RadarEdgeOverlayTest {
         assertTrue("ATT-10801 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun smartOverlay_pacingTargetAt4To18m_clearsImmediatelyWithoutTopPassOutWhileClosingAndClosePassGlide_tstTrk105_4() {
+        composeTestRule.mainClock.autoAdvance = false
+        val pacingTarget207 = RadarTarget(
+            targetId = 207,
+            rangeMeters = 16.1f,
+            approachSpeedMps = 0.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -0.5f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val closingTarget211 = RadarTarget(
+            targetId = 211,
+            rangeMeters = 12.0f,
+            approachSpeedMps = 5.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.8f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val closeOvertake160 = RadarTarget(
+            targetId = 160,
+            rangeMeters = 1.5f,
+            approachSpeedMps = 4.5f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -2.9f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var liveState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(pacingTarget207, closingTarget211, closeOvertake160),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = liveState,
+                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertIsDisplayed()
+        val initial211 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").getUnclippedBoundsInRoot()
+        val initial160 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").getUnclippedBoundsInRoot()
+
+        // All 3 targets disappear past the 500 ms dropout hold window:
+        // - id=207 (16.1 m, 0.0 m/s) clears immediately with zero upward pass-out ghost
+        // - id=211 (12.0 m, 5.0 m/s) and id=160 (1.5 m, 4.5 m/s) glide upward past top edge
+        composeTestRule.runOnIdle {
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_600L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(125L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertDoesNotExist()
+        val mid211 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").getUnclippedBoundsInRoot()
+        val mid160 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Closing overtake id=211 (12m, 5m/s) must glide upward (start=${initial211.top}, mid=${mid211.top})",
+            mid211.top < initial211.top - 10.dp
+        )
+        assertTrue(
+            "Close overtake id=160 (1.5m, 4.5m/s) must glide upward past top edge (start=${initial160.top}, mid=${mid160.top})",
+            mid160.top < 0.dp && mid160.top < initial160.top - 10.dp
+        )
+
+        // Complete 250 ms pass-out exit animations -> all markers unmount cleanly
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun captureAtt10851PacingExitSuppressionEvidenceCompositePng_tstTrk105_4() {
+        composeTestRule.mainClock.autoAdvance = false
+        val steadyBgCar = RadarTarget(
+            targetId = 90,
+            rangeMeters = 52.0f,
+            approachSpeedMps = 4.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val pacingCar207 = RadarTarget(
+            targetId = 207,
+            rangeMeters = 16.1f,
+            approachSpeedMps = 0.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -0.5f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val closingCar211 = RadarTarget(
+            targetId = 211,
+            rangeMeters = 12.0f,
+            approachSpeedMps = 5.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.8f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val closePass160 = RadarTarget(
+            targetId = 160,
+            rangeMeters = 1.5f,
+            approachSpeedMps = 4.5f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -2.4f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var pacingPanelState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(pacingCar207, steadyBgCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var closingPanelState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(closingCar211, steadyBgCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        val closePanelState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(closePass160),
+            lastUpdateRealtimeMs = 1_000L,
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(432.dp)
+                    .testTag("Att10851PacingExitComposite")
+            ) {
+                // Panel 1: Light EN — id=207 (16m, 0 m/s) dropped -> cleanly gone (zero phantom top car), 52m stays
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Pacing 16m: No Glide (EN)", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = pacingPanelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark DE — closing 12m (5 m/s) car gliding smoothly upward past top edge
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Überholen 12m (DE)", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = closingPanelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED DE — close-proximity id=160 (1.5m) overtaking cleanly at top passing lane
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Nahpass 2m (DE)", color = Color.White, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = closePanelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+
+        // Drop id=207 in Panel 1 (0 m/s -> NONE) and id=211 in Panel 2 (5 m/s -> PASS_OUT_TOP mid-glide)
+        composeTestRule.runOnIdle {
+            val onlyBg = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(steadyBgCar),
+                lastUpdateRealtimeMs = 1_600L,
+                source = RadarSource.BLE
+            )
+            pacingPanelState = onlyBg
+            closingPanelState = onlyBg
+        }
+        composeTestRule.mainClock.advanceTimeBy(90L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10851PacingExitComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10851/screenshots/att10851_pacing_exit_suppression_en_de.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10851 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {

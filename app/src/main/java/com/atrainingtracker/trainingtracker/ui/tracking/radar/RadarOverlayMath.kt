@@ -56,11 +56,12 @@ enum class RadarExitStyle {
 
 /**
  * Pure exit-animation classification and lateral-exit kinematics for Smart Overlay radar markers
- * (`REQ-TRK-105.4`, `ATT-10652`).
+ * (`REQ-TRK-105.4`, `ATT-10652`, `ATT-10851`).
  */
 object RadarOverlayExitMath {
     const val PASS_OUT_MAX_LATERAL_METERS = 4.2f
     const val PASS_OUT_CLOSE_PROXIMITY_RANGE_METERS = 4.0f
+    const val PASS_OUT_MIN_APPROACH_SPEED_MPS = 1.0f
     const val PASS_OUT_MAX_AZIMUTH_DEGREES = 45.0f
     const val SHARP_TURN_TRUE_PROXIMITY_METERS = 5.0f
     val SHARP_TURN_MIN_HEADING_DELTA_RAD: Double = Math.toRadians(30.0)
@@ -81,7 +82,13 @@ object RadarOverlayExitMath {
     }
 
     /**
-     * Classifies Smart Overlay exit animation for a disappearing [target] (`REQ-TRK-105.4`, `ATT-10652`).
+     * Classifies Smart Overlay exit animation for a disappearing [target] (`REQ-TRK-105.4`,
+     * `ATT-10652`, `ATT-10851`).
+     *
+     * Top-of-screen pass-out (`PASS_OUT_TOP`) requires a corridor-aligned, non-turn departure that
+     * is either within immediate close-pass proximity (`<= 4.0 m`, preserving `0 m/s` and 1D BLE
+     * V1/ANT+ final frames) or within `(4.0 m, 18.0 m]` with active finite closing speed
+     * (`>= 1.0 m/s`). Non-closing pacing targets disappearing in `(4.0 m, 18.0 m]` return `NONE`.
      */
     fun resolveSmartOverlayExitStyle(
         target: RadarTarget,
@@ -98,10 +105,16 @@ object RadarOverlayExitMath {
         return when {
             isOffAxis -> RadarExitStyle.LATERAL_FADE_OUT
             isTurnNonProximal -> resolveTurnDepartureStyle(latM != null, absLat)
-            RadarOverlayMath.shouldTriggerPassOutExit(rangeM) -> RadarExitStyle.PASS_OUT_TOP
+            qualifiesForTopPassOut(safeRange, target.approachSpeedMps) -> RadarExitStyle.PASS_OUT_TOP
             else -> RadarExitStyle.NONE
         }
     }
+
+    private fun qualifiesForTopPassOut(safeRangeMeters: Float, approachSpeedMps: Float): Boolean =
+        RadarOverlayMath.shouldTriggerPassOutExit(safeRangeMeters) && (
+            safeRangeMeters <= PASS_OUT_CLOSE_PROXIMITY_RANGE_METERS ||
+                (approachSpeedMps.isFinite() && approachSpeedMps >= PASS_OUT_MIN_APPROACH_SPEED_MPS)
+            )
 
     private fun isWideOffAxisDeparture(safeRange: Float, absLat: Float): Boolean {
         if (absLat > PASS_OUT_MAX_LATERAL_METERS) return true
@@ -459,15 +472,18 @@ object RadarOverlayMath {
     }
 
     /**
-     * Returns true strictly when a disappearing tracked target closed to `<= 18 m` (passed the rider)
-     * and qualifies for a smooth top-edge pass-out exit glide (`ATT-10550`).
+     * Range-only threshold predicate returning true when [lastRangeMeters] is finite and `<= 18 m`
+     * (`ATT-10550`). Prefer [shouldTriggerPassOutExit] with [RadarTarget] (or
+     * [RadarOverlayExitMath.resolveSmartOverlayExitStyle]) for full off-axis, sharp-turn, and
+     * closing-speed pass-out gating (`ATT-10652`, `ATT-10851`).
      */
     fun shouldTriggerPassOutExit(lastRangeMeters: Float): Boolean =
         lastRangeMeters.isFinite() && lastRangeMeters <= SMART_OVERLAY_PASS_OUT_THRESHOLD_METERS
 
     /**
      * Target-aware overload of [shouldTriggerPassOutExit] guarding top-of-screen pass-out exits
-     * against wide-azimuth / large-lateral / sharp-turn departures (`REQ-TRK-105.4`, `ATT-10652`).
+     * against wide-azimuth / large-lateral / sharp-turn departures and non-closing pacing targets
+     * disappearing in `(4.0 m, 18.0 m]` (`REQ-TRK-105.4`, `ATT-10652`, `ATT-10851`).
      */
     fun shouldTriggerPassOutExit(
         target: RadarTarget,

@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder
 import com.atrainingtracker.banalservice.devices.radar.RiderTurnSnapshot
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
@@ -151,6 +152,199 @@ class RadarOverlayMathTest {
         val byId = exits.associateBy { it.target.targetId }
         assertEquals(RadarExitStyle.LATERAL_FADE_OUT, byId[167]!!.exitStyle)
         assertEquals(RadarExitStyle.PASS_OUT_TOP, byId[169]!!.exitStyle)
+    }
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun resolveSmartOverlayExitStyle_suppressesNonClosingPacingAt4To18mAndPreservesCloseOrClosing_tstTrk105_4() {
+        // Criterion 1: Non-closing pacing / receding / low-jitter / non-finite targets in (4.0 m, 18.0 m] -> NONE
+        val pacingDropouts = listOf(
+            target(207, rangeM = 16.1f, latM = -0.5f, speedMps = 0.0f),
+            target(207, rangeM = 17.4f, latM = -0.8f, speedMps = 0.0f),
+            target(207, rangeM = 17.7f, latM = -1.0f, speedMps = 0.0f),
+            target(180, rangeM = 4.7f, latM = -1.0f, speedMps = 0.0f),
+            target(301, rangeM = 4.1f, latM = 0.0f, speedMps = 0.0f),
+            target(302, rangeM = 12.0f, latM = -1.2f, speedMps = -2.0f),
+            target(303, rangeM = 5.5f, latM = -0.5f, speedMps = 0.5f),
+            target(304, rangeM = 10.0f, latM = -1.0f, speedMps = 0.99f),
+            target(305, rangeM = 10.0f, latM = null, speedMps = 0.0f, lane = LaneState.UNKNOWN),
+            target(306, rangeM = 12.0f, latM = -1.0f, speedMps = Float.NaN),
+            target(307, rangeM = 12.0f, latM = -1.0f, speedMps = Float.POSITIVE_INFINITY),
+            target(308, rangeM = 12.0f, latM = -1.0f, speedMps = Float.NEGATIVE_INFINITY)
+        )
+        for (t in pacingDropouts) {
+            assertEquals(
+                "Non-closing tid=${t.targetId} (${t.rangeMeters}m, ${t.approachSpeedMps}m/s) must return NONE",
+                RadarExitStyle.NONE,
+                RadarOverlayExitMath.resolveSmartOverlayExitStyle(t)
+            )
+            assertFalse(RadarOverlayMath.shouldTriggerPassOutExit(t))
+        }
+
+        // Criterion 2: Corridor-aligned actively closing targets (>= 1.0 m/s) in (4.0 m, 18.0 m] -> PASS_OUT_TOP
+        val closingOvertakes = listOf(
+            target(401, rangeM = 4.1f, latM = -1.2f, speedMps = 1.0f),
+            target(402, rangeM = 12.0f, latM = -1.8f, speedMps = 1.5f),
+            target(403, rangeM = 18.0f, latM = -1.8f, speedMps = 1.5f),
+            target(404, rangeM = 10.0f, latM = null, speedMps = 3.04f, lane = LaneState.UNKNOWN)
+        )
+        for (t in closingOvertakes) {
+            assertEquals(
+                "Closing overtake tid=${t.targetId} (${t.rangeMeters}m, ${t.approachSpeedMps}m/s) must keep PASS_OUT_TOP",
+                RadarExitStyle.PASS_OUT_TOP,
+                RadarOverlayExitMath.resolveSmartOverlayExitStyle(t)
+            )
+            assertTrue(RadarOverlayMath.shouldTriggerPassOutExit(t))
+        }
+
+        // Criterion 3: Immediate close-proximity overtakes (<= 4.0 m) preserve PASS_OUT_TOP even at 0.0 m/s or 1D
+        val closeProximityOvertakes = listOf(
+            target(160, rangeM = 1.5f, latM = -2.9f, speedMps = 4.5f),
+            target(160, rangeM = 0.4f, latM = -2.5f, speedMps = 0.0f),
+            target(501, rangeM = 4.0f, latM = -1.0f, speedMps = 0.0f),
+            target(502, rangeM = 2.0f, latM = null, speedMps = 0.0f, lane = LaneState.UNKNOWN),
+            target(503, rangeM = 0.0f, latM = -1.0f, speedMps = 0.0f),
+            target(504, rangeM = -0.5f, latM = -1.0f, speedMps = 0.0f),
+            target(505, rangeM = 2.0f, latM = null, speedMps = Float.NaN, lane = LaneState.UNKNOWN)
+        )
+        for (t in closeProximityOvertakes) {
+            assertEquals(
+                "Close-proximity tid=${t.targetId} (${t.rangeMeters}m, ${t.approachSpeedMps}m/s) must keep PASS_OUT_TOP",
+                RadarExitStyle.PASS_OUT_TOP,
+                RadarOverlayExitMath.resolveSmartOverlayExitStyle(t)
+            )
+            assertTrue(RadarOverlayMath.shouldTriggerPassOutExit(t))
+        }
+
+        // Criterion 4: Off-axis and sharp-turn guards retain precedence even when approachSpeedMps == 0.0f
+        assertEquals(
+            RadarExitStyle.LATERAL_FADE_OUT,
+            RadarOverlayExitMath.resolveSmartOverlayExitStyle(target(601, rangeM = 16.0f, latM = 5.0f, speedMps = 0.0f))
+        )
+        assertEquals(
+            RadarExitStyle.LATERAL_FADE_OUT,
+            RadarOverlayExitMath.resolveSmartOverlayExitStyle(
+                target(602, rangeM = 12.0f, latM = 2.5f, speedMps = 0.0f),
+                isSharpRiderTurn = true
+            )
+        )
+        assertEquals(
+            RadarExitStyle.NONE,
+            RadarOverlayExitMath.resolveSmartOverlayExitStyle(
+                target(603, rangeM = 4.5f, latM = 0.0f, speedMps = 0.0f),
+                isSharpRiderTurn = true
+            )
+        )
+        assertEquals(
+            RadarExitStyle.PASS_OUT_TOP,
+            RadarOverlayExitMath.resolveSmartOverlayExitStyle(
+                target(604, rangeM = 3.5f, latM = -2.0f, speedMps = 0.0f),
+                isSharpRiderTurn = true
+            )
+        )
+
+        // End-to-end verbatim RearVue 820 BLE V2 field replay from 2026-12-22_074337.radar_raw.csv.gz:
+        // RadarV2PacketDecoder -> active threat filter -> RadarDisplayDropoutHoldSession -> RadarPassOutExitSession
+        fun hexToBytes(hex: String): ByteArray =
+            ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
+        fun replayV2Pipeline(
+            targetId: Int,
+            frames: List<Pair<Long, String>>
+        ): Pair<Int, List<RadarExitStyle>> {
+            val holdSession = RadarDisplayDropoutHoldSession()
+            val latchSession = RadarRangeLatchSession()
+            val passOutSession = RadarPassOutExitSession()
+            var wasPresent = false
+            var disappearances = 0
+            val triggeredExits = mutableListOf<RadarExitStyle>()
+            for ((tMs, hex) in frames) {
+                val decoded = RadarV2PacketDecoder.decodeV2Packet(hexToBytes(hex))!!
+                val liveTargets = decoded.targets.filter { it.threatLevel != ThreatLevel.NONE }
+                val overall = when {
+                    liveTargets.any { it.threatLevel == ThreatLevel.FAST_APPROACHING } -> ThreatLevel.FAST_APPROACHING
+                    liveTargets.any { it.threatLevel == ThreatLevel.APPROACHING } -> ThreatLevel.APPROACHING
+                    else -> ThreatLevel.NONE
+                }
+                val incoming = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = overall,
+                    targets = liveTargets,
+                    lastUpdateRealtimeMs = 10_000L + tMs,
+                    source = RadarSource.BLE
+                )
+                val held = holdSession.stabilize(incoming, 10_000L + tMs)
+                val maxRange = latchSession.resolve(held.radarState)
+                val exits = passOutSession.update(
+                    radarState = held.radarState,
+                    maxRangeMeters = maxRange,
+                    has2DLateralData = RadarOverlayMath.hasFullScreen2DLateralData(held.radarState),
+                    isConnected = true,
+                    isSmartOverlay = true
+                )
+                val isPresent = held.radarState.targets.any { it.targetId == targetId }
+                if (wasPresent && !isPresent) {
+                    disappearances++
+                    exits.filter { it.target.targetId == targetId }.forEach { triggeredExits += it.exitStyle }
+                }
+                wasPresent = isPresent
+            }
+            return disappearances to triggeredExits
+        }
+
+        // Leg 2 id=207 (seq=1557..1578): 3x dropout hold expiries at 16.1-17.7 m / 0.0 m/s -> 0 PASS_OUT_TOP!
+        val id207Frames = listOf(
+            0L to "029CCF24FC0F053C0900805C1A46800B1007FF80",
+            167L to "02ACCF24FB0F053C0900805C1A4B780B1007FF80",
+            381L to "02BCCF24FB1F053C0901805C1A4F700B1007FF80",
+            382L to "02CCCF24FC37053C0901805C1A50A80B10070180",
+            527L to "02DCCF24FB3F053C0901805C1A4CB80B10070180",
+            600L to "02ECCF24FB37053C0901805C1A47B80B10070180",
+            766L to "02FCCF24FB47053C0901805C1A3DE80B10070280",
+            914L to "0200CF24FA57053C0901805C1A35080C10070280",
+            981L to "0210CF24F877053C0900805C1A26180C10070280",
+            1125L to "0220CF24F77F053C0901805C1A21180C10070280",
+            1506L to "0230CF24F877053C0901805C1A1AC80B08040280",
+            1575L to "0240CF24F897053C0901805C1A19D80B08040380",
+            1576L to "0250CF24F8A7053C0901805C1A18D80B08040380",
+            1733L to "0260CF24F7B7053C0901805C1A16F80B08040380",
+            1737L to "0270CF24F68F053C0900805C1A16000C08040380",
+            1873L to "0280CF24F687053C0901805C1A14180C08040380",
+            2099L to "0290CF24F69F053C0901805C1A13280C08040380",
+            2100L to "02A0CF24F6B7053C0901805C1A11380C08040380",
+            2251L to "02B0CF24F6B7053C0901805C1A10480C08040380",
+            2473L to "02C0CF24F6CF053C0901805C1A0F580C08040380"
+        )
+        val (id207Drops, id207Exits) = replayV2Pipeline(207, id207Frames)
+        assertEquals("id=207 replay must exercise all 3 pacing dropouts", 3, id207Drops)
+        assertTrue("id=207 pacing dropouts must spawn 0 pass-out exits, got $id207Exits", id207Exits.isEmpty())
+
+        // Leg 4 id=180 (seq=6355..6362): pacing dropout at 4.7 m / 0.0 m/s -> 0 PASS_OUT_TOP!
+        val id180Frames = listOf(
+            0L to "023CB41AF7870110070080",
+            148L to "024CB41AF7870110070080",
+            216L to "025CB41AF67F0110070080",
+            365L to "026C",
+            506L to "027C",
+            583L to "028C",
+            732L to "029C"
+        )
+        val (id180Drops, id180Exits) = replayV2Pipeline(180, id180Frames)
+        assertEquals("id=180 replay must exercise 1 pacing dropout", 1, id180Drops)
+        assertTrue("id=180 pacing dropout at 4.7m/0.0m/s must spawn 0 exits, got $id180Exits", id180Exits.isEmpty())
+
+        // Leg 4 id=160 (seq=6086..6092): authentic overtake at 1.5 m / 4.5 m/s -> 1 PASS_OUT_TOP!
+        val id160Frames = listOf(
+            0L to "0270A017E527011007F680B41AF227111007FB80",
+            66L to "0280A017E4EF001007F680B41AF0FF101007FB80",
+            218L to "0290A017E3C7001007F680B41AF0C7101007FB80",
+            368L to "02A0A017E39F001007F680B41AF0BF101007FB80",
+            448L to "02B0A017E37F001007F780B41AEF97101007FB80",
+            596L to "02C0B51AFDF71C00000080"
+        )
+        val (id160Drops, id160Exits) = replayV2Pipeline(160, id160Frames)
+        assertEquals("id=160 replay must release immediately on overtake", 1, id160Drops)
+        assertEquals(listOf(RadarExitStyle.PASS_OUT_TOP), id160Exits)
     }
 
     @Test

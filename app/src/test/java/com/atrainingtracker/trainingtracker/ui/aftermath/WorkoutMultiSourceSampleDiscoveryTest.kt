@@ -246,4 +246,85 @@ class WorkoutMultiSourceSampleDiscoveryTest {
         assertFalse(resolvedSingle.containsKey(TelemetryMetricType.HRV_DFA_A1))
         assertEquals("Polar H10", resolvedSingle[TelemetryMetricType.HRV_RMSSD])
     }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvMetricsVirtualComposite_isSuppressedWhenPhysicalOrPrimaryExists_andDualPhysicalRetained_ATT10834() {
+        // 1. Single physical sensor (Polar H10) + virtual HRV metrics + primary HRV_* -> no overlay, Polar H10 pill
+        val singlePhysicalWithVirtual = listOf(
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            "${SensorType.HRV_DFA_A1.name} (HRV metrics)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)",
+            "${SensorType.HRV_RMSSD.name} (HRV metrics)"
+        )
+        assertTrue(
+            "Single physical HRV sensor + virtual HRV metrics must not create multi-source overlay",
+            WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(singlePhysicalWithVirtual).isEmpty()
+        )
+        assertTrue(
+            "WorkoutRepository delegate must match suppressed overlay discovery",
+            WorkoutRepository.discoverMultiSourceOverlayColumns(singlePhysicalWithVirtual).isEmpty()
+        )
+        assertEquals(
+            listOf("Polar H10" to "${SensorType.HRV_DFA_A1.name} (Polar H10)"),
+            WorkoutRepository.discoverNamedSourceColumns(singlePhysicalWithVirtual, SensorType.HRV_DFA_A1)
+        )
+        val singleNames = WorkoutMultiSourceSampleDiscovery.discoverSingleSourceNames(singlePhysicalWithVirtual)
+        assertEquals("Polar H10", singleNames[TelemetryMetricType.HRV_DFA_A1])
+        assertEquals("Polar H10", singleNames[TelemetryMetricType.HRV_RMSSD])
+
+        // 2. Two physical sensors (Polar H10 + Polar Verity Sense) + virtual HRV metrics -> 2 physical overlays only
+        val dualPhysicalWithVirtual = listOf(
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            "${SensorType.HRV_DFA_A1.name} (Polar Verity Sense)",
+            "${SensorType.HRV_DFA_A1.name} (HRV metrics)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)",
+            "${SensorType.HRV_RMSSD.name} (Polar Verity Sense)",
+            "${SensorType.HRV_RMSSD.name} (HRV metrics)"
+        )
+        val dualOverlays = WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(dualPhysicalWithVirtual)
+        assertEquals(
+            listOf("Polar H10", "Polar Verity Sense"),
+            dualOverlays[TelemetryMetricType.HRV_DFA_A1]?.map { it.first }
+        )
+        assertEquals(
+            listOf("Polar H10", "Polar Verity Sense"),
+            dualOverlays[TelemetryMetricType.HRV_RMSSD]?.map { it.first }
+        )
+
+        // 2b. When second physical sensor has no valid samples while HRV metrics exists, resolve to Polar H10 only
+        val cursor = MockCursorFactory.create(
+            dualPhysicalWithVirtual,
+            listOf(
+                listOf(0.82, 0.82, null, 0.75, 44.0, 44.0, 0.0, 41.0),
+                listOf(0.76, 0.76, 0.0, 0.72, 46.0, 46.0, null, 43.0)
+            )
+        )
+        val colIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
+        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(dualOverlays, colIndexMap)
+        var idx = 0L
+        while (cursor.moveToNext()) {
+            accumulators.forEach { it.record(cursor, idx * 10.0, idx) }
+            idx++
+        }
+        val grouped = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(accumulators)
+        assertTrue(WorkoutMultiSourceSampleDiscovery.selectMultiSourceOverlays(grouped).isEmpty())
+        val resolvedSingle = WorkoutMultiSourceSampleDiscovery.resolveSingleSourceNames(dualPhysicalWithVirtual, grouped)
+        assertEquals("Polar H10", resolvedSingle[TelemetryMetricType.HRV_DFA_A1])
+        assertEquals("Polar H10", resolvedSingle[TelemetryMetricType.HRV_RMSSD])
+
+        // 3. Legacy virtual-only (primary HRV_* + HRV metrics, zero physical columns) -> no overlay & no fake pill
+        val virtualWithPrimaryOnly = listOf(
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (HRV metrics)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (HRV_METRICS)"
+        )
+        assertTrue(WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(virtualWithPrimaryOnly).isEmpty())
+        assertTrue(WorkoutMultiSourceSampleDiscovery.discoverSingleSourceNames(virtualWithPrimaryOnly).isEmpty())
+    }
 }

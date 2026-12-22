@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.database.Cursor
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.ui.map.RunningDynamicsChartMath
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
@@ -35,6 +36,20 @@ import java.util.Locale
 object WorkoutMultiSourceSampleDiscovery {
 
     internal const val MAX_OVERLAY_POINTS = 800
+
+    private val HRV_SENSOR_TYPES: Set<SensorType> = setOf(
+        SensorType.HRV_DFA_A1,
+        SensorType.HRV_RMSSD,
+        SensorType.HRV_ARTIFACT_RATE,
+        SensorType.HRV_SDNN
+    )
+
+    internal fun isVirtualHrvMetricsSourceName(sourceName: String): Boolean {
+        val normalized = sourceName.trim().lowercase(Locale.ROOT)
+        return normalized == "hrv metrics" ||
+            normalized == DeviceType.HRV_METRICS.name.lowercase(Locale.ROOT) ||
+            normalized == "hrv-metrics"
+    }
 
     private val OVERLAY_SENSOR_MAPPINGS: List<Pair<SensorType, TelemetryMetricType>> = listOf(
         SensorType.ALTITUDE to TelemetryMetricType.ALTITUDE,
@@ -156,9 +171,15 @@ object WorkoutMultiSourceSampleDiscovery {
                 discovered.add(displayName to colName)
             }
         }
-        return discovered.sortedWith(
+        val sorted = discovered.sortedWith(
             compareBy<Pair<String, String>> { it.first.lowercase(Locale.US) }.thenBy { it.second }
         )
+        if (sensorType !in HRV_SENSOR_TYPES) {
+            return sorted
+        }
+        val nonVirtual = sorted.filterNot { (displayName, _) -> isVirtualHrvMetricsSourceName(displayName) }
+        val hasPrimaryColumn = existingColumns.any { it == sensorType.name }
+        return if (nonVirtual.isNotEmpty() || hasPrimaryColumn) nonVirtual else sorted
     }
 
     /**

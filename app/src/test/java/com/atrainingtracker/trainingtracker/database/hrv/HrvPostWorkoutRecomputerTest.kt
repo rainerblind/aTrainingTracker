@@ -1031,4 +1031,163 @@ class HrvPostWorkoutRecomputerTest {
         }
         }
     }
+
+    @Tst("TST-PER-042.3")
+    @Test
+    @Suppress("LongMethod")
+    fun recomputeWorkout_updatesVirtualHrvMetricsColumnsWithoutLag_andPreservesLegacyAndNonH10_ATT10834() {
+        runBlocking {
+        DevicesDatabaseManager.resetForTesting()
+        val baseFileName = "2026-12-21_195915_hrv_metrics_lag"
+        val workoutId = createWorkout(baseFileName)
+        samplesDbManager.createNewTable(baseFileName, listOf(SensorType.HR, SensorType.RR_INTERVAL))
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+
+        val h10Cols = listOf(
+            "HRV_DFA_A1 (Polar H10)",
+            "HRV_RMSSD (Polar H10)",
+            "HRV_ARTIFACT_RATE (Polar H10)",
+            "HRV_SDNN (Polar H10)"
+        ).map { WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier(it) }
+        val hrvMetricsCols = listOf(
+            "HRV_DFA_A1 (HRV metrics)",
+            "HRV_RMSSD (HRV metrics)",
+            "HRV_ARTIFACT_RATE (HRV metrics)",
+            "HRV_SDNN (HRV metrics)"
+        ).map { WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier(it) }
+        val garminRmssd = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_RMSSD (Garmin HRM-Pro)")
+
+        for (col in h10Cols + hrvMetricsCols + listOf(garminRmssd)) {
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN $col real")
+        }
+
+        val startTs = 1_700_000_000_000L
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(java.time.ZoneOffset.UTC)
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 180) {
+                samplesDb.insertOrThrow(tableName, null, ContentValues().apply {
+                    put("time", fmt.format(java.time.Instant.ofEpochMilli(startTs + sec * 1000L)))
+                    put(SensorType.HR.name, 145)
+                    put(SensorType.RR_INTERVAL.name, 600)
+                    // Seed stale causal-lagged values in virtual HRV metrics columns
+                    put(hrvMetricsCols[0], 0.33)
+                    put(hrvMetricsCols[1], 99.9)
+                    put(hrvMetricsCols[2], 88.8)
+                    put(hrvMetricsCols[3], 77.7)
+                    put(garminRmssd, 42.5)
+                })
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val rrList = mutableListOf<WorkoutRrInterval>()
+        var beatTs = startTs - 10_000L
+        for (idx in 0 until 320) {
+            val rr = (600.0 + 25.0 * kotlin.math.sin(2.0 * Math.PI * idx / 14.0)).toFloat()
+            rrList.add(
+                WorkoutRrInterval(
+                    workoutId = workoutId,
+                    beatIndex = idx,
+                    beatTimestampMs = beatTs,
+                    rrMs = rr,
+                    artifactFlag = 0,
+                    gapBeats = 0
+                )
+            )
+            beatTs += rr.toLong()
+        }
+        rrDbManager.insertIntervals(rrList)
+
+        assertTrue(HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        var nonNullDfaCount = 0
+        var nonNullRmssdCount = 0
+        var rowCount = 0
+        samplesDb.rawQuery(
+            "SELECT HRV_DFA_A1, HRV_RMSSD, HRV_ARTIFACT_RATE, HRV_SDNN, " +
+                "${h10Cols[0]}, ${h10Cols[1]}, ${h10Cols[2]}, ${h10Cols[3]}, " +
+                "${hrvMetricsCols[0]}, ${hrvMetricsCols[1]}, ${hrvMetricsCols[2]}, ${hrvMetricsCols[3]}, " +
+                "$garminRmssd FROM $tableName ORDER BY _id ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                rowCount++
+                for (channel in 0 until 4) {
+                    val primaryNull = c.isNull(channel)
+                    assertEquals("Channel $channel H10 nullness must match primary", primaryNull, c.isNull(4 + channel))
+                    assertEquals("Channel $channel HRV metrics nullness must match primary", primaryNull, c.isNull(8 + channel))
+                    if (!primaryNull) {
+                        val primaryVal = c.getDouble(channel)
+                        assertEquals("Channel $channel H10 value must match primary", primaryVal, c.getDouble(4 + channel), 1e-6)
+                        assertEquals("Channel $channel HRV metrics value must match primary with 0s lag", primaryVal, c.getDouble(8 + channel), 1e-6)
+                    }
+                }
+                if (!c.isNull(0)) nonNullDfaCount++
+                if (!c.isNull(1)) nonNullRmssdCount++
+                assertEquals("Sibling physical Garmin HRM-Pro column must stay untouched", 42.5, c.getDouble(12), 1e-6)
+            }
+        }
+        assertEquals(180, rowCount)
+        assertTrue("Expected computed DFA alpha 1 rows", nonNullDfaCount > 100)
+        assertTrue("Expected computed rMSSD rows", nonNullRmssdCount > 100)
+
+        // Legacy table without HRV metrics columns must never fabricate them
+        val legacyName = "2026-12-21_legacy_no_virtual"
+        val legacyId = createWorkout(legacyName)
+        samplesDbManager.createNewTable(legacyName, listOf(SensorType.HR, SensorType.HRV_DFA_A1))
+        val legacyTable = WorkoutSamplesDatabaseManager.getTableName(legacyName)
+        samplesDb.insertOrThrow(legacyTable, null, ContentValues().apply {
+            put("time", fmt.format(java.time.Instant.ofEpochMilli(startTs)))
+            put(SensorType.HR.name, 140)
+        })
+        rrDbManager.insertIntervals(rrList.take(40).map { it.copy(workoutId = legacyId) })
+        assertTrue(HrvPostWorkoutRecomputer.recomputeWorkout(context, legacyId))
+        assertFalse(SqliteSchemaUtils.hasColumn(samplesDb, legacyTable, "HRV_DFA_A1 (HRV metrics)"))
+        assertFalse(SqliteSchemaUtils.hasColumn(samplesDb, legacyTable, "HRV_SDNN (HRV metrics)"))
+
+        // Partial legacy virtual columns update existing columns without fabricating absent HRV_SDNN (HRV metrics)
+        val partialName = "2026-12-21_partial_virtual"
+        val partialId = createWorkout(partialName)
+        samplesDbManager.createNewTable(partialName, listOf(SensorType.HR))
+        val partialTable = WorkoutSamplesDatabaseManager.getTableName(partialName)
+        val qPartialDfa = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_DFA_A1 (HRV metrics)")
+        samplesDb.execSQL("ALTER TABLE $partialTable ADD COLUMN $qPartialDfa real")
+        for (sec in 0 until 150) {
+            samplesDb.insertOrThrow(partialTable, null, ContentValues().apply {
+                put("time", fmt.format(java.time.Instant.ofEpochMilli(startTs + sec * 1000L)))
+                put(SensorType.HR.name, 145)
+                put(qPartialDfa, 0.11)
+            })
+        }
+        rrDbManager.insertIntervals(rrList.map { it.copy(workoutId = partialId) })
+        assertTrue(HrvPostWorkoutRecomputer.recomputeWorkout(context, partialId))
+        assertFalse(SqliteSchemaUtils.hasColumn(samplesDb, partialTable, "HRV_SDNN (HRV metrics)"))
+        samplesDb.rawQuery("SELECT HRV_DFA_A1, $qPartialDfa FROM $partialTable WHERE _id = 75", null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertFalse(c.isNull(0))
+            assertEquals(c.getDouble(0), c.getDouble(1), 1e-6)
+        }
+
+        // DevicesDatabaseManager DeviceType.HRV_METRICS resolution & HRM guard
+        DevicesDatabaseManager.resetForTesting()
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRV_METRICS, "00:00:00:00:00:01", "HRV-Metriken", "ATT", 100, true)
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, "00:00:00:00:00:02", "HRV metrics", "Other", 100, true)
+        try {
+            val resolved = HrvPostWorkoutRecomputer.resolveTargetVirtualHrvMetricsColumns(
+                context,
+                setOf("HRV_DFA_A1 (HRV-Metriken)", "HRV_DFA_A1 (HRV metrics)", "HRV_RMSSD (Polar H10)")
+            )
+            assertEquals(listOf("HRV_DFA_A1 (HRV-Metriken)"), resolved.map { it.columnName })
+        } finally {
+            DevicesDatabaseManager.resetForTesting()
+        }
+        }
+    }
 }

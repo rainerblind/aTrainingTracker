@@ -2874,6 +2874,428 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Tst("TST-FIL-097.2")
+    @Test
+    fun testVerticalAutoPauseGuardChreClockSkewAndPostInitFullBucketSeeding_tstFil097_2() {
+        fun altToHpa(altM: Double): Float =
+            (1013.25 * (1.0 - altM / 44330.0).pow(1.0 / 0.19029495718363465)).toFloat()
+
+        fun setAuthenticTrackingState(mode: TrackingMode, autoPaused: Boolean = false) {
+            every { TrainingApplication.getTrackingMode() } returns mode
+            every { TrainingApplication.isTracking() } returns (mode != TrackingMode.READY)
+            every { TrainingApplication.isPaused() } returns (mode != TrackingMode.TRACKING)
+            every { TrainingApplication.isAutoPaused() } returns autoPaused
+        }
+
+        every { SensorManager.getAltitude(any(), any()) } answers {
+            (44330.0 * (1.0 - (secondArg<Float>() / 1013.25).pow(0.19029495718363465))).toFloat()
+        }
+
+        var emittedAlt: Double? = null
+        var emittedAsc = 0.0
+        var emittedDesc = 0.0
+        val speedMps = 5.0
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_BAROMETER] = true
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_DEM] = true
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_GPS] = false
+        prefsMap[AttFusedAltitudePreferences.KEY_USE_SPEED] = true
+
+        fun createVerticalController(): AttFusedVerticalController = AttFusedVerticalController(
+            context = mockContext,
+            useDirectPreferences = true,
+            host = object : AttFusedVerticalController.VerticalHost {
+                override fun resolveSpeedMps(): Double = speedMps
+                override fun resolveCarriageMode() =
+                    com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+                override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                override fun currentAltitudeValue(): Double? = emittedAlt
+                override fun onEmitAltitude(altM: Double?) { emittedAlt = altM }
+                override fun onEmitSlope(slopePercent: Int) = Unit
+                override fun onEmitVerticalSpeed(vamMph: Int) = Unit
+                override fun onEmitAscentIncrement(deltaM: Double) { emittedAsc += deltaM }
+                override fun onEmitDescentIncrement(deltaM: Double) { emittedDesc += deltaM }
+            }
+        ).also { it.refreshCachedPreferences() }
+
+        val ctrl = createVerticalController()
+
+        // 1a. Authentic pre-start READY (isTracking=false, isPaused=true) & IDLE (isTracking=true, isPaused=true)
+        //     must discard +/-18 m baro spikes and leave EKF uninitialized with 0.0 m metric mutation.
+        for ((idx, preMode) in listOf(TrackingMode.READY, TrackingMode.IDLE).withIndex()) {
+            setAuthenticTrackingState(preMode, autoPaused = false)
+            val baseTs = idx * 1_000L + 100L
+            for (k in 0 until 12) {
+                val spike = if (k % 2 == 0) -18.0 else 18.0
+                ctrl.handlePressureMeasurement(altToHpa(560.0 + spike), baseTs + k * 70L)
+            }
+            assertNull("$preMode calculateMetrics must return null", ctrl.calculateMetrics(baseTs + 900L))
+            assertFalse("$preMode must drop baro and keep EKF uninitialized", ctrl.ekf.isInitialized)
+            assertNull("$preMode must not publish altitude", emittedAlt)
+            assertEquals("$preMode must not emit ascent", 0.0, emittedAsc, 1e-9)
+            assertEquals("$preMode must not emit descent", 0.0, emittedDesc, 1e-9)
+        }
+
+        // 1b. READY -> TRACKING cold-start single-sample behavior & convergence bound:
+        //     If a -15 m gust hits the exact first unbucketed TRACKING sample (!ekf.isInitialized),
+        //     DEM anchoring bounds the transient excursion (<= 10.5 m vs -15 m raw gust) and subsequent
+        //     calm anchored buckets converge altitude & baroBias back toward truth (no permanent ratchet).
+        val coldSpikeCtrl = createVerticalController()
+        setAuthenticTrackingState(TrackingMode.READY, autoPaused = false)
+        coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0 - 18.0), 500L)
+        assertFalse("READY must keep fresh controller uninitialized", coldSpikeCtrl.ekf.isInitialized)
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+        coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 1_000L)
+        coldSpikeCtrl.handleReferenceAltitude(438.0, isDem = true, nowMs = 1_000L)
+        coldSpikeCtrl.calculateMetrics(1_000L)
+        assertTrue("First TRACKING sample must cold-start EKF", coldSpikeCtrl.ekf.isInitialized)
+        assertEquals("DEM anchor must pin cold-start altitude", 438.0, coldSpikeCtrl.ekf.altitude, 1.0)
+        var peakColdStartErr = 0.0
+        for (sec in 2..90) {
+            for (k in 0 until 12) {
+                coldSpikeCtrl.handlePressureMeasurement(altToHpa(560.0), sec * 1_000L + k * 80L)
+            }
+            coldSpikeCtrl.handleReferenceAltitude(438.0, isDem = true, nowMs = sec * 1_000L + 960L)
+            coldSpikeCtrl.calculateMetrics(sec * 1_000L + 960L)
+            peakColdStartErr = maxOf(peakColdStartErr, kotlin.math.abs(coldSpikeCtrl.ekf.altitude - 438.0))
+        }
+        assertTrue(
+            "Transient cold-start single-sample gust excursion must stay <= 10.5 m (was $peakColdStartErr)",
+            peakColdStartErr <= 10.5
+        )
+        assertEquals(
+            "DEM-anchored calm buckets must converge cold-start altitude back within 2.5 m (was ${coldSpikeCtrl.ekf.altitude})",
+            438.0,
+            coldSpikeCtrl.ekf.altitude,
+            2.5
+        )
+        assertTrue(
+            "DEM-anchored calm buckets must recover baroBias from 107.0 toward 122.0 (was ${coldSpikeCtrl.ekf.baroBias})",
+            kotlin.math.abs(coldSpikeCtrl.ekf.baroBias - 122.0) <= 5.0
+        )
+
+        // Reset shared host accumulators before testing main controller's active TRACKING lifecycle
+        emittedAlt = null
+        emittedAsc = 0.0
+        emittedDesc = 0.0
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+        ctrl.handlePressureMeasurement(altToHpa(560.0), 2_000L)
+        ctrl.handleReferenceAltitude(438.0, isDem = true, nowMs = 2_000L)
+        ctrl.calculateMetrics(2_000L)
+        assertTrue("Active TRACKING must initialize EKF", ctrl.ekf.isInitialized)
+        assertEquals(438.0, emittedAlt ?: Double.NaN, 0.5)
+        // Once initialized, a -15 m gust on sample #2 (+80 ms) is absorbed by the full 950 ms bucket
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 2_080L)
+        for (k in 2..12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 2_000L + k * 80L)
+        }
+        ctrl.calculateMetrics(2_960L)
+        assertEquals("Post-init first bucket must reject -15 m sample-#2 gust", 438.0, ctrl.ekf.altitude, 0.5)
+        for (sec in 3..6) {
+            for (k in 0 until 12) {
+                ctrl.handlePressureMeasurement(altToHpa(560.0), sec * 1_000L + k * 80L)
+            }
+            ctrl.calculateMetrics(sec * 1_000L + 960L)
+        }
+        val altBeforePause = ctrl.ekf.altitude
+        val biasBeforePause = ctrl.ekf.baroBias
+        val ascBeforePause = emittedAsc
+        val descBeforePause = emittedDesc
+
+        // 2. Authentic auto-pause (TRACKING + isAutoPaused=true) & manual pause (PAUSED + isAutoPaused=false)
+        //    must drop +/-18 m pocket spikes with 0.0 m state/metric mutation.
+        val pauseStates = listOf(TrackingMode.TRACKING to true, TrackingMode.PAUSED to false)
+        for ((mode, autoPaused) in pauseStates) {
+            setAuthenticTrackingState(mode, autoPaused = autoPaused)
+            for (k in 0 until 24) {
+                val spike = if (k % 2 == 0) -18.0 else 18.0
+                ctrl.handlePressureMeasurement(altToHpa(560.0 + spike), 10_000L + k * 80L)
+            }
+            assertNull("Paused ($mode, auto=$autoPaused) calculateMetrics must return null", ctrl.calculateMetrics(12_000L))
+            assertEquals("Paused spikes must not mutate altitude", altBeforePause, ctrl.ekf.altitude, 1e-9)
+            assertEquals("Paused spikes must not mutate baroBias", biasBeforePause, ctrl.ekf.baroBias, 1e-9)
+            assertEquals("Paused spikes must not emit ascent", ascBeforePause, emittedAsc, 1e-9)
+            assertEquals("Paused spikes must not emit descent", descBeforePause, emittedDesc, 1e-9)
+        }
+        setAuthenticTrackingState(TrackingMode.TRACKING, autoPaused = false)
+
+        // 3. Post-pause resume seeds a full 950 ms bucket (first raw -15 m spike does NOT flush solo)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 15.0), 20_000L)
+        assertEquals("First post-pause spike must not flush unbucketed", altBeforePause, ctrl.ekf.altitude, 1e-9)
+        for (k in 1 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 20_000L + k * 80L)
+        }
+        ctrl.calculateMetrics(21_000L)
+        assertTrue("Full post-pause bucket must reject the initial -15 m spike (alt=${ctrl.ekf.altitude})", kotlin.math.abs(ctrl.ekf.altitude - altBeforePause) <= 0.5)
+
+        // 4. CHRE clock skew: calculateMetrics wall nowMs runs 25 ms ahead of CHRE sensor timestamps;
+        //    next sensor event + minor <= 500 ms skew must NOT reset baroBucket or flush a single -14 m spike.
+        val altBeforeSkew = ctrl.ekf.altitude
+        for (k in 0 until 10) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 21_100L + k * 80L)
+        }
+        ctrl.calculateMetrics(22_025L)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 14.0), 21_810L)
+        assertEquals("<= 500 ms CHRE skew must not single-sample flush a -14 m spike", altBeforeSkew, ctrl.ekf.altitude, 0.2)
+        for (k in 1 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0), 21_820L + k * 85L)
+        }
+        assertTrue("Skew-absorbed full bucket must keep altitude clean (alt=${ctrl.ekf.altitude})", kotlin.math.abs(ctrl.ekf.altitude - altBeforeSkew) <= 0.5)
+
+        // 5. Post-calibrate(), > 500 ms backward jump, and return to READY
+        ctrl.calibrate(440.0, 25_000L)
+        val altPostCal = ctrl.ekf.altitude
+        val biasPostCal = ctrl.ekf.baroBias
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 16.0), 25_100L)
+        assertEquals("First post-calibrate sample must seed bucket instead of solo flush", altPostCal, ctrl.ekf.altitude, 1e-9)
+        ctrl.handlePressureMeasurement(altToHpa(560.0 - 16.0), 24_000L) // > 500 ms backward jump
+        assertEquals("> 500 ms backward jump must re-seed bucket instead of solo flush", altPostCal, ctrl.ekf.altitude, 1e-9)
+        setAuthenticTrackingState(TrackingMode.READY, autoPaused = false)
+        for (k in 0 until 12) {
+            ctrl.handlePressureMeasurement(altToHpa(560.0 - 18.0), 26_000L + k * 80L)
+        }
+        assertNull("Post-tracking READY calculateMetrics must return null", ctrl.calculateMetrics(27_000L))
+        assertEquals("Post-tracking READY must not mutate altitude", altPostCal, ctrl.ekf.altitude, 1e-9)
+        assertEquals("Post-tracking READY must not mutate baroBias", biasPostCal, ctrl.ekf.baroBias, 1e-9)
+    }
+
+    // REQ-SEN-048.3, REQ-SEN-048.4 / TST-SEN-048.5: End-to-end dual-wheel 1 Hz BLE CSC +/-150 ms jitter steady (5.7 & 10.0 m/s)
+    // and urban deceleration/stop replay through real BTLEBikeSpeedDevice -> MySensorManager -> AttFusedDevice
+    @Tst("TST-SEN-048.5")
+    @Test
+    fun testBleCsc1HzSteadyAndUrbanReplay_noSyntheticDecayPollutionAndDistanceWithin2Percent_tstSen048_5() {
+        val realSensorManager = MySensorManager(mockContext)
+        val scheduledTimers = mutableListOf<Pair<Long, Runnable>>()
+        var currentMonoMs = 100_000L
+        var frontRef: com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeDevice? = null
+        var rearRef: com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeDevice? = null
+        every { mockContext.mainLooper } returns mockk(relaxed = true)
+        mockkConstructor(android.os.Handler::class)
+        every { anyConstructed<android.os.Handler>().post(any()) } answers {
+            firstArg<Runnable>().run()
+            true
+        }
+        every { anyConstructed<android.os.Handler>().postDelayed(any(), any()) } answers {
+            val r = firstArg<Runnable>()
+            val delay = secondArg<Long>()
+            if (r === frontRef?.wheelDecayRunnableForTesting || r === rearRef?.wheelDecayRunnableForTesting) {
+                scheduledTimers.add((currentMonoMs + delay) to r)
+            }
+            true
+        }
+        every { anyConstructed<android.os.Handler>().removeCallbacks(any<Runnable>()) } answers {
+            val r = firstArg<Runnable>()
+            scheduledTimers.removeAll { it.second === r }
+        }
+        every { anyConstructed<android.os.Handler>().removeCallbacksAndMessages(any()) } answers {
+            scheduledTimers.clear()
+        }
+
+        fun drainTimersUpTo(targetMs: Long) {
+            while (true) {
+                val nextIdx = scheduledTimers.indices.minByOrNull { scheduledTimers[it].first } ?: break
+                val (fireAt, runnable) = scheduledTimers[nextIdx]
+                if (fireAt > targetMs) break
+                scheduledTimers.removeAt(nextIdx)
+                val savedMs = currentMonoMs
+                currentMonoMs = fireAt
+                runnable.run()
+                currentMonoMs = savedMs
+            }
+        }
+
+        fun createCscChar(revs: Long, eventTime: Int): android.bluetooth.BluetoothGattCharacteristic {
+            val bytes = byteArrayOf(
+                0x01.toByte(),
+                (revs and 0xFF).toByte(),
+                ((revs ushr 8) and 0xFF).toByte(),
+                ((revs ushr 16) and 0xFF).toByte(),
+                ((revs ushr 24) and 0xFF).toByte(),
+                (eventTime and 0xFF).toByte(),
+                ((eventTime ushr 8) and 0xFF).toByte()
+            )
+            return mockk<android.bluetooth.BluetoothGattCharacteristic>(relaxed = true).also { c ->
+                every { c.value } returns bytes
+                every { c.getIntValue(any(), any()) } answers {
+                    val fmt = firstArg<Int>()
+                    val off = secondArg<Int>()
+                    when (fmt) {
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT8 -> bytes[off].toInt() and 0xFF
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT16 ->
+                            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT32 ->
+                            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                                ((bytes[off + 2].toInt() and 0xFF) shl 16) or ((bytes[off + 3].toInt() and 0xFF) shl 24)
+                        else -> null
+                    }
+                }
+            }
+        }
+
+        class ReplayBikeSpeedDevice(id: Long, addr: String) :
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeSpeedDevice(mockContext, realSensorManager, id, addr) {
+            fun setCal(cal: Double) { mCalibrationFactor = cal }
+            fun deliver(revs: Long, hwTime: Int) = measurementCharacteristicUpdate(mockk(relaxed = true), createCscChar(revs, hwTime))
+            fun speedSensor() = mSpeedSensor
+            fun distSensor() = mDistanceSensor
+        }
+
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+
+        val observedWheelSpeeds = mutableListOf<Triple<Long, Long, Double>>()
+        realSensorManager.addWheelMeasurementListener(object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                observedWheelSpeeds.add(Triple(currentMonoMs, sensorId, speedMps))
+            }
+        })
+
+        val cal = 2.136
+        val front = ReplayBikeSpeedDevice(601L, "AA:BB:CC:DD:EE:61").apply {
+            setCal(cal); setClockMsForTesting { currentMonoMs }
+        }
+        val rear = ReplayBikeSpeedDevice(602L, "AA:BB:CC:DD:EE:62").apply {
+            setCal(cal); setClockMsForTesting { currentMonoMs }
+        }
+        frontRef = front
+        rearRef = rear
+        realSensorManager.registerSensor(front.speedSensor())
+        realSensorManager.registerSensor(front.distSensor())
+        realSensorManager.registerSensor(rear.speedSensor())
+        realSensorManager.registerSensor(rear.distSensor())
+
+        val device = object : AttFusedDevice(mockContext, realSensorManager, autoStartScheduler = false) {
+            override fun elapsedRealtimeNanos(): Long = currentMonoMs * 1_000_000L
+            override fun currentTimeMillis(): Long = fakeWallMs + currentMonoMs
+            override fun hasActivityRecognitionPermission(): Boolean = false
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                super.onWheelMeasurement(sensorId, speedMps, variance, currentMonoMs)
+            }
+            override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
+                super.onWheelDistance(sensorId, accumulatedDistanceMeters, currentMonoMs)
+            }
+            override fun onWheelRevolutions(sensorId: Long, deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) {
+                super.onWheelRevolutions(sensorId, deltaRevolutions, totalRevolutions, currentMonoMs)
+            }
+        }
+        try {
+            val ctrl = device.horizontalController
+            val fusedDistSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / 111_195.0
+            val baseLat = 48.7758
+            val baseLon = 9.1829
+            val jitterPattern = longArrayOf(-150L, 150L, -110L, 140L, -130L, 150L, 20L, -140L, 120L, -80L)
+
+            var frontRevs = 100L; var frontHw = 1_000; var frontExact = 0.0
+            var rearRevs = 200L; var rearHw = 2_000; var rearExact = 0.0
+            var gpsDistM = 0.0
+            var steadyCruiseSpikes = 0
+            var stopDecayedForwarded = 0
+
+            // Baseline packets at t = 100_000 ms
+            front.deliver(frontRevs, frontHw)
+            rear.deliver(rearRevs, rearHw)
+            device.onLocationChanged(createMutableMockLocation(baseLat, baseLon, 5.7f, 4.0f, currentMonoMs, 0f))
+
+            fun stepSecond(secIndex: Int, speedMps: Double, isStopped: Boolean) {
+                val secBaseMs = 100_000L + secIndex * 1_000L
+                val jitter = jitterPattern[(secIndex - 1) % jitterPattern.size]
+                val frontArrival = secBaseMs + jitter
+                val rearArrival = secBaseMs + 160L + (jitter / 2L)
+
+                // Drive 50 Hz gyro ticks and timer wakeups across the second
+                val events = listOf(frontArrival to "F", rearArrival to "R", secBaseMs to "G").sortedBy { it.first }
+                var cursor = secBaseMs - 1_000L + 20L
+                for ((evMs, kind) in events) {
+                    while (cursor < evMs) {
+                        drainTimersUpTo(cursor)
+                        currentMonoMs = cursor
+                        ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), cursor * 1_000_000L, cursor)
+                        cursor += 20L
+                    }
+                    drainTimersUpTo(evMs)
+                    currentMonoMs = evMs
+                    when (kind) {
+                        "F" -> {
+                            val beforeObs = observedWheelSpeeds.size
+                            if (!isStopped) {
+                                frontExact += speedMps / cal
+                                val nextR = 100L + frontExact.toLong()
+                                val dr = nextR - frontRevs
+                                if (dr > 0L) {
+                                    frontHw = (frontHw + kotlin.math.round((dr * cal / speedMps) * 1024.0).toInt()) and 0xFFFF
+                                    frontRevs = nextR
+                                }
+                            }
+                            front.deliver(frontRevs, frontHw)
+                            val fVal = front.speedSensor().value ?: 0.0
+                            if (!isStopped && kotlin.math.abs(fVal - speedMps) > 0.25) steadyCruiseSpikes++
+                            if (isStopped && fVal in 0.5..4.5 && observedWheelSpeeds.size > beforeObs) stopDecayedForwarded++
+                        }
+                        "R" -> {
+                            val beforeObs = observedWheelSpeeds.size
+                            if (!isStopped) {
+                                rearExact += speedMps / cal
+                                val nextR = 200L + rearExact.toLong()
+                                val dr = nextR - rearRevs
+                                if (dr > 0L) {
+                                    rearHw = (rearHw + kotlin.math.round((dr * cal / speedMps) * 1024.0).toInt()) and 0xFFFF
+                                    rearRevs = nextR
+                                }
+                            }
+                            rear.deliver(rearRevs, rearHw)
+                            val rVal = rear.speedSensor().value ?: 0.0
+                            if (!isStopped && kotlin.math.abs(rVal - speedMps) > 0.25) steadyCruiseSpikes++
+                            if (isStopped && rVal in 0.5..4.5 && observedWheelSpeeds.size > beforeObs) stopDecayedForwarded++
+                        }
+                        "G" -> {
+                            gpsDistM += if (isStopped) 0.0 else speedMps
+                            device.onLocationChanged(
+                                createMutableMockLocation(baseLat + gpsDistM * degLat, baseLon, if (isStopped) 0f else speedMps.toFloat(), 4.0f, evMs, 0f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Leg 1: 60 s steady 5.7 m/s with +/-150 ms jitter
+            for (s in 1..60) stepSecond(s, 5.7, isStopped = false)
+            // Leg 2: 6 s urban braking + red-light standstill (deltaRevs == 0 -> DECAYED isolated, 0.0 forwarded)
+            for (s in 61..66) stepSecond(s, 0.0, isStopped = true)
+            assertEquals("Front wheel must zero cleanly by stop end", 0.0, front.speedSensor().value ?: -1.0, 1e-6)
+            assertEquals("Rear wheel must zero cleanly by stop end", 0.0, rear.speedSensor().value ?: -1.0, 1e-6)
+            // Leg 3: 60 s steady 10.0 m/s with +/-150 ms jitter
+            for (s in 67..126) stepSecond(s, 10.0, isStopped = false)
+
+            assertEquals("Zero synthetic 4.24 m/s mid-interval dips may occur during steady 5.7/10.0 m/s cruise", 0, steadyCruiseSpikes)
+            assertEquals("Zero synthetic DECAYED speeds may forward to AttFused during braking", 0, stopDecayedForwarded)
+
+            val attDistM = (fusedDistSensor.value as? Number)?.toDouble() ?: 0.0
+            val frontDistM = (front.distSensor().value as? Number)?.toDouble() ?: 0.0
+            val errVsFront = kotlin.math.abs(attDistM - frontDistM) / frontDistM
+            val errVsGps = kotlin.math.abs(attDistM - gpsDistM) / gpsDistM
+            assertTrue(
+                "DISTANCE_m_att_fused ($attDistM m, ekfSpeed=${device.horizontalEkf.speedMps}, anchored=${ctrl.hasValidGnssAnchor}, wheelObs=${observedWheelSpeeds.size}) must agree with front wheel ($frontDistM m) within <= 2% (err=${errVsFront * 100}%)",
+                errVsFront <= 0.02
+            )
+            assertTrue(
+                "DISTANCE_m_att_fused ($attDistM m) must agree with GPS truth ($gpsDistM m) within <= 2% (err=${errVsGps * 100}%)",
+                errVsGps <= 0.02
+            )
+        } finally {
+            front.shutDown()
+            rear.shutDown()
+            device.shutDown()
+            realSensorManager.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

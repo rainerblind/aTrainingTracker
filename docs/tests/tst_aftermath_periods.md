@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.135  
+**Version**: 1.0.137  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -704,7 +704,7 @@
 ### TST-PER-042: **Lossless WorkoutRrIntervals, Centered Recompute & Garmin FIT HrvMesg Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-034` (`REQ-PER-034.1`..`REQ-PER-034.6`)
 - **Component**: `WorkoutRrDatabaseManagerTest.kt`, `RrBeatTimestampReconstructionTest.kt`, `HrvPostWorkoutRecomputerTest.kt`, `FitFileWriterHrvTest.kt`, `LegacyImportEngineFitHrvTest.kt`, `TrackerServiceTest.kt`
-- **Jira**: `ATT-3543`, `ATT-6716`
+- **Jira**: `ATT-3543`, `ATT-6716`, `ATT-10834`
 - **Test Description**:
   1. *WorkoutRrDatabaseManager & Schema Integrity Test (`TST-PER-042.1`, `WorkoutRrDatabaseManagerTest.kt`)*:
   • Verify creation of table `workout_rr_intervals` with columns `workout_id`, `beat_index`, `beat_timestamp_ms`, `rr_ms`, `artifact_flag`, `gap_beats`.
@@ -717,8 +717,9 @@
   • Verify drift resynchronization when $|t_{\text{pkt}} - t_{\text{beat}}| > 2000\text{ ms}$.
   • Verify gating in `TrackerService`: ignore pre-start and paused beats (`workoutId <= 0`).
   • Verify periodic batched flushing to SQLite and restoration of `mRrBeatIndexCounter` to `MAX(beat_index) + 1` on workout resume.
-  3. *Two-Pointer 5s Grid Recomputation & Session SDNN Test (`TST-PER-042.3`, `HrvPostWorkoutRecomputerTest.kt`)*:
+  3. *Two-Pointer 5s Grid Recomputation & Session SDNN Test (`TST-PER-042.3`, `HrvPostWorkoutRecomputerTest.kt`, updated `ATT-10834`)*:
   • Verify two-pointer centered sliding window evaluation for DFA $\alpha_1$ ($t \pm 60\text{s}$) and $\text{rMSSD}$ ($t \pm 30\text{s}$) on a 5s grid, step-latching values to intermediate 1-Hz samples.
+  • Verify existing virtual `HRV_* (HRV metrics)` columns (`HRV_DFA_A1`, `HRV_RMSSD`, `HRV_ARTIFACT_RATE`, `HRV_SDNN`, and `DeviceType.HRV_METRICS` DB-resolved aliases) are updated identically to zero-phase primary `HRV_*` and `HRV_* (Polar H10)` columns, without fabricating absent `HRV metrics` columns on legacy tables or overwriting sibling physical HRM columns (`Garmin HRM-Pro`) / ambiguous multi-H10 columns.
   • Verify $O(N)$ computational scaling on multi-hour synthetic datasets.
   • Verify calculation and persistence of unbiased session `SDNN` into `WorkoutSummaries` session extrema.
   • Verify clean sequencing after `endWorkout()` summary extrema and dispatch of `WorkoutRepository.refreshWorkout(workoutId)`.
@@ -1360,10 +1361,10 @@
 
 ---
 
-### TST-PER-052: **Multi-Source Track Layers, Elevation/Speed/Slope Overlays, Single-Source Attribution & Per-Chart Visibility Verification Suite** (`ATT-8080`, `ATT-10484`, `ATT-10581`) [Verified]
+### TST-PER-052: **Multi-Source Track Layers, Elevation/Speed/Slope Overlays, Single-Source Attribution & Per-Chart Visibility Verification Suite** (`ATT-8080`, `ATT-10484`, `ATT-10581`, `ATT-10834`) [Verified]
 - **Requirement(s)**: `REQ-PER-044` (`REQ-PER-044.1`..`REQ-PER-044.6`), `REQ-MAP-011`, `REQ-MAP-012`
 - **Component**: `MapModels.kt`, `WorkoutMultiSourceSampleDiscovery.kt`, `WorkoutRepository.kt`, `MyPreferenceManager.kt`, `TelemetryGraphColorPreferences.kt`, `TelemetryMetricUtils.kt`, `TelemetryOverlayComponents.kt`, `TelemetryMetricGraph.kt`, `ElevationProfileOverlayComponents.kt`, `ElevationProfile.kt`, `TelemetryChartStack.kt`, `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutMultiSourceSampleDiscoveryTest.kt`, `SingleSourceAttributionUiTest.kt`, `WorkoutRepositoryProjectionTest.kt`, `WorkoutRepositoryTelemetryTest.kt`, `TrackOnMapAftermathViewModelTest.kt`, `TelemetryMetricUtilsTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `ElevationProfileOverlayTest.kt`, `TelemetryMetricGraphOverlayTest.kt`, `ChartHeaderInlineAlignmentUiTest.kt`, `MapDetailLayoutScrubSynchronizationTest.kt`, `TelemetryChartStackVisibilityTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
-- **Jira**: `ATT-8080`, `ATT-9714`, `ATT-10484`, `ATT-10581`
+- **Jira**: `ATT-8080`, `ATT-9714`, `ATT-10484`, `ATT-10581`, `ATT-10834`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -1380,9 +1381,10 @@
      • Verify DataStore `hidden_telemetry_charts` defaults to all charts enabled and decodes by enum `.name`, toggling individual charts updates `CHARTS` immediately and persists across sessions, filter trigger remains accessible when all charts are hidden, `Rule 64` horizontal plot alignment holds, and both rendered graphs and `"Visible Charts"` dropdown items follow `SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD` (`testTelemetryChartStack_ordersCadenceBeforePowerAndHeartRateAfterPower_att9355`, `testCaptureCadenceHeartRateOrderLightAndDarkScreenshot_att9355`).
   5. *9-Locale Parity, LoC Ceilings & `Rule 8.5` PNG (`TST-PER-052.5`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `TelemetryChartStackVisibilityTest.kt`)*:
      • Verify 100% 9-locale parity (`track_type_att_fused`, `graph_heading_slope`, `chart_single_source_cd`, visibility/overlay strings, zero `track_type_network`, zero emojis), pass `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117`, `TelemetryMetricGraph.kt <= 1,965`, `MapDetailLayout.kt <= 1,500`, `ElevationProfile.kt <= 1,500`) and `DetailedDesignParityContractTest`, and inspect `docs/engineering/walkthroughs/img/ATT-8080_multisource_charts_visibility.png` (Light & Dark) via `read_file`.
-  6. *Single-Source Sensor Attribution Discovery, Repository Propagation & Compose UI Verification (`TST-PER-052.6`, `ATT-10484`, extended to HRV by `ATT-10581`)*:
-     • Pure-JVM discovery & repository tests verify `0` named columns -> `null` (legacy/imported canonical-only, incl. canonical-only `HRV_DFA_A1`/`HRV_RMSSD`), `1` named column -> normalized display name (`"GROUND_CONTACT_BALANCE (Polar H10)"`, `"HRV_DFA_A1 (Polar H10)"`, `"HRV_RMSSD (Polar H10)"` -> `"Polar H10"`, `"STEP_LENGTH_att_fused"` -> `"ATT Fused"`, `"VERTICAL_RATIO_att_fused"` -> `"ATT Fused"`, `"ALTITUDE (att_fused_altitude_slope)"` -> `"ATT Fused (Alt/Slope)"`, excluding `_network`), `>= 2` valid sources -> multi-source overlays with zero single-source collision (incl. `Polar H10` + `Polar Verity Sense` HRV overlays), and `>= 2` schema columns with only `1` active non-null source -> single-source fallback across GPS and trackless paths.
+  6. *Single-Source Sensor Attribution Discovery, Repository Propagation & Compose UI Verification (`TST-PER-052.6`, `ATT-10484`, extended to HRV by `ATT-10581`, refined by `ATT-10834`)*:
+     • Pure-JVM discovery & repository tests verify `0` named columns -> `null` (legacy/imported canonical-only, incl. canonical-only `HRV_DFA_A1`/`HRV_RMSSD` and canonical + virtual `HRV metrics`), `1` named physical column -> normalized display name (`"GROUND_CONTACT_BALANCE (Polar H10)"`, `"HRV_DFA_A1 (Polar H10)"`, `"HRV_RMSSD (Polar H10)"` even alongside `"HRV_* (HRV metrics)"` -> `"Polar H10"`, `"STEP_LENGTH_att_fused"` -> `"ATT Fused"`, `"VERTICAL_RATIO_att_fused"` -> `"ATT Fused"`, `"ALTITUDE (att_fused_altitude_slope)"` -> `"ATT Fused (Alt/Slope)"`, excluding `_network`), `>= 2` valid physical sources -> multi-source overlays with zero single-source collision and zero redundant virtual `HRV metrics` overlay (incl. `Polar H10` + `Polar Verity Sense` + `HRV metrics`), and `>= 2` physical schema columns with only `1` active non-null source alongside `HRV metrics` -> single-source fallback (`"Polar H10"`) across GPS and trackless paths.
      • Robolectric Compose UI tests verify non-interactive single-source attribution pill rendering on `HRV_DFA_A1`, `HRV_RMSSD`, `GROUND_CONTACT_BALANCE`, `STEP_LENGTH`, `VERTICAL_RATIO`, `HEART_RATE`, `SPEED`/`PACE`, and `ElevationProfile`, interactive `Layers` + `Ø` mean legend rendering on `>= 2`-source `HRV_DFA_A1`/`HRV_RMSSD` and `GROUND_CONTACT_TIME`, zero attribution pill on `0`-source legacy charts (incl. canonical-only HRV), and clean non-overlapping layout in `en` (`360.dp`, `100%`) and `de` stress locale (`360.dp`, `130%`) with `read_file` PNG inspection.
+- **Verification Evidence**: Verified (`ATT-10834`, Tier-1 targeted `:app:testDebugUnitTest --rerun` `79/79 PASS` across `6` suites, `0` failures, `0` errors, `0` skips, `:app:detekt` `0` weighted issues, `0` production compiler warnings on touched files, `N/A - 0 string changes`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10834/`): `HrvPostWorkoutRecomputerTest` (`17/17`, incl. `recomputeWorkout_updatesVirtualHrvMetricsColumnsWithoutLag_andPreservesLegacyAndNonH10_ATT10834`), `WorkoutMultiSourceSampleDiscoveryTest` (`6/6`, incl. `hrvMetricsVirtualComposite_isSuppressedWhenPhysicalOrPrimaryExists_andDualPhysicalRetained_ATT10834`), `WorkoutRepositoryTelemetryTest` (`26/26`), `SingleSourceAttributionUiTest` (`11/11`, incl. `hrvCharts_suppressVirtualHrvMetricsAlongsidePolarH10_andCaptureVerificationScreenshot_ATT10834`), `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`), and `Rule 8.5` PNG (`01_hrv_dedup_single_source_en_360dp.png`) audited via `read_file`.
 
 ---
 
@@ -2100,3 +2102,5 @@
 | `1.0.133` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Refined `TST-RAD-005` (`.1`–`.3`, `[Planned]`, symmetric with `REQ-RAD-005` `v1.0.122`) to verify `hasRadar=false` (`null`, card hidden) vs `hasRadar=true, totalVehicles=0` (full finite statistics, clean `–` when `minPassingDistanceM == null`, DE `360.dp` `Rule 8.5` screenshot, and safe zero-vehicle Strava/share suppression). |
 | `1.0.134` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Promoted `TST-RAD-005` (`.1`–`.4`, symmetric with `REQ-RAD-005` `v1.0.123`) to `[Verified]` (`RadarTrafficSummaryCalculatorTest 6/6`, `RadarTrafficSummaryTest 8/8`, `RadarTrafficSummaryCardTest 13/13`, `RadarTrafficSummaryFormatterTest 7/7`, `WorkoutRepositoryTelemetryTest 26/26`, `StravaUploaderRadarSummaryTest 7/7`, `WorkoutRepositoryMarkerTest 5/5`, `WorkoutRepositoryExportStatusTest 3/3`, `SpeedFormatterTest 3/3` — `78/78` PASS; DE `360.dp` `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10732/`). |
 | `1.0.135` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Stage 6 Bounce 1/5 heal on `TST-RAD-005.1`: expanded `WorkoutRepositoryTelemetryTest#testHasRadarData_recognizesNonNullZeroOvertakeAndMidRideRadar_andRejectsAllNullOrEmptyTables` for pre-created all-`NULL` 6-column non-radar tables, 0-row tables, mid-ride radar connects, and `RADAR_CLOSEST_DISTANCE_m`-only rides. |
+| `1.0.136` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Refined `TST-PER-042.3` and `TST-PER-052.6` (`[Planned]`): added verification for zero-lag centered recomputation of existing `HRV_* (HRV metrics)` columns without fabricating absent columns or touching sibling physical HRM columns, and suppression of the redundant virtual `HRV metrics` overlay in `WorkoutMultiSourceSampleDiscoveryTest` and `SingleSourceAttributionUiTest`. |
+| `1.0.137` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Promoted `TST-PER-042` and `TST-PER-052` to `[Verified]` following Tier-1 targeted verification (`79/79 PASS` across `HrvPostWorkoutRecomputerTest` `17/17`, `WorkoutMultiSourceSampleDiscoveryTest` `6/6`, `WorkoutRepositoryTelemetryTest` `26/26`, `SingleSourceAttributionUiTest` `11/11`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `:app:detekt` `0` issues; `0` production warnings; `Rule 8.5` PNG audited via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10834/`). |

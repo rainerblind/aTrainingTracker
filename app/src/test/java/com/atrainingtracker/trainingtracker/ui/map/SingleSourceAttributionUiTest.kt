@@ -44,10 +44,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMultiSourceSampleDiscovery
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -751,5 +753,78 @@ class SingleSourceAttributionUiTest {
             trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10581/screenshots/01_hrv_single_source_en_360dp.png"
         )
         assertTrue("Expected non-empty HRV screenshot: ${outFile.absolutePath}", outFile.length() > 1_000L)
+    }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvCharts_suppressVirtualHrvMetricsAlongsidePolarH10_andCaptureVerificationScreenshot_ATT10834() {
+        val existingColumns = listOf(
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            "${SensorType.HRV_DFA_A1.name} (HRV metrics)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)",
+            "${SensorType.HRV_RMSSD.name} (HRV metrics)"
+        )
+        val multiOverlays = emptyMap<TelemetryMetricType, List<TelemetrySourceSeries>>()
+        assertTrue(
+            "Discovery must emit 0 multi-source overlays when only Polar H10 + virtual HRV metrics exist",
+            WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(existingColumns).isEmpty()
+        )
+        val singleSources = WorkoutMultiSourceSampleDiscovery.resolveSingleSourceNames(existingColumns, multiOverlays)
+        assertEquals("Polar H10", singleSources[TelemetryMetricType.HRV_DFA_A1])
+        assertEquals("Polar H10", singleSources[TelemetryMetricType.HRV_RMSSD])
+
+        val path = buildSampleHrvRunPath()
+        val hrvOnlyHidden = setOf(TelemetryChartKind.SPEED_PACE, TelemetryChartKind.HEART_RATE)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
+                    Surface {
+                        Column(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .padding(vertical = 8.dp)
+                                .testTag("hrv_dedup_capture_root_att10834")
+                        ) {
+                            TelemetryChartStack(
+                                path = path,
+                                bSportType = BSportType.RUN,
+                                tuningConfig = TuningConfig(),
+                                selectedDistance = null,
+                                onDistanceSelected = {},
+                                activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
+                                isTrackless = false,
+                                zoomScale = 1.0f,
+                                startDist = 0.0,
+                                isPanMode = false,
+                                onZoomChanged = { _, _ -> },
+                                chartModifier = Modifier.fillMaxWidth(),
+                                showVisibilitySelector = false,
+                                hiddenCharts = hrvOnlyHidden,
+                                multiSensorOverlays = multiOverlays
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        for (metric in listOf(TelemetryMetricType.HRV_DFA_A1, TelemetryMetricType.HRV_RMSSD)) {
+            composeTestRule.onNodeWithTag("single_source_attribution_${metric.name}")
+                .assertIsDisplayed()
+                .assertContentDescriptionEquals("Data source: Polar H10")
+            composeTestRule.onNodeWithTag("multi_source_layers_button_${metric.name}").assertDoesNotExist()
+        }
+        composeTestRule.onNodeWithText("HRV metrics", substring = true, ignoreCase = true).assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("hrv_dedup_capture_root_att10834").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10834/screenshots/01_hrv_dedup_single_source_en_360dp.png"
+        )
+        assertTrue("Expected non-empty ATT-10834 HRV screenshot: ${outFile.absolutePath}", outFile.length() > 1_000L)
     }
 }

@@ -59,6 +59,8 @@ class KinematicAltitudeSlopeEkf(
         const val DEFAULT_CALIBRATED_SLOPE_VAR = 0.0025 // Tight post-calibration slope variance (REQ-FIL-094.1)
         const val CALIBRATED_DEM_VAR_FLOOR_M2 = 150.0 // Calibrated-anchor DEM variance floor (REQ-FIL-094.1)
         const val CALIBRATED_GPS_VAR_FLOOR_M2 = 900.0 // Calibrated-anchor GPS variance floor (REQ-FIL-094.1)
+        const val CALIBRATED_CLEAN_BARO_VAR_MAX_M2 = 3.0 // Full calibrated ref-floor baro ceiling (REQ-FIL-098.2)
+        const val CALIBRATED_NOISY_BARO_VAR_FULL_RELAX_M2 = 10.0 // Full taper to nominal ref var (REQ-FIL-098.2)
         const val DEFAULT_UNANCHORED_ALT_VAR = 400.0 // (20.0 m)^2 unanchored 3-state baro variance
         const val DEFAULT_VAR_DEM = 25.0 // (5.0 m)^2 SRTM/DEM vertical uncertainty (REQ-FIL-037.1)
         const val DEFAULT_VAR_GPS = 64.0 // (8.0 m)^2 GPS vertical uncertainty > DEFAULT_VAR_DEM (REQ-FIL-037.1)
@@ -84,6 +86,7 @@ class KinematicAltitudeSlopeEkf(
         const val MAX_PHYSICAL_SLOPE = 0.35 // +/-35% grade clamp (REQ-FIL-023.3)
         const val MAX_SLOPE_VARIANCE = 0.015 // Prevents unbounded p11 growth over long rides
         const val STANDSTILL_SLOPE_GRACE_SEC = 2.0
+        const val STANDSTILL_BIAS_VAR_FLOOR_M2 = 4.0 // Conservative standstill baroBias update floor (REQ-FIL-097.3)
         const val STANDSTILL_SLOPE_DECAY_TAU_SEC = 2.5
         const val MAX_DT_SEC = 5.0 // Maximum allowable delta-time propagation step
         const val MAX_ADAPTIVE_VAR_BARO = 25.0 // Ceiling for cyclic pocket-jitter variance scaling (REQ-FIL-026.2)
@@ -477,11 +480,15 @@ class KinematicAltitudeSlopeEkf(
 
         if (isStandstill) {
             // In standstill mode: ground altitude is clamped (dh = 0).
-            // In 3-State mode (once anchored): barometric drift updates baroBias directly
-            // without collapsing bias variance below altitude uncertainty p00.
-            if (is3StateMode && hasReferenceAnchor) {
+            // In 3-State mode (once anchored): update baroBias only after settled standstill grace
+            // and clean baro variance with a conservative floor to prevent pre-stop filter lag or
+            // pocket-handling spikes from ratcheting baroBias (REQ-FIL-097.3, ATT-10750).
+            val canUpdateStandstillBias = standstillDurationSec >= STANDSTILL_SLOPE_GRACE_SEC &&
+                safeVarBaro <= DEM_BARO_TRUST_VAR_THRESHOLD
+            if (is3StateMode && hasReferenceAnchor && canUpdateStandstillBias) {
+                val effStandstillVar = max(safeVarBaro, STANDSTILL_BIAS_VAR_FLOOR_M2)
                 val y = baroAltM - (altitude + baroBias)
-                val s = p22 + safeVarBaro
+                val s = p22 + effStandstillVar
                 val yH = applyHuber(y, s)
                 val kBias = p22 / s
                 baroBias += kBias * yH
@@ -641,7 +648,7 @@ class KinematicAltitudeSlopeEkf(
         val y = refAltM - altitude
         val baroSlopeDecoupled = hasBarometerSample && lastBaroVarM2 <= DEM_DATUM_BLEND_MAX_BARO_VAR
         val calibratedVarRef = resolveCalibratedReferenceVariance(varRef, enableStepGating, baroSlopeDecoupled)
-        val stepVarRef = computeStepGatedRefVariance(refAltM, calibratedVarRef, enableStepGating)
+        val stepVarRef = computeStepGatedRefVariance(refAltM, varRef, calibratedVarRef, enableStepGating)
         val refHuberK = min(huberK, DEM_INNOVATION_HUBER_K)
         val sStep = p00 + stepVarRef
         val normRes = abs(y) / sqrt(max(1e-9, sStep))
@@ -698,70 +705,41 @@ class KinematicAltitudeSlopeEkf(
     ): Double {
         val calibratedThreeState = is3StateMode && isExplicitlyCalibratedAnchor
         if (!calibratedThreeState || !enableStepGating || !baroSlopeDecoupled) return varRef
-        val floorM2 = if (varRef >= DEFAULT_VAR_GPS) CALIBRATED_GPS_VAR_FLOOR_M2 else CALIBRATED_DEM_VAR_FLOOR_M2
-        return max(varRef, floorM2)
+        val targetFloorM2 = if (varRef >= DEFAULT_VAR_GPS) CALIBRATED_GPS_VAR_FLOOR_M2 else CALIBRATED_DEM_VAR_FLOOR_M2
+        return if (varRef >= targetFloorM2) {
+            varRef
+        } else {
+            val rawNoiseVarM2 = lastBaroVarM2 + adaptiveBaroJitterVar
+            val noiseVarM2 = if (rawNoiseVarM2.isFinite()) rawNoiseVarM2 else CALIBRATED_NOISY_BARO_VAR_FULL_RELAX_M2
+            val cleanWeight = when {
+                noiseVarM2 <= CALIBRATED_CLEAN_BARO_VAR_MAX_M2 -> 1.0
+                noiseVarM2 >= CALIBRATED_NOISY_BARO_VAR_FULL_RELAX_M2 -> 0.0
+                else -> (CALIBRATED_NOISY_BARO_VAR_FULL_RELAX_M2 - noiseVarM2) /
+                    (CALIBRATED_NOISY_BARO_VAR_FULL_RELAX_M2 - CALIBRATED_CLEAN_BARO_VAR_MAX_M2)
+            }
+            varRef + cleanWeight * (targetFloorM2 - varRef)
+        }
     }
 
     private fun computeStepGatedRefVariance(
         refAltM: Double,
-        varRef: Double,
+        rawVarRef: Double,
+        effectiveBaseVarRef: Double,
         enableStepGating: Boolean
     ): Double {
-        var stepVarRef = varRef
+        var stepVarRef = effectiveBaseVarRef
         val baroTrusted = lastBaroVarM2 <= DEM_BARO_TRUST_VAR_THRESHOLD
-        val isAccuracyUpgrade = !lastRefVarM2.isNaN() && varRef < lastRefVarM2
+        val isAccuracyUpgrade = !lastRefVarM2.isNaN() && rawVarRef < lastRefVarM2
         if (!enableStepGating || isAccuracyUpgrade) {
             demJumpScore = 0.0
             demChatterVarM2 = 0.0
         }
-
         if (enableStepGating && !lastRefAltM.isNaN()) {
             val deltaRef = refAltM - lastRefAltM
-            if (baroTrusted &&
-                hasBarometerSample &&
-                !lastRefBaroAltM.isNaN() &&
-                !lastBaroAltM.isNaN()
-            ) {
-                val deltaBaro = lastBaroAltM - lastRefBaroAltM
-                val stepDiscrepancy = abs(deltaRef - deltaBaro)
-                if (stepDiscrepancy > DEM_STEP_GATE_THRESHOLD_M) {
-                    val baseFactor = 1.0 + stepDiscrepancy * stepDiscrepancy
-                    val factor = if (
-                        abs(deltaRef) >= DEM_ABRUPT_STEP_THRESHOLD_M &&
-                        abs(deltaBaro) < DEM_ABRUPT_STEP_FLAT_BARO_M
-                    ) {
-                        baseFactor * 4.0
-                    } else {
-                        baseFactor
-                    }
-                    stepVarRef = max(stepVarRef, varRef * factor)
-                }
-            }
-
-            // Baro-independent physical DEM self-step gate + repeated-jump rough-DEM chatter memory (REQ-FIL-054.1)
-            val maxPhysicalDelta = DEM_SELF_STEP_MARGIN_M + MAX_PHYSICAL_SLOPE * distSinceLastRefM
-            val selfStepExcess = abs(deltaRef) - maxPhysicalDelta
-            if (selfStepExcess > 0.0) {
-                val selfFactor = 1.0 + DEM_SELF_STEP_VAR_SCALE * selfStepExcess * selfStepExcess
-                stepVarRef = max(stepVarRef, varRef * selfFactor)
-                if (!isAccuracyUpgrade) {
-                    demJumpScore = min(MAX_DEM_JUMP_SCORE, demJumpScore + 1.0)
-                    if (demJumpScore >= DEM_CHATTER_SCORE_THRESHOLD) {
-                        demChatterVarM2 = max(
-                            demChatterVarM2,
-                            min(MAX_DEM_CHATTER_VAR, varRef * selfFactor)
-                        )
-                    }
-                }
-            } else {
-                demJumpScore *= DEM_CHATTER_SCORE_DECAY
-                if (demJumpScore < 0.05) demJumpScore = 0.0
-                demChatterVarM2 *= DEM_CHATTER_VAR_DECAY
-                if (demChatterVarM2 < 1.0) demChatterVarM2 = 0.0
-            }
-
+            stepVarRef = max(stepVarRef, computeBaroDiscrepancyStepVar(deltaRef, effectiveBaseVarRef, baroTrusted))
+            stepVarRef = max(stepVarRef, applySelfStepChatterGate(deltaRef, effectiveBaseVarRef, isAccuracyUpgrade))
             if (demChatterVarM2 > 0.0) {
-                stepVarRef = max(stepVarRef, varRef + demChatterVarM2)
+                stepVarRef = max(stepVarRef, effectiveBaseVarRef + demChatterVarM2)
             }
         }
         // Always advance reference trackers so persistent corrections converge on subsequent ticks
@@ -769,12 +747,58 @@ class KinematicAltitudeSlopeEkf(
         // Clear lastRefBaroAltM while barometer dispersion exceeds trust threshold so post-recovery
         // ticks never compare against a pocket-corrupted baseline (REQ-FIL-040.2).
         lastRefAltM = refAltM
-        lastRefVarM2 = varRef
+        lastRefVarM2 = rawVarRef
         distSinceLastRefM = 0.0
         if (hasBarometerSample && !lastBaroAltM.isNaN()) {
             lastRefBaroAltM = if (baroTrusted) lastBaroAltM else Double.NaN
         }
         return stepVarRef
+    }
+
+    private fun computeBaroDiscrepancyStepVar(
+        deltaRef: Double,
+        baseVarRef: Double,
+        baroTrusted: Boolean
+    ): Double {
+        val baroBaselineReady = baroTrusted && hasBarometerSample
+        val baroSamplesFinite = !lastRefBaroAltM.isNaN() && !lastBaroAltM.isNaN()
+        if (!baroBaselineReady || !baroSamplesFinite) return baseVarRef
+        val deltaBaro = lastBaroAltM - lastRefBaroAltM
+        val stepDiscrepancy = abs(deltaRef - deltaBaro)
+        return if (stepDiscrepancy <= DEM_STEP_GATE_THRESHOLD_M) {
+            baseVarRef
+        } else {
+            val baseFactor = 1.0 + stepDiscrepancy * stepDiscrepancy
+            val isAbruptStep = abs(deltaRef) >= DEM_ABRUPT_STEP_THRESHOLD_M &&
+                abs(deltaBaro) < DEM_ABRUPT_STEP_FLAT_BARO_M
+            baseVarRef * if (isAbruptStep) baseFactor * 4.0 else baseFactor
+        }
+    }
+
+    private fun applySelfStepChatterGate(
+        deltaRef: Double,
+        baseVarRef: Double,
+        isAccuracyUpgrade: Boolean
+    ): Double {
+        // Baro-independent physical DEM self-step gate + repeated-jump rough-DEM chatter memory (REQ-FIL-054.1)
+        val maxPhysicalDelta = DEM_SELF_STEP_MARGIN_M + MAX_PHYSICAL_SLOPE * distSinceLastRefM
+        val selfStepExcess = abs(deltaRef) - maxPhysicalDelta
+        if (selfStepExcess <= 0.0) {
+            demJumpScore *= DEM_CHATTER_SCORE_DECAY
+            if (demJumpScore < 0.05) demJumpScore = 0.0
+            demChatterVarM2 *= DEM_CHATTER_VAR_DECAY
+            if (demChatterVarM2 < 1.0) demChatterVarM2 = 0.0
+            return baseVarRef
+        }
+        val selfFactor = 1.0 + DEM_SELF_STEP_VAR_SCALE * selfStepExcess * selfStepExcess
+        val selfVar = baseVarRef * selfFactor
+        if (!isAccuracyUpgrade) {
+            demJumpScore = min(MAX_DEM_JUMP_SCORE, demJumpScore + 1.0)
+            if (demJumpScore >= DEM_CHATTER_SCORE_THRESHOLD) {
+                demChatterVarM2 = max(demChatterVarM2, min(MAX_DEM_CHATTER_VAR, selfVar))
+            }
+        }
+        return selfVar
     }
 
     /**
