@@ -168,7 +168,7 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
         long nowMs = mClockMs.getAsLong();
         CscRevolutionTracker.WheelUpdate update =
                 mCscRevolutionTracker.evaluateWheelDecay(mCalibrationFactor, nowMs);
-        applyWheelDecayUpdate(update, mSpeedSensor, mPaceSensor, TAG, DEBUG);
+        applyWheelDecayUpdate(update, mSpeedSensor, mPaceSensor, mMySensorManager, TAG, DEBUG);
         scheduleWheelDecayTimerIfNeeded(nowMs);
     }
 
@@ -367,7 +367,7 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                 break;
             case DECAYED:
             case IDENTICAL_TICK_ZEROED:
-                applyWheelDecayUpdate(update, speedSensor, paceSensor, tag, debug);
+                applyWheelDecayUpdate(update, speedSensor, paceSensor, wheelEventTarget, tag, debug);
                 break;
             case IGNORED_OUT_OF_RANGE:
                 Log.w(tag, "Discarded unplausible wheel sample: speed=" + update.getSpeedMps()
@@ -408,11 +408,26 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
             CscRevolutionTracker.WheelUpdate update,
             MySensor<Double> speedSensor,
             MySensor<Double> paceSensor,
+            @Nullable MySensorManager wheelEventTarget,
             String tag,
             boolean debug) {
+        if (speedSensor == null) {
+            return;
+        }
         if (update.getStatus() == CscRevolutionTracker.WheelStatus.DECAYED) {
             if (debug) Log.i(tag, "decayed wheel speed: " + update.getSpeedMps());
-            speedSensor.newValue(update.getSpeedMps());
+            boolean suppressFusion = wheelEventTarget != null;
+            long speedSensorId = suppressFusion ? MySensorManager.resolveWheelSensorId(speedSensor) : 0L;
+            Long previousSyntheticId = suppressFusion
+                    ? wheelEventTarget.beginSyntheticWheelDecay(speedSensorId)
+                    : null;
+            try {
+                speedSensor.newValue(update.getSpeedMps());
+            } finally {
+                if (suppressFusion) {
+                    wheelEventTarget.endSyntheticWheelDecay(previousSyntheticId);
+                }
+            }
             Double paceSpm = update.getPaceSpm();
             if (paceSpm != null && paceSensor != null) {
                 paceSensor.newValue(paceSpm);

@@ -1316,13 +1316,20 @@ class BTLEMeasurementParsingTest {
         assertTrue("CPS speed at 1.0 s (${powerDevice.getSpeedSensor().value}) must be <= 2.1 m/s", powerDevice.getSpeedSensor().value <= 2.1)
         assertEquals("Crank cadence must stay unaffected during wheel decay", 120.0, scDevice.getCadenceSensor().value, 0.01)
 
-        // Path B: Stalled notifications (ZERO incoming packets) on speedDevice -> timer wakeup decays smoothly
+        // Path B: Stalled notifications (ZERO incoming packets) on speedDevice -> NO_UPDATE at +1.0 s inside 1.35 s grace,
+        // then DECAYED at first post-grace wakeup (+1.40 s)
         speedDevice.wheelDecayRunnableForTesting!!.run()
-        assertTrue("Stalled CSC timer at 1.0 s must decay <= 2.1 m/s", speedDevice.getSpeedSensor().value <= 2.1)
+        assertEquals("Stalled CSC timer at +1.0 s must preserve moving speed inside 1.35 s cadence grace", 3.80, speedDevice.getSpeedSensor().value, 0.02)
+        assertNotNull("Stalled CSC timer must stay armed inside cadence grace", speedDevice.wheelDecayRunnableForTesting)
+
+        nowMs += 400L // +1.40 s elapsed since last moving packet (past 1.35 s cadence grace)
+        speedDevice.wheelDecayRunnableForTesting!!.run()
+        assertTrue("Stalled CSC timer at +1.40 s (${speedDevice.getSpeedSensor().value}) must decay <= 2.1 m/s", speedDevice.getSpeedSensor().value <= 2.1)
+        assertTrue("Stalled CSC timer at +1.40 s must remain >= 0.5 m/s", speedDevice.getSpeedSensor().value >= 0.5)
         assertNotNull("Stalled CSC timer must re-arm while decayed speed > 0", speedDevice.wheelDecayRunnableForTesting)
 
         // +2.0 s elapsed since last moving packet
-        nowMs += 1_000L
+        nowMs += 600L
         scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 56, 4072)))
         powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 102L, 3302, 56, 4072)))
         speedDevice.wheelDecayRunnableForTesting!!.run()
@@ -1465,6 +1472,111 @@ class BTLEMeasurementParsingTest {
         realSensorManager.registerSensor(speedDevice.getDistanceSensor())
         speedDevice.getDistanceSensor().increment(1.0)
         assertTrue("shutDown() must clear pending event-time map, got $reattached", reattached.isNotEmpty() && reattached.all { it == -1L })
+    }
+
+    @Tst("TST-SEN-048.5")
+    @Test
+    fun testBleCscAndCps_decayedUpdatesIsolatedFromWheelMeasurementListenerWhileComputedAndZeroForward_tstSen048_5() {
+        val realSensorManager = spyk(MySensorManager(mockContext))
+        val observedSpeeds = mutableListOf<Triple<Long, Double, Double>>()
+        val listener = object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                observedSpeeds.add(Triple(sensorId, speedMps, variance))
+            }
+        }
+        realSensorManager.addWheelMeasurementListener(listener)
+
+        val cscArriving = TestBikeSpeedDevice(mockContext, realSensorManager, 501L, "AA:BB:CC:DD:EE:51")
+        val cpsArriving = TestBikePowerDevice(mockContext, realSensorManager, 502L, "AA:BB:CC:DD:EE:52")
+        val cscStalled = TestBikeSpeedDevice(mockContext, realSensorManager, 503L, "AA:BB:CC:DD:EE:53")
+        val cal = 2.136
+        cscArriving.setCalibrationFactorForTest(cal)
+        cpsArriving.setCalibrationFactorForTest(cal)
+        cscStalled.setCalibrationFactorForTest(cal)
+        realSensorManager.registerSensor(cscArriving.getSpeedSensor())
+        realSensorManager.registerSensor(cpsArriving.getSpeedSensor())
+        realSensorManager.registerSensor(cscStalled.getSpeedSensor())
+
+        var nowMs = 30_000L
+        cscArriving.setClockMsForTesting { nowMs }
+        cpsArriving.setClockMsForTesting { nowMs }
+        cscStalled.setClockMsForTesting { nowMs }
+
+        // 1. Baseline + genuine COMPUTED ~5.7 m/s (+3 revs in 1151 CSC / 2302 CPS ticks = 1.124 s)
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(100L, 1000)))
+        cpsArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(220, 100L, 1000, 10, 1000)))
+        cscStalled.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(100L, 1000)))
+
+        nowMs += 1_124L
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(103L, 2151)))
+        cpsArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(220, 103L, 3302, 12, 2024)))
+        cscStalled.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(103L, 2151)))
+        assertEquals("All 3 genuine COMPUTED updates must forward to WheelMeasurementListener", 3, observedSpeeds.size)
+        assertTrue(observedSpeeds.all { it.second in 5.6..5.8 && it.third == 0.05 })
+
+        // 2. Synthetic DECAYED updates (arriving deltaRevs == 0 on CSC+CPS @ +1.0 s, stalled timer @ +1.4 s)
+        observedSpeeds.clear()
+        nowMs += 1_000L
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(103L, 2151)))
+        cpsArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 103L, 3302, 12, 2024)))
+        assertTrue("Cockpit CSC speed must decay smoothly", cscArriving.getSpeedSensor().value in 0.5..2.2)
+        assertTrue("Cockpit CPS speed must decay smoothly", cpsArriving.getSpeedSensor().value in 0.5..2.2)
+        assertTrue("Arriving DECAYED ticks MUST NOT forward to WheelMeasurementListener (got $observedSpeeds)", observedSpeeds.isEmpty())
+
+        nowMs += 400L
+        cscStalled.wheelDecayRunnableForTesting!!.run()
+        assertTrue("Stalled CSC cockpit speed must decay smoothly at +1.4 s", cscStalled.getSpeedSensor().value in 0.5..2.0)
+        assertTrue("Stalled timer DECAYED ticks MUST NOT forward to WheelMeasurementListener (got $observedSpeeds)", observedSpeeds.isEmpty())
+
+        // 3. Explicit standstill IDENTICAL_TICK_ZEROED (0.0 m/s @ +2.5 s) MUST still forward to WheelMeasurementListener
+        nowMs += 1_100L
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(103L, 2151)))
+        cpsArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 103L, 3302, 12, 2024)))
+        cscStalled.wheelDecayRunnableForTesting!!.run()
+        assertEquals("All 3 standstill 0.0 m/s zeros must forward to WheelMeasurementListener", 3, observedSpeeds.size)
+        assertTrue(observedSpeeds.all { it.second == 0.0 && it.third == 0.05 })
+        verify(exactly = 0) { realSensorManager.notifyWheelRevolutions(502L, any<Double>(), any<Double>(), any<Long>()) }
+
+        // 4. try/finally exception safety: throwing listener during DECAYED never leaks ThreadLocal suppression
+        observedSpeeds.clear()
+        nowMs += 1_000L
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(106L, 3302)))
+        assertEquals(1, observedSpeeds.size)
+        observedSpeeds.clear()
+        var shouldThrow = false
+        val throwingListener = com.atrainingtracker.banalservice.sensor.MySensor.SensorListener<Double> {
+            if (shouldThrow) throw IllegalStateException("Simulated cockpit listener failure")
+        }
+        cscArriving.getSpeedSensor().addSensorListener(throwingListener)
+        shouldThrow = true
+        nowMs += 1_000L
+        runCatching {
+            cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(106L, 3302)))
+        }
+        cscArriving.getSpeedSensor().removeSensorListener(throwingListener)
+        nowMs += 1_000L
+        cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(109L, 4453)))
+        assertEquals("Subsequent real COMPUTED sample after exception must NOT be suppressed", 1, observedSpeeds.size)
+        assertTrue(observedSpeeds.single().second in 5.6..5.8)
+
+        // 5. MySensorManager.shutDown() clears synthetic decay ThreadLocal cleanly
+        realSensorManager.beginSyntheticWheelDecay(501L)
+        realSensorManager.shutDown()
+        val postShutdown = mutableListOf<Double>()
+        realSensorManager.addWheelMeasurementListener(object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                postShutdown.add(speedMps)
+            }
+        })
+        realSensorManager.registerSensor(cscArriving.getSpeedSensor())
+        cscArriving.getSpeedSensor().newValue(6.2)
+        assertTrue("shutDown() must clear synthetic decay ThreadLocal", postShutdown.any { kotlin.math.abs(it - 6.2) < 1e-6 })
     }
 }
 

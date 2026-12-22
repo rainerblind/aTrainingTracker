@@ -3059,6 +3059,243 @@ class AttFusedDeviceTest {
         assertEquals("Post-tracking READY must not mutate baroBias", biasPostCal, ctrl.ekf.baroBias, 1e-9)
     }
 
+    // REQ-SEN-048.3, REQ-SEN-048.4 / TST-SEN-048.5: End-to-end dual-wheel 1 Hz BLE CSC +/-150 ms jitter steady (5.7 & 10.0 m/s)
+    // and urban deceleration/stop replay through real BTLEBikeSpeedDevice -> MySensorManager -> AttFusedDevice
+    @Tst("TST-SEN-048.5")
+    @Test
+    fun testBleCsc1HzSteadyAndUrbanReplay_noSyntheticDecayPollutionAndDistanceWithin2Percent_tstSen048_5() {
+        val realSensorManager = MySensorManager(mockContext)
+        val scheduledTimers = mutableListOf<Pair<Long, Runnable>>()
+        var currentMonoMs = 100_000L
+        var frontRef: com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeDevice? = null
+        var rearRef: com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeDevice? = null
+        every { mockContext.mainLooper } returns mockk(relaxed = true)
+        mockkConstructor(android.os.Handler::class)
+        every { anyConstructed<android.os.Handler>().post(any()) } answers {
+            firstArg<Runnable>().run()
+            true
+        }
+        every { anyConstructed<android.os.Handler>().postDelayed(any(), any()) } answers {
+            val r = firstArg<Runnable>()
+            val delay = secondArg<Long>()
+            if (r === frontRef?.wheelDecayRunnableForTesting || r === rearRef?.wheelDecayRunnableForTesting) {
+                scheduledTimers.add((currentMonoMs + delay) to r)
+            }
+            true
+        }
+        every { anyConstructed<android.os.Handler>().removeCallbacks(any<Runnable>()) } answers {
+            val r = firstArg<Runnable>()
+            scheduledTimers.removeAll { it.second === r }
+        }
+        every { anyConstructed<android.os.Handler>().removeCallbacksAndMessages(any()) } answers {
+            scheduledTimers.clear()
+        }
+
+        fun drainTimersUpTo(targetMs: Long) {
+            while (true) {
+                val nextIdx = scheduledTimers.indices.minByOrNull { scheduledTimers[it].first } ?: break
+                val (fireAt, runnable) = scheduledTimers[nextIdx]
+                if (fireAt > targetMs) break
+                scheduledTimers.removeAt(nextIdx)
+                val savedMs = currentMonoMs
+                currentMonoMs = fireAt
+                runnable.run()
+                currentMonoMs = savedMs
+            }
+        }
+
+        fun createCscChar(revs: Long, eventTime: Int): android.bluetooth.BluetoothGattCharacteristic {
+            val bytes = byteArrayOf(
+                0x01.toByte(),
+                (revs and 0xFF).toByte(),
+                ((revs ushr 8) and 0xFF).toByte(),
+                ((revs ushr 16) and 0xFF).toByte(),
+                ((revs ushr 24) and 0xFF).toByte(),
+                (eventTime and 0xFF).toByte(),
+                ((eventTime ushr 8) and 0xFF).toByte()
+            )
+            return mockk<android.bluetooth.BluetoothGattCharacteristic>(relaxed = true).also { c ->
+                every { c.value } returns bytes
+                every { c.getIntValue(any(), any()) } answers {
+                    val fmt = firstArg<Int>()
+                    val off = secondArg<Int>()
+                    when (fmt) {
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT8 -> bytes[off].toInt() and 0xFF
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT16 ->
+                            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8)
+                        android.bluetooth.BluetoothGattCharacteristic.FORMAT_UINT32 ->
+                            (bytes[off].toInt() and 0xFF) or ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                                ((bytes[off + 2].toInt() and 0xFF) shl 16) or ((bytes[off + 3].toInt() and 0xFF) shl 24)
+                        else -> null
+                    }
+                }
+            }
+        }
+
+        class ReplayBikeSpeedDevice(id: Long, addr: String) :
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeSpeedDevice(mockContext, realSensorManager, id, addr) {
+            fun setCal(cal: Double) { mCalibrationFactor = cal }
+            fun deliver(revs: Long, hwTime: Int) = measurementCharacteristicUpdate(mockk(relaxed = true), createCscChar(revs, hwTime))
+            fun speedSensor() = mSpeedSensor
+            fun distSensor() = mDistanceSensor
+        }
+
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+
+        val observedWheelSpeeds = mutableListOf<Triple<Long, Long, Double>>()
+        realSensorManager.addWheelMeasurementListener(object : MySensorManager.WheelMeasurementListener {
+            override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) = Unit
+            override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) = Unit
+            override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) = Unit
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                observedWheelSpeeds.add(Triple(currentMonoMs, sensorId, speedMps))
+            }
+        })
+
+        val cal = 2.136
+        val front = ReplayBikeSpeedDevice(601L, "AA:BB:CC:DD:EE:61").apply {
+            setCal(cal); setClockMsForTesting { currentMonoMs }
+        }
+        val rear = ReplayBikeSpeedDevice(602L, "AA:BB:CC:DD:EE:62").apply {
+            setCal(cal); setClockMsForTesting { currentMonoMs }
+        }
+        frontRef = front
+        rearRef = rear
+        realSensorManager.registerSensor(front.speedSensor())
+        realSensorManager.registerSensor(front.distSensor())
+        realSensorManager.registerSensor(rear.speedSensor())
+        realSensorManager.registerSensor(rear.distSensor())
+
+        val device = object : AttFusedDevice(mockContext, realSensorManager, autoStartScheduler = false) {
+            override fun elapsedRealtimeNanos(): Long = currentMonoMs * 1_000_000L
+            override fun currentTimeMillis(): Long = fakeWallMs + currentMonoMs
+            override fun hasActivityRecognitionPermission(): Boolean = false
+            override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
+                super.onWheelMeasurement(sensorId, speedMps, variance, currentMonoMs)
+            }
+            override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
+                super.onWheelDistance(sensorId, accumulatedDistanceMeters, currentMonoMs)
+            }
+            override fun onWheelRevolutions(sensorId: Long, deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) {
+                super.onWheelRevolutions(sensorId, deltaRevolutions, totalRevolutions, currentMonoMs)
+            }
+        }
+        try {
+            val ctrl = device.horizontalController
+            val fusedDistSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / 111_195.0
+            val baseLat = 48.7758
+            val baseLon = 9.1829
+            val jitterPattern = longArrayOf(-150L, 150L, -110L, 140L, -130L, 150L, 20L, -140L, 120L, -80L)
+
+            var frontRevs = 100L; var frontHw = 1_000; var frontExact = 0.0
+            var rearRevs = 200L; var rearHw = 2_000; var rearExact = 0.0
+            var gpsDistM = 0.0
+            var steadyCruiseSpikes = 0
+            var stopDecayedForwarded = 0
+
+            // Baseline packets at t = 100_000 ms
+            front.deliver(frontRevs, frontHw)
+            rear.deliver(rearRevs, rearHw)
+            device.onLocationChanged(createMutableMockLocation(baseLat, baseLon, 5.7f, 4.0f, currentMonoMs, 0f))
+
+            fun stepSecond(secIndex: Int, speedMps: Double, isStopped: Boolean) {
+                val secBaseMs = 100_000L + secIndex * 1_000L
+                val jitter = jitterPattern[(secIndex - 1) % jitterPattern.size]
+                val frontArrival = secBaseMs + jitter
+                val rearArrival = secBaseMs + 160L + (jitter / 2L)
+
+                // Drive 50 Hz gyro ticks and timer wakeups across the second
+                val events = listOf(frontArrival to "F", rearArrival to "R", secBaseMs to "G").sortedBy { it.first }
+                var cursor = secBaseMs - 1_000L + 20L
+                for ((evMs, kind) in events) {
+                    while (cursor < evMs) {
+                        drainTimersUpTo(cursor)
+                        currentMonoMs = cursor
+                        ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), cursor * 1_000_000L, cursor)
+                        cursor += 20L
+                    }
+                    drainTimersUpTo(evMs)
+                    currentMonoMs = evMs
+                    when (kind) {
+                        "F" -> {
+                            val beforeObs = observedWheelSpeeds.size
+                            if (!isStopped) {
+                                frontExact += speedMps / cal
+                                val nextR = 100L + frontExact.toLong()
+                                val dr = nextR - frontRevs
+                                if (dr > 0L) {
+                                    frontHw = (frontHw + kotlin.math.round((dr * cal / speedMps) * 1024.0).toInt()) and 0xFFFF
+                                    frontRevs = nextR
+                                }
+                            }
+                            front.deliver(frontRevs, frontHw)
+                            val fVal = front.speedSensor().value ?: 0.0
+                            if (!isStopped && kotlin.math.abs(fVal - speedMps) > 0.25) steadyCruiseSpikes++
+                            if (isStopped && fVal in 0.5..4.5 && observedWheelSpeeds.size > beforeObs) stopDecayedForwarded++
+                        }
+                        "R" -> {
+                            val beforeObs = observedWheelSpeeds.size
+                            if (!isStopped) {
+                                rearExact += speedMps / cal
+                                val nextR = 200L + rearExact.toLong()
+                                val dr = nextR - rearRevs
+                                if (dr > 0L) {
+                                    rearHw = (rearHw + kotlin.math.round((dr * cal / speedMps) * 1024.0).toInt()) and 0xFFFF
+                                    rearRevs = nextR
+                                }
+                            }
+                            rear.deliver(rearRevs, rearHw)
+                            val rVal = rear.speedSensor().value ?: 0.0
+                            if (!isStopped && kotlin.math.abs(rVal - speedMps) > 0.25) steadyCruiseSpikes++
+                            if (isStopped && rVal in 0.5..4.5 && observedWheelSpeeds.size > beforeObs) stopDecayedForwarded++
+                        }
+                        "G" -> {
+                            gpsDistM += if (isStopped) 0.0 else speedMps
+                            device.onLocationChanged(
+                                createMutableMockLocation(baseLat + gpsDistM * degLat, baseLon, if (isStopped) 0f else speedMps.toFloat(), 4.0f, evMs, 0f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Leg 1: 60 s steady 5.7 m/s with +/-150 ms jitter
+            for (s in 1..60) stepSecond(s, 5.7, isStopped = false)
+            // Leg 2: 6 s urban braking + red-light standstill (deltaRevs == 0 -> DECAYED isolated, 0.0 forwarded)
+            for (s in 61..66) stepSecond(s, 0.0, isStopped = true)
+            assertEquals("Front wheel must zero cleanly by stop end", 0.0, front.speedSensor().value ?: -1.0, 1e-6)
+            assertEquals("Rear wheel must zero cleanly by stop end", 0.0, rear.speedSensor().value ?: -1.0, 1e-6)
+            // Leg 3: 60 s steady 10.0 m/s with +/-150 ms jitter
+            for (s in 67..126) stepSecond(s, 10.0, isStopped = false)
+
+            assertEquals("Zero synthetic 4.24 m/s mid-interval dips may occur during steady 5.7/10.0 m/s cruise", 0, steadyCruiseSpikes)
+            assertEquals("Zero synthetic DECAYED speeds may forward to AttFused during braking", 0, stopDecayedForwarded)
+
+            val attDistM = (fusedDistSensor.value as? Number)?.toDouble() ?: 0.0
+            val frontDistM = (front.distSensor().value as? Number)?.toDouble() ?: 0.0
+            val errVsFront = kotlin.math.abs(attDistM - frontDistM) / frontDistM
+            val errVsGps = kotlin.math.abs(attDistM - gpsDistM) / gpsDistM
+            assertTrue(
+                "DISTANCE_m_att_fused ($attDistM m, ekfSpeed=${device.horizontalEkf.speedMps}, anchored=${ctrl.hasValidGnssAnchor}, wheelObs=${observedWheelSpeeds.size}) must agree with front wheel ($frontDistM m) within <= 2% (err=${errVsFront * 100}%)",
+                errVsFront <= 0.02
+            )
+            assertTrue(
+                "DISTANCE_m_att_fused ($attDistM m) must agree with GPS truth ($gpsDistM m) within <= 2% (err=${errVsGps * 100}%)",
+                errVsGps <= 0.02
+            )
+        } finally {
+            front.shutDown()
+            rear.shutDown()
+            device.shutDown()
+            realSensorManager.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0
