@@ -191,7 +191,8 @@ object HrvPostWorkoutRecomputer {
                 add(HrvColumnBinding(SensorType.HRV_ARTIFACT_RATE.name, HrvMetricKind.ARTIFACT_RATE))
                 add(HrvColumnBinding(SensorType.HRV_SDNN.name, HrvMetricKind.SDNN))
                 addAll(resolveTargetH10PerDeviceHrvColumns(context, tableName, existingCols))
-            }
+                addAll(resolveTargetVirtualHrvMetricsColumns(context, existingCols))
+            }.distinctBy { it.columnName }
             val setClause = targetHrvCols.joinToString(", ") {
                 "${WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier(it.columnName)} = ?"
             }
@@ -532,6 +533,80 @@ object HrvPostWorkoutRecomputer {
         return if (sdnn.isFinite() && !sdnn.isNaN()) sdnn else null
     }
 
+    private val HRV_COLUMN_PREFIXES = listOf(
+        "${SensorType.HRV_DFA_A1.name} (" to HrvMetricKind.DFA_A1,
+        "${SensorType.HRV_RMSSD.name} (" to HrvMetricKind.RMSSD,
+        "${SensorType.HRV_ARTIFACT_RATE.name} (" to HrvMetricKind.ARTIFACT_RATE,
+        "${SensorType.HRV_SDNN.name} (" to HrvMetricKind.SDNN
+    )
+
+    private fun parsePerDeviceHrvColumn(col: String): Pair<String, HrvColumnBinding>? {
+        if (!col.endsWith(")")) return null
+        return HRV_COLUMN_PREFIXES.firstNotNullOfOrNull { (prefix, kind) ->
+            if (!col.startsWith(prefix, ignoreCase = true)) {
+                null
+            } else {
+                col.substring(prefix.length, col.length - 1)
+                    .takeIf { it.isNotBlank() }
+                    ?.let { devName -> devName to HrvColumnBinding(col, kind) }
+            }
+        }
+    }
+
+    private fun collectPerDeviceHrvColumns(
+        existingCols: Set<String>
+    ): Map<String, Pair<String, MutableList<HrvColumnBinding>>> {
+        val perDeviceByKey = LinkedHashMap<String, Pair<String, MutableList<HrvColumnBinding>>>()
+        for (col in existingCols) {
+            val (devName, binding) = parsePerDeviceHrvColumn(col) ?: continue
+            val key = devName.lowercase(Locale.ROOT)
+            val entry = perDeviceByKey.getOrPut(key) { devName to mutableListOf() }
+            entry.second.add(binding)
+        }
+        return perDeviceByKey
+    }
+
+    internal fun isCanonicalVirtualHrvMetricsName(deviceName: String): Boolean {
+        val normalized = deviceName.trim().lowercase(Locale.ROOT)
+        return normalized == "hrv metrics" ||
+            normalized == DeviceType.HRV_METRICS.name.lowercase(Locale.ROOT) ||
+            normalized == "hrv-metrics"
+    }
+
+    /**
+     * Resolves existing virtual composite `HRV_* (<HRV metrics>)` columns in `PRAGMA table_info`
+     * without fabricating absent columns (`REQ-PER-034.3`, `ATT-10834`).
+     *
+     * Matches canonical [HRVMetricsDevice] names (`"HRV metrics"`, `DeviceType.HRV_METRICS`) and any
+     * [DevicesDatabaseManager] entry typed [DeviceType.HRV_METRICS], while respecting physical
+     * [DeviceType.HRM] overrides when explicitly registered in `Devices.db`.
+     */
+    internal fun resolveTargetVirtualHrvMetricsColumns(
+        context: Context,
+        existingCols: Set<String>
+    ): List<HrvColumnBinding> {
+        val perDeviceByKey = collectPerDeviceHrvColumns(existingCols)
+        if (perDeviceByKey.isEmpty()) return emptyList()
+
+        val devicesDb = try { DevicesDatabaseManager.getInstance(context) } catch (_: Throwable) { null }
+        val cachedDevices = try { devicesDb?.allDevicesForCache } catch (_: Throwable) { null }
+
+        val resolved = mutableListOf<HrvColumnBinding>()
+        for ((_, devPair) in perDeviceByKey) {
+            val (colDev, bindings) = devPair
+            val dbMatches = cachedDevices?.filter { (it.name ?: "").equals(colDev, ignoreCase = true) }
+            val isVirtualHrvMetrics = if (!dbMatches.isNullOrEmpty()) {
+                dbMatches.any { it.type == DeviceType.HRV_METRICS }
+            } else {
+                isCanonicalVirtualHrvMetricsName(colDev)
+            }
+            if (isVirtualHrvMetrics) {
+                resolved.addAll(bindings)
+            }
+        }
+        return resolved
+    }
+
     /**
      * Resolves existing per-device Polar H10 `HRV_* (<deviceName>)` columns in `PRAGMA table_info`
      * without fabricating absent columns (`REQ-SET-141.3`).
@@ -546,27 +621,7 @@ object HrvPostWorkoutRecomputer {
         tableName: String,
         existingCols: Set<String>
     ): List<HrvColumnBinding> {
-        val perDeviceByKey = LinkedHashMap<String, Pair<String, MutableList<HrvColumnBinding>>>()
-        val prefixes = listOf(
-            "${SensorType.HRV_DFA_A1.name} (" to HrvMetricKind.DFA_A1,
-            "${SensorType.HRV_RMSSD.name} (" to HrvMetricKind.RMSSD,
-            "${SensorType.HRV_ARTIFACT_RATE.name} (" to HrvMetricKind.ARTIFACT_RATE,
-            "${SensorType.HRV_SDNN.name} (" to HrvMetricKind.SDNN
-        )
-        for (col in existingCols) {
-            if (!col.endsWith(")")) continue
-            for ((prefix, kind) in prefixes) {
-                if (col.startsWith(prefix, ignoreCase = true)) {
-                    val devName = col.substring(prefix.length, col.length - 1)
-                    if (devName.isNotBlank()) {
-                        val key = devName.lowercase(Locale.ROOT)
-                        val entry = perDeviceByKey.getOrPut(key) { devName to mutableListOf() }
-                        entry.second.add(HrvColumnBinding(col, kind))
-                    }
-                    break
-                }
-            }
-        }
+        val perDeviceByKey = collectPerDeviceHrvColumns(existingCols)
         if (perDeviceByKey.isEmpty()) return emptyList()
 
         val devicesDb = try { DevicesDatabaseManager.getInstance(context) } catch (_: Throwable) { null }
