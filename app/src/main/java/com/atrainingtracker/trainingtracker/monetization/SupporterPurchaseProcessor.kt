@@ -133,7 +133,7 @@ sealed class SupporterBillingEvent {
 
 /**
  * Pure-JVM processor for Play Billing purchase verification, non-PII `obfuscatedProfileId`
- * plan tagging, 3-day acknowledgment selection, and prorated replacement rules (REQ-SET-086.9).
+ * plan tagging, 3-day acknowledgment selection, and same-subscription replacement rules (REQ-SET-086.9).
  */
 object SupporterPurchaseProcessor {
 
@@ -143,8 +143,8 @@ object SupporterPurchaseProcessor {
     const val PURCHASE_STATE_PURCHASED = 1
     /** Mirrors Play Billing `Purchase.PurchaseState.PENDING` (verified in `testPlay`). */
     const val PURCHASE_STATE_PENDING = 2
-    /** Mirrors Play Billing `ReplacementMode.WITH_TIME_PRORATION` (verified in `testPlay`). */
-    const val REPLACEMENT_MODE_WITH_TIME_PRORATION = 1
+    /** Mirrors Play Billing `ReplacementMode.WITHOUT_PRORATION` (verified in `testPlay`). */
+    const val REPLACEMENT_MODE_WITHOUT_PRORATION = 3
     private val OBFUSCATED_ACCOUNT_ID_REGEX = Regex("^[A-Za-z0-9._-]+$")
 
     /** Generates a non-PII per-install RFC 4122 UUID v4 (36 chars <= 64) for `setObfuscatedAccountId`. */
@@ -234,11 +234,14 @@ object SupporterPurchaseProcessor {
         targetPlan: SupporterBasePlan
     ): Boolean = !activePurchaseToken.isNullOrBlank() && activeBasePlanId == targetPlan.basePlanId
 
-    /** Selects prorated replacement mode (`WITH_TIME_PRORATION`) for upgrades, downgrades, and cadence switches. */
+    /**
+     * Selects `WITHOUT_PRORATION` (`3`) for all same-subscription (`att_suppoerter_sub`) upgrades,
+     * downgrades, and cadence switches (Google Play rejects `WITH_TIME_PRORATION` with code=5).
+     */
     fun selectReplacementMode(
         @Suppress("UNUSED_PARAMETER") currentBasePlanId: String?,
         @Suppress("UNUSED_PARAMETER") targetPlan: SupporterBasePlan
-    ): Int = REPLACEMENT_MODE_WITH_TIME_PRORATION
+    ): Int = REPLACEMENT_MODE_WITHOUT_PRORATION
 
     private fun resolveTierAndBasePlan(
         record: SupporterPurchaseRecord,

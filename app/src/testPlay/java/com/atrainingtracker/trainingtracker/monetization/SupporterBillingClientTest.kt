@@ -81,8 +81,8 @@ import org.robolectric.annotation.Config
 /**
  * Unit tests for [SupporterBillingClient], [SupporterBillingCache], [Context.findActivity],
  * [ProductDetails] offer mapping, single-flight dual refresh drain, purchase acknowledgment,
- * cold-start cache, prorated replacement, silent restoration, Debug safety, and
- * [handlePlanSelection] (REQ-SET-086.6, REQ-SET-086.9, TST-SET-086.8, TST-SET-086.11, ATT-6291).
+ * cold-start cache, same-subscription `WITHOUT_PRORATION` replacement, silent restoration, Debug safety, and
+ * [handlePlanSelection] (REQ-SET-086.6, REQ-SET-086.9, TST-SET-086.8, TST-SET-086.11, ATT-6291, ATT-10823).
  */
 // Linked test specs: TST-SET-086, TST-SET-150
 @RunWith(RobolectricTestRunner::class)
@@ -513,19 +513,20 @@ class SupporterBillingClientTest {
 
     @Test
     @Tst("TST-SET-086", "TST-SET-086.11")
-    fun launchSubscriptionFlow_handlesItemAlreadyOwnedSamePlanGuardAndProratedSwitchInApp() {
+    fun launchSubscriptionFlow_handlesItemAlreadyOwnedSamePlanGuardAndWithoutProrationSwitchInApp() {
         val appContext = ApplicationProvider.getApplicationContext<Context>()
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
             every { supporterTier } returns flowOf(SupporterTier.SILVER)
         }
         val productListenerSlot = slot<ProductDetailsResponseListener>()
-        val paramsSlot = slot<BillingFlowParams>()
+        val createdBuilders = mutableListOf<BillingFlowParams.Builder>()
         val mockBilling = mockk<BillingClient>(relaxed = true) {
             every { isReady } returns true
             every { queryProductDetailsAsync(any(), capture(productListenerSlot)) } returns Unit
-            every { launchBillingFlow(activity, capture(paramsSlot)) } returnsMany listOf(
+            every { launchBillingFlow(activity, any()) } returnsMany listOf(
                 billingResult(BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED),
+                billingResult(BillingClient.BillingResponseCode.OK),
                 billingResult(BillingClient.BillingResponseCode.OK)
             )
         }
@@ -537,15 +538,19 @@ class SupporterBillingClientTest {
             settingsDataStoreProvider = { mockSettings },
             billingCache = cache,
             billingClientFactory = { _, _ -> mockBilling },
+            billingFlowParamsBuilderFactory = {
+                spyk(BillingFlowParams.newBuilder()).also(createdBuilders::add)
+            },
             coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         )
         client.refreshOffers()
-        val pd = mockProductDetails(listOf("silver-yearly", "gold-yearly"))
+        val pd = mockProductDetails(listOf("silver-yearly", "gold-yearly", "bronze-monthly"))
         val queryResult = mockk<QueryProductDetailsResult> { every { productDetailsList } returns listOf(pd) }
         productListenerSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
 
         val silver = SupporterBasePlan.fromBasePlanId("silver-yearly")!!
         val gold = SupporterBasePlan.fromBasePlanId("gold-yearly")!!
+        val bronzeMonthly = SupporterBasePlan.fromBasePlanId("bronze-monthly")!!
 
         // 1. Same active base plan returns true without redundant launchBillingFlow
         assertTrue(client.launchSubscriptionFlow(activity, silver, SupporterTier.SILVER, isPioneer = false))
@@ -557,9 +562,29 @@ class SupporterBillingClientTest {
         verify(exactly = 1) { mockBilling.launchBillingFlow(activity, any()) }
         verify(exactly = 2) { mockBilling.queryPurchasesAsync(any<QueryPurchasesParams>(), any<PurchasesResponseListener>()) }
 
-        // 3. Upgrade launches OK with SubscriptionUpdateParams
+        // 3. Upgrade and downgrade/cadence switch launch OK with WITHOUT_PRORATION (never WITH_TIME_PRORATION)
         assertTrue(client.launchSubscriptionFlow(activity, gold, SupporterTier.SILVER, isPioneer = false))
-        verify(exactly = 2) { mockBilling.launchBillingFlow(activity, any()) }
+        assertTrue(client.launchSubscriptionFlow(activity, bronzeMonthly, SupporterTier.SILVER, isPioneer = false))
+        verify(exactly = 3) { mockBilling.launchBillingFlow(activity, any()) }
+
+        assertEquals(3, createdBuilders.size)
+        createdBuilders.forEach { builder ->
+            val detailsListSlot = slot<List<BillingFlowParams.ProductDetailsParams>>()
+            verify(exactly = 1) { builder.setProductDetailsParamsList(capture(detailsListSlot)) }
+            val replacementParams = detailsListSlot.captured.single().subscriptionProductReplacementParams
+            assertNotNull(replacementParams)
+            assertEquals(SupporterBasePlan.PRODUCT_ID, replacementParams?.oldProductId)
+            assertEquals(
+                BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+                    .ReplacementMode.WITHOUT_PRORATION,
+                replacementParams?.replacementMode
+            )
+            assertNotEquals(
+                BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+                    .ReplacementMode.WITH_TIME_PRORATION,
+                replacementParams?.replacementMode
+            )
+        }
     }
 
     @Test
@@ -966,7 +991,7 @@ class SupporterBillingClientTest {
         assertTrue(client.launchSubscriptionFlow(activity, silver, SupporterTier.FREE, isPioneer = false))
         assertTrue(client.launchSubscriptionFlow(activity, bronzeMonthly, SupporterTier.FREE, isPioneer = false))
 
-        // 2. Prorated upgrade switch also pairs obfuscatedAccountId + obfuscatedProfileId
+        // 2. Same-subscription WITHOUT_PRORATION upgrade switch also pairs obfuscatedAccountId + obfuscatedProfileId
         val upgradeClient = SupporterBillingClient.createForTesting(
             context = appContext,
             settingsDataStoreProvider = { mockSettings },
@@ -1159,15 +1184,27 @@ class SupporterBillingClientTest {
         }
     }
 
-    @Tst("TST-BLD-004.3")
+    @Tst("TST-BLD-004.3", "TST-SET-086.11")
     @Test
     fun testSupporterPurchaseProcessor_constantsMatchPlayBillingSdk_tstBld004_3() {
         assertEquals(Purchase.PurchaseState.PURCHASED, SupporterPurchaseProcessor.PURCHASE_STATE_PURCHASED)
         assertEquals(Purchase.PurchaseState.PENDING, SupporterPurchaseProcessor.PURCHASE_STATE_PENDING)
         assertEquals(
             BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+                .ReplacementMode.WITHOUT_PRORATION,
+            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITHOUT_PRORATION
+        )
+        val goldYearly = SupporterBasePlan.fromBasePlanId("gold-yearly")!!
+        val bronzeMonthly = SupporterBasePlan.fromBasePlanId("bronze-monthly")!!
+        assertNotEquals(
+            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
                 .ReplacementMode.WITH_TIME_PRORATION,
-            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION
+            SupporterPurchaseProcessor.selectReplacementMode("silver-yearly", goldYearly)
+        )
+        assertNotEquals(
+            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams
+                .ReplacementMode.WITH_TIME_PRORATION,
+            SupporterPurchaseProcessor.selectReplacementMode("gold-yearly", bronzeMonthly)
         )
     }
 }
