@@ -4041,4 +4041,47 @@ class PhoneCarriageClassifierTest {
         }
         assertEquals("Genuine phone extraction must still transition promptly to RUN_HANDHELD", PhoneCarriageMode.RUN_HANDHELD, driftClf.currentMode)
     }
+
+    // REQ-FIL-098.1 / TST-FIL-098.1: RUN_WAIST_HIP & RUN_BICEP_ARM barometric profile regularization and hierarchy
+    @Tst("TST-FIL-098.1")
+    @Test
+    fun testRunningCarriageBaroProfileRegularizationAndHierarchy_tstFil098_1() {
+        val wh = PhoneCarriageMode.RUN_WAIST_HIP.profile
+        val ba = PhoneCarriageMode.RUN_BICEP_ARM.profile
+        val hh = PhoneCarriageMode.RUN_HANDHELD.profile
+        val hb = PhoneCarriageMode.BIKE_HANDLEBAR.profile
+        val jb = PhoneCarriageMode.BIKE_JERSEY_BACK.profile
+        val fp = PhoneCarriageMode.BIKE_FRONT_POCKET.profile
+
+        // RUN_WAIST_HIP regularized baro parameters (7 s 1-Hz median atop BarometricBucketDispersion stride bucket)
+        assertEquals(5, PhoneCarriageMode.RUN_WAIST_HIP.code)
+        assertEquals(7, wh.baroMedianWindowSize)
+        assertEquals(0.85, wh.baroMaxSlewRateMps, 1e-9)
+        assertEquals(2.0, wh.rBaroM2, 1e-9)
+        assertEquals(2.5, wh.ertsBaroVarianceM2, 1e-9)
+        assertEquals(6.0, wh.gyroNoiseScale, 1e-9)
+        assertEquals(1.25, wh.yawWindowSec, 1e-9)
+
+        // RUN_BICEP_ARM regularized baro parameters
+        assertEquals(6, PhoneCarriageMode.RUN_BICEP_ARM.code)
+        assertEquals(7, ba.baroMedianWindowSize)
+        assertEquals(0.85, ba.baroMaxSlewRateMps, 1e-9)
+        assertEquals(1.5, ba.rBaroM2, 1e-9)
+        assertEquals(1.5, ba.ertsBaroVarianceM2, 1e-9)
+        assertEquals(25.0, ba.gyroNoiseScale, 1e-9)
+        assertEquals(1.35, ba.yawWindowSec, 1e-9)
+
+        // RUN_HANDHELD preserved
+        assertEquals(7, PhoneCarriageMode.RUN_HANDHELD.code)
+        assertEquals(7, hh.baroMedianWindowSize)
+        assertEquals(0.8, hh.baroMaxSlewRateMps, 1e-9)
+        assertEquals(1.5, hh.rBaroM2, 1e-9)
+        assertEquals(1.5, hh.ertsBaroVarianceM2, 1e-9)
+
+        // Physical variance hierarchy across exposed cycling vs body-mounted running vs cycling pockets
+        assertTrue(hb.rBaroM2 < ba.rBaroM2 && ba.rBaroM2 <= hh.rBaroM2 && hh.rBaroM2 < wh.rBaroM2)
+        assertTrue(hb.rBaroM2 < jb.rBaroM2 && jb.rBaroM2 < fp.rBaroM2)
+        assertTrue(hb.ertsBaroVarianceM2 < jb.ertsBaroVarianceM2 && jb.ertsBaroVarianceM2 < fp.ertsBaroVarianceM2)
+        assertEquals((-1..7).toList(), PhoneCarriageMode.entries.map { it.code })
+    }
 }

@@ -185,15 +185,15 @@ enum class PhoneCarriageMode(
             yawWindowSec = 1.25,
             enableGlanceGating = false,
             glanceOrientationShiftDeg = Double.POSITIVE_INFINITY,
-            baroMedianWindowSize = 5,
-            baroMaxSlewRateMps = 1.0,
-            rBaroM2 = 0.5,
+            baroMedianWindowSize = 7,
+            baroMaxSlewRateMps = 0.85,
+            rBaroM2 = 2.0,
             minChordHeadingSpeedMps = 0.8,
             chordHeadingVarianceRad2 = 0.12,
             forceStationaryPinning = false,
             ertsGyroNoiseScale = 10.0,
             ertsYawHalfWidthSamples = 1,
-            ertsBaroVarianceM2 = 0.5
+            ertsBaroVarianceM2 = 2.5
         )
     ),
     RUN_BICEP_ARM(
@@ -205,15 +205,15 @@ enum class PhoneCarriageMode(
             yawWindowSec = 1.35,
             enableGlanceGating = false,
             glanceOrientationShiftDeg = Double.POSITIVE_INFINITY,
-            baroMedianWindowSize = 5,
-            baroMaxSlewRateMps = 1.0,
-            rBaroM2 = 0.5,
+            baroMedianWindowSize = 7,
+            baroMaxSlewRateMps = 0.85,
+            rBaroM2 = 1.5,
             minChordHeadingSpeedMps = 0.8,
             chordHeadingVarianceRad2 = 0.10,
             forceStationaryPinning = false,
             ertsGyroNoiseScale = 25.0,
             ertsYawHalfWidthSamples = 2,
-            ertsBaroVarianceM2 = 0.5
+            ertsBaroVarianceM2 = 1.5
         )
     ),
     RUN_HANDHELD(

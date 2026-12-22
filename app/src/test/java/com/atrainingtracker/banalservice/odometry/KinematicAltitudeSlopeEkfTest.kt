@@ -1111,4 +1111,129 @@ class KinematicAltitudeSlopeEkfTest {
         assertEquals(130.4, refFirst.baroBias, 1e-6)
         assertSymmetricSpd3x3(refFirst)
     }
+
+    // REQ-FIL-098.2 / TST-FIL-098.2: C^0-continuous noise-aware calibrated reference floor taper over [3.0, 10.0] m^2
+    @Tst("TST-FIL-098.2")
+    @Test
+    fun testCalibratedReferenceVarianceFloorNoiseTaperAndSpd_tstFil098_2() {
+        fun singleDemPull(baroVarM2: Double, varRefM2: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM): Pair<Double, KinematicAltitudeSlopeEkf> {
+            val f = KinematicAltitudeSlopeEkf(is3StateMode = true)
+            f.updateBarometer(450.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+            f.calibrateReferenceAltitude(450.0)
+            f.predict(1.0, 3.0)
+            f.updateBarometer(450.0, varBaro = baroVarM2, isStandstill = false, speedMps = 3.0)
+            val pre = f.altitude
+            f.updateReferenceAltitude(444.0, varRef = varRefM2)
+            assertSymmetricSpd3x3(f)
+            return (pre - f.altitude) to f
+        }
+
+        // 1. Clean calibrated baro (0.25, 2.0, 3.0 m^2) preserves exact 150 m^2 DEM / 900 m^2 GPS floor
+        val (pull025, _) = singleDemPull(0.25)
+        val (pull200, _) = singleDemPull(2.0)
+        val (pull300, _) = singleDemPull(3.0)
+        // Note: slightly larger baroVar increases p00 slightly during baro update; compare against uncalibrated baseline
+        val (pullMid, _) = singleDemPull(6.5)
+        val (pullHigh, _) = singleDemPull(10.0)
+        val (pullVeryHigh, _) = singleDemPull(15.0)
+        assertTrue("Clean baro (<= 3.0 m^2) must resist -6 m DEM pull strongly (pull300=$pull300)", pull300 < 0.03)
+        assertTrue("Mid-taper (6.5 m^2) must pull strictly more than clean (3.0 m^2): $pullMid vs $pull300", pullMid > pull300 * 1.3)
+        assertTrue("Full-relax (10.0 m^2) must pull strictly more than mid-taper (6.5 m^2): $pullHigh vs $pullMid", pullHigh > pullMid * 1.8)
+        assertTrue("Above 10.0 m^2 stays relaxed without regression ($pullVeryHigh vs $pullHigh)", pullVeryHigh >= pullHigh * 0.95)
+        assertTrue("Clean 0.25 and 2.0 m^2 stay tightly protected ($pull025, $pull200)", pull025 < 0.03 && pull200 < 0.03)
+
+        // 2. GPS floor (900 m^2 -> 64 m^2) also tapers smoothly and bounds sustained +11 m noisy waist-pocket drift
+        val cleanCal = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        val noisyCal = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        cleanCal.updateBarometer(450.0, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+        cleanCal.calibrateReferenceAltitude(450.0)
+        noisyCal.updateBarometer(450.0, varBaro = 2.0, isStandstill = false, speedMps = 3.0)
+        noisyCal.calibrateReferenceAltitude(450.0)
+        for (t in 1..180) {
+            val driftedBaro = 450.0 + 11.0 * kotlin.math.min(1.0, t / 60.0)
+            cleanCal.predict(1.0, 3.0)
+            cleanCal.updateBarometer(driftedBaro, varBaro = 0.25, isStandstill = false, speedMps = 3.0)
+            cleanCal.updateReferenceAltitude(450.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+
+            noisyCal.predict(1.0, 3.0)
+            noisyCal.updateBarometer(driftedBaro, varBaro = 12.0, isStandstill = false, speedMps = 3.0)
+            noisyCal.updateReferenceAltitude(450.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        }
+        assertTrue(
+            "Noisy calibrated baro (12 m^2) must let DEM correct +11 m drift within <= 2.5 m (got ${noisyCal.altitude - 450.0} m)",
+            kotlin.math.abs(noisyCal.altitude - 450.0) <= 2.5
+        )
+        assertTrue(
+            "Clean calibrated baro (0.25 m^2) must still strongly resist DEM pull relative to noisy (clean=${cleanCal.altitude}, noisy=${noisyCal.altitude})",
+            cleanCal.altitude > noisyCal.altitude + 2.0
+        )
+        assertSymmetricSpd3x3(cleanCal)
+        assertSymmetricSpd3x3(noisyCal)
+
+        // 3. 1-Hz cyclic pocket jitter (adaptiveBaroJitterVar > 8 m^2 with varBaro = 2.0) also relaxes calibrated floor
+        val jitterCal = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        jitterCal.updateBarometer(450.0, varBaro = 2.0, isStandstill = false, speedMps = 3.0)
+        jitterCal.calibrateReferenceAltitude(450.0)
+        for (t in 1..10) {
+            jitterCal.predict(1.0, 3.0)
+            val sign = if (t % 2 == 0) 1.0 else -1.0
+            jitterCal.updateBarometer(450.0 + 1.5 * sign, varBaro = 2.0, isStandstill = false, speedMps = 3.0)
+        }
+        assertTrue("Cyclic oscillation must elevate adaptiveBaroJitterVar >= 8.0 (was ${jitterCal.adaptiveBaroJitterVar})",
+            jitterCal.adaptiveBaroJitterVar >= 8.0)
+        val preJitterAlt = jitterCal.altitude
+        jitterCal.updateReferenceAltitude(444.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        val jitterPull = preJitterAlt - jitterCal.altitude
+        assertTrue("Cyclic jitter must relax calibrated DEM floor strictly above clean baro ($jitterPull vs $pull200)",
+            jitterPull > pull200 * 3.0)
+        assertSymmetricSpd3x3(jitterCal)
+
+        // 4. Non-finite baro/reference inputs never corrupt calibrated taper or SPD covariance
+        jitterCal.updateBarometer(Double.NaN, varBaro = Double.NaN, isStandstill = false, speedMps = 3.0)
+        assertFalse(jitterCal.updateReferenceAltitude(Double.NaN, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM))
+        assertTrue(jitterCal.altitude.isFinite())
+        assertSymmetricSpd3x3(jitterCal)
+
+        // 5. Oscillating baro noise inside (3.0, 10.0) m^2 never triggers false isAccuracyUpgrade or wipes
+        //    rough-DEM chatter memory (demJumpScore / demChatterVarM2) on constant-source DEM (REQ-FIL-054.1)
+        val chatterCal = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        chatterCal.updateBarometer(450.0, varBaro = 3.5, isStandstill = false, speedMps = 3.0)
+        chatterCal.calibrateReferenceAltitude(450.0)
+        chatterCal.predict(1.0, 3.0)
+        chatterCal.updateBarometer(450.0, varBaro = 3.5, isStandstill = false, speedMps = 3.0)
+        chatterCal.updateReferenceAltitude(450.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        // Step baro noise UP across (3.0, 10.0) m^2 on rough-DEM jump ticks so calibratedVarRef strictly decreases
+        val oscillatingBaroVars = doubleArrayOf(5.0, 7.5, 4.0, 8.5, 4.5, 9.5)
+        val roughDemSequence = doubleArrayOf(465.0, 450.0, 465.0, 450.0, 465.0, 450.0)
+        for (i in oscillatingBaroVars.indices) {
+            chatterCal.predict(1.0, 3.0)
+            chatterCal.updateBarometer(450.0, varBaro = oscillatingBaroVars[i], isStandstill = false, speedMps = 3.0)
+            chatterCal.updateReferenceAltitude(roughDemSequence[i], varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        }
+        assertTrue(
+            "Oscillating baro noise in (3, 10) m^2 must preserve rough-DEM demJumpScore >= 2.0 " +
+                "(was ${chatterCal.demJumpScoreForTest()})",
+            chatterCal.demJumpScoreForTest() >= 2.0
+        )
+        assertTrue(
+            "Oscillating baro noise in (3, 10) m^2 must preserve rough-DEM demChatterVarM2 >= 500.0 " +
+                "(was ${chatterCal.demChatterVarM2})",
+            chatterCal.demChatterVarM2 >= 500.0
+        )
+        assertTrue(
+            "Rough-DEM chatter protection must keep calibrated altitude shielded within <= 3.0 m of 450 m " +
+                "(was ${chatterCal.altitude})",
+            kotlin.math.abs(chatterCal.altitude - 450.0) <= 3.0
+        )
+        // Genuine source accuracy upgrade (GPS 64 m^2 -> DEM 25 m^2) still resets chatter memory cleanly
+        chatterCal.predict(1.0, 3.0)
+        chatterCal.updateBarometer(450.0, varBaro = 5.0, isStandstill = false, speedMps = 3.0)
+        chatterCal.updateReferenceAltitude(450.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_GPS)
+        chatterCal.predict(1.0, 3.0)
+        chatterCal.updateBarometer(450.0, varBaro = 5.0, isStandstill = false, speedMps = 3.0)
+        chatterCal.updateReferenceAltitude(450.0, varRef = KinematicAltitudeSlopeEkf.DEFAULT_VAR_DEM)
+        assertEquals(0.0, chatterCal.demJumpScoreForTest(), 1e-9)
+        assertEquals(0.0, chatterCal.demChatterVarM2, 1e-9)
+        assertSymmetricSpd3x3(chatterCal)
+    }
 }
