@@ -75,6 +75,48 @@ object RawSidecarAtomicFileMover {
     }
 
     /**
+     * Reads line 1 from a GZIP-compressed sidecar [file] for O(1) metadata header checks, or `null`
+     * if missing/empty/unreadable.
+     */
+    @JvmStatic
+    fun readFirstLine(file: File): String? = if (!file.exists() || file.length() == 0L) {
+        null
+    } else {
+        try {
+            openGzipReader(file).use { it.readLine() }
+        } catch (_: IOException) {
+            null
+        } catch (_: ZipException) {
+            null
+        }
+    }
+
+    /** Rewrites [file] with a new single header if [transformHeader] returns a replacement line. */
+    @JvmStatic
+    fun rewriteHeaderIfChanged(
+        file: File?,
+        metadataPrefix: String,
+        csvHeaderPrefix: String,
+        defaultCsvHeaderLine: String,
+        transformHeader: (String) -> String?
+    ): Boolean {
+        val newHeader = file?.let(::readFirstLine)?.let(transformHeader)
+        return if (file != null && newHeader != null) {
+            rewriteWithSingleHeader(
+                sourceFile = file,
+                stagingFile = File(file.parentFile, "${file.name}.recovered.tmp"),
+                targetFile = file,
+                headerLine = newHeader,
+                metadataPrefix = metadataPrefix,
+                csvHeaderPrefix = csvHeaderPrefix,
+                defaultCsvHeaderLine = defaultCsvHeaderLine
+            )
+        } else {
+            false
+        }
+    }
+
+    /**
      * Streams GZIP-compressed [sourceFile] into [stagingFile] with strictly one [headerLine] on
      * line 1 and one CSV header line on line 2, stripping all prior or mid-body [metadataPrefix]
      * lines in O(1) heap memory, then atomically replaces [targetFile] (`REQ-EXP-059.1`,

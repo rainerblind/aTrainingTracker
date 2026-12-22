@@ -69,7 +69,8 @@ enum class RationaleType {
 
 /**
  * Modern Material 3 permission rationale bottom sheet educating the athlete on the athletic
- * necessity of location, bluetooth sensors, background recording, and battery optimization (REQ-PRI-003, TST-PRI-002, ATT-2075).
+ * necessity of location, bluetooth sensors, background recording, and battery optimization
+ * (REQ-PRI-003, TST-PRI-002, ATT-2075).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +80,7 @@ fun PermissionRationaleSheet(
     isPermanentlyDenied: Boolean = false,
     isCoarseOnly: Boolean = false,
     showBluetoothRationaleCard: Boolean = false,
+    subtitleOverride: String? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     onContinue: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -97,6 +99,7 @@ fun PermissionRationaleSheet(
             isPermanentlyDenied = isPermanentlyDenied,
             isCoarseOnly = isCoarseOnly,
             showBluetoothRationaleCard = showBluetoothRationaleCard,
+            subtitleOverride = subtitleOverride,
             includeHeader = false,
             enableVerticalScroll = false,
             applyNavigationBarsPadding = false,
@@ -131,6 +134,7 @@ fun PermissionRationaleContent(
     isPermanentlyDenied: Boolean = false,
     isCoarseOnly: Boolean = false,
     showBluetoothRationaleCard: Boolean = false,
+    subtitleOverride: String? = null,
     includeHeader: Boolean = true,
     enableVerticalScroll: Boolean = true,
     applyNavigationBarsPadding: Boolean = true,
@@ -170,7 +174,12 @@ fun PermissionRationaleContent(
         }
 
         Text(
-            text = resolveRationaleSubtitle(rationaleType, isPermanentlyDenied, isCoarseOnly),
+            text = resolveRationaleSubtitle(
+                rationaleType = rationaleType,
+                isPermanentlyDenied = isPermanentlyDenied,
+                isCoarseOnly = isCoarseOnly,
+                subtitleOverride = subtitleOverride
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -179,6 +188,7 @@ fun PermissionRationaleContent(
 
         RationaleValueCardSection(
             rationaleType = rationaleType,
+            isPermanentlyDenied = isPermanentlyDenied,
             showBluetoothRationaleCard = showBluetoothRationaleCard
         )
 
@@ -197,38 +207,54 @@ fun PermissionRationaleContent(
 private fun resolveRationaleSubtitle(
     rationaleType: RationaleType,
     isPermanentlyDenied: Boolean,
-    isCoarseOnly: Boolean
+    isCoarseOnly: Boolean,
+    subtitleOverride: String?
 ): String = when (rationaleType) {
     RationaleType.FOREGROUND -> when {
         isPermanentlyDenied -> stringResource(id = R.string.permission_rationale_settings_explanation)
         isCoarseOnly -> stringResource(id = R.string.permission_rationale_precise_location_explanation)
-        else -> stringResource(id = R.string.permission_rationale_subtitle)
+        else -> subtitleOverride ?: stringResource(id = R.string.permission_rationale_subtitle)
     }
-    RationaleType.NOTIFICATION -> stringResource(id = R.string.permission_rationale_notification_subtitle)
-    RationaleType.BLUETOOTH -> stringResource(id = R.string.permission_rationale_bluetooth_subtitle)
-    RationaleType.BACKGROUND_LOCATION -> stringResource(id = R.string.background_location_permission_text)
-    RationaleType.BATTERY_OPTIMIZATION -> stringResource(id = R.string.battery_optimization_text)
+    RationaleType.NOTIFICATION ->
+        subtitleOverride ?: stringResource(id = R.string.permission_rationale_notification_subtitle)
+    RationaleType.BLUETOOTH -> subtitleOverride ?: stringResource(id = R.string.permission_rationale_bluetooth_subtitle)
+    RationaleType.BACKGROUND_LOCATION -> if (isPermanentlyDenied) {
+        stringResource(id = R.string.background_location_settings_guide_subtitle)
+    } else {
+        subtitleOverride ?: stringResource(id = R.string.background_location_rationale_subtitle)
+    }
+    RationaleType.BATTERY_OPTIMIZATION ->
+        subtitleOverride ?: stringResource(id = R.string.battery_optimization_rationale_subtitle)
 }
 
 @Composable
 private fun RationaleValueCardSection(
     rationaleType: RationaleType,
+    isPermanentlyDenied: Boolean,
     showBluetoothRationaleCard: Boolean
 ) {
     when (rationaleType) {
         RationaleType.FOREGROUND -> {
-            RationaleValueItem(
-                iconRes = R.drawable.ic_location,
-                title = stringResource(id = R.string.permission_rationale_location_title),
-                description = stringResource(id = R.string.permission_rationale_location_desc)
-            )
-            if (showBluetoothRationaleCard) {
-                Spacer(modifier = Modifier.height(12.dp))
+            if (isPermanentlyDenied) {
                 RationaleValueItem(
-                    iconRes = R.drawable.ic_my_paired_devices,
-                    title = stringResource(id = R.string.permission_rationale_bluetooth_title),
-                    description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
+                    iconRes = R.drawable.ic_location,
+                    title = stringResource(id = R.string.permission_rationale_settings_steps_title),
+                    description = stringResource(id = R.string.foreground_location_settings_guide_steps)
                 )
+            } else {
+                RationaleValueItem(
+                    iconRes = R.drawable.ic_location,
+                    title = stringResource(id = R.string.permission_rationale_location_title),
+                    description = stringResource(id = R.string.permission_rationale_location_desc)
+                )
+                if (showBluetoothRationaleCard) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    RationaleValueItem(
+                        iconRes = R.drawable.ic_my_paired_devices,
+                        title = stringResource(id = R.string.permission_rationale_bluetooth_title),
+                        description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
+                    )
+                }
             }
         }
         RationaleType.NOTIFICATION -> RationaleValueItem(
@@ -241,11 +267,19 @@ private fun RationaleValueCardSection(
             title = stringResource(id = R.string.permission_rationale_bluetooth_title),
             description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
         )
-        RationaleType.BACKGROUND_LOCATION -> RationaleValueItem(
-            iconRes = R.drawable.my_locations,
-            title = stringResource(id = R.string.background_location_permission_title),
-            description = stringResource(id = R.string.background_location_permission_text)
-        )
+        RationaleType.BACKGROUND_LOCATION -> if (isPermanentlyDenied) {
+            RationaleValueItem(
+                iconRes = R.drawable.my_locations,
+                title = stringResource(id = R.string.permission_rationale_settings_steps_title),
+                description = stringResource(id = R.string.background_location_settings_guide_steps)
+            )
+        } else {
+            RationaleValueItem(
+                iconRes = R.drawable.my_locations,
+                title = stringResource(id = R.string.background_location_select_always_title),
+                description = stringResource(id = R.string.background_location_permission_text)
+            )
+        }
         RationaleType.BATTERY_OPTIMIZATION -> RationaleValueItem(
             iconRes = R.drawable.ic_battery_full,
             title = stringResource(id = R.string.battery_optimization_title),

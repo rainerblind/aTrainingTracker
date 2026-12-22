@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles
 import com.atrainingtracker.banalservice.odometry.MovingSpeedHistogram
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -94,6 +95,19 @@ internal object PostTrimMetadataRecomputer {
 
         if (canUpdateAutoName) {
             recomputeMilestone(context, repository, workoutId, resolvedIdentity, hints)
+        }
+
+        if (!fileBaseName.isNullOrBlank()) {
+            val postTrimSportId = runCatching { repository.getWorkoutSportId(workoutId) }.getOrDefault(-1L)
+            if (postTrimSportId > 0L) {
+                val postTrimBSport = resolvedIdentity?.bSportType?.takeIf { it != BSportType.UNKNOWN }
+                    ?: hints.banalSportType.takeIf { it != BSportType.UNKNOWN }
+                runCatching {
+                    RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata(
+                        context, fileBaseName, postTrimSportId, postTrimBSport
+                    )
+                }
+            }
         }
 
         try {

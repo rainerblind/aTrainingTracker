@@ -24,8 +24,20 @@ import android.hardware.SensorEvent
 import android.hardware.SensorManager
 import android.location.Location
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawMetadata
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReader
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryChannel
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryRow
+import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.tracker.PostTrimMetadataRecomputer
+import com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizer
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -43,6 +55,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
@@ -586,4 +603,178 @@ class SmartphoneRawTelemetryRecorderTest {
         assertFalse(File(target.parentFile, "${target.name}.tmp").exists())
         assertFalse(File(target.parentFile, "${target.name}.recovered.tmp").exists())
     }
+
+    @Tst("TST-EXP-059.3", "TST-EXP-059.5")
+    @Test
+    fun syncActiveAndFinalizedSportMetadata_updatesPhoneAndRadarTo9WithoutTeardownStateReset() {
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.filesDir } returns tempFolder.root
+        every { mockCtx.applicationContext } returns mockCtx
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val baseName = "2026-12-21_081305"
+        try {
+            val phoneRec = SmartphoneRawTelemetryRecorder.startActiveSession(
+                mockCtx, baseName, sportId = 1L, bSportCode = BSportType.UNKNOWN.ordinal
+            )!!
+            val radarRec = RadarRawTelemetryRecorder.startActiveSession(mockCtx, baseName, sportId = 1L)!!
+
+            SmartphoneRawTelemetryRecorder.recordAcc(100_000_000L, 1_765_000_000_100L, 0.1, -0.2, 9.81)
+            RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+
+            // Mid-workout sport resolution (1 -> 9) via shared RawSensorSidecarFiles bridge
+            RawSensorSidecarFiles.syncActiveSessionSportMetadata(9L, BSportType.BIKE)
+            // Invalid / teardown-like <= 0 calls must be ignored (no STATE row, no sportId downgrade)
+            RawSensorSidecarFiles.syncActiveSessionSportMetadata(-1L, BSportType.UNKNOWN)
+            SmartphoneRawTelemetryRecorder.updateSportState(0L, BSportType.UNKNOWN.ordinal)
+
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            // Post-stop carriage/sport updates must not emit STATE(-1, ...) or touch closed recorders
+            SmartphoneRawTelemetryRecorder.updateCarriageMode(2)
+            RawSensorSidecarFiles.syncActiveSessionSportMetadata(3L, BSportType.BIKE)
+
+            val phoneParsed = PhoneRawTelemetryReader.readAll(phoneRec.getTargetFile())
+            assertEquals(9L, phoneParsed.metadata?.sportId)
+            assertEquals("BIKE", phoneParsed.metadata?.bSportType)
+            assertEquals(9L, phoneParsed.metadata?.sportDbId)
+            val stateRows = phoneParsed.rows.filter { it.channel == PhoneRawChannel.STATE }
+            assertEquals(listOf(1.0, 9.0), stateRows.map { it.v0 })
+
+            val radarLines = java.util.zip.GZIPInputStream(radarRec.getTargetFile().inputStream())
+                .bufferedReader().use { it.readLines() }
+            assertEquals(9L, RadarRawMetadata.parseHeaderLine(radarLines[0])?.sportId)
+
+            // Post-trim finalized sidecar header sync (e.g. PostTrimMetadataRecomputer resolves 10L)
+            RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata(mockCtx, baseName, 10L, BSportType.BIKE)
+            val postTrimPhone = PhoneRawTelemetryReader.readAll(phoneRec.getTargetFile())
+            assertEquals(10L, postTrimPhone.metadata?.sportId)
+            assertEquals(10L, postTrimPhone.metadata?.sportDbId)
+            val postTrimRadarLines = GZIPInputStream(radarRec.getTargetFile().inputStream())
+                .bufferedReader().use { it.readLines() }
+            assertEquals(10L, RadarRawMetadata.parseHeaderLine(postTrimRadarLines[0])?.sportId)
+        } finally {
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            RadarRawTelemetryRecorder.setEnabledOverrideForTest(null)
+        }
+    }
+
+    @Tst("TST-EXP-059.3")
+    @Test
+    fun postTrimAndFinalizedSportSync_updatesAllThreeSidecarsPreservesBSportAndUsesRecoveredTmpSuffix() {
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.filesDir } returns tempFolder.root
+        every { mockCtx.applicationContext } returns mockCtx
+
+        val baseName = "2026-12-21_120000"
+        val polarFile = PolarRawTelemetryRecorder.getSidecarFile(mockCtx, baseName)
+        val phoneFile = SmartphoneRawTelemetryRecorder.getSidecarFile(mockCtx, baseName)!!
+        val radarFile = RadarRawTelemetryRecorder.getSidecarFile(mockCtx, baseName)!!
+        polarFile.parentFile?.mkdirs()
+
+        writeGzipLines(
+            polarFile,
+            listOf(
+                "# metadata: ${PolarRawMetadata(schemaVersion = 2, sportId = 1, bSportType = "", sportDbId = 1L).toJsonString()}",
+                RawTelemetryRow.CSV_HEADER_V2,
+                RawTelemetryRow(100_000_000L, 100L, RawTelemetryChannel.HR, hrBpm = 135, deviceId = "H10").toCsvLine(true)
+            )
+        )
+        writeGzipLines(
+            phoneFile,
+            listOf(
+                PhoneRawMetadata(schemaVersion = 2, sportId = 1L, bSportType = "", sportDbId = 1L).toHeaderLine(),
+                PhoneRawTelemetryRow.CSV_HEADER,
+                PhoneRawTelemetryRow(100_000_000L, 100L, PhoneRawChannel.STEP).toCsvLine()
+            )
+        )
+        writeGzipLines(
+            radarFile,
+            listOf(
+                RadarRawMetadata(schemaVersion = 1, sportId = 1L, sessionStartTimeMs = 1_765_000_000_000L).toHeaderLine(),
+                RadarRawTelemetryRow.CSV_HEADER,
+                RadarRawTelemetryRow.emptyFrame(100_000_000L, 1_765_000_000_100L, 1L, RadarRawProtocol.BLE_V2, "AA:BB", "0200").toCsvLine()
+            )
+        )
+
+        // 1. Upgrade all 3 finalized sidecars (1 -> 9 / BIKE) via syncFinalizedSidecarsSportMetadata
+        RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata(mockCtx, baseName, 9L, BSportType.BIKE)
+        assertEquals(9, PolarRawTelemetryReader.readFile(polarFile).metadata.sportId)
+        assertEquals("BIKE", PolarRawTelemetryReader.readFile(polarFile).metadata.bSportType)
+        assertEquals(9L, PolarRawTelemetryReader.readFile(polarFile).metadata.sportDbId)
+        assertEquals(9L, PhoneRawTelemetryReader.readAll(phoneFile).metadata?.sportId)
+        assertEquals("BIKE", PhoneRawTelemetryReader.readAll(phoneFile).metadata?.bSportType)
+        assertEquals(9L, RadarRawMetadata.parseHeaderLine(readGzipLines(radarFile)[0])?.sportId)
+
+        // 2. PostTrimMetadataRecomputer with BSportType.UNKNOWN must update sportId -> 10 without clobbering "BIKE"
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockRepo.getWorkoutFileBaseName(77L) } returns baseName
+        every { mockRepo.getWorkoutSportId(77L) } returns 10L
+        every { mockRepo.getWorkoutMethod(77L) } returns "NORMAL"
+        every { mockRepo.getExtremaPosition(any(), any(), any()) } returns null
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        every { mockDiscovery.resolveIdentity(any<Long>(), any(), any()) } returns
+            EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+                sportId = 10L,
+                bSportType = BSportType.UNKNOWN,
+                equipmentId = -1L,
+                stravaSportName = null,
+                uploadToStrava = 0,
+                isHighConfidence = false
+            )
+
+        PostTrimMetadataRecomputer.recompute(
+            context = mockCtx,
+            workoutId = 77L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(banalSportType = BSportType.UNKNOWN),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockk<KnownLocationsRepository>(relaxed = true) },
+            discoveryManagerProvider = { mockDiscovery },
+            clusterEngineProvider = { mockk<WorkoutClusterEngine>(relaxed = true) },
+            clusterRepositoryProvider = { mockk<WorkoutClusterRepository>(relaxed = true) }
+        )
+
+        val polarAfterPostTrim = PolarRawTelemetryReader.readFile(polarFile).metadata
+        assertEquals(10, polarAfterPostTrim.sportId)
+        assertEquals(10L, polarAfterPostTrim.sportDbId)
+        assertEquals("BIKE", polarAfterPostTrim.bSportType)
+        val phoneAfterPostTrim = PhoneRawTelemetryReader.readAll(phoneFile).metadata!!
+        assertEquals(10L, phoneAfterPostTrim.sportId)
+        assertEquals(10L, phoneAfterPostTrim.sportDbId)
+        assertEquals("BIKE", phoneAfterPostTrim.bSportType)
+        assertEquals(10L, RadarRawMetadata.parseHeaderLine(readGzipLines(radarFile)[0])?.sportId)
+
+        // 3. Rewriting to a newly known bSportType ("RUN") when sportId already matches upgrades unknown/old bSportType
+        RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata(mockCtx, baseName, 10L, BSportType.RUN)
+        assertEquals("RUN", PolarRawTelemetryReader.readFile(polarFile).metadata.bSportType)
+        assertEquals("RUN", PhoneRawTelemetryReader.readAll(phoneFile).metadata?.bSportType)
+
+        // 4. Null / UNKNOWN call after RUN must not clobber RUN
+        RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata(mockCtx, baseName, 10L, null)
+        assertEquals("RUN", PolarRawTelemetryReader.readFile(polarFile).metadata.bSportType)
+        assertEquals("RUN", PhoneRawTelemetryReader.readAll(phoneFile).metadata?.bSportType)
+
+        // 5. No orphan .meta.tmp or .recovered.tmp files and .recovered.tmp resolves cleanly to baseName
+        val rawDir = polarFile.parentFile!!
+        assertTrue(rawDir.listFiles()?.none { it.name.endsWith(".meta.tmp") || it.name.endsWith(".recovered.tmp") } == true)
+        assertEquals(baseName, RawSensorSidecarFiles.extractFileBaseName(File(rawDir, "${phoneFile.name}.recovered.tmp")))
+        assertEquals(baseName, RawSensorSidecarFiles.extractFileBaseName(File(rawDir, "${polarFile.name}.recovered.tmp")))
+    }
+
+    private fun writeGzipLines(file: File, lines: List<String>) {
+        GZIPOutputStream(FileOutputStream(file), true).use { gzip ->
+            OutputStreamWriter(gzip, StandardCharsets.UTF_8).buffered().use { w ->
+                for (line in lines) {
+                    w.write(line)
+                    w.newLine()
+                }
+            }
+        }
+    }
+
+    private fun readGzipLines(file: File): List<String> =
+        GZIPInputStream(file.inputStream()).bufferedReader(StandardCharsets.UTF_8).use { it.readLines() }
 }

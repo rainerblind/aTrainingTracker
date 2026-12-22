@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.150  
+**Version**: 1.0.152  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -669,7 +669,8 @@
 ### TST-PRI-002: **Contextual Just-in-Time Permission Flow, Zero-Friction Cold Start, Background Location Escalation & Battery Optimization Verification** [Verified]
 - **Requirement(s)**: `REQ-PRI-003`, `REQ-PRI-001`
 - **Component**: **Contextual Just-in-Time Permission Flow, Zero-Friction Cold Start, Background Location Escalation & Battery Optimization Verification**
-- **Jira**: ``ATT-2075``
+- **Jira**: `ATT-2075`, `ATT-10636`
+- **Verification Evidence**: Verified (`ATT-10636`, `77/77 PASS` across 8 targeted suites): `BackgroundReliabilityPromptTest#permissionRationaleContent_backgroundAndBattery_renderDistinctNonDuplicatedCopyAndSettingsGuides`, `PermissionRationaleSheetContractTest` (`6/6`), `ControlTrackingPermissionTest` (`14/14`), `TrackingDesignGuidelineComplianceUiTest#permissionRationaleSheet_appModalBottomSheetWrapper_rendersHeaderAndStackedGermanActions` (`11/11`), `TranslationParityTest` (`12/12`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10636/`.
 - **Test Description**:
   1. *Cold-Start Freedom Test (`MainActivityStartupPermissionContractTest.kt`)*:
   • Verify `MainActivityWithNavigation.onCreate()` does not invoke blocking `AlertDialog.show()` for permissions or battery optimizations on cold start.
@@ -686,6 +687,9 @@
   • Verify background location and battery optimization titles and descriptions exist across all 9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
   5. *Clean-Room Full Suite Regression Execution*:
   • Run `./gradlew testDebugUnitTest` asserting 100% pass rate.
+  6. *Non-Duplicated Rationale Copy & Guided Permanently-Denied App-Info Instructions (`TST-PRI-002.6`, `ATT-10636`, `BackgroundReliabilityPromptTest.kt` / `TrackingDesignGuidelineComplianceUiTest.kt`)*:
+  • Render `PermissionRationaleContent` for `BACKGROUND_LOCATION` and `BATTERY_OPTIMIZATION` via `createComposeRule()`: assert subtitle and value-card descriptions are distinct (zero duplicated body strings).
+  • Render `PermissionRationaleContent` with `isPermanentlyDenied = true` for `FOREGROUND` and `BACKGROUND_LOCATION`: assert localized step-by-step App-Info path instructions and explicit `"Open Settings"` CTA render cleanly within `360dp` in German and English.
 
 ### TST-PRI-003: **Precise Location Gating and Dynamic Sensor Device Instantiation Verification** [Verified]
 - **Requirement(s)**: `REQ-PRI-004`
@@ -817,7 +821,8 @@
 ### TST-PRI-006: **Zero-Friction First Launch, Minimal Start #1 Cascade, Settings On-Demand Onboarding, Post-Workout Reliability Prompt & 9-Language Localization Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PRI-007`
 - **Component**: **Zero-Friction First Launch, Minimal Start #1 Cascade, Settings On-Demand Onboarding, Post-Workout Reliability Prompt & 9-Language Localization Verification Suite**
-- **Jira**: `ATT-4455`, `ATT-9638`
+- **Jira**: `ATT-4455`, `ATT-9638`, `ATT-10682`, `ATT-10636`
+- **Verification Evidence**: Verified (`ATT-10636`, `77/77 PASS` across 8 targeted suites): `BackgroundReliabilityPromptTest#resolveNextReliabilityStep_walksStrictlyThroughMissingPermissionsAcrossApiLevels`, `BackgroundReliabilityPromptTest#isReliabilityStepPermanentlyDenied_tracksForegroundAndBackgroundIndependently`, `BackgroundReliabilityPromptTest#postWorkoutReliabilityBannerHost_missingFineLocation_invokesRuntimeFineLauncherBeforeSettings`, `BackgroundReliabilityPromptTest#postWorkoutReliabilityBannerHost_whenBgLocationImmediatelyDenied_showsGuidedAppInfoBeforeOpeningSettings`, `BackgroundReliabilityPromptTest#postWorkoutReliabilityBannerHost_skippingBgLocationRationale_advancesToBatteryOptimizationRationale`, `BackgroundReliabilityPromptTest#captureReliabilityRationaleScreenshots_deAndEn_lightAndDark` (`20/20`), `OnboardingStepDedupTest#resolveOnboardingLocationGuidance_showsAllowAllTheTimeAndGuidedSettingsStates`, `OnboardingStepDedupTest#locationStep_withBackgroundGuidanceOrSettingsFallback_rendersWithoutDuplicateTextAndDispatchesOpenSettings` (`7/7`), `PermissionOnboardingSheetContractTest` (`4/4`), `PermissionOnboardingLocalizationTest` (`3/3`), `TranslationParityTest` (`12/12`); 4 `Rule 8.5` PNGs (`de`/`en` Light/Dark) visually verified via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10636/`.
 - **Test Description**:
   1. *DataStore Preference Flow & Persistence Unit Tests (`TST-PRI-006.1`, `TuningPreferencesDataStoreOnboardingTest.kt`)*:
   • Verify default value of `hasCompletedPermissionOnboardingFlow` is `false` (`DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING`) and updates reactively.
@@ -837,6 +842,15 @@
   • Verify all 24 onboarding, Settings entry, and background reliability string keys exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with matching format specifiers (`%1$d`, `%2$d`) and zero inline emojis or literal `"+ "` prefixes.
   7. *Live Emulator Verification (`TST-PRI-006.7`)*:
   • Verify live on `emulator-5554` (`Rule 8.5` / `Rule 9.3`) that cold launch opens directly into the main cockpit with zero blocking permission sheet, Settings *Permissions & Background Reliability* opens `PermissionOnboardingSheet` on demand, `logcat` reports zero crashes, and captured PNG screenshots pass the 4-point Visual Self-Inspection Checklist via `read_file`.
+  8. *Guided Per-Permission Reliability Rationale Flow & Permanently-Denied Fallback (`TST-PRI-006.8`, `ATT-10636`, `BackgroundReliabilityPromptTest.kt`)*:
+  • Verify `resolveNextReliabilityStep(...)` across all API 22/23/28/29/34 permission matrices (`FOREGROUND_LOCATION -> BACKGROUND_LOCATION -> BATTERY_OPTIMIZATION -> NONE`, plus `skipBackgroundLocation = true`).
+  • Render `PostWorkoutReliabilityBannerHost` via `createComposeRule()`: assert tapping *"Aktivieren"* when `!hasFineLocation` opens the in-app Foreground Location rationale sheet (`0` Settings redirects, `0` premature OS prompts), Continue triggers `RequestMultiplePermissions(FINE, COARSE)`, Fine grant advances to Background Location rationale showing *"Allow all the time"* / *"Immer zulassen"*, Continue triggers `RequestPermission(ACCESS_BACKGROUND_LOCATION)`, Background grant or skip advances to Battery Optimization rationale, and Continue triggers direct `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+  • Assert that immediate/permanent denial keeps the rationale sheet open with localized App-Info path instructions and only opens App-Info when the user explicitly taps `"Open Settings"`.
+  9. *`PermissionOnboardingSheet` Deduplication, `"Allow all the time"` Guidance & Guided Settings Fallback (`TST-PRI-006.9`, `ATT-10682`, `ATT-10636`, `OnboardingStepDedupTest.kt`, `PermissionOnboardingSheetContractTest.kt`)*:
+  • Verify all 4 onboarding steps render their description paragraph exactly once across all 9 locales, `PermissionOnboardingSheet.kt` stays `< 400` lines, `OnboardingStep.LOCATION` displays explicit *"Allow all the time"* / *"Immer zulassen"* guidance before requesting Background Location, and permanently-denied states show in-sheet App-Info instructions instead of silently opening App-Info.
+  10. *9-Language Localization Parity & `Rule 8.5` Visual Inspection (`TST-PRI-006.10`, `ATT-10636`, `TranslationParityTest.kt`, `BackgroundReliabilityPromptTest.kt`)*:
+  • Verify all new `strings_permissions.xml` keys across all 9 canonical locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) via `TranslationParityTest`.
+  • Capture and visually inspect via `read_file` compressed (`<= 720px`, `<= 250 KB`) PNG screenshots in German (`de`) and English (`en`), Light and Dark themes, confirming zero mid-word wrapping, zero below-the-fold truncation, and clean M3 touch ergonomics.
 
 ### TST-PRI-007: **V5.0.0 Privacy Policy Completeness & 9-Locale `url_privacy` Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PRI-008`
@@ -2388,3 +2402,5 @@
 | `1.0.148` | 2026-12-21 | Lane 1 Author (`ATT-10826`, `--as agent1`) | `ATT-10826` | Updated and promoted `TST-SET-085` (`[Verified]`, added `TST-SET-085.7`, symmetric with `REQ-SET-085` `v1.0.145`): deterministic clock-injected `ProFeatureManagerTest` (`18/18`), `WorkoutSummariesDatabaseManagerPioneerTest` (`4/4`), `SupporterScreenLayoutUiTest` (`19/19`), `SupporterTrialUiTest` (`5/5`), `SupporterOfferSelectorTest` (`7/7`), `SupporterPlanCardHierarchyTest` (`9/9`), `SupporterCopyContractTest` (`11/11`), `SensorQuotaReconciliationManagerTest` (`14/14`), and `PreferenceSingletonsLifecycleTest` (`6/6`) — `93/93 PASS` covering all 6 scenarios `(a)-(f)`, cold-start no-`FREE`-flash, `WorkoutRepository` persistence trigger, plain `"Pioneer"` banner (`pioneerSinceYear == null`), trial-badge suppression, `SupporterScreen` / `ATrainingTrackerApp` / `DevicesTabbedScreen` alignment, and Robolectric `de` Light `360dp` visual screenshot (`N/A - 0 string changes`). |
 | `1.0.149` | 2026-12-22 | Lane 2 Author (`ATT-10823`, `--as agent1`) | `ATT-10823` | Updated `TST-SET-086` (`TST-SET-086.11`, `[Planned]`, symmetric with `REQ-SET-086.9` `v1.0.146`): assert `WITHOUT_PRORATION` (`3`) and explicitly guard against `WITH_TIME_PRORATION` (`1`) in `SupporterPurchaseProcessorTest` and `SupporterBillingClientTest` for both same-subscription (`att_suppoerter_sub`) upgrades and downgrades/cadence switches (`N/A - 0 string changes`). |
 | `1.0.150` | 2026-12-22 | Lane 2 Author (`ATT-10823`, `--as agent1`) | `ATT-10823` | Promoted `TST-SET-086` (`TST-SET-086.11`) to `[Verified]` with verbatim `TestClass#testMethod` citations (`SupporterBillingClientTest` `21/21`, `SupporterPurchaseProcessorTest` `9/9` Play + `9/9` Opensource, `OpensourceFlavorIsolationTest` `6/6`; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10823/`). |
+| `1.0.151` | 2026-12-22 | Lane 2 Author (`ATT-10636`, `--as agent1`) | `ATT-10636` | Refined `TST-PRI-002` (`[Planned]`, added `TST-PRI-002.6`, symmetric `REQ-PRI-003.3`) and `TST-PRI-006` (`[Planned]`, added `TST-PRI-006.8`–`.10`, symmetric `REQ-PRI-007.13`–`.17`): `resolveNextReliabilityStep` matrix, guided in-app `PermissionRationaleSheet` flow on `"Aktivieren"`, guided permanently-denied App-Info fallback, `PermissionOnboardingSheet` deduplication + `"Allow all the time"` guidance, 9-locale `strings_permissions.xml` parity, and `Rule 8.5` Light/Dark `de`/`en` visual inspection. |
+| `1.0.152` | 2026-12-22 | Lane 3 Author (`ATT-10636`, `--as agent1`) | `ATT-10636` | Promoted `TST-PRI-002` (`TST-PRI-002.6`) and `TST-PRI-006` (`TST-PRI-006.8`–`.10`) to `[Verified]` with verbatim passing `TestClass#method` citations (`80/80 PASS` across 8 targeted suites incl. `BackgroundReliabilityPromptTest` `20/20`, `OnboardingStepDedupTest` `10/10` with Bounce 1/5 `ON_RESUME` Fine-grant & `>= 500 ms` permanent-denial parity tests, `PermissionOnboardingSheetContractTest` `4/4`, `TranslationParityTest` `12/12`, `TrackingDesignGuidelineComplianceUiTest` `11/11`; 4 `Rule 8.5` `de`/`en` Light/Dark PNGs visually verified via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10636/`). |

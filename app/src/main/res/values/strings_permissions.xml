@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">Precise GPS location records your route, distance, speed, and elevation — and Android requires it before background location can be enabled.</string>
+    <string name="background_location_rationale_subtitle">Allows uninterrupted GPS tracking when your screen is locked, turned off, or while you use another app.</string>
+    <string name="background_location_select_always_title">Select \"Allow all the time\"</string>
+    <string name="battery_optimization_rationale_subtitle">Prevents Android Doze mode and manufacturer battery savers from stopping your workout on long screen-off rides or runs.</string>
+    <string name="permission_rationale_settings_steps_title">How to enable in App Settings</string>
+    <string name="foreground_location_settings_guide_steps">1. Tap \"Open Settings\" below\n2. Tap Permissions → Location\n3. Select \"Allow only while using the app\" and enable \"Use precise location\"</string>
+    <string name="background_location_settings_guide_subtitle">Background location was previously declined and must now be enabled manually in Android App Settings.</string>
+    <string name="background_location_settings_guide_steps">1. Tap \"Open Settings\" below\n2. Tap Permissions → Location\n3. Select \"Allow all the time\"</string>
+</resources>

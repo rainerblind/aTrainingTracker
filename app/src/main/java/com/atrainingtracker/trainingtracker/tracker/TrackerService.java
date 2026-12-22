@@ -2005,8 +2005,9 @@ public class TrackerService extends Service {
     private void syncFinalSportToRawSidecars(@Nullable BanalFinalizationSnapshot snapshot, long workoutId) {
         try {
             long dbSportId = workoutId > 0 ? getWorkoutRepository().getWorkoutSportId(workoutId) : -1L;
-            long finalSportId = dbSportId > 0L ? dbSportId : (snapshot != null && snapshot.sportTypeId > 0L ? snapshot.sportTypeId : getSportTypeId());
-            BSportType finalBSport = finalSportId > 0L ? getSportTypesRepository().getBSportType(finalSportId) : null;
+            long finalSportId = dbSportId > 0L ? dbSportId : (snapshot != null && snapshot.sportTypeId > 0L ? snapshot.sportTypeId : (mBanalService != null ? getSportTypeId() : -1L));
+            if (finalSportId <= 0L) return;
+            BSportType finalBSport = getSportTypesRepository().getBSportType(finalSportId);
             if ((finalBSport == null || finalBSport == BSportType.UNKNOWN) && snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) finalBSport = snapshot.bSportType;
             com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(finalSportId, finalBSport);
         } catch (Throwable t) { Log.w(TAG, "Error syncing final sport metadata to raw sidecars: " + t.getMessage()); }
@@ -2357,7 +2358,8 @@ public class TrackerService extends Service {
     private void enqueueSportMetadataSync(@Nullable BANALServiceComm banalService, @Nullable String gcData, boolean updateIndoor, boolean coldStartOnly, @NonNull String errorMsg, @NonNull String skipPrefix) {
         mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
             try {
-                if (coldStartOnly && (mIsStopping || mWorkoutID <= 0 || banalService == null || banalService.isUserSportLocked())) return;
+                if (mIsStopping || mWorkoutID <= 0) return;
+                if (coldStartOnly && (banalService == null || banalService.isUserSportLocked())) return;
                 long sportTypeId = getSportTypeId();
                 BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
                 if (gcData != null || coldStartOnly) propagateResolvedBSportType(bSport);
@@ -2517,10 +2519,10 @@ public class TrackerService extends Service {
 
                 long sportTypeId = (snapshot != null)
                         ? snapshot.sportTypeId
-                        : getSportTypeId();
+                        : (mBanalService != null ? getSportTypeId() : -1L);
                 BSportType bSportType = (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN)
                         ? snapshot.bSportType
-                        : getSportTypesRepository().getBSportType(sportTypeId);
+                        : (sportTypeId > 0L ? getSportTypesRepository().getBSportType(sportTypeId) : BSportType.UNKNOWN);
 
                 getWorkoutRepository().updateWorkoutAuxiliaryMetadata(workoutId, gcData, sportTypeId, bSportType);
             } catch (Throwable t) {

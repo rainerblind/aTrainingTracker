@@ -900,22 +900,31 @@ class SmartphoneRawTelemetryRecorder(
         @JvmStatic
         @JvmOverloads
         fun updateSportState(sportId: Long, bSportCode: Int, epochMs: Long = System.currentTimeMillis()) {
-            val rec = activeRecorder ?: return
-            rec.updateMetadataSport(sportId, bSportCode)
-            if (sportId != currentSportId || bSportCode != currentBSportCode) {
-                currentSportId = sportId
-                currentBSportCode = bSportCode
-                rec.record(
-                    PhoneRawTelemetryRow(
-                        currentElapsedRealtimeNanos(),
-                        epochMs,
-                        PhoneRawChannel.STATE,
-                        sportId.toDouble(),
-                        bSportCode.toDouble(),
-                        currentCarriageCode.toDouble()
-                    )
-                )
+            if (sportId <= 0L) return
+            var recToEmit: SmartphoneRawTelemetryRecorder? = null
+            var carriageSnap = PhoneCarriageMode.UNKNOWN.code
+            synchronized(sessionLock) {
+                val rec = activeRecorder?.takeIf { !it.isStopped() }
+                if (rec != null) {
+                    rec.updateMetadataSport(sportId, bSportCode)
+                    if (sportId != currentSportId || bSportCode != currentBSportCode) {
+                        currentSportId = sportId
+                        currentBSportCode = bSportCode
+                        carriageSnap = currentCarriageCode
+                        recToEmit = rec
+                    }
+                }
             }
+            recToEmit?.record(
+                PhoneRawTelemetryRow(
+                    currentElapsedRealtimeNanos(),
+                    epochMs,
+                    PhoneRawChannel.STATE,
+                    sportId.toDouble(),
+                    bSportCode.toDouble(),
+                    carriageSnap.toDouble()
+                )
+            )
         }
 
         /**
@@ -925,20 +934,28 @@ class SmartphoneRawTelemetryRecorder(
         @JvmStatic
         @JvmOverloads
         fun updateCarriageMode(carriageCode: Int, epochMs: Long = System.currentTimeMillis()) {
-            val rec = activeRecorder ?: return
-            if (carriageCode != currentCarriageCode) {
-                currentCarriageCode = carriageCode
-                rec.record(
-                    PhoneRawTelemetryRow(
-                        currentElapsedRealtimeNanos(),
-                        epochMs,
-                        PhoneRawChannel.STATE,
-                        currentSportId.toDouble(),
-                        currentBSportCode.toDouble(),
-                        carriageCode.toDouble()
-                    )
-                )
+            var recToEmit: SmartphoneRawTelemetryRecorder? = null
+            var sportIdSnap = -1L
+            var bSportSnap = -1
+            synchronized(sessionLock) {
+                val rec = activeRecorder?.takeIf { !it.isStopped() }
+                if (rec != null && carriageCode != currentCarriageCode) {
+                    currentCarriageCode = carriageCode
+                    sportIdSnap = currentSportId
+                    bSportSnap = currentBSportCode
+                    recToEmit = rec
+                }
             }
+            recToEmit?.record(
+                PhoneRawTelemetryRow(
+                    currentElapsedRealtimeNanos(),
+                    epochMs,
+                    PhoneRawChannel.STATE,
+                    sportIdSnap.toDouble(),
+                    bSportSnap.toDouble(),
+                    carriageCode.toDouble()
+                )
+            )
         }
 
         @JvmStatic

@@ -64,7 +64,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,7 +85,9 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.PermissionRationaleSheet
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleStep
+import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleType
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.launchBatteryOptimizationIntent
 
 /**
@@ -228,54 +230,254 @@ fun resolveReliabilityLocationAction(
     else -> ReliabilityLocationAction.REQUEST_BACKGROUND_LOCATION
 }
 
+/**
+ * Guided per-permission rationale steps walked sequentially by [PostWorkoutReliabilityBannerHost]
+ * when the athlete taps Enable on [BackgroundReliabilityPromptCard] (REQ-PRI-007.13 / ATT-10636).
+ */
+enum class ReliabilityPermissionStep {
+    FOREGROUND_LOCATION,
+    BACKGROUND_LOCATION,
+    BATTERY_OPTIMIZATION,
+    NONE
+}
+
+/**
+ * Pure step resolver for the guided post-workout reliability rationale flow (REQ-PRI-007.13 / ATT-10636).
+ *
+ * Walks strictly through currently missing permissions:
+ * 1. [ReliabilityPermissionStep.FOREGROUND_LOCATION] when Background Location is needed (API 29+) and
+ *    Fine Location is not yet granted.
+ * 2. [ReliabilityPermissionStep.BACKGROUND_LOCATION] when API >= 29, Fine Location is granted, and
+ *    Background Location is missing (unless explicitly skipped in the active flow).
+ * 3. [ReliabilityPermissionStep.BATTERY_OPTIMIZATION] when API >= 23 and battery exemption is missing.
+ * 4. [ReliabilityPermissionStep.NONE] when no further reliability step applies.
+ */
+fun resolveNextReliabilityStep(
+    hasFineLocation: Boolean,
+    hasBackgroundLocation: Boolean,
+    isIgnoringBatteryOptimizations: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    skipBackgroundLocation: Boolean = false
+): ReliabilityPermissionStep {
+    val needsBackgroundLocation = sdkInt >= Build.VERSION_CODES.Q && !hasBackgroundLocation && !skipBackgroundLocation
+    return when {
+        needsBackgroundLocation && !hasFineLocation -> ReliabilityPermissionStep.FOREGROUND_LOCATION
+        needsBackgroundLocation -> ReliabilityPermissionStep.BACKGROUND_LOCATION
+        sdkInt >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations ->
+            ReliabilityPermissionStep.BATTERY_OPTIMIZATION
+        else -> ReliabilityPermissionStep.NONE
+    }
+}
+
+/**
+ * Pure predicate determining whether the active [ReliabilityPermissionStep] has been genuinely
+ * permanently denied on this device install and therefore requires guided App-Info instructions
+ * with an explicit "Open Settings" CTA (REQ-PRI-007.15 / ATT-10636).
+ */
+fun isReliabilityStepPermanentlyDenied(
+    step: ReliabilityPermissionStep,
+    hasRequestedForegroundBefore: Boolean,
+    shouldShowForegroundRationale: Boolean,
+    hasRequestedBackgroundBefore: Boolean,
+    shouldShowBackgroundRationale: Boolean
+): Boolean = when (step) {
+    ReliabilityPermissionStep.FOREGROUND_LOCATION ->
+        hasRequestedForegroundBefore && !shouldShowForegroundRationale
+    ReliabilityPermissionStep.BACKGROUND_LOCATION ->
+        hasRequestedBackgroundBefore && !shouldShowBackgroundRationale
+    ReliabilityPermissionStep.BATTERY_OPTIMIZATION,
+    ReliabilityPermissionStep.NONE -> false
+}
+
 private fun hasFineLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_FINE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
 
-private fun shouldShowPermissionRationaleSafe(context: Context, permission: String): Boolean =
+internal fun shouldShowPermissionRationaleSafe(context: Context, permission: String): Boolean =
     context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } ?: false
 
-private fun shouldFallbackToSettingsOnDenial(context: Context, permission: String, launchElapsedMs: Long): Boolean {
+internal fun shouldFallbackToSettingsOnDenial(context: Context, permission: String, launchElapsedMs: Long): Boolean {
     val elapsedMs = SystemClock.elapsedRealtime() - launchElapsedMs
     return elapsedMs < 500L || !shouldShowPermissionRationaleSafe(context, permission)
 }
 
-private fun needsBackgroundLocationRequest(context: Context): Boolean =
-    !checkHasBackgroundLocationPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-
-private fun resolveHostLocationAction(
+private fun evaluateStepPermanentDenial(
     context: Context,
-    hasFineLocation: Boolean,
+    step: ReliabilityPermissionStep,
     hasRequestedBgInSession: Boolean
-): ReliabilityLocationAction = resolveReliabilityLocationAction(
-    hasFineLocation = hasFineLocation,
-    hasRequestedFineBefore = DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(context),
-    shouldShowFineRationale = shouldShowPermissionRationaleSafe(context, Manifest.permission.ACCESS_FINE_LOCATION),
-    hasRequestedBgBefore = hasRequestedBgInSession,
-    shouldShowBgRationale = shouldShowPermissionRationaleSafe(
-        context,
-        Manifest.permission.ACCESS_BACKGROUND_LOCATION
-    )
+): Boolean = isReliabilityStepPermanentlyDenied(
+    step = step,
+    hasRequestedForegroundBefore = DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(context),
+    shouldShowForegroundRationale =
+        shouldShowPermissionRationaleSafe(context, Manifest.permission.ACCESS_FINE_LOCATION),
+    hasRequestedBackgroundBefore =
+        DeviceLocalPermissionPrefs.hasRequestedBackgroundLocation(context) || hasRequestedBgInSession,
+    shouldShowBackgroundRationale =
+        shouldShowPermissionRationaleSafe(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 )
 
-private fun dispatchReliabilityLocationAction(
-    action: ReliabilityLocationAction,
-    onRequestFine: () -> Unit,
-    onRequestBackground: () -> Unit,
-    onOpenSettings: () -> Unit
-) = when (action) {
-    ReliabilityLocationAction.REQUEST_FINE_LOCATION -> onRequestFine()
-    ReliabilityLocationAction.REQUEST_BACKGROUND_LOCATION -> onRequestBackground()
-    ReliabilityLocationAction.OPEN_APP_SETTINGS -> onOpenSettings()
+private fun isStepNowSatisfied(context: Context, step: ReliabilityPermissionStep): Boolean = when (step) {
+    ReliabilityPermissionStep.FOREGROUND_LOCATION -> hasFineLocationPermission(context)
+    ReliabilityPermissionStep.BACKGROUND_LOCATION -> checkHasBackgroundLocationPermission(context)
+    ReliabilityPermissionStep.BATTERY_OPTIMIZATION -> checkIsIgnoringBatteryOptimizationsSafe(context)
+    ReliabilityPermissionStep.NONE -> true
+}
+
+private fun ReliabilityPermissionStep.toRationaleType(): RationaleType = when (this) {
+    ReliabilityPermissionStep.FOREGROUND_LOCATION -> RationaleType.FOREGROUND
+    ReliabilityPermissionStep.BACKGROUND_LOCATION -> RationaleType.BACKGROUND_LOCATION
+    ReliabilityPermissionStep.BATTERY_OPTIMIZATION -> RationaleType.BATTERY_OPTIMIZATION
+    ReliabilityPermissionStep.NONE -> RationaleType.FOREGROUND
+}
+
+private class ReliabilityHostState(
+    private val context: Context
+) {
+    var hasFineLocation by mutableStateOf(hasFineLocationPermission(context))
+    var hasBgLocation by mutableStateOf(checkHasBackgroundLocationPermission(context))
+    var isBatteryExempt by mutableStateOf(checkIsIgnoringBatteryOptimizationsSafe(context))
+    var hasRequestedBgInSession by mutableStateOf(false)
+    var activeStep by mutableStateOf(ReliabilityPermissionStep.NONE)
+    var isStepPermanentlyDenied by mutableStateOf(false)
+    var skippedBgInFlow by mutableStateOf(false)
+    var awaitingSettingsReturn by mutableStateOf(false)
+    var lastSettingsStep by mutableStateOf(ReliabilityPermissionStep.NONE)
+    var lastFineLaunchElapsedMs by mutableLongStateOf(0L)
+    var lastBgLaunchElapsedMs by mutableLongStateOf(0L)
+
+    fun refreshPermissions() {
+        hasFineLocation = hasFineLocationPermission(context)
+        hasBgLocation = checkHasBackgroundLocationPermission(context)
+        isBatteryExempt = checkIsIgnoringBatteryOptimizationsSafe(context)
+    }
+
+    fun openStep(nextStep: ReliabilityPermissionStep) {
+        activeStep = nextStep
+        isStepPermanentlyDenied = evaluateStepPermanentDenial(context, nextStep, hasRequestedBgInSession)
+    }
+
+    fun closeRationale() {
+        activeStep = ReliabilityPermissionStep.NONE
+        isStepPermanentlyDenied = false
+    }
+
+    fun nextMissingStep(
+        fine: Boolean = hasFineLocationPermission(context),
+        bg: Boolean = checkHasBackgroundLocationPermission(context),
+        skipBg: Boolean = skippedBgInFlow
+    ): ReliabilityPermissionStep = resolveNextReliabilityStep(
+        hasFineLocation = fine,
+        hasBackgroundLocation = bg,
+        isIgnoringBatteryOptimizations = checkIsIgnoringBatteryOptimizationsSafe(context),
+        skipBackgroundLocation = skipBg
+    )
+
+    fun onResume() {
+        refreshPermissions()
+        if (awaitingSettingsReturn) {
+            val returnedFrom = lastSettingsStep
+            awaitingSettingsReturn = false
+            lastSettingsStep = ReliabilityPermissionStep.NONE
+            if (isStepNowSatisfied(context, returnedFrom)) {
+                openStep(nextMissingStep())
+            }
+        }
+    }
+
+    fun onFineLocationResult(results: Map<String, Boolean>) {
+        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+        refreshPermissions()
+        val fineGranted =
+            results[Manifest.permission.ACCESS_FINE_LOCATION] == true || hasFineLocationPermission(context)
+        val permanentDenial = shouldFallbackToSettingsOnDenial(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            lastFineLaunchElapsedMs
+        )
+        when {
+            fineGranted -> openStep(nextMissingStep(fine = true))
+            permanentDenial -> {
+                activeStep = ReliabilityPermissionStep.FOREGROUND_LOCATION
+                isStepPermanentlyDenied = true
+            }
+            else -> closeRationale()
+        }
+    }
+
+    fun onBackgroundLocationResult(granted: Boolean) {
+        DeviceLocalPermissionPrefs.markBackgroundLocationRequested(context)
+        refreshPermissions()
+        val bgGranted = granted || checkHasBackgroundLocationPermission(context)
+        val permanentDenial = shouldFallbackToSettingsOnDenial(
+            context,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            lastBgLaunchElapsedMs
+        )
+        when {
+            bgGranted -> openStep(nextMissingStep(bg = true, skipBg = false))
+            permanentDenial -> {
+                activeStep = ReliabilityPermissionStep.BACKGROUND_LOCATION
+                isStepPermanentlyDenied = true
+            }
+            else -> {
+                skippedBgInFlow = true
+                openStep(nextMissingStep(bg = false, skipBg = true))
+            }
+        }
+    }
+
+    fun onDismissActiveStep() {
+        if (activeStep == ReliabilityPermissionStep.BACKGROUND_LOCATION) {
+            skippedBgInFlow = true
+            openStep(nextMissingStep(skipBg = true))
+        } else {
+            closeRationale()
+        }
+    }
+    companion object {
+        fun saver(context: Context) = mapSaver(
+            save = {
+                mapOf(
+                    "requestedBg" to it.hasRequestedBgInSession,
+                    "activeStep" to it.activeStep.ordinal,
+                    "permanentlyDenied" to it.isStepPermanentlyDenied,
+                    "skippedBg" to it.skippedBgInFlow,
+                    "awaitingSettings" to it.awaitingSettingsReturn,
+                    "lastSettingsStep" to it.lastSettingsStep.ordinal
+                )
+            },
+            restore = { saved ->
+                ReliabilityHostState(context).apply {
+                    hasRequestedBgInSession = saved["requestedBg"] as? Boolean ?: false
+                    val activeOrd = saved["activeStep"] as? Int ?: ReliabilityPermissionStep.NONE.ordinal
+                    activeStep = ReliabilityPermissionStep.entries.getOrElse(activeOrd) {
+                        ReliabilityPermissionStep.NONE
+                    }
+                    isStepPermanentlyDenied = saved["permanentlyDenied"] as? Boolean ?: false
+                    skippedBgInFlow = saved["skippedBg"] as? Boolean ?: false
+                    awaitingSettingsReturn = saved["awaitingSettings"] as? Boolean ?: false
+                    val lastOrd = saved["lastSettingsStep"] as? Int ?: ReliabilityPermissionStep.NONE.ordinal
+                    lastSettingsStep = ReliabilityPermissionStep.entries.getOrElse(lastOrd) {
+                        ReliabilityPermissionStep.NONE
+                    }
+                }
+            }
+        )
+    }
 }
 
 /**
  * Reusable stateful host rendering [BackgroundReliabilityPromptCard] on Start and Aftermath screens
  * once `finishedWorkoutCount >= 1` and Background Location or Battery Optimization exemption is missing
- * (REQ-PRI-007 / ATT-9638).
+ * (REQ-PRI-007 / ATT-9638, ATT-10636).
+ *
+ * Tapping Enable opens an in-app [PermissionRationaleSheet] walking strictly through missing
+ * permissions (`FOREGROUND_LOCATION -> BACKGROUND_LOCATION -> BATTERY_OPTIMIZATION -> NONE`) and
+ * never dumps silently into Android App-Info Settings.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PostWorkoutReliabilityBannerHost(
     finishedWorkoutCount: Int,
@@ -284,72 +486,26 @@ fun PostWorkoutReliabilityBannerHost(
     onDismissPersist: () -> Unit,
     modifier: Modifier = Modifier,
     visibleBottomSpacing: Dp = 0.dp,
-    onOpenAppSettings: () -> Unit = {}
+    onOpenAppSettings: () -> Unit = {},
+    onLaunchBatteryOptimization: (Context) -> Unit = ::launchBatteryOptimizationIntent
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val openSettingsFallback = remember(context, onOpenAppSettings) {
-        {
-            onOpenAppSettings()
-            openAppPermissionSettings(context)
-        }
-    }
-
-    var hasFineLocation by remember { mutableStateOf(hasFineLocationPermission(context)) }
-    var hasBgLocation by remember { mutableStateOf(checkHasBackgroundLocationPermission(context)) }
-    var isBatteryExempt by remember { mutableStateOf(checkIsIgnoringBatteryOptimizationsSafe(context)) }
-    var hasRequestedBgInSession by rememberSaveable { mutableStateOf(false) }
-    var lastFineLaunchElapsedMs by remember { mutableLongStateOf(0L) }
-    var lastBgLaunchElapsedMs by remember { mutableLongStateOf(0L) }
-
-    val refreshStates = {
-        hasFineLocation = hasFineLocationPermission(context)
-        hasBgLocation = checkHasBackgroundLocationPermission(context)
-        isBatteryExempt = checkIsIgnoringBatteryOptimizationsSafe(context)
+    val hostState = rememberSaveable(context, saver = ReliabilityHostState.saver(context)) {
+        ReliabilityHostState(context)
     }
 
     val bgLocationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        refreshStates()
-        val bgMissing = !granted && !checkHasBackgroundLocationPermission(context)
-        if (bgMissing && shouldFallbackToSettingsOnDenial(
-                context,
-                Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-                lastBgLaunchElapsedMs
-            )
-        ) {
-            openSettingsFallback()
-        }
-    }
+    ) { granted -> hostState.onBackgroundLocationResult(granted) }
 
     val fineLocationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
-        refreshStates()
-        val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            hasFineLocationPermission(context)
-        if (fineGranted && needsBackgroundLocationRequest(context)) {
-            hasRequestedBgInSession = true
-            lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
-            LauncherIconManager.notifyExternalNavigationLaunched()
-            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        } else if (!fineGranted && shouldFallbackToSettingsOnDenial(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                lastFineLaunchElapsedMs
-            )
-        ) {
-            openSettingsFallback()
-        }
-    }
+    ) { results -> hostState.onFineLocationResult(results) }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, hostState) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshStates()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) hostState.onResume()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -357,48 +513,106 @@ fun PostWorkoutReliabilityBannerHost(
 
     val visible = shouldShowPostWorkoutReliabilityPrompt(
         finishedWorkoutCount = finishedWorkoutCount,
-        hasBackgroundLocation = hasBgLocation,
-        isIgnoringBatteryOptimizations = isBatteryExempt,
+        hasBackgroundLocation = hostState.hasBgLocation,
+        isIgnoringBatteryOptimizations = hostState.isBatteryExempt,
         hasDismissedPrompt = hasDismissedPrompt,
         isJubileeModalActive = isExternalModalActive,
-        isQuotaModalActive = false,
-        isGarageNudgeActive = false
+        isQuotaModalActive = false
     )
 
     BackgroundReliabilityPromptCard(
         visible = visible,
-        missingBackgroundLocation = !hasBgLocation,
-        missingBatteryExemption = !isBatteryExempt,
+        missingBackgroundLocation = !hostState.hasBgLocation,
+        missingBatteryExemption = !hostState.isBatteryExempt,
         onEnableClick = {
-            if (needsBackgroundLocationRequest(context)) {
-                dispatchReliabilityLocationAction(
-                    action = resolveHostLocationAction(context, hasFineLocation, hasRequestedBgInSession),
-                    onRequestFine = {
-                        DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
-                        lastFineLaunchElapsedMs = SystemClock.elapsedRealtime()
-                        LauncherIconManager.notifyExternalNavigationLaunched()
-                        fineLocationLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
-                        )
-                    },
-                    onRequestBackground = {
-                        hasRequestedBgInSession = true
-                        lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
-                        LauncherIconManager.notifyExternalNavigationLaunched()
-                        bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    },
-                    onOpenSettings = openSettingsFallback
-                )
-            } else if (!isBatteryExempt) {
-                launchBatteryOptimizationIntent(context)
-            }
+            hostState.refreshPermissions()
+            hostState.skippedBgInFlow = false
+            hostState.openStep(hostState.nextMissingStep(skipBg = false))
         },
         onDismissClick = onDismissPersist,
         visibleBottomSpacing = visibleBottomSpacing,
         modifier = modifier
+    )
+
+    ReliabilityRationaleOverlay(
+        hostState = hostState,
+        onLaunchFine = { launchFineLocationFromHost(context, hostState, fineLocationLauncher) },
+        onLaunchBackground = { launchBgLocationFromHost(context, hostState, bgLocationLauncher) },
+        onLaunchBattery = {
+            hostState.closeRationale()
+            onLaunchBatteryOptimization(context)
+        },
+        onOpenAppSettings = {
+            onOpenAppSettings()
+            openAppPermissionSettings(context)
+        }
+    )
+}
+
+private fun launchFineLocationFromHost(
+    context: Context,
+    hostState: ReliabilityHostState,
+    launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>
+) {
+    DeviceLocalPermissionPrefs.markForegroundLocationRequested(context)
+    hostState.lastFineLaunchElapsedMs = SystemClock.elapsedRealtime()
+    LauncherIconManager.notifyExternalNavigationLaunched()
+    launcher.launch(
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    )
+}
+
+private fun launchBgLocationFromHost(
+    context: Context,
+    hostState: ReliabilityHostState,
+    launcher: androidx.activity.result.ActivityResultLauncher<String>
+) {
+    DeviceLocalPermissionPrefs.markBackgroundLocationRequested(context)
+    hostState.hasRequestedBgInSession = true
+    hostState.lastBgLaunchElapsedMs = SystemClock.elapsedRealtime()
+    LauncherIconManager.notifyExternalNavigationLaunched()
+    launcher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ReliabilityRationaleOverlay(
+    hostState: ReliabilityHostState,
+    onLaunchFine: () -> Unit,
+    onLaunchBackground: () -> Unit,
+    onLaunchBattery: () -> Unit,
+    onOpenAppSettings: () -> Unit
+) {
+    val activeStep = hostState.activeStep
+    if (activeStep == ReliabilityPermissionStep.NONE) return
+    val useFgSubtitle = activeStep == ReliabilityPermissionStep.FOREGROUND_LOCATION &&
+        !hostState.isStepPermanentlyDenied
+    val subtitleOverride = if (useFgSubtitle) {
+        stringResource(id = R.string.reliability_rationale_fg_subtitle)
+    } else {
+        null
+    }
+
+    PermissionRationaleSheet(
+        rationaleType = activeStep.toRationaleType(),
+        isPermanentlyDenied = hostState.isStepPermanentlyDenied,
+        showBluetoothRationaleCard = false,
+        subtitleOverride = subtitleOverride,
+        onContinue = {
+            when (activeStep) {
+                ReliabilityPermissionStep.FOREGROUND_LOCATION -> onLaunchFine()
+                ReliabilityPermissionStep.BACKGROUND_LOCATION -> onLaunchBackground()
+                ReliabilityPermissionStep.BATTERY_OPTIMIZATION -> onLaunchBattery()
+                ReliabilityPermissionStep.NONE -> Unit
+            }
+        },
+        onOpenSettings = {
+            hostState.lastSettingsStep = activeStep
+            hostState.awaitingSettingsReturn = true
+            hostState.closeRationale()
+            onOpenAppSettings()
+        },
+        onDismissRequest = { hostState.onDismissActiveStep() }
     )
 }
 

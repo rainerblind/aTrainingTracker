@@ -20,8 +20,10 @@ package com.atrainingtracker.banalservice.devices.raw
 
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawMetadata
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawSidecarRecovery
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryRow
 import java.io.File
 
 /**
@@ -186,16 +188,79 @@ object RawSensorSidecarFiles {
 
     /**
      * Synchronizes resolved sport metadata (`sportId`, `bSportType`, `sportDbId`) onto active
-     * Polar and smartphone raw sidecar recorders without blocking (`REQ-EXP-059.3`).
+     * Polar, smartphone, and radar raw sidecar recorders without blocking (`REQ-EXP-059.3`).
      */
     @JvmStatic
     fun syncActiveSessionSportMetadata(sportId: Long, bSport: BSportType?) {
+        if (sportId <= 0L) return
         val bSportName = bSport?.name ?: ""
-        val sportDbId = sportId.takeIf { it > 0L }
-        runCatching {
-            PolarRawTelemetryRecorder.updateActiveSessionSportMetadata(sportId.toInt(), bSportName, sportDbId)
-        }
+        runCatching { PolarRawTelemetryRecorder.updateActiveSessionSportMetadata(sportId.toInt(), bSportName, sportId) }
         runCatching { SmartphoneRawTelemetryRecorder.updateSportState(sportId, bSport?.ordinal ?: -1) }
+        runCatching { RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(sportId) }
+    }
+
+    /**
+     * Updates finalized Polar, phone, and radar sidecars if post-trim recomputation resolves new
+     * sport metadata while preserving any previously known `bSportType` (`TST-EXP-059.3`).
+     */
+    @JvmStatic
+    fun syncFinalizedSidecarsSportMetadata(
+        context: Context?,
+        fileBaseName: String?,
+        sportId: Long,
+        bSport: BSportType?
+    ) {
+        if (context == null || fileBaseName.isNullOrBlank() || sportId <= 0L) return
+        if (isAnySessionActiveOrDraining(fileBaseName)) return
+        val resolvedBName = bSport?.takeIf { it != BSportType.UNKNOWN }?.name.orEmpty()
+        RawSidecarAtomicFileMover.rewriteHeaderIfChanged(
+            PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName),
+            PhoneRawMetadata.METADATA_PREFIX, RawTelemetryRow.CSV_HEADER, RawTelemetryRow.CSV_HEADER_V2
+        ) { line ->
+            parsePolarMetadataLine(line)?.takeIf {
+                it.sportId != sportId.toInt() || it.sportDbId != sportId ||
+                    (resolvedBName.isNotBlank() && it.bSportType != resolvedBName)
+            }?.let {
+                val updated = it.copy(
+                    sportId = sportId.toInt(),
+                    bSportType = resolvedBName.ifBlank { it.bSportType },
+                    sportDbId = sportId
+                )
+                "${PhoneRawMetadata.METADATA_PREFIX} ${updated.toJsonString()}"
+            }
+        }
+        RawSidecarAtomicFileMover.rewriteHeaderIfChanged(
+            SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName),
+            PhoneRawMetadata.METADATA_PREFIX, PhoneRawTelemetryRow.CSV_HEADER, PhoneRawTelemetryRow.CSV_HEADER
+        ) { line ->
+            PhoneRawMetadata.parseHeaderLine(line)?.takeIf {
+                it.sportId != sportId || it.sportDbId != sportId ||
+                    (resolvedBName.isNotBlank() && it.bSportType != resolvedBName)
+            }?.let {
+                it.copy(
+                    sportId = sportId,
+                    bSportType = resolvedBName.ifBlank { it.bSportType },
+                    sportDbId = sportId
+                ).toHeaderLine()
+            }
+        }
+        RawSidecarAtomicFileMover.rewriteHeaderIfChanged(
+            RadarRawTelemetryRecorder.getSidecarFile(context, fileBaseName),
+            RadarRawMetadata.METADATA_PREFIX, RadarRawTelemetryRow.CSV_HEADER, RadarRawTelemetryRow.CSV_HEADER
+        ) { line ->
+            RadarRawMetadata.parseHeaderLine(line)?.takeIf { it.sportId != sportId }
+                ?.copy(sportId = sportId)?.toHeaderLine()
+        }
+    }
+
+    private fun parsePolarMetadataLine(line: String): PolarRawMetadata? {
+        val trimmed = line.trimStart()
+        val json = if (trimmed.startsWith(PhoneRawMetadata.METADATA_PREFIX)) {
+            trimmed.removePrefix(PhoneRawMetadata.METADATA_PREFIX).trim()
+        } else {
+            ""
+        }
+        return json.takeIf { it.isNotEmpty() }?.let(PolarRawMetadata::fromJsonStringOrNull)
     }
 
     /**

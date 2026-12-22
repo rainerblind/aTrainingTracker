@@ -65,13 +65,17 @@ import java.util.zip.GZIPOutputStream
  */
 class RadarRawTelemetryRecorder(
     private val targetFile: File,
-    private val metadata: RadarRawMetadata,
+    metadata: RadarRawMetadata,
     private val resumeExisting: Boolean = false,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val channelCapacity: Int = CHANNEL_CAPACITY,
     private val onBeforeDrainRow: (() -> Unit)? = null,
     val fileBaseName: String = targetFile.name.removeSuffix(SIDECAR_EXTENSION)
 ) {
+    private val metadataLock = Any()
+
+    @Volatile
+    private var currentMetadata: RadarRawMetadata = metadata
     private val tempFile = File(targetFile.parentFile, "${targetFile.name}$TMP_EXTENSION")
     private val droppedFrameCount = AtomicLong(0L)
     private val writtenRowCount = AtomicLong(0L)
@@ -90,7 +94,8 @@ class RadarRawTelemetryRecorder(
     private class WriterHandle(
         val gzipOut: GZIPOutputStream,
         val writer: BufferedWriter,
-        val salvagedFrameSeqOffset: Long
+        val salvagedFrameSeqOffset: Long,
+        val initialWrittenMetadata: RadarRawMetadata
     )
 
     /** Starts the single IO drain coroutine. Does not open disk files until the first frame or resume salvage. */
@@ -164,16 +169,22 @@ class RadarRawTelemetryRecorder(
         }
         val gOut = GZIPOutputStream(FileOutputStream(tempFile), true)
         val bw = BufferedWriter(OutputStreamWriter(gOut, StandardCharsets.UTF_8))
+        val initialMeta: RadarRawMetadata
         val seqOffset = if (salvageFile != null) {
-            val result = RadarRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, metadata)
+            val fallbackMeta = synchronized(metadataLock) { currentMetadata }
+            val result = RadarRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, fallbackMeta)
             writtenRowCount.addAndGet(result.salvagedRowCount)
+            initialMeta = result.metadata
+            mergeSalvagedMetadata(result.metadata)
             result.maxFrameSeq
         } else {
-            RadarRawSidecarRecovery.writeHeader(bw, metadata)
+            val snapshot = synchronized(metadataLock) { currentMetadata }
+            RadarRawSidecarRecovery.writeHeader(bw, snapshot)
+            initialMeta = snapshot
             0L
         }
         bw.flush()
-        WriterHandle(gOut, bw, seqOffset)
+        WriterHandle(gOut, bw, seqOffset, initialMeta)
     } catch (_: IOException) {
         null
     }
@@ -194,11 +205,67 @@ class RadarRawTelemetryRecorder(
         } catch (_: IOException) {
             // Best-effort gzip close
         }
-        if (writtenRowCount.get() > 0L && tempFile.exists() && tempFile.length() > 0L) {
-            RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
-        } else if (tempFile.exists()) {
-            tempFile.delete()
+        finalizeTempFile(handle?.initialWrittenMetadata)
+    }
+
+    private fun finalizeTempFile(initialWrittenMetadata: RadarRawMetadata?) {
+        if (writtenRowCount.get() <= 0L || !tempFile.exists() || tempFile.length() <= 0L) {
+            if (tempFile.exists()) tempFile.delete()
+            return
         }
+        val finalMeta = synchronized(metadataLock) { currentMetadata }
+        var finalizedByRewrite = false
+        if (initialWrittenMetadata != null && finalMeta != initialWrittenMetadata) {
+            val stagingFile = File(
+                targetFile.parentFile,
+                "${targetFile.name}${RadarRawSidecarRecovery.RECOVERED_TMP_SUFFIX}"
+            )
+            finalizedByRewrite = RawSidecarAtomicFileMover.rewriteWithSingleHeader(
+                sourceFile = tempFile,
+                stagingFile = stagingFile,
+                targetFile = targetFile,
+                headerLine = finalMeta.toHeaderLine(),
+                metadataPrefix = RadarRawMetadata.METADATA_PREFIX,
+                csvHeaderPrefix = RadarRawTelemetryRow.CSV_HEADER,
+                defaultCsvHeaderLine = RadarRawTelemetryRow.CSV_HEADER
+            )
+            if (finalizedByRewrite) {
+                tempFile.delete()
+            }
+        }
+        if (!finalizedByRewrite) {
+            RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
+        }
+    }
+
+    internal fun updateMetadataSport(sportId: Long) {
+        if (sportId <= 0L) return
+        synchronized(metadataLock) {
+            val base = currentMetadata
+            val isDowngrade = base.sportId > UNRESOLVED_SPORT_ID && sportId <= UNRESOLVED_SPORT_ID
+            if (!isDowngrade && base.sportId != sportId) {
+                currentMetadata = base.copy(sportId = sportId)
+            }
+        }
+    }
+
+    private fun mergeSalvagedMetadata(salvaged: RadarRawMetadata): RadarRawMetadata = synchronized(metadataLock) {
+        val cur = currentMetadata
+        val resolvedSportId = when {
+            cur.sportId > UNRESOLVED_SPORT_ID -> cur.sportId
+            salvaged.sportId > UNRESOLVED_SPORT_ID -> salvaged.sportId
+            cur.sportId > 0L -> cur.sportId
+            else -> salvaged.sportId
+        }
+        val merged = salvaged.copy(
+            schemaVersion = cur.schemaVersion,
+            appVersion = salvaged.appVersion.ifBlank { cur.appVersion },
+            deviceModel = salvaged.deviceModel.ifBlank { cur.deviceModel },
+            sessionStartTimeMs = salvaged.sessionStartTimeMs.takeIf { it > 0L } ?: cur.sessionStartTimeMs,
+            sportId = resolvedSportId
+        )
+        currentMetadata = merged
+        merged
     }
 
     /** Non-blocking row enqueue from BLE/ANT+ callbacks. Never blocks calling thread. */
@@ -297,6 +364,7 @@ class RadarRawTelemetryRecorder(
         const val FLUSH_INTERVAL_MS = 5_000L
         const val STOP_TIMEOUT_MS = 5_000L
         private const val LINE_BUILDER_CAPACITY = 192
+        private const val UNRESOLVED_SPORT_ID = 1L
 
         @Volatile
         private var activeRecorder: RadarRawTelemetryRecorder? = null
@@ -469,6 +537,7 @@ class RadarRawTelemetryRecorder(
             val detached: DetachedSession? = synchronized(sessionLock) {
                 val existing = activeRecorder
                 if (existing != null && existing.fileBaseName == base && !existing.isStopped()) {
+                    existing.updateMetadataSport(sportId)
                     reused = existing
                     null
                 } else {
@@ -567,6 +636,18 @@ class RadarRawTelemetryRecorder(
                 sportId = sportId,
                 sessionStartTimeMs = wallClockMsProvider()
             )
+        }
+
+        /**
+         * Updates authoritative resolved workout `sportId` on the active radar sidecar session
+         * without blocking BLE/ANT+ callbacks (`REQ-EXP-059.3`, `ATT-10753`).
+         */
+        @JvmStatic
+        fun updateActiveSessionSportMetadata(sportId: Long) {
+            if (sportId <= 0L) return
+            synchronized(sessionLock) {
+                activeRecorder?.takeIf { !it.isStopped() }?.updateMetadataSport(sportId)
+            }
         }
 
         // --- Fast lock-free static tap helpers (zero allocations when inactive) ---
