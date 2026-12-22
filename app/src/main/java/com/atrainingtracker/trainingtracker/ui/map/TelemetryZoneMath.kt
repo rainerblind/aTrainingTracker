@@ -573,8 +573,9 @@ object TelemetryZoneMath {
      * `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`) where `0f` maps to `dataMax` (top) and `1f`
      * maps to `dataMin` (bottom) (`REQ-UI-2798.1` / `ATT-9164`, `REQ-REV-025.3` / `ATT-10013`).
      *
-     * Uses theme-adaptive WCAG 2.1 AA stroke colors resolved by [bandColorResolver] (defaulting to
-     * [TTColor.zoneStrokeColor]) so every band remains high-contrast in Light, Dark, and AMOLED themes.
+     * Uses canonical zone colors resolved by [bandColorResolver] (defaulting to
+     * [TTColor.resolveCanonicalZoneColor], returning `TTColor.Zone1..Zone6` verbatim across themes
+     * and applying `Zone7StrokeDark` strictly for `Zone7` on Dark/AMOLED surfaces; `ATT-10831`).
      */
     fun buildZoneBandsVerticalGradientStops(
         zoneBands: List<TelemetryZoneBand>,
@@ -583,7 +584,7 @@ object TelemetryZoneMath {
         isDarkSurface: Boolean,
         topAlpha: Float = 1f,
         bottomAlpha: Float = 1f,
-        bandColorResolver: (Int, Boolean) -> Color = TTColor::zoneStrokeColor
+        bandColorResolver: (Int, Boolean) -> Color = TTColor::resolveCanonicalZoneColor
     ): List<Pair<Float, Color>> {
         val hasInvalidBounds = zoneBands.isEmpty() ||
             !dataMin.isFinite() ||
@@ -701,10 +702,10 @@ object TelemetryZoneMath {
             t2 = dfaA1ThresholdT2
         )
         TelemetryMetricType.HEART_RATE -> hrThresholds?.takeIf(::isValidHeartRateThresholds)?.let {
-            TTColor.zoneStrokeColor(determineHeartRateZone(value, it), isDarkSurface)
+            TTColor.resolveCanonicalZoneColor(determineHeartRateZone(value, it), isDarkSurface)
         }
         TelemetryMetricType.POWER -> powerThresholds?.takeIf(::isValidPowerThresholds)?.let {
-            TTColor.zoneStrokeColor(determinePowerZone(value, it), isDarkSurface)
+            TTColor.resolveCanonicalZoneColor(determinePowerZone(value, it), isDarkSurface)
         }
         TelemetryMetricType.VERTICAL_OSCILLATION -> if (!hasCustomColorOverride) {
             RunningDynamicsChartMath.resolveVerticalOscillationFormColor(

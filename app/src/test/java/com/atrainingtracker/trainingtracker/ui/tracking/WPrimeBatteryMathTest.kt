@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,18 +168,20 @@ class WPrimeBatteryMathTest {
         assertEquals(TTColor.Zone5, pctState(9).batteryColor)
         assertTrue("9% (<10%) must keep warning", pctState(9).isWarning)
 
-        // High-contrast theme stroke mapping preserves Zone1StrokeLight..Zone5StrokeDark
-        assertEquals(TTColor.Zone1StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone1, isDarkTheme = false))
-        assertEquals(TTColor.Zone2StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone2, isDarkTheme = false))
-        assertEquals(TTColor.Zone3StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone3, isDarkTheme = false))
-        assertEquals(TTColor.Zone4StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone4, isDarkTheme = false))
-        assertEquals(TTColor.Zone5StrokeLight, TTColor.resolveZoneStrokeContrast(TTColor.Zone5, isDarkTheme = false))
+        // Cross-element canonical TelemetryZoneMath.ZONE_COLORS parity across Light and Dark/AMOLED (ATT-10831)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], pctState(80).batteryColor)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[1], pctState(50).batteryColor)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[2], pctState(25).batteryColor)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[3], pctState(10).batteryColor)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[4], pctState(9).batteryColor)
 
-        assertEquals(TTColor.Zone1StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone1, isDarkTheme = true))
-        assertEquals(TTColor.Zone2StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone2, isDarkTheme = true))
-        assertEquals(TTColor.Zone3StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone3, isDarkTheme = true))
-        assertEquals(TTColor.Zone4StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone4, isDarkTheme = true))
-        assertEquals(TTColor.Zone5StrokeDark, TTColor.resolveZoneStrokeContrast(TTColor.Zone5, isDarkTheme = true))
+        for (zone in 1..6) {
+            val expected = TelemetryZoneMath.ZONE_COLORS[zone - 1]
+            assertEquals(expected, TTColor.resolveCanonicalZoneColor(zone, isDarkTheme = false))
+            assertEquals(expected, TTColor.resolveCanonicalZoneColor(zone, isDarkTheme = true))
+        }
+        assertEquals(TTColor.Zone7, TTColor.resolveCanonicalZoneColor(7, isDarkTheme = false))
+        assertEquals(TTColor.Zone7StrokeDark, TTColor.resolveCanonicalZoneColor(7, isDarkTheme = true))
     }
 
     @Test

@@ -197,10 +197,10 @@ class WPrimeBatteryGaugeBarLayoutTest {
         }
 
         // Explicit regression guard: Zone 1 fill must equal canonical TTColor.Zone1 (#7FFF00),
-        // never darkened TTColor.Zone1StrokeLight (#4D9900).
+        // never darkened olive (#4D9900).
         val zone1Fill = resolveWPrimeBatteryFillColor(TTColor.Zone1)
         assertEquals(TTColor.Zone1, zone1Fill)
-        assertNotEquals(TTColor.Zone1StrokeLight, zone1Fill)
+        assertNotEquals(androidx.compose.ui.graphics.Color(0xFF4D9900), zone1Fill)
 
         // Stale dimming preserves canonical hue with 0.35f alpha.
         val staleFill = resolveWPrimeBatteryFillColor(TTColor.Zone1, trackAlpha = 0.35f)

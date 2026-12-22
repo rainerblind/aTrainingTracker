@@ -512,7 +512,7 @@ class ZonesSettingsWPrimeDisplayTest {
             .asAndroidBitmap()
 
         val expectedZone1Argb = TTColor.Zone1.toArgb()
-        val forbiddenLightStrokeArgb = TTColor.Zone1StrokeLight.toArgb()
+        val forbiddenLightStrokeArgb = androidx.compose.ui.graphics.Color(0xFF4D9900).toArgb()
         var zone1Pixels = 0
         var forbiddenStrokePixels = 0
         for (y in 0 until bitmap.height) {

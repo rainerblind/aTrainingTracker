@@ -300,10 +300,9 @@ class TrackingViewModelDynamicZoneSparklineTest {
             thresholds.zoneColors
         )
         assertFalse("100% must stay at top (invertedPolarity = false)", thresholds.invertedPolarity)
-        assertTrue("W_PRIME_BAL must enable high-contrast theme stroke mapping", thresholds.useThemeStrokeContrast)
         assertTrue("W_PRIME_BAL must use exclusive upper cutoffs for exact boundary parity", thresholds.exclusiveUpperCutoffs)
 
-        // Exact 1:1 semantic parity with WPrimeBatteryMath across interior points AND all exact cutoff boundaries (20, 16, 10, 5, 2, 0 kJ)
+        // Exact 1:1 semantic parity with WPrimeBatteryMath & TelemetryZoneMath.ZONE_COLORS across Light, Dark, and AMOLED (ATT-10831)
         val testPoints = listOf(
             20.0 to TTColor.Zone1,
             18.0 to TTColor.Zone1,
@@ -317,22 +316,26 @@ class TrackingViewModelDynamicZoneSparklineTest {
             1.0 to TTColor.Zone5,
             0.0 to TTColor.Zone5
         )
-        val rawThresholds = thresholds.copy(useThemeStrokeContrast = false)
-        val lightScheme = androidx.compose.material3.lightColorScheme()
-        for ((remainingKj, expectedZoneColor) in testPoints) {
-            val battery = com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath.calculateBatteryState(
-                remainingKj = remainingKj,
-                totalKj = 20.0,
-                timestampMs = 1000L,
-                nowMs = 1000L
-            )
-            val sparklineZone = com.atrainingtracker.trainingtracker.ui.tracking.resolveSparklineZoneColorForValue(
-                value = remainingKj.toFloat(),
-                thresholds = rawThresholds,
-                colorScheme = lightScheme
-            )
-            assertEquals("Battery color mismatch at $remainingKj kJ", expectedZoneColor, battery.batteryColor)
-            assertEquals("Sparkline color mismatch at $remainingKj kJ", expectedZoneColor, sparklineZone)
+        val schemes = listOf(
+            androidx.compose.material3.lightColorScheme(),
+            androidx.compose.material3.darkColorScheme(surface = androidx.compose.ui.graphics.Color.Black)
+        )
+        for (scheme in schemes) {
+            for ((remainingKj, expectedZoneColor) in testPoints) {
+                val battery = com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath.calculateBatteryState(
+                    remainingKj = remainingKj,
+                    totalKj = 20.0,
+                    timestampMs = 1000L,
+                    nowMs = 1000L
+                )
+                val sparklineZone = com.atrainingtracker.trainingtracker.ui.tracking.resolveSparklineZoneColorForValue(
+                    value = remainingKj.toFloat(),
+                    thresholds = thresholds,
+                    colorScheme = scheme
+                )
+                assertEquals("Battery color mismatch at $remainingKj kJ", expectedZoneColor, battery.batteryColor)
+                assertEquals("Sparkline color mismatch at $remainingKj kJ", expectedZoneColor, sparklineZone)
+            }
         }
 
         // Guard invalid/non-positive totalWPrimeKj cleanly

@@ -139,7 +139,7 @@ private const val MIN_Y_SPAN = 0.01
  */
 internal fun resolveHrvRestingHrAccentColor(surfaceColor: Color): Color {
     val isDarkSurface = TTColor.relativeLuminance(surfaceColor) < DARK_SURFACE_LUMINANCE_THRESHOLD
-    return if (isDarkSurface) TTColor.Zone4StrokeDark else TTColor.Zone4StrokeLight
+    return if (isDarkSurface) TTColor.HrvRestingHrAccentDark else TTColor.HrvRestingHrAccentLight
 }
 
 /**
