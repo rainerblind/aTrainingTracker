@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">La position GPS précise enregistre votre parcours, distance, vitesse et dénivelé, et Android l\'exige avant d\'activer la localisation en arrière-plan.</string>
+    <string name="background_location_rationale_subtitle">Permet un suivi GPS continu lorsque l\'écran est verrouillé ou éteint, ou pendant que vous utilisez une autre application.</string>
+    <string name="background_location_select_always_title">Choisissez \"Toujours autoriser\"</string>
+    <string name="battery_optimization_rationale_subtitle">Empêche le mode Doze d\'Android et les économiseurs de batterie du fabricant d\'arrêter votre séance lors de longues sorties écran éteint.</string>
+    <string name="permission_rationale_settings_steps_title">Comment l\'activer dans les paramètres</string>
+    <string name="foreground_location_settings_guide_steps">1. Appuyez sur \"Ouvrir les paramètres\" ci-dessous\n2. Appuyez sur Autorisations → Position\n3. Sélectionnez \"Autoriser seulement si l\'appli est en cours d\'utilisation\" et activez \"Position précise\"</string>
+    <string name="background_location_settings_guide_subtitle">La localisation en arrière-plan a été refusée précédemment et doit désormais être activée manuellement dans les paramètres de l\'application.</string>
+    <string name="background_location_settings_guide_steps">1. Appuyez sur \"Ouvrir les paramètres\" ci-dessous\n2. Appuyez sur Autorisations → Position\n3. Sélectionnez \"Toujours autoriser\"</string>
+</resources>

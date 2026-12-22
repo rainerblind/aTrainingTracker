@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">Der genaue GPS-Standort zeichnet Route, Distanz, Geschwindigkeit und Höhenmeter auf – und ist unter Android Voraussetzung für den Hintergrund-Standort.</string>
+    <string name="background_location_rationale_subtitle">Ermöglicht eine unterbrechungsfreie GPS-Aufzeichnung, wenn der Bildschirm gesperrt oder ausgeschaltet ist oder du eine andere App nutzt.</string>
+    <string name="background_location_select_always_title">\"Immer zulassen\" auswählen</string>
+    <string name="battery_optimization_rationale_subtitle">Verhindert, dass der Android-Ruhezustand oder Hersteller-Energiesparfunktionen dein Training bei langen Einheiten mit ausgeschaltetem Bildschirm beenden.</string>
+    <string name="permission_rationale_settings_steps_title">So aktivierst du es in den Einstellungen</string>
+    <string name="foreground_location_settings_guide_steps">1. Tippe unten auf \"Einstellungen öffnen\"\n2. Tippe auf Berechtigungen → Standort\n3. Wähle \"Zugriff nur während der Nutzung der App\" und aktiviere \"Genauer Standort\"</string>
+    <string name="background_location_settings_guide_subtitle">Der Standortzugriff im Hintergrund wurde zuvor abgelehnt und muss nun manuell in den Android App-Einstellungen aktiviert werden.</string>
+    <string name="background_location_settings_guide_steps">1. Tippe unten auf \"Einstellungen öffnen\"\n2. Tippe auf Berechtigungen → Standort\n3. Wähle \"Immer zulassen\"</string>
+</resources>

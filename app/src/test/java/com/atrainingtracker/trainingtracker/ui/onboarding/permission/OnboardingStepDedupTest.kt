@@ -18,9 +18,19 @@
 
 package com.atrainingtracker.trainingtracker.ui.onboarding.permission
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,10 +61,15 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import org.robolectric.Shadows
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.GoldenScreenshotOutput
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -347,5 +362,306 @@ class OnboardingStepDedupTest {
             updateGolden = false
         )
         assertTrue("Gallery screenshot must exist: ${saved.absolutePath}", saved.exists() && saved.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-PRI-006.9")
+    fun resolveOnboardingLocationGuidance_showsAllowAllTheTimeAndGuidedSettingsStates() {
+        // Fresh Location step without fine location -> no extra guidance yet
+        assertNull(
+            resolveOnboardingLocationGuidance(
+                currentStep = OnboardingStep.LOCATION,
+                isCurrentStepGranted = false,
+                hasFineLocation = false,
+                hasBackgroundLocation = false,
+                locationSettingsGuide = false,
+                sdkInt = 34
+            )
+        )
+
+        // Fine granted, Background still missing on API 29+ -> explicit "Allow all the time" guidance
+        val bgGuidance = resolveOnboardingLocationGuidance(
+            currentStep = OnboardingStep.LOCATION,
+            isCurrentStepGranted = false,
+            hasFineLocation = true,
+            hasBackgroundLocation = false,
+            locationSettingsGuide = false,
+            sdkInt = 34
+        )
+        assertNotNull(bgGuidance)
+        assertEquals(R.string.background_location_select_always_title, bgGuidance!!.titleRes)
+        assertEquals(R.string.background_location_permission_text, bgGuidance.hintRes)
+        assertFalse(bgGuidance.requiresAppSettings)
+
+        // Permanently denied Background Location -> explicit App-Info guide with requiresAppSettings = true
+        val bgDenied = resolveOnboardingLocationGuidance(
+            currentStep = OnboardingStep.LOCATION,
+            isCurrentStepGranted = false,
+            hasFineLocation = true,
+            hasBackgroundLocation = false,
+            locationSettingsGuide = true,
+            sdkInt = 34
+        )
+        assertNotNull(bgDenied)
+        assertEquals(R.string.background_location_settings_guide_steps, bgDenied!!.hintRes)
+        assertTrue(bgDenied.requiresAppSettings)
+
+        // Permanently denied Foreground Location -> explicit FG App-Info guide
+        val fgDenied = resolveOnboardingLocationGuidance(
+            currentStep = OnboardingStep.LOCATION,
+            isCurrentStepGranted = false,
+            hasFineLocation = false,
+            hasBackgroundLocation = false,
+            locationSettingsGuide = true,
+            sdkInt = 34
+        )
+        assertNotNull(fgDenied)
+        assertEquals(R.string.foreground_location_settings_guide_steps, fgDenied!!.hintRes)
+        assertTrue(fgDenied.requiresAppSettings)
+    }
+
+    @Test
+    @Tst("TST-PRI-006.9")
+    fun locationStep_withBackgroundGuidanceOrSettingsFallback_rendersWithoutDuplicateTextAndDispatchesOpenSettings() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var openSettingsClicks = 0
+        var requiresSettings by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    PermissionOnboardingContent(
+                        currentStep = OnboardingStep.LOCATION,
+                        totalSteps = 4,
+                        currentStepIndex = 0,
+                        isCurrentStepGranted = false,
+                        guidanceTitle = context.getString(
+                            if (requiresSettings) R.string.permission_rationale_settings_steps_title
+                            else R.string.background_location_select_always_title
+                        ),
+                        guidanceHint = context.getString(
+                            if (requiresSettings) R.string.background_location_settings_guide_steps
+                            else R.string.background_location_permission_text
+                        ),
+                        requiresAppSettings = requiresSettings,
+                        onOpenSettings = { openSettingsClicks++ },
+                        onGrant = {},
+                        onContinue = {},
+                        onSkipStep = {},
+                        onSkipSetup = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Explicit "Allow all the time" guidance card rendered alongside non-duplicated location desc
+        composeTestRule.onNodeWithTag("PermissionOnboardingGuidanceCard").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.background_location_select_always_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.background_location_permission_text)).assertIsDisplayed()
+        val duplicates = collectRenderedTexts().groupingBy { it }.eachCount().filterValues { it > 1 }
+        assertTrue("Location step with BG guidance must not duplicate text: $duplicates", duplicates.isEmpty())
+
+        // Permanently denied state -> switches CTA to Open Settings and dispatches onOpenSettings
+        composeTestRule.runOnIdle { requiresSettings = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.background_location_settings_guide_steps)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.permission_rationale_open_settings)).performClick()
+        assertEquals(1, openSettingsClicks)
+    }
+
+    @Test
+    @Tst("TST-PRI-006.9")
+    fun resolveLocationSettingsGuideOnRefresh_clearsStaleForegroundGuideWhenFineLocationGranted() {
+        // Fine Location granted in App-Info (false -> true), BG not permanently denied -> clears guide
+        assertFalse(
+            resolveLocationSettingsGuideOnRefresh(
+                currentStepGranted = false,
+                previouslyHadFineLocation = false,
+                hasFineLocation = true,
+                currentSettingsGuide = true,
+                isPermanentlyDeniedNow = false
+            )
+        )
+        // Resulting guidance switches back to normal "Allow all the time" runtime path
+        val bgGuidance = resolveOnboardingLocationGuidance(
+            currentStep = OnboardingStep.LOCATION,
+            isCurrentStepGranted = false,
+            hasFineLocation = true,
+            hasBackgroundLocation = false,
+            locationSettingsGuide = false,
+            sdkInt = 34
+        )
+        assertNotNull(bgGuidance)
+        assertEquals(R.string.background_location_select_always_title, bgGuidance!!.titleRes)
+        assertFalse(bgGuidance.requiresAppSettings)
+
+        // Fine Location granted in App-Info, but BG Location itself was ALREADY permanently denied -> stays guided
+        assertTrue(
+            resolveLocationSettingsGuideOnRefresh(
+                currentStepGranted = false,
+                previouslyHadFineLocation = false,
+                hasFineLocation = true,
+                currentSettingsGuide = true,
+                isPermanentlyDeniedNow = true
+            )
+        )
+
+        // Returned from App-Info without granting Fine Location -> retains foreground settings guide
+        assertTrue(
+            resolveLocationSettingsGuideOnRefresh(
+                currentStepGranted = false,
+                previouslyHadFineLocation = false,
+                hasFineLocation = false,
+                currentSettingsGuide = true,
+                isPermanentlyDeniedNow = false
+            )
+        )
+
+        // Both Fine & Background granted -> clears settings guide
+        assertFalse(
+            resolveLocationSettingsGuideOnRefresh(
+                currentStepGranted = true,
+                previouslyHadFineLocation = true,
+                hasFineLocation = true,
+                currentSettingsGuide = true,
+                isPermanentlyDeniedNow = false
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-PRI-006.9")
+    fun permanentDenialParity_detectsSecondDenialOver500msAndPreExistingDeviceLocalState() {
+        // Fresh install -> never permanently denied
+        assertFalse(
+            isOnboardingLocationPermanentlyDenied(
+                hasFineLocation = false,
+                needsBackgroundLocation = true,
+                hasRequestedForegroundBefore = false,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = false,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        // 1st denial (Android sets shouldShowRationale = true) -> NOT permanently denied
+        assertFalse(
+            isOnboardingLocationPermanentlyDenied(
+                hasFineLocation = false,
+                needsBackgroundLocation = true,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = true,
+                hasRequestedBackgroundBefore = false,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        // 2nd denial of FG (hasRequestedBefore && !shouldShowRationale) -> permanently denied
+        assertTrue(
+            isOnboardingLocationPermanentlyDenied(
+                hasFineLocation = false,
+                needsBackgroundLocation = true,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = false,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        // Fine granted, BG requested before & !shouldShowRationale -> permanently denied
+        assertTrue(
+            isOnboardingLocationPermanentlyDenied(
+                hasFineLocation = true,
+                needsBackgroundLocation = true,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = true,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        // Permanent 2nd denial taking >= 500 ms (shouldShowRationale == false) enters settings guide immediately
+        assertTrue(shouldEnterLocationSettingsGuideOnDenial(elapsedMs = 1_500L, shouldShowRationale = false))
+        // Normal 1st denial taking >= 500 ms (shouldShowRationale == true) keeps native runtime retry
+        assertFalse(shouldEnterLocationSettingsGuideOnDenial(elapsedMs = 1_500L, shouldShowRationale = true))
+        // Instant OS suppression (< 500 ms) enters settings guide
+        assertTrue(shouldEnterLocationSettingsGuideOnDenial(elapsedMs = 50L, shouldShowRationale = true))
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    @Tst("TST-PRI-006.9")
+    fun permissionOnboardingSheet_grantingFineLocationOnResume_clearsSettingsGuideAndRequestsBackgroundRuntime() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+        // Simulate pre-existing FG permanent denial recorded by BackgroundReliabilityPromptCard/ControlTrackingScreen
+        DeviceLocalPermissionPrefs.markForegroundLocationRequested(app)
+
+        var bgRuntimeRequestCount = 0
+        val fakeOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    if (input == Manifest.permission.ACCESS_BACKGROUND_LOCATION) {
+                        bgRuntimeRequestCount++
+                        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        dispatchResult(requestCode, true)
+                    }
+                }
+            }
+        }
+        val fakeLifecycleOwner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        composeTestRule.runOnIdle {
+            fakeLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            fakeLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            fakeLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+
+        val fgSteps = app.getString(R.string.foreground_location_settings_guide_steps)
+        val openSettingsLabel = app.getString(R.string.permission_rationale_open_settings)
+        val bgSelectAlways = app.getString(R.string.background_location_select_always_title)
+        val grantLabel = app.getString(R.string.permission_onboarding_grant)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalActivityResultRegistryOwner provides fakeOwner,
+                LocalLifecycleOwner provides fakeLifecycleOwner
+            ) {
+                ATrainingTrackerTheme {
+                    Surface {
+                        PermissionOnboardingSheet(onFinish = {})
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Upfront permanent-denial parity: pre-existing FG denial surfaces guided App-Info instructions immediately
+        composeTestRule.onNodeWithText(fgSteps).assertIsDisplayed()
+        composeTestRule.onNodeWithText(openSettingsLabel).assertIsDisplayed()
+
+        // User grants Fine Location in App-Info and returns to app -> ON_RESUME fires
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        composeTestRule.runOnIdle {
+            fakeLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            fakeLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        composeTestRule.waitForIdle()
+
+        // Stale FG settings guide MUST clear -> normal "Allow all the time" card + "Grant Permission" CTA appears
+        composeTestRule.onNodeWithText(bgSelectAlways).assertIsDisplayed()
+        composeTestRule.onNodeWithText(grantLabel).assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(openSettingsLabel).assertCountEquals(0)
+
+        // Tapping Grant Permission invokes native RequestPermission(ACCESS_BACKGROUND_LOCATION)
+        composeTestRule.onNodeWithText(grantLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Grant must invoke runtime ACCESS_BACKGROUND_LOCATION", 1, bgRuntimeRequestCount)
+
+        DeviceLocalPermissionPrefs.resetForTesting(app)
     }
 }

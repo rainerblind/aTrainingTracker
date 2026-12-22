@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Guided per-permission reliability rationale & App-Info guidance (ATT-10636 / REQ-PRI-003 / REQ-PRI-007) -->
+    <string name="reliability_rationale_fg_subtitle">La posizione GPS precisa registra percorso, distanza, velocità e dislivello ed è richiesta da Android prima di attivare la posizione in background.</string>
+    <string name="background_location_rationale_subtitle">Consente il tracciamento GPS continuo quando lo schermo è bloccato o spento, oppure mentre usi un\'altra app.</string>
+    <string name="background_location_select_always_title">Seleziona \"Consenti sempre\"</string>
+    <string name="battery_optimization_rationale_subtitle">Impedisce alla modalità Doze di Android e al risparmio energetico del produttore di interrompere l\'allenamento durante lunghe sessioni a schermo spento.</string>
+    <string name="permission_rationale_settings_steps_title">Come attivarla nelle impostazioni dell\'app</string>
+    <string name="foreground_location_settings_guide_steps">1. Tocca \"Apri impostazioni\" qui sotto\n2. Tocca Autorizzazioni → Posizione\n3. Seleziona \"Consenti solo mentre usi l\'app\" e attiva \"Usa posizione esatta\"</string>
+    <string name="background_location_settings_guide_subtitle">La posizione in background è stata rifiutata in precedenza e ora deve essere attivata manualmente nelle impostazioni dell\'app.</string>
+    <string name="background_location_settings_guide_steps">1. Tocca \"Apri impostazioni\" qui sotto\n2. Tocca Autorizzazioni → Posizione\n3. Seleziona \"Consenti sempre\"</string>
+</resources>

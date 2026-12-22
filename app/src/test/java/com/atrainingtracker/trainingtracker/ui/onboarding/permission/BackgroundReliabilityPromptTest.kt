@@ -23,33 +23,56 @@ import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import androidx.preference.PreferenceManager
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import org.robolectric.Shadows
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingScreen
+import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.PermissionRationaleContent
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleStep
+import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RationaleType
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -541,10 +564,13 @@ class BackgroundReliabilityPromptTest {
     }
 
     @Test
-    fun postWorkoutReliabilityBannerHost_whenBgLocationImmediatelyDenied_fallsBackToAppSettings() {
+    @Tst("TST-PRI-006.8")
+    fun postWorkoutReliabilityBannerHost_whenBgLocationImmediatelyDenied_showsGuidedAppInfoBeforeOpeningSettings() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
 
+        var bgRequestCount = 0
         var settingsFallbackCount = 0
         val fakeOwner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -554,11 +580,19 @@ class BackgroundReliabilityPromptTest {
                     input: I,
                     options: ActivityOptionsCompat?
                 ) {
-                    // Simulate OS immediately denying ACCESS_BACKGROUND_LOCATION (permanently blocked)
-                    dispatchResult(requestCode, false)
+                    if (input == Manifest.permission.ACCESS_BACKGROUND_LOCATION) {
+                        bgRequestCount++
+                        // Simulate OS immediately denying ACCESS_BACKGROUND_LOCATION (permanently blocked)
+                        dispatchResult(requestCode, false)
+                    }
                 }
             }
         }
+
+        val continueLabel = app.getString(R.string.permission_rationale_continue)
+        val openSettingsLabel = app.getString(R.string.permission_rationale_open_settings)
+        val bgTitle = app.getString(R.string.background_location_permission_title)
+        val bgSteps = app.getString(R.string.background_location_settings_guide_steps)
 
         composeTestRule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeOwner) {
@@ -569,7 +603,8 @@ class BackgroundReliabilityPromptTest {
                             hasDismissedPrompt = false,
                             isExternalModalActive = false,
                             onDismissPersist = {},
-                            onOpenAppSettings = { settingsFallbackCount++ }
+                            onOpenAppSettings = { settingsFallbackCount++ },
+                            onLaunchBatteryOptimization = {}
                         )
                     }
                 }
@@ -577,14 +612,26 @@ class BackgroundReliabilityPromptTest {
         }
         composeTestRule.waitForIdle()
 
+        // Step 1: Tap Enable -> opens Background Location rationale sheet (zero premature OS or Settings calls)
         composeTestRule.onNodeWithTag("BackgroundReliabilityPromptActionButton").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onAllNodesWithText(bgTitle)[0].assertIsDisplayed()
+        assertEquals("Enable must show in-app rationale first without firing OS request", 0, bgRequestCount)
+        assertEquals("Enable must never jump directly to App Settings", 0, settingsFallbackCount)
 
-        assertEquals(
-            "When ACCESS_BACKGROUND_LOCATION is immediately denied/blocked, Enable CTA must fall back to App Settings",
-            1,
-            settingsFallbackCount
-        )
+        // Step 2: Tap Continue -> fires OS request -> immediate denial keeps sheet open with explicit App-Info steps
+        composeTestRule.onNodeWithText(continueLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Continue must invoke RequestPermission(ACCESS_BACKGROUND_LOCATION)", 1, bgRequestCount)
+        assertEquals("Permanent denial must NEVER silently redirect to App Settings", 0, settingsFallbackCount)
+        composeTestRule.onNodeWithText(bgSteps).assertIsDisplayed()
+        composeTestRule.onNodeWithText(openSettingsLabel).assertIsDisplayed()
+
+        // Step 3: User explicitly taps Open Settings -> invokes App Settings fallback once
+        composeTestRule.onNodeWithText(openSettingsLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Explicit Open Settings tap must invoke App Settings once", 1, settingsFallbackCount)
+        DeviceLocalPermissionPrefs.resetForTesting(app)
     }
 
     @Test
@@ -700,6 +747,7 @@ class BackgroundReliabilityPromptTest {
 
         var fineRequestCount = 0
         var bgRequestCount = 0
+        var batteryLaunchCount = 0
         var settingsFallbackCount = 0
         val fakeOwner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -731,6 +779,11 @@ class BackgroundReliabilityPromptTest {
             }
         }
 
+        val fgSubtitle = app.getString(R.string.reliability_rationale_fg_subtitle)
+        val bgSelectAlways = app.getString(R.string.background_location_select_always_title)
+        val batterySubtitle = app.getString(R.string.battery_optimization_rationale_subtitle)
+        val continueLabel = app.getString(R.string.permission_rationale_continue)
+
         composeTestRule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeOwner) {
                 ATrainingTrackerTheme {
@@ -740,7 +793,8 @@ class BackgroundReliabilityPromptTest {
                             hasDismissedPrompt = false,
                             isExternalModalActive = false,
                             onDismissPersist = {},
-                            onOpenAppSettings = { settingsFallbackCount++ }
+                            onOpenAppSettings = { settingsFallbackCount++ },
+                            onLaunchBatteryOptimization = { batteryLaunchCount++ }
                         )
                     }
                 }
@@ -748,17 +802,381 @@ class BackgroundReliabilityPromptTest {
         }
         composeTestRule.waitForIdle()
 
+        // Tap Enable when !hasFineLocation -> MUST open in-app Foreground rationale, NOT App Settings
         composeTestRule.onNodeWithTag("BackgroundReliabilityPromptActionButton").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(fgSubtitle).assertIsDisplayed()
+        assertEquals("Tapping Enable must open in-app rationale before launching OS dialog", 0, fineRequestCount)
+        assertEquals("Tapping Enable with !hasFineLocation must never jump to App Settings", 0, settingsFallbackCount)
 
-        assertEquals("Missing fine location must request runtime fine permission first", 1, fineRequestCount)
-        assertEquals("Granting fine location must cascade to runtime background location", 1, bgRequestCount)
-        assertEquals("Runtime-first grant flow must not prematurely open App Info Settings", 0, settingsFallbackCount)
+        // Tap Continue on Step 1 -> launches native runtime Fine Location dialog -> grants -> advances to Step 2 BG rationale
+        composeTestRule.onNodeWithText(continueLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Continue on Step 1 must request runtime fine permission", 1, fineRequestCount)
+        assertEquals("Step 2 BG rationale must appear before invoking ACCESS_BACKGROUND_LOCATION", 0, bgRequestCount)
+        composeTestRule.onNodeWithText(bgSelectAlways).assertIsDisplayed()
         assertTrue(
             "DeviceLocalPermissionPrefs must record foreground request",
             DeviceLocalPermissionPrefs.hasRequestedForegroundLocation(app)
         )
+
+        // Tap Continue on Step 2 -> launches ACCESS_BACKGROUND_LOCATION -> grants -> advances to Step 3 Battery rationale
+        composeTestRule.onNodeWithText(continueLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Continue on Step 2 must request ACCESS_BACKGROUND_LOCATION", 1, bgRequestCount)
+        assertEquals("Step 3 Battery rationale must appear before launching battery intent", 0, batteryLaunchCount)
+        composeTestRule.onNodeWithText(batterySubtitle).assertIsDisplayed()
+        assertTrue(
+            "DeviceLocalPermissionPrefs must record background request",
+            DeviceLocalPermissionPrefs.hasRequestedBackgroundLocation(app)
+        )
+
+        // Tap Continue on Step 3 -> launches direct battery optimization intent
+        composeTestRule.onNodeWithText(continueLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Continue on Step 3 must invoke direct battery optimization intent", 1, batteryLaunchCount)
+        assertEquals("Guided runtime grant flow must never open App Info Settings", 0, settingsFallbackCount)
         DeviceLocalPermissionPrefs.resetForTesting(app)
+    }
+
+    @Test
+    @Tst("TST-PRI-006.8")
+    fun resolveNextReliabilityStep_walksStrictlyThroughMissingPermissionsAcrossApiLevels() {
+        // API 34: all missing -> FOREGROUND_LOCATION -> BACKGROUND_LOCATION -> BATTERY_OPTIMIZATION -> NONE
+        assertEquals(
+            ReliabilityPermissionStep.FOREGROUND_LOCATION,
+            resolveNextReliabilityStep(
+                hasFineLocation = false,
+                hasBackgroundLocation = false,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 34
+            )
+        )
+        assertEquals(
+            ReliabilityPermissionStep.BACKGROUND_LOCATION,
+            resolveNextReliabilityStep(
+                hasFineLocation = true,
+                hasBackgroundLocation = false,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 34
+            )
+        )
+        assertEquals(
+            ReliabilityPermissionStep.BATTERY_OPTIMIZATION,
+            resolveNextReliabilityStep(
+                hasFineLocation = true,
+                hasBackgroundLocation = true,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 34
+            )
+        )
+        assertEquals(
+            ReliabilityPermissionStep.BATTERY_OPTIMIZATION,
+            resolveNextReliabilityStep(
+                hasFineLocation = true,
+                hasBackgroundLocation = false,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 34,
+                skipBackgroundLocation = true
+            )
+        )
+        assertEquals(
+            ReliabilityPermissionStep.NONE,
+            resolveNextReliabilityStep(
+                hasFineLocation = true,
+                hasBackgroundLocation = true,
+                isIgnoringBatteryOptimizations = true,
+                sdkInt = 34
+            )
+        )
+        // API 28 (< Q): no Background Location permission exists -> goes directly to BATTERY_OPTIMIZATION
+        assertEquals(
+            ReliabilityPermissionStep.BATTERY_OPTIMIZATION,
+            resolveNextReliabilityStep(
+                hasFineLocation = false,
+                hasBackgroundLocation = false,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 28
+            )
+        )
+        // API 22 (< M): neither Background Location nor Battery Optimization applies -> NONE
+        assertEquals(
+            ReliabilityPermissionStep.NONE,
+            resolveNextReliabilityStep(
+                hasFineLocation = false,
+                hasBackgroundLocation = false,
+                isIgnoringBatteryOptimizations = false,
+                sdkInt = 22
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-PRI-006.8")
+    fun isReliabilityStepPermanentlyDenied_tracksForegroundAndBackgroundIndependently() {
+        assertFalse(
+            isReliabilityStepPermanentlyDenied(
+                step = ReliabilityPermissionStep.FOREGROUND_LOCATION,
+                hasRequestedForegroundBefore = false,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = true,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        assertFalse(
+            isReliabilityStepPermanentlyDenied(
+                step = ReliabilityPermissionStep.FOREGROUND_LOCATION,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = true,
+                hasRequestedBackgroundBefore = false,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        assertTrue(
+            isReliabilityStepPermanentlyDenied(
+                step = ReliabilityPermissionStep.FOREGROUND_LOCATION,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = false,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        assertTrue(
+            isReliabilityStepPermanentlyDenied(
+                step = ReliabilityPermissionStep.BACKGROUND_LOCATION,
+                hasRequestedForegroundBefore = false,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = true,
+                shouldShowBackgroundRationale = false
+            )
+        )
+        assertFalse(
+            isReliabilityStepPermanentlyDenied(
+                step = ReliabilityPermissionStep.BATTERY_OPTIMIZATION,
+                hasRequestedForegroundBefore = true,
+                shouldShowForegroundRationale = false,
+                hasRequestedBackgroundBefore = true,
+                shouldShowBackgroundRationale = false
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-PRI-006.8")
+    fun postWorkoutReliabilityBannerHost_skippingBgLocationRationale_advancesToBatteryOptimizationRationale() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        DeviceLocalPermissionPrefs.resetForTesting(app)
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+
+        var batteryLaunchCount = 0
+        val notNowLabel = app.getString(R.string.permission_rationale_not_now)
+        val continueLabel = app.getString(R.string.permission_rationale_continue)
+        val bgSelectAlways = app.getString(R.string.background_location_select_always_title)
+        val batterySubtitle = app.getString(R.string.battery_optimization_rationale_subtitle)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    PostWorkoutReliabilityBannerHost(
+                        finishedWorkoutCount = 2,
+                        hasDismissedPrompt = false,
+                        isExternalModalActive = false,
+                        onDismissPersist = {},
+                        onLaunchBatteryOptimization = { batteryLaunchCount++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Tap Enable -> opens Background Location rationale
+        composeTestRule.onNodeWithTag("BackgroundReliabilityPromptActionButton").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(bgSelectAlways).assertIsDisplayed()
+
+        // Tap "Not Now" on BG rationale (sheet button is the last matching node in dialog) -> advances to Battery rationale
+        composeTestRule.onAllNodesWithText(notNowLabel).let { nodes ->
+            nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(batterySubtitle).assertIsDisplayed()
+
+        // Tap Continue -> invokes direct battery optimization launcher
+        composeTestRule.onNodeWithText(continueLabel).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, batteryLaunchCount)
+    }
+
+    @Test
+    @Tst("TST-PRI-002.6")
+    fun permissionRationaleContent_backgroundAndBattery_renderDistinctNonDuplicatedCopyAndSettingsGuides() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+
+        fun collectTexts(): List<String> {
+            val out = mutableListOf<String>()
+            fun visit(node: androidx.compose.ui.semantics.SemanticsNode) {
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString("") { it.text }
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { out.add(it) }
+                node.children.forEach { visit(it) }
+            }
+            visit(composeTestRule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+            return out
+        }
+
+        var activeType by mutableStateOf(RationaleType.BACKGROUND_LOCATION)
+        var permanentlyDenied by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    PermissionRationaleContent(
+                        rationaleType = activeType,
+                        isPermanentlyDenied = permanentlyDenied,
+                        onContinue = {},
+                        onOpenSettings = {},
+                        onDismissRequest = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Background Location normal mode: zero duplicate paragraphs
+        val bgDuplicates = collectTexts().groupingBy { it }.eachCount().filterValues { it > 1 }
+        assertTrue("BACKGROUND_LOCATION rationale must not duplicate text: $bgDuplicates", bgDuplicates.isEmpty())
+        composeTestRule.onNodeWithText(app.getString(R.string.background_location_select_always_title)).assertIsDisplayed()
+
+        // Background Location permanently denied: shows explicit step-by-step App-Info guide + Open Settings
+        composeTestRule.runOnIdle { permanentlyDenied = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(app.getString(R.string.background_location_settings_guide_steps)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(app.getString(R.string.permission_rationale_open_settings)).assertIsDisplayed()
+
+        // Foreground Location permanently denied: shows explicit step-by-step App-Info guide + Open Settings
+        composeTestRule.runOnIdle { activeType = RationaleType.FOREGROUND; permanentlyDenied = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(app.getString(R.string.foreground_location_settings_guide_steps)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(app.getString(R.string.permission_rationale_open_settings)).assertIsDisplayed()
+
+        // Battery Optimization: distinct subtitle & description card (zero duplicate text)
+        composeTestRule.runOnIdle { activeType = RationaleType.BATTERY_OPTIMIZATION; permanentlyDenied = false }
+        composeTestRule.waitForIdle()
+        val batteryDuplicates = collectTexts().groupingBy { it }.eachCount().filterValues { it > 1 }
+        assertTrue(
+            "BATTERY_OPTIMIZATION rationale must not duplicate body text (only header/card title may match): " +
+                batteryDuplicates.filterKeys { it != app.getString(R.string.battery_optimization_title) },
+            batteryDuplicates.filterKeys { it != app.getString(R.string.battery_optimization_title) }.isEmpty()
+        )
+    }
+
+    @Test
+    @Tst("TST-PRI-006.10")
+    @Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h1200dp-xhdpi")
+    fun captureReliabilityRationaleScreenshots_deAndEn_lightAndDark() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+
+        fun createLocalizedContext(langTag: String): Context {
+            val config = Configuration(baseContext.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(langTag))
+            }
+            return baseContext.createConfigurationContext(config)
+        }
+
+        var lang by mutableStateOf("de")
+        var dark by mutableStateOf(false)
+        var mode by mutableStateOf("bg_normal")
+
+        composeTestRule.setContent {
+            val localizedContext = createLocalizedContext(lang)
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration
+            ) {
+                ATrainingTrackerTheme(darkTheme = dark) {
+                    Surface(modifier = Modifier.fillMaxWidth().testTag("att10636_capture_root")) {
+                        when (mode) {
+                            "bg_normal" -> PermissionRationaleContent(
+                                rationaleType = RationaleType.BACKGROUND_LOCATION,
+                                isPermanentlyDenied = false,
+                                enableVerticalScroll = false,
+                                applyNavigationBarsPadding = false,
+                                onContinue = {},
+                                onOpenSettings = {},
+                                onDismissRequest = {}
+                            )
+                            "bg_denied" -> PermissionRationaleContent(
+                                rationaleType = RationaleType.BACKGROUND_LOCATION,
+                                isPermanentlyDenied = true,
+                                enableVerticalScroll = false,
+                                applyNavigationBarsPadding = false,
+                                onContinue = {},
+                                onOpenSettings = {},
+                                onDismissRequest = {}
+                            )
+                            "fg_and_battery" -> Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PermissionRationaleContent(
+                                    rationaleType = RationaleType.FOREGROUND,
+                                    subtitleOverride = localizedContext.getString(R.string.reliability_rationale_fg_subtitle),
+                                    enableVerticalScroll = false,
+                                    applyNavigationBarsPadding = false,
+                                    onContinue = {},
+                                    onOpenSettings = {},
+                                    onDismissRequest = {}
+                                )
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                PermissionRationaleContent(
+                                    rationaleType = RationaleType.BATTERY_OPTIMIZATION,
+                                    enableVerticalScroll = false,
+                                    applyNavigationBarsPadding = false,
+                                    onContinue = {},
+                                    onOpenSettings = {},
+                                    onDismissRequest = {}
+                                )
+                            }
+                            else -> PermissionOnboardingContent(
+                                currentStep = OnboardingStep.LOCATION,
+                                totalSteps = 4,
+                                currentStepIndex = 0,
+                                isCurrentStepGranted = false,
+                                guidanceTitle = localizedContext.getString(R.string.background_location_select_always_title),
+                                guidanceHint = localizedContext.getString(R.string.background_location_permission_text),
+                                onGrant = {},
+                                onContinue = {},
+                                onSkipStep = {},
+                                onSkipSetup = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val variants = listOf(
+            Triple("de", false, "bg_normal") to "att10636_bg_location_rationale_de_light.png",
+            Triple("de", true, "bg_denied") to "att10636_bg_location_denied_guide_de_dark.png",
+            Triple("en", false, "fg_and_battery") to "att10636_fg_and_battery_rationale_en_light.png",
+            Triple("de", false, "onboarding_bg") to "att10636_onboarding_bg_guidance_de_light.png"
+        )
+        for ((spec, fileName) in variants) {
+            composeTestRule.runOnIdle {
+                lang = spec.first
+                dark = spec.second
+                mode = spec.third
+            }
+            composeTestRule.waitForIdle()
+            val bmp = composeTestRule.onNodeWithTag("att10636_capture_root").captureToImage().asAndroidBitmap()
+            val saved = GoldenScreenshotOutput.saveBitmapPng(
+                bitmap = bmp,
+                trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10636/screenshots/$fileName"
+            )
+            assertTrue("Screenshot must exist and be non-empty: ${saved.absolutePath}", saved.exists() && saved.length() > 0L)
+        }
     }
 
     @Test

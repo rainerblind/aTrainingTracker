@@ -32,6 +32,7 @@ object DeviceLocalPermissionPrefs {
     const val PREFS_NAME = "device_local_permission_state"
     const val PREFS_FILE_NAME = "device_local_permission_state.xml"
     const val KEY_HAS_REQUESTED_FOREGROUND_PERMS = "pref_has_requested_foreground_perms"
+    const val KEY_HAS_REQUESTED_BACKGROUND_PERMS = "pref_has_requested_background_perms"
 
     fun getPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -45,6 +46,27 @@ object DeviceLocalPermissionPrefs {
     fun markForegroundLocationRequested(context: Context) {
         try {
             getPrefs(context).edit().putBoolean(KEY_HAS_REQUESTED_FOREGROUND_PERMS, true).apply()
+        } catch (_: Throwable) {
+            // Safe no-op in mocked contexts
+        }
+    }
+
+    /**
+     * Returns whether `ACCESS_BACKGROUND_LOCATION` has already been requested on this device install
+     * (excluded from Android Auto Backup & `.attbackup` archives per REQ-STB-055.3 / ATT-10636).
+     */
+    fun hasRequestedBackgroundLocation(context: Context): Boolean = try {
+        getPrefs(context).getBoolean(KEY_HAS_REQUESTED_BACKGROUND_PERMS, false)
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * Records that `ACCESS_BACKGROUND_LOCATION` was requested on this device install (ATT-10636).
+     */
+    fun markBackgroundLocationRequested(context: Context) {
+        try {
+            getPrefs(context).edit().putBoolean(KEY_HAS_REQUESTED_BACKGROUND_PERMS, true).apply()
         } catch (_: Throwable) {
             // Safe no-op in mocked contexts
         }
