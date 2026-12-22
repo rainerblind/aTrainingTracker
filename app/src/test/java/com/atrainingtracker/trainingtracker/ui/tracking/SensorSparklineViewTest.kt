@@ -23,6 +23,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
+import com.atrainingtracker.trainingtracker.ui.theme.AmoledDarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.LightColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import org.junit.Assert.assertEquals
@@ -250,7 +254,7 @@ class SensorSparklineViewTest {
             assertTrue("Stops must be non-decreasing", hrStops[i].first >= hrStops[i - 1].first)
         }
 
-        // Power 7-zone with dark/AMOLED Zone7 contrast substitution
+        // Power 7-zone with canonical Z1..Z6 parity across Light, Dark, and AMOLED + Zone7 dark fallback (ATT-10831)
         val pwrThresholds = SparklineZoneThresholds(
             cutoffs = listOf(149f, 203f, 243f, 284f, 324f, 405f),
             zoneColors = listOf(
@@ -260,12 +264,37 @@ class SensorSparklineViewTest {
         )
         val pwrDarkStops = buildDynamicZoneVerticalGradientStops(120f, 450f, pwrThresholds, darkScheme)
         assertNotNull(pwrDarkStops)
-        assertEquals(TTColor.Zone7.let { Color.White }, pwrDarkStops!!.first().second)
+        assertEquals(Color.White, pwrDarkStops!!.first().second)
         assertNotEquals(TTColor.Zone7, pwrDarkStops.first().second)
-        assertEquals(TTColor.Zone1, pwrDarkStops.last().second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], pwrDarkStops.last().second)
 
         val pwrLightStops = buildDynamicZoneVerticalGradientStops(120f, 450f, pwrThresholds, lightScheme)
         assertEquals(TTColor.Zone7, pwrLightStops!!.first().second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], pwrLightStops.last().second)
+
+        // Cross-element canonical TelemetryZoneMath.ZONE_COLORS parity for HR (Z1..Z5) & Power (Z1..Z6)
+        // across Light, Dark, and AMOLED themes (ATT-10831 AC-3 & AC-4)
+        val hrSampleByZone = listOf(120f, 138f, 150f, 165f, 178f)
+        val pwrSampleByZone = listOf(100f, 180f, 220f, 260f, 300f, 360f)
+        for (scheme in listOf(LightColorScheme, DarkColorScheme, AmoledDarkColorScheme)) {
+            hrSampleByZone.forEachIndexed { idx, bpm ->
+                assertEquals(
+                    "HR Z${idx + 1} must equal TelemetryZoneMath.ZONE_COLORS[$idx] across all themes",
+                    TelemetryZoneMath.ZONE_COLORS[idx],
+                    resolveSparklineZoneColorForValue(bpm, hrThresholds, scheme)
+                )
+            }
+            pwrSampleByZone.forEachIndexed { idx, watts ->
+                assertEquals(
+                    "Power Z${idx + 1} must equal TelemetryZoneMath.ZONE_COLORS[$idx] across all themes",
+                    TelemetryZoneMath.ZONE_COLORS[idx],
+                    resolveSparklineZoneColorForValue(watts, pwrThresholds, scheme)
+                )
+            }
+        }
+        assertEquals(TTColor.Zone7, resolveSparklineZoneColorForValue(450f, pwrThresholds, LightColorScheme))
+        assertEquals(DarkColorScheme.onSurface, resolveSparklineZoneColorForValue(450f, pwrThresholds, DarkColorScheme))
+        assertEquals(AmoledDarkColorScheme.onSurface, resolveSparklineZoneColorForValue(450f, pwrThresholds, AmoledDarkColorScheme))
 
         // Terminal dot color resolves to latest sample's zone
         val styling = resolveSparklineDynamicStyling(
@@ -276,6 +305,14 @@ class SensorSparklineViewTest {
             fallbackLineColor = Color.Cyan
         )
         assertEquals(Color.White, styling.terminalDotColor)
+        val lightZ1Styling = resolveSparklineDynamicStyling(
+            samples = listOf(220f, 180f, 110f),
+            isPlaceholder = false,
+            zoneThresholds = pwrThresholds,
+            colorScheme = LightColorScheme,
+            fallbackLineColor = Color.Blue
+        )
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], lightZ1Styling.terminalDotColor)
     }
 
     /**
@@ -422,40 +459,36 @@ class SensorSparklineViewTest {
         assertTrue("95% must sit higher on canvas (smaller Y) than 86%", y95 < y86)
         assertTrue("86% must stay in upper quartile, not near bottom", y86 < height * 0.25f)
 
-        // 3. 5-zone W_PRIME_BAL gradient stops & terminal dot contrast across Light and Dark/AMOLED
+        // 3. 5-zone W_PRIME_BAL gradient stops & terminal dot use canonical TTColor.Zone1..Zone5 across Light, Dark, and AMOLED (ATT-10831)
         val wPrimeThresholds = SparklineZoneThresholds(
             cutoffs = listOf(2f, 5f, 10f, 16f),
             zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
             invertedPolarity = false,
-            useThemeStrokeContrast = true,
             exclusiveUpperCutoffs = true
         )
 
-        val lightStops = buildDynamicZoneVerticalGradientStops(0f, 20f, wPrimeThresholds, lightScheme)
-        assertNotNull(lightStops)
-        assertEquals(TTColor.Zone1StrokeLight, lightStops!!.first().second) // Top 100% -> Zone1StrokeLight
-        assertEquals(TTColor.Zone5StrokeLight, lightStops.last().second)    // Bottom 0% -> Zone5StrokeLight
-        for (i in 1 until lightStops.size) {
-            assertTrue("Stops must be non-decreasing", lightStops[i].first >= lightStops[i - 1].first)
+        for (scheme in listOf(lightScheme, darkScheme, LightColorScheme, DarkColorScheme, AmoledDarkColorScheme)) {
+            val stops = buildDynamicZoneVerticalGradientStops(0f, 20f, wPrimeThresholds, scheme)
+            assertNotNull(stops)
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[0], stops!!.first().second) // Top 100% -> canonical TTColor.Zone1 (#7FFF00)
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[4], stops.last().second)    // Bottom 0% -> canonical TTColor.Zone5 (#9400D3)
+            for (i in 1 until stops.size) {
+                assertTrue("Stops must be non-decreasing", stops[i].first >= stops[i - 1].first)
+            }
+
+            // Criterion 1 + Exact Cutoff Boundary Parity (20.0, 16.0, 10.0, 5.0, 2.0, 0.0 kJ & interior points)
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[0], resolveSparklineZoneColorForValue(20.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[0], resolveSparklineZoneColorForValue(18.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[0], resolveSparklineZoneColorForValue(16.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[1], resolveSparklineZoneColorForValue(13.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[1], resolveSparklineZoneColorForValue(10.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[2], resolveSparklineZoneColorForValue(7.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[2], resolveSparklineZoneColorForValue(5.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[3], resolveSparklineZoneColorForValue(3.5f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[3], resolveSparklineZoneColorForValue(2.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[4], resolveSparklineZoneColorForValue(1.0f, wPrimeThresholds, scheme))
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[4], resolveSparklineZoneColorForValue(0.0f, wPrimeThresholds, scheme))
         }
-
-        val darkStops = buildDynamicZoneVerticalGradientStops(0f, 20f, wPrimeThresholds, darkScheme)
-        assertNotNull(darkStops)
-        assertEquals(TTColor.Zone1StrokeDark, darkStops!!.first().second)
-        assertEquals(TTColor.Zone5StrokeDark, darkStops.last().second)
-
-        // Criterion 1 + Exact Cutoff Boundary Parity (20.0, 16.0, 10.0, 5.0, 2.0, 0.0 kJ & interior points)
-        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(20.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(18.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone1StrokeDark, resolveSparklineZoneColorForValue(16.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone2StrokeDark, resolveSparklineZoneColorForValue(13.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone2StrokeDark, resolveSparklineZoneColorForValue(10.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone3StrokeDark, resolveSparklineZoneColorForValue(7.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone3StrokeDark, resolveSparklineZoneColorForValue(5.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone4StrokeDark, resolveSparklineZoneColorForValue(3.5f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone4StrokeDark, resolveSparklineZoneColorForValue(2.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone5StrokeDark, resolveSparklineZoneColorForValue(1.0f, wPrimeThresholds, darkScheme))
-        assertEquals(TTColor.Zone5StrokeDark, resolveSparklineZoneColorForValue(0.0f, wPrimeThresholds, darkScheme))
 
         // NaN / Infinity safety guards in resolveSparklineYAxisBounds and computeSparklineY (ATT-9726 Bounce 1)
         assertNull(
@@ -478,7 +511,7 @@ class SensorSparklineViewTest {
             0.001f
         )
 
-        // Flat line at 90% (18.0 kJ) with explicit [0..20] bounds preserves gradient stops and Zone1 terminal dot
+        // Flat line at 90% (18.0 kJ) with explicit [0..20] bounds preserves gradient stops and canonical Zone1 terminal dot
         val flatFixed = resolveSparklineDynamicStyling(
             samples = listOf(18.0f, 18.0f, 18.0f),
             isPlaceholder = false,
@@ -489,7 +522,7 @@ class SensorSparklineViewTest {
             yAxisMax = 20f
         )
         assertNotNull("Fixed bounds keep full 0-100% gradient stops even on flat samples", flatFixed.gradientStops)
-        assertEquals(TTColor.Zone1StrokeLight, flatFixed.terminalDotColor)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], flatFixed.terminalDotColor)
 
         // 4. Criterion 3: Preview thresholds in EditSensorFieldDialog for W_PRIME_BAL
         val preview = resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "DYNAMIC_ZONE")
@@ -500,7 +533,6 @@ class SensorSparklineViewTest {
             preview.zoneColors
         )
         assertFalse(preview.invertedPolarity)
-        assertTrue(preview.useThemeStrokeContrast)
         assertTrue(preview.exclusiveUpperCutoffs)
         assertNull(resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "EMERALD"))
     }

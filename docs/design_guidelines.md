@@ -1,11 +1,11 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.5  
+**Version**: 1.0.6  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 This document serves as the living source of truth for UI/UX patterns, component selection heuristics, and touch interaction principles across **aTrainingTracker**. All new Jetpack Compose implementations, refactorings, and settings screens should align with these guidelines to ensure visual harmony, intuitive interaction, and brand consistency.
 
@@ -263,6 +263,11 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 ### 5.4 Color
 * Surfaces, text and accents come from `MaterialTheme.colorScheme` so that Light, Dark and **AMOLED** themes all render correctly. Verify new UI in all three.
 * Domain semantics come from `TTColor` (zones, routes, start/end points, branding). Add a new `TTColor` entry instead of an inline `Color(0x…)`.
+* **Canonical Physiological Zone Palette Invariant (`ATT-10831`)**:
+  * All physiological zone visualizations — Aftermath telemetry curves, area fills, marginal histograms, zone background bands, zone cards, gauge bars (`ZoneGaugeBar`, `WPrimeBatteryGaugeBar`), floating scrub pills/badges, and live cockpit sparklines (`SensorSparklineView`) — **MUST** use the canonical `TTColor.Zone1..Zone6` palette (`TelemetryZoneMath.ZONE_COLORS[0..5]`, via `TTColor.resolveCanonicalZoneColor`) verbatim across Light, Dark, and AMOLED themes.
+  * Canonical zone identity takes strict precedence over generic WCAG 3:1 stroke darkening: **NEVER** introduce or apply darkened/remapped Light- or Dark-mode stroke variants for `Z1..Z6` (enforced statically by `ThemeColorCentralizationAuditTest`).
+  * **Single Narrow `Zone7` Exception**: Because `TTColor.Zone7` is pure black (`#000000`), Dark and AMOLED surfaces MAY substitute a high-contrast surface-safe token (`TTColor.Zone7StrokeDark` `#E2E8F0` or `MaterialTheme.colorScheme.onSurface`) or contrasting outline strictly for `Zone7`.
+  * **Unaffected Non-Zone Palettes**: Running Dynamics 5-tier form-band colors (`TTColor.runningFormBandColor`) and non-zone metric accent colors (`TelemetryGraphColorPreferences`, `TTColor.HrvRestingHrAccent*`) remain independent of the physiological zone palette.
 * **Route & Navigation Domain Tints**: Route geometry and trajectories on the map use Royal Blue tones (`TTColor.RouteSelected`, `TTColor.RouteActiveNavigation`). Consequently, interactive UI elements, cards, and buttons specifically associated with route selection or navigation (e.g. the Route Selection button on the Control Tracking screen in ATT-2458) should incorporate a subtle Royal Blue touch (e.g. subtle Royal Blue border accent, tinted icon, or gentle container tint) to establish an intuitive semantic connection with the map's Royal Blue route visualization, while keeping the effect minimal and harmonious with the theme.
 * **Semantic Alert & Warning Containers (ATT-3313 / ATT-3451)**:
   * In-app alert snackbars, badges, and warning banners **MUST NOT** use default primary blue for warnings or alerts. Blue conveys active navigation or informative telemetry, not hazard states.
@@ -475,7 +480,7 @@ Row(
 ### 5.21 Visual Self-Inspection Checklist (`Rule 8.5` — `ATT-9743`)
 Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `read_file` against the 4-point Visual Self-Inspection Checklist:
 1. **Orientation & Geometry**: Verify exact padding, card radii, border parity, chart axis bounds, icon aspect ratios, and drag-handle/bottom-inset alignment.
-2. **Color Mapping & M3 Track/Stop-Dot Artifacts**: Verify Light, Dark, and AMOLED theme tokens, zone/semantic container colors, and absence of stray Material 3 slider stop-dots or inverted gradients.
+2. **Color Mapping & M3 Track/Stop-Dot Artifacts**: Verify Light, Dark, and AMOLED theme tokens, zone/semantic container colors, and absence of stray Material 3 slider stop-dots or inverted gradients. For any zoned graph, include a realistic **Z1+Z2 scenario alongside its adjacent marginal histogram/legend** to verify 1:1 cross-element canonical `TTColor.Zone1` (`#7FFF00`) vs. `TTColor.Zone2` (`#008000`) parity (`ATT-10831`).
 3. **Typography & Wrapping/Ellipsizing**: Explicitly reject **mid-word wrapping / awkward single-character orphan breaks** (e.g., `"Ruheta / g"` on `FilterChip` in `ATT-9741`, `"Suppor / t"`, `"Abbreche / n"`), clipped glyphs, and unintended ellipsizing (`"Standard (An..."`).
 4. **Touch Ergonomics & Finger Occlusion**: Verify adequate tap targets, clean spacing between interactive controls, and unobstructed status labels during drag gestures.
 * **Mandatory Stress-Locale & Below-the-Fold Scroll Checks**:
@@ -503,3 +508,4 @@ Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `
 | `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9742`, `--as agent1`) | `ATT-9742` | Updated §5.13 to mandate `FlowRow` (or horizontally scrollable `LazyRow` / `Row(Modifier.horizontalScroll(...))`) with `maxLines = 1, softWrap = false` for all multi-chip groups (`FilterChip`/`AssistChip`/`InputChip`), never a fixed non-wrapping `Row`. |
 | `1.0.4` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): all destructive confirmation dialogs must use `AppDialogActions.DestructiveConfirmButton` (`error` / `onError` filled `Button`) paired with a borderless `TextButton` cancel action across Light, Dark, and AMOLED themes. |
 | `1.0.5` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red Material 3 `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) to avoid excessive visual prominence on irreversible actions while preserving red contrast across Light, Dark, and AMOLED themes. |
+| `1.0.6` | 2026-12-21 | Lane 1 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Added Canonical Physiological Zone Palette Invariant to §5.4 (`TTColor.Zone1..Zone6` verbatim across Light/Dark/AMOLED; single narrow `Zone7` Dark/AMOLED contrast fallback; zero darkened `Z1..Z6` remaps) and Z1+Z2 + adjacent marginal histogram parity check to §5.21 (`Rule 8.5`). |

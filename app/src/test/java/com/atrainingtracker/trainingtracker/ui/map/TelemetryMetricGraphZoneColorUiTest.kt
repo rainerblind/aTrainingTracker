@@ -43,7 +43,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
+import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
@@ -56,6 +58,12 @@ import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.LightColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
+import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
+import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
+import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldView
+import com.atrainingtracker.trainingtracker.ui.tracking.SparklineZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
+import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,23 +97,27 @@ class TelemetryMetricGraphZoneColorUiTest {
             "docs/engineering/test_evidence/tickets/ATT-9164/screenshots/att9164_zone_colored_graphs_light_dark.png"
         const val ATT10235_SCREENSHOT_REL_PATH =
             "docs/engineering/test_evidence/tickets/ATT-10235/screenshots/att10235_marginal_zone_bar_alignment.png"
+        const val ATT10831_SCREENSHOT_REL_PATH =
+            "docs/engineering/test_evidence/tickets/ATT-10831/screenshots/att10831_z1_z2_palette_parity_light_dark.png"
+        const val ATT10831_AMOLED_SCREENSHOT_REL_PATH =
+            "docs/engineering/test_evidence/tickets/ATT-10831/screenshots/att10831_z1_z2_palette_parity_amoled.png"
     }
 
     @Test
-    fun zoneStrokeColor_meetsWcagContrastAcrossLightDarkAndAmoledForAll7Zones() {
-        // TST-UI-2798.1: Every Z1..Z7 stroke token achieves >= 3.0:1 non-text WCAG 2.1 AA contrast
-        for (zone in 1..7) {
-            val lightStroke = TTColor.zoneStrokeColor(zone, isDarkTheme = false)
-            val darkStroke = TTColor.zoneStrokeColor(zone, isDarkTheme = true)
-
-            val lightRatio = TTColor.calculateContrastRatio(lightStroke, LightColorScheme.surface)
-            val darkRatio = TTColor.calculateContrastRatio(darkStroke, DarkColorScheme.surface)
-            val amoledRatio = TTColor.calculateContrastRatio(darkStroke, AmoledDarkColorScheme.surface)
-
-            assertTrue("Z$zone light stroke contrast ($lightRatio) must be >= 3.0:1", lightRatio >= 3.0)
-            assertTrue("Z$zone dark stroke contrast ($darkRatio) must be >= 3.0:1", darkRatio >= 3.0)
-            assertTrue("Z$zone AMOLED stroke contrast ($amoledRatio) must be >= 3.0:1", amoledRatio >= 3.0)
+    @Tst("TST-UI-2798.1")
+    fun resolveCanonicalZoneColor_enforcesCanonicalZone1To6ParityAndZone7DarkFallback() {
+        // TST-UI-2798.1 / ATT-10831: Z1..Z6 match TelemetryZoneMath.ZONE_COLORS verbatim across
+        // Light, Dark, and AMOLED; strictly Zone7 substitutes high-contrast Zone7StrokeDark on Dark/AMOLED.
+        for (zone in 1..6) {
+            val canonical = TelemetryZoneMath.ZONE_COLORS[zone - 1]
+            assertEquals("Z$zone Light must match TelemetryZoneMath.ZONE_COLORS", canonical, TTColor.resolveCanonicalZoneColor(zone, isDarkTheme = false))
+            assertEquals("Z$zone Dark/AMOLED must match TelemetryZoneMath.ZONE_COLORS", canonical, TTColor.resolveCanonicalZoneColor(zone, isDarkTheme = true))
         }
+        assertEquals(TTColor.Zone7, TTColor.resolveCanonicalZoneColor(7, isDarkTheme = false))
+        val z7Dark = TTColor.resolveCanonicalZoneColor(7, isDarkTheme = true)
+        assertEquals(TTColor.Zone7StrokeDark, z7Dark)
+        assertTrue("Z7 Dark contrast must be >= 3.0:1", TTColor.calculateContrastRatio(z7Dark, DarkColorScheme.surface) >= 3.0)
+        assertTrue("Z7 AMOLED contrast must be >= 3.0:1", TTColor.calculateContrastRatio(z7Dark, AmoledDarkColorScheme.surface) >= 3.0)
     }
 
     @Test
@@ -125,9 +137,9 @@ class TelemetryMetricGraphZoneColorUiTest {
         // 5 bands => 1 top + 4*2 transitions + 1 bottom = 10 stops
         assertEquals(10, hrStopsLight.size)
         assertEquals(0f, hrStopsLight.first().first, 1e-4f)
-        assertEquals(TTColor.Zone5StrokeLight, hrStopsLight.first().second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[4], hrStopsLight.first().second)
         assertEquals(1f, hrStopsLight.last().first, 1e-4f)
-        assertEquals(TTColor.Zone1StrokeLight, hrStopsLight.last().second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], hrStopsLight.last().second)
         for (i in 1 until hrStopsLight.size) {
             assertTrue(
                 "Gradient stops must be monotonically non-decreasing at index $i",
@@ -137,11 +149,11 @@ class TelemetryMetricGraphZoneColorUiTest {
 
         // First transition at 170 bpm -> (180 - 170) / 80 = 0.125f
         assertEquals(0.124f, hrStopsLight[1].first, 1e-3f)
-        assertEquals(TTColor.Zone5StrokeLight, hrStopsLight[1].second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[4], hrStopsLight[1].second)
         assertEquals(0.126f, hrStopsLight[2].first, 1e-3f)
-        assertEquals(TTColor.Zone4StrokeLight, hrStopsLight[2].second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[3], hrStopsLight[2].second)
 
-        // 7-zone Power stops on Dark/AMOLED map Z7 top to high-contrast silver-white
+        // 7-zone Power stops on Dark/AMOLED map Z7 top to high-contrast silver-white and Z1..Z6 verbatim
         val pwrThresholds = PowerZoneThresholds(151, 206, 248, 289, 324, 405)
         val pwrBands = TelemetryZoneMath.calculatePowerZoneBands(pwrThresholds, 0.0, 500.0)
         val pwrStopsDark = TelemetryZoneMath.buildZoneBandsVerticalGradientStops(
@@ -154,14 +166,14 @@ class TelemetryMetricGraphZoneColorUiTest {
         )
         assertEquals(14, pwrStopsDark.size)
         assertEquals(TTColor.Zone7StrokeDark, pwrStopsDark.first().second)
-        assertEquals(TTColor.Zone1StrokeDark, pwrStopsDark.last().second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[0], pwrStopsDark.last().second)
 
-        // Single-zone ride still returns valid 2-stop gradient
+        // Single-zone ride still returns valid 2-stop gradient in canonical TTColor.Zone2
         val singleBand = TelemetryZoneMath.calculateHeartRateZoneBands(hrThresholds, 132.0, 140.0)
         val singleStops = TelemetryZoneMath.buildZoneBandsVerticalGradientStops(singleBand, 132.0, 140.0, false)
         assertEquals(2, singleStops.size)
-        assertEquals(TTColor.Zone2StrokeLight, singleStops[0].second)
-        assertEquals(TTColor.Zone2StrokeLight, singleStops[1].second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[1], singleStops[0].second)
+        assertEquals(TelemetryZoneMath.ZONE_COLORS[1], singleStops[1].second)
 
         // Invalid bounds return empty list
         assertTrue(TelemetryZoneMath.buildZoneBandsVerticalGradientStops(emptyList(), 0.0, 100.0, false).isEmpty())
@@ -170,17 +182,21 @@ class TelemetryMetricGraphZoneColorUiTest {
 
     @Test
     fun resolveMetricZoneStrokeColor_resolvesZoneColorsAndNullFallbackWhenUnzoned() {
-        // TST-UI-2798.1: Single-point and scrub marker dot zone color resolution
+        // TST-UI-2798.1: Single-point and scrub marker dot canonical zone color resolution
         val hrThresholds = HeartRateZoneThresholds(130, 143, 157, 170)
         val pwrThresholds = PowerZoneThresholds(151, 206, 248, 289, 324, 405)
 
         assertEquals(
-            TTColor.Zone1StrokeLight,
+            TelemetryZoneMath.ZONE_COLORS[0],
             TelemetryZoneMath.resolveMetricZoneStrokeColor(TelemetryMetricType.HEART_RATE, 120.0, hrThresholds, null, 0.75f, 0.50f, false)
         )
         assertEquals(
-            TTColor.Zone5StrokeDark,
+            TelemetryZoneMath.ZONE_COLORS[4],
             TelemetryZoneMath.resolveMetricZoneStrokeColor(TelemetryMetricType.HEART_RATE, 175.0, hrThresholds, null, 0.75f, 0.50f, true)
+        )
+        assertEquals(
+            TTColor.Zone7,
+            TelemetryZoneMath.resolveMetricZoneStrokeColor(TelemetryMetricType.POWER, 460.0, null, pwrThresholds, 0.75f, 0.50f, false)
         )
         assertEquals(
             TTColor.Zone7StrokeDark,
@@ -233,9 +249,9 @@ class TelemetryMetricGraphZoneColorUiTest {
 
     @Test
     fun overlayStrokeColor_avoidsZoneColorsWhenPrimaryCurveIsZoneColored() {
-        // TST-UI-2798.2: Secondary multi-source overlay colors are strictly disjoint from Z1..Z7 stroke colors
-        val lightZoneColors = (1..7).map { TTColor.zoneStrokeColor(it, isDarkTheme = false) }.toSet()
-        val darkZoneColors = (1..7).map { TTColor.zoneStrokeColor(it, isDarkTheme = true) }.toSet()
+        // TST-UI-2798.2: Secondary multi-source overlay colors are strictly disjoint from canonical Z1..Z7 zone colors
+        val lightZoneColors = (1..7).map { TTColor.resolveCanonicalZoneColor(it, isDarkTheme = false) }.toSet()
+        val darkZoneColors = (1..7).map { TTColor.resolveCanonicalZoneColor(it, isDarkTheme = true) }.toSet()
 
         for (idx in 0 until 4) {
             val lightOverlay = overlayStrokeColor(idx, isDarkSurface = false, avoidZoneColors = true)
@@ -331,32 +347,32 @@ class TelemetryMetricGraphZoneColorUiTest {
 
         composeTestRule.waitForIdle()
 
-        // Verify HR multi-zone stroke colors in Light & Dark AMOLED
+        // Verify HR multi-zone canonical stroke colors in Light & Dark AMOLED (ATT-10831)
         val hrLightBmp = composeTestRule.onNodeWithTag("light_hr_zoned").captureToImage().asAndroidBitmap()
         val hrDarkBmp = composeTestRule.onNodeWithTag("dark_hr_zoned").captureToImage().asAndroidBitmap()
-        assertTrue("Light zoned HR must contain Z1 stroke", bitmapContainsColorNear(hrLightBmp, TTColor.Zone1StrokeLight, tolerance = 28))
-        assertTrue("Light zoned HR must contain Z2 stroke", bitmapContainsColorNear(hrLightBmp, TTColor.Zone2StrokeLight, tolerance = 28))
-        assertTrue("Light zoned HR must contain Z3 stroke", bitmapContainsColorNear(hrLightBmp, TTColor.Zone3StrokeLight, tolerance = 28))
-        assertTrue("Light zoned HR must contain Z4 stroke", bitmapContainsColorNear(hrLightBmp, TTColor.Zone4StrokeLight, tolerance = 28))
-        assertTrue("Light zoned HR must contain Z5 stroke", bitmapContainsColorNear(hrLightBmp, TTColor.Zone5StrokeLight, tolerance = 28))
+        assertTrue("Light zoned HR must contain canonical Z1 stroke", bitmapContainsColorNear(hrLightBmp, TelemetryZoneMath.ZONE_COLORS[0], tolerance = 28))
+        assertTrue("Light zoned HR must contain canonical Z2 stroke", bitmapContainsColorNear(hrLightBmp, TelemetryZoneMath.ZONE_COLORS[1], tolerance = 28))
+        assertTrue("Light zoned HR must contain canonical Z3 stroke", bitmapContainsColorNear(hrLightBmp, TelemetryZoneMath.ZONE_COLORS[2], tolerance = 28))
+        assertTrue("Light zoned HR must contain canonical Z4 stroke", bitmapContainsColorNear(hrLightBmp, TelemetryZoneMath.ZONE_COLORS[3], tolerance = 28))
+        assertTrue("Light zoned HR must contain canonical Z5 stroke", bitmapContainsColorNear(hrLightBmp, TelemetryZoneMath.ZONE_COLORS[4], tolerance = 28))
 
-        assertTrue("Dark zoned HR must contain Z1 stroke", bitmapContainsColorNear(hrDarkBmp, TTColor.Zone1StrokeDark, tolerance = 28))
-        assertTrue("Dark zoned HR must contain Z2 stroke", bitmapContainsColorNear(hrDarkBmp, TTColor.Zone2StrokeDark, tolerance = 28))
-        assertTrue("Dark zoned HR must contain Z3 stroke", bitmapContainsColorNear(hrDarkBmp, TTColor.Zone3StrokeDark, tolerance = 28))
-        assertTrue("Dark zoned HR must contain Z4 stroke", bitmapContainsColorNear(hrDarkBmp, TTColor.Zone4StrokeDark, tolerance = 28))
-        assertTrue("Dark zoned HR must contain Z5 stroke", bitmapContainsColorNear(hrDarkBmp, TTColor.Zone5StrokeDark, tolerance = 28))
+        assertTrue("Dark zoned HR must contain canonical Z1 stroke", bitmapContainsColorNear(hrDarkBmp, TelemetryZoneMath.ZONE_COLORS[0], tolerance = 28))
+        assertTrue("Dark zoned HR must contain canonical Z2 stroke", bitmapContainsColorNear(hrDarkBmp, TelemetryZoneMath.ZONE_COLORS[1], tolerance = 28))
+        assertTrue("Dark zoned HR must contain canonical Z3 stroke", bitmapContainsColorNear(hrDarkBmp, TelemetryZoneMath.ZONE_COLORS[2], tolerance = 28))
+        assertTrue("Dark zoned HR must contain canonical Z4 stroke", bitmapContainsColorNear(hrDarkBmp, TelemetryZoneMath.ZONE_COLORS[3], tolerance = 28))
+        assertTrue("Dark zoned HR must contain canonical Z5 stroke", bitmapContainsColorNear(hrDarkBmp, TelemetryZoneMath.ZONE_COLORS[4], tolerance = 28))
 
-        // Verify Power 7-zone stroke colors incl. high-contrast Z7 on Dark AMOLED
+        // Verify Power 7-zone canonical stroke colors incl. high-contrast Z7 on Dark AMOLED
         val pwrLightBmp = composeTestRule.onNodeWithTag("light_pwr_zoned").captureToImage().asAndroidBitmap()
         val pwrDarkBmp = composeTestRule.onNodeWithTag("dark_pwr_zoned").captureToImage().asAndroidBitmap()
-        assertTrue("Light zoned Power must contain Z2 stroke", bitmapContainsColorNear(pwrLightBmp, TTColor.Zone2StrokeLight, tolerance = 28))
-        assertTrue("Light zoned Power must contain Z5 stroke", bitmapContainsColorNear(pwrLightBmp, TTColor.Zone5StrokeLight, tolerance = 28))
+        assertTrue("Light zoned Power must contain canonical Z2 stroke", bitmapContainsColorNear(pwrLightBmp, TelemetryZoneMath.ZONE_COLORS[1], tolerance = 28))
+        assertTrue("Light zoned Power must contain canonical Z5 stroke", bitmapContainsColorNear(pwrLightBmp, TelemetryZoneMath.ZONE_COLORS[4], tolerance = 28))
         assertTrue("Dark zoned Power must contain Z7 silver-white stroke on AMOLED", bitmapContainsColorNear(pwrDarkBmp, TTColor.Zone7StrokeDark, tolerance = 28))
 
-        // Verify Multi-Source HR preserves zone-colored primary + zone-orthogonal overlay stroke (index 1 -> THEME_DEFAULT blue)
+        // Verify Multi-Source HR preserves canonical zone-colored primary + zone-orthogonal overlay stroke
         val multiLightBmp = composeTestRule.onNodeWithTag("light_hr_multi").captureToImage().asAndroidBitmap()
         val multiDarkBmp = composeTestRule.onNodeWithTag("dark_hr_multi").captureToImage().asAndroidBitmap()
-        assertTrue("Multi-source Light HR must preserve primary Z4 stroke", bitmapContainsColorNear(multiLightBmp, TTColor.Zone4StrokeLight, tolerance = 28))
+        assertTrue("Multi-source Light HR must preserve primary canonical Z4 stroke", bitmapContainsColorNear(multiLightBmp, TelemetryZoneMath.ZONE_COLORS[3], tolerance = 28))
         assertTrue("Multi-source Light HR must render contrasting blue overlay", bitmapContainsColorNear(multiLightBmp, TelemetryGraphColor.THEME_DEFAULT.lightColor, tolerance = 32))
         assertTrue("Multi-source Dark HR must render contrasting blue overlay", bitmapContainsColorNear(multiDarkBmp, TelemetryGraphColor.THEME_DEFAULT.darkColor, tolerance = 32))
 
@@ -594,5 +610,425 @@ class TelemetryMetricGraphZoneColorUiTest {
             trackedRelativePath = ATT10235_SCREENSHOT_REL_PATH
         )
         assertTrue("Rule 8.5 PNG screenshot must exist", outFile.exists() && outFile.length() > 1_000L)
+    }
+
+    /**
+     * TST-UI-2798.3 / Rule 8.5 (ATT-10831): Realistic Z1+Z2 HR graph WITH adjacent marginal
+     * histogram AND live cockpit HR + W'bal sparklines rendered side-by-side in Light and
+     * Dark/AMOLED themes to verify 1:1 cross-element canonical `TTColor.Zone1` (`#7FFF00`) vs.
+     * `TTColor.Zone2` (`#008000`) parity and zero darkened `#4D9900` olive regression.
+     */
+    @Tst("TST-UI-2798.3")
+    @Test
+    fun renderZ1Z2PaletteParityWithMarginalHistogramAndSparklines_lightAndDark_tstUi2798_3() {
+        val hrThresholds = HeartRateZoneThresholds(139, 151, 164, 176)
+        // Realistic Z1+Z2 easy run (89..151 bpm) matching the Pixel 10 capture scenario
+        val hrPoints = listOf(
+            PathPoint(distance = 0.0, latLng = ORIGIN, timeSec = 0L, hr = 92),
+            PathPoint(distance = 400.0, latLng = ORIGIN, timeSec = 140L, hr = 118),
+            PathPoint(distance = 800.0, latLng = ORIGIN, timeSec = 280L, hr = 132),
+            PathPoint(distance = 1200.0, latLng = ORIGIN, timeSec = 420L, hr = 138),
+            PathPoint(distance = 1600.0, latLng = ORIGIN, timeSec = 560L, hr = 144),
+            PathPoint(distance = 2000.0, latLng = ORIGIN, timeSec = 700L, hr = 149),
+            PathPoint(distance = 2400.0, latLng = ORIGIN, timeSec = 840L, hr = 142),
+            PathPoint(distance = 2800.0, latLng = ORIGIN, timeSec = 980L, hr = 134),
+            PathPoint(distance = 3200.0, latLng = ORIGIN, timeSec = 1120L, hr = 128)
+        )
+        val z1Z2Distribution = ZoneDistributionData(
+            totalActiveTimeSec = 1120L,
+            entries = listOf(
+                ZoneTimeEntry(1, 0, 680L, 60.7f, TelemetryZoneMath.ZONE_COLORS[0]),
+                ZoneTimeEntry(2, 0, 440L, 39.3f, TelemetryZoneMath.ZONE_COLORS[1]),
+                ZoneTimeEntry(3, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[2]),
+                ZoneTimeEntry(4, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[3]),
+                ZoneTimeEntry(5, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[4])
+            )
+        )
+        val sparklineHrThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(139f, 151f, 164f, 176f),
+            zoneColors = listOf(TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4, TTColor.Zone5)
+        )
+        val sparklineWPrimeThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(2.0f, 5.0f, 10.0f, 16.0f),
+            zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            invertedPolarity = false,
+            exclusiveUpperCutoffs = true
+        )
+        val plainOptions = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = true,
+            showRightBar = false,
+            showTextColor = false
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF888888))
+                    .padding(6.dp)
+                    .testTag("att10831_z1_z2_parity_root"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple("Light — Z1+Z2 Canonical Palette Parity", "att10831_light", false),
+                    Triple("Dark — Z1+Z2 Canonical Palette Parity", "att10831_dark", true)
+                ).forEach { (title, prefix, isDark) ->
+                    ATrainingTrackerTheme(darkTheme = isDark, amoled = false, setWindowColors = false) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Workout Details HR (Z1<=139, Z2<=151) + Marginal Histogram",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TelemetryMetricGraph(
+                                pathPoints = hrPoints,
+                                metricType = TelemetryMetricType.HEART_RATE,
+                                currentDistance = 1200.0,
+                                onDistanceSelected = {},
+                                bSportType = BSportType.RUN,
+                                hrZoneThresholds = hrThresholds,
+                                zoneDistribution = z1Z2Distribution,
+                                zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                                enableGestures = false,
+                                modifier = Modifier.testTag("${prefix}_hr_graph")
+                            )
+                            HorizontalDivider()
+                            Text(
+                                text = "Live Cockpit Sparklines (HR Z1+Z2 & W'bal 90%->65%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SensorFieldView(
+                                    fieldState = SensorFieldState(
+                                        configHash = 1,
+                                        sensorFieldId = 1,
+                                        rowNr = 0,
+                                        colNr = 0,
+                                        viewSize = ViewSize.NORMAL,
+                                        label = "HR (Z1+Z2)",
+                                        filterDescription = "Inst.",
+                                        value = "134",
+                                        units = "bpm",
+                                        zoneColor = TTColor.Zone1,
+                                        zoneDisplayOptions = plainOptions,
+                                        sensorType = SensorType.HR,
+                                        showGraph = true,
+                                        sparklineSamples = listOf(118f, 128f, 138f, 146f, 149f, 141f, 134f),
+                                        sparklineSpanSeconds = 300,
+                                        graphColor = "DYNAMIC_ZONE",
+                                        sparklineZoneThresholds = sparklineHrThresholds
+                                    ),
+                                    screenMode = ScreenMode.TRACKING,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(140.dp)
+                                        .testTag("${prefix}_hr_sparkline")
+                                )
+                                SensorFieldView(
+                                    fieldState = SensorFieldState(
+                                        configHash = 2,
+                                        sensorFieldId = 2,
+                                        rowNr = 0,
+                                        colNr = 1,
+                                        viewSize = ViewSize.NORMAL,
+                                        label = "W'bal",
+                                        filterDescription = "Inst.",
+                                        value = "18.0",
+                                        units = "kJ",
+                                        zoneColor = TTColor.Zone1,
+                                        zoneDisplayOptions = plainOptions,
+                                        wPrimeBatteryState = WPrimeBatteryMath.calculateBatteryState(18.0, 20.0, 1000L, 1000L),
+                                        sensorType = SensorType.W_PRIME_BAL,
+                                        showBar = true,
+                                        showGraph = true,
+                                        sparklineSamples = listOf(13.0f, 14.5f, 16.5f, 17.5f, 18.0f),
+                                        sparklineSpanSeconds = 300,
+                                        graphColor = "DYNAMIC_ZONE",
+                                        sparklineZoneThresholds = sparklineWPrimeThresholds,
+                                        sparklineYAxisMin = 0f,
+                                        sparklineYAxisMax = 20f
+                                    ),
+                                    screenMode = ScreenMode.TRACKING,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(140.dp)
+                                        .testTag("${prefix}_wprime_sparkline")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val lightHrGraphBmp = composeTestRule.onNodeWithTag("att10831_light_hr_graph").captureToImage().asAndroidBitmap()
+        val darkHrGraphBmp = composeTestRule.onNodeWithTag("att10831_dark_hr_graph").captureToImage().asAndroidBitmap()
+        val lightWPrimeBmp = composeTestRule.onNodeWithTag("att10831_light_wprime_sparkline").captureToImage().asAndroidBitmap()
+
+        // Canonical Z1 (#7FFF00) and Z2 (#008000) present in Light & Dark graphs + W'bal sparkline
+        assertTrue("Light Z1+Z2 HR graph must render canonical TTColor.Zone1 (#7FFF00)", bitmapContainsColorNear(lightHrGraphBmp, TTColor.Zone1, tolerance = 24))
+        assertTrue("Light Z1+Z2 HR graph must render canonical TTColor.Zone2 (#008000)", bitmapContainsColorNear(lightHrGraphBmp, TTColor.Zone2, tolerance = 24))
+        assertTrue("Dark Z1+Z2 HR graph must render canonical TTColor.Zone1 (#7FFF00)", bitmapContainsColorNear(darkHrGraphBmp, TTColor.Zone1, tolerance = 24))
+        assertTrue("Dark Z1+Z2 HR graph must render canonical TTColor.Zone2 (#008000)", bitmapContainsColorNear(darkHrGraphBmp, TTColor.Zone2, tolerance = 24))
+        assertTrue("Light W'bal tile must render canonical TTColor.Zone1 (#7FFF00)", bitmapContainsColorNear(lightWPrimeBmp, TTColor.Zone1, tolerance = 24))
+
+        // Regression guard: darkened #4D9900 olive stroke must NOT appear in Light Z1+Z2 graph or W'bal sparkline
+        val forbiddenOlive = Color(0xFF4D9900)
+        assertFalse("Light Z1+Z2 HR graph must NOT contain darkened #4D9900 olive pixels", bitmapContainsColorNear(lightHrGraphBmp, forbiddenOlive, tolerance = 8))
+        assertFalse("Light W'bal sparkline must NOT contain darkened #4D9900 olive pixels", bitmapContainsColorNear(lightWPrimeBmp, forbiddenOlive, tolerance = 8))
+
+        val compositeBmp = composeTestRule.onNodeWithTag("att10831_z1_z2_parity_root").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = ATT10831_SCREENSHOT_REL_PATH
+        )
+        assertTrue("Rule 8.5 Z1+Z2 parity screenshot must exist", outFile.exists() && outFile.length() > 5_000L)
+    }
+
+    /**
+     * TST-UI-2798.3 / Rule 8.5 (ATT-10831): AMOLED (`amoled = true`, `#000000` surface) visual
+     * parity proof covering realistic Z1+Z2 HR + adjacent marginal histogram, Power Z1..Z7
+     * (canonical `Zone1..Zone6` + `Zone7StrokeDark` contrast fallback), and live cockpit HR,
+     * W'bal, and Power Z7 sparklines (`onSurface` fallback strictly for Z7).
+     */
+    @Tst("TST-UI-2798.3")
+    @Test
+    fun renderZ1Z2AndZone7PaletteParity_amoled_tstUi2798_3() {
+        val hrThresholds = HeartRateZoneThresholds(139, 151, 164, 176)
+        val pwrThresholds = PowerZoneThresholds(151, 206, 248, 289, 324, 405)
+        val hrPoints = listOf(
+            PathPoint(distance = 0.0, latLng = ORIGIN, timeSec = 0L, hr = 92),
+            PathPoint(distance = 400.0, latLng = ORIGIN, timeSec = 140L, hr = 118),
+            PathPoint(distance = 800.0, latLng = ORIGIN, timeSec = 280L, hr = 132),
+            PathPoint(distance = 1200.0, latLng = ORIGIN, timeSec = 420L, hr = 138),
+            PathPoint(distance = 1600.0, latLng = ORIGIN, timeSec = 560L, hr = 144),
+            PathPoint(distance = 2000.0, latLng = ORIGIN, timeSec = 700L, hr = 149),
+            PathPoint(distance = 2400.0, latLng = ORIGIN, timeSec = 840L, hr = 142),
+            PathPoint(distance = 2800.0, latLng = ORIGIN, timeSec = 980L, hr = 134),
+            PathPoint(distance = 3200.0, latLng = ORIGIN, timeSec = 1120L, hr = 128)
+        )
+        val pwrPoints = listOf(
+            PathPoint(distance = 0.0, latLng = ORIGIN, timeSec = 0L, power = 120),
+            PathPoint(distance = 400.0, latLng = ORIGIN, timeSec = 100L, power = 185),
+            PathPoint(distance = 800.0, latLng = ORIGIN, timeSec = 200L, power = 230),
+            PathPoint(distance = 1200.0, latLng = ORIGIN, timeSec = 300L, power = 275),
+            PathPoint(distance = 1600.0, latLng = ORIGIN, timeSec = 400L, power = 315),
+            PathPoint(distance = 2000.0, latLng = ORIGIN, timeSec = 500L, power = 375),
+            PathPoint(distance = 2400.0, latLng = ORIGIN, timeSec = 600L, power = 480)
+        )
+        val z1Z2Distribution = ZoneDistributionData(
+            totalActiveTimeSec = 1120L,
+            entries = listOf(
+                ZoneTimeEntry(1, 0, 680L, 60.7f, TelemetryZoneMath.ZONE_COLORS[0]),
+                ZoneTimeEntry(2, 0, 440L, 39.3f, TelemetryZoneMath.ZONE_COLORS[1]),
+                ZoneTimeEntry(3, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[2]),
+                ZoneTimeEntry(4, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[3]),
+                ZoneTimeEntry(5, 0, 0L, 0f, TelemetryZoneMath.ZONE_COLORS[4])
+            )
+        )
+        val sparklineHrThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(139f, 151f, 164f, 176f),
+            zoneColors = listOf(TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4, TTColor.Zone5)
+        )
+        val sparklinePwrThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(151f, 206f, 248f, 289f, 324f, 405f),
+            zoneColors = listOf(
+                TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4,
+                TTColor.Zone5, TTColor.Zone6, TTColor.Zone7
+            )
+        )
+        val sparklineWPrimeThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(2.0f, 5.0f, 10.0f, 16.0f),
+            zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            invertedPolarity = false,
+            exclusiveUpperCutoffs = true
+        )
+        val plainOptions = ZoneDisplayOptions(
+            showBackground = false,
+            showLeftBar = true,
+            showRightBar = false,
+            showTextColor = false
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
+                Column(
+                    modifier = Modifier
+                        .width(460.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(10.dp)
+                        .testTag("att10831_amoled_parity_root"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "AMOLED — Canonical Z1..Z6 Parity & Z7 Dark Fallback",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Workout Details HR (Z1+Z2) + Adjacent Marginal Histogram",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TelemetryMetricGraph(
+                        pathPoints = hrPoints,
+                        metricType = TelemetryMetricType.HEART_RATE,
+                        currentDistance = 1200.0,
+                        onDistanceSelected = {},
+                        bSportType = BSportType.RUN,
+                        hrZoneThresholds = hrThresholds,
+                        zoneDistribution = z1Z2Distribution,
+                        zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                        enableGestures = false,
+                        modifier = Modifier.testTag("att10831_amoled_hr_graph")
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "Workout Details Power (Z1..Z7 — Zone7StrokeDark Fallback on Black)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TelemetryMetricGraph(
+                        pathPoints = pwrPoints,
+                        metricType = TelemetryMetricType.POWER,
+                        currentDistance = 2400.0,
+                        onDistanceSelected = {},
+                        bSportType = BSportType.BIKE,
+                        powerZoneThresholds = pwrThresholds,
+                        enableGestures = false,
+                        modifier = Modifier.testTag("att10831_amoled_pwr_graph")
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "Live Cockpit Sparklines (HR Z1+Z2, W'bal, Power Z1..Z7)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SensorFieldView(
+                            fieldState = SensorFieldState(
+                                configHash = 11,
+                                sensorFieldId = 11,
+                                rowNr = 0,
+                                colNr = 0,
+                                viewSize = ViewSize.NORMAL,
+                                label = "HR",
+                                filterDescription = "Inst.",
+                                value = "134",
+                                units = "bpm",
+                                zoneColor = TTColor.Zone1,
+                                zoneDisplayOptions = plainOptions,
+                                sensorType = SensorType.HR,
+                                showGraph = true,
+                                sparklineSamples = listOf(118f, 128f, 138f, 146f, 149f, 141f, 134f),
+                                sparklineSpanSeconds = 300,
+                                graphColor = "DYNAMIC_ZONE",
+                                sparklineZoneThresholds = sparklineHrThresholds
+                            ),
+                            screenMode = ScreenMode.TRACKING,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(136.dp)
+                                .testTag("att10831_amoled_hr_sparkline")
+                        )
+                        SensorFieldView(
+                            fieldState = SensorFieldState(
+                                configHash = 12,
+                                sensorFieldId = 12,
+                                rowNr = 0,
+                                colNr = 1,
+                                viewSize = ViewSize.NORMAL,
+                                label = "W'bal",
+                                filterDescription = "Inst.",
+                                value = "18.0",
+                                units = "kJ",
+                                zoneColor = TTColor.Zone1,
+                                zoneDisplayOptions = plainOptions,
+                                wPrimeBatteryState = WPrimeBatteryMath.calculateBatteryState(18.0, 20.0, 1000L, 1000L),
+                                sensorType = SensorType.W_PRIME_BAL,
+                                showBar = true,
+                                showGraph = true,
+                                sparklineSamples = listOf(13.0f, 14.5f, 16.5f, 17.5f, 18.0f),
+                                sparklineSpanSeconds = 300,
+                                graphColor = "DYNAMIC_ZONE",
+                                sparklineZoneThresholds = sparklineWPrimeThresholds,
+                                sparklineYAxisMin = 0f,
+                                sparklineYAxisMax = 20f
+                            ),
+                            screenMode = ScreenMode.TRACKING,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(136.dp)
+                                .testTag("att10831_amoled_wprime_sparkline")
+                        )
+                        SensorFieldView(
+                            fieldState = SensorFieldState(
+                                configHash = 13,
+                                sensorFieldId = 13,
+                                rowNr = 0,
+                                colNr = 2,
+                                viewSize = ViewSize.NORMAL,
+                                label = "Power",
+                                filterDescription = "Inst.",
+                                value = "460",
+                                units = "W",
+                                zoneColor = TTColor.Zone7,
+                                zoneDisplayOptions = plainOptions,
+                                sensorType = SensorType.POWER,
+                                showGraph = true,
+                                sparklineSamples = listOf(140f, 190f, 240f, 300f, 380f, 460f),
+                                sparklineSpanSeconds = 300,
+                                graphColor = "DYNAMIC_ZONE",
+                                sparklineZoneThresholds = sparklinePwrThresholds
+                            ),
+                            screenMode = ScreenMode.TRACKING,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(136.dp)
+                                .testTag("att10831_amoled_pwr_sparkline")
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val amoledHrBmp = composeTestRule.onNodeWithTag("att10831_amoled_hr_graph").captureToImage().asAndroidBitmap()
+        val amoledPwrBmp = composeTestRule.onNodeWithTag("att10831_amoled_pwr_graph").captureToImage().asAndroidBitmap()
+        val amoledWPrimeBmp = composeTestRule.onNodeWithTag("att10831_amoled_wprime_sparkline").captureToImage().asAndroidBitmap()
+
+        assertTrue("AMOLED Z1+Z2 HR graph must render canonical TTColor.Zone1 (#7FFF00)", bitmapContainsColorNear(amoledHrBmp, TTColor.Zone1, tolerance = 24))
+        assertTrue("AMOLED Z1+Z2 HR graph must render canonical TTColor.Zone2 (#008000)", bitmapContainsColorNear(amoledHrBmp, TTColor.Zone2, tolerance = 24))
+        assertTrue("AMOLED Power graph must render Zone7StrokeDark contrast fallback", bitmapContainsColorNear(amoledPwrBmp, TTColor.Zone7StrokeDark, tolerance = 28))
+        assertTrue("AMOLED W'bal tile must render canonical TTColor.Zone1 (#7FFF00)", bitmapContainsColorNear(amoledWPrimeBmp, TTColor.Zone1, tolerance = 24))
+
+        val compositeBmp = composeTestRule.onNodeWithTag("att10831_amoled_parity_root").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = ATT10831_AMOLED_SCREENSHOT_REL_PATH
+        )
+        assertTrue("Rule 8.5 AMOLED parity screenshot must exist", outFile.exists() && outFile.length() > 5_000L)
     }
 }

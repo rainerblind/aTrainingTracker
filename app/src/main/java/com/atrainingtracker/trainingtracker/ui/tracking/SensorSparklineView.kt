@@ -526,23 +526,19 @@ internal data class SparklineDynamicStyling(
 )
 
 /**
- * Substitutes a high-contrast surface-adapted color for sparkline zone strokes:
- * - [TTColor.Zone7] (`#000000`) substitutes [ColorScheme.onSurface] on dark/AMOLED tiles (`REQ-TRK-082.3`, `ATT-7761`).
- * - When [useThemeStrokeContrast] is `true`, maps [TTColor.Zone1]..[TTColor.Zone5] through
- *   [TTColor.resolveZoneStrokeContrast] (`Zone1StrokeLight..Zone5StrokeDark`) so Lime/Green/Violet
- *   remain crisp in bright sunlight and AMOLED dark mode (`ATT-9726`).
+ * Resolves the canonical sparkline zone stroke color for [color] on [colorScheme]
+ * (`REQ-TRK-082.3`, `ATT-7761`, `ATT-10831`):
+ * - Canonical [TTColor.Zone1]..[TTColor.Zone6] are returned verbatim across Light, Dark, and AMOLED.
+ * - Strictly for [TTColor.Zone7] (`#000000`) on Dark/AMOLED surfaces, substitutes [ColorScheme.onSurface]
+ *   so Zone 7 segments and terminal dots remain legible on black.
  */
 fun resolveSparklineZoneContrastColor(
     color: Color,
-    colorScheme: ColorScheme,
-    useThemeStrokeContrast: Boolean = false
-): Color {
-    val isDark = TelemetryGraphColor.isDarkSurface(colorScheme)
-    return when {
-        color == TTColor.Zone7 && isDark -> colorScheme.onSurface
-        useThemeStrokeContrast -> TTColor.resolveZoneStrokeContrast(color, isDark)
-        else -> color
-    }
+    colorScheme: ColorScheme
+): Color = if (color == TTColor.Zone7 && TelemetryGraphColor.isDarkSurface(colorScheme)) {
+    colorScheme.onSurface
+} else {
+    color
 }
 
 /**
@@ -585,8 +581,7 @@ fun resolveSparklineZoneColorForValue(
     } else {
         resolveSparklineZoneContrastColor(
             color = thresholds.zoneColors[index],
-            colorScheme = colorScheme,
-            useThemeStrokeContrast = thresholds.useThemeStrokeContrast
+            colorScheme = colorScheme
         )
     }
 }
@@ -601,8 +596,7 @@ private fun resolveSparklineBandColor(
 } else {
     resolveSparklineZoneContrastColor(
         color = thresholds.zoneColors[zoneIndex],
-        colorScheme = colorScheme,
-        useThemeStrokeContrast = thresholds.useThemeStrokeContrast
+        colorScheme = colorScheme
     )
 }
 
@@ -753,7 +747,6 @@ fun resolvePreviewSparklineZoneThresholds(
                 TTColor.Zone1
             ),
             invertedPolarity = false,
-            useThemeStrokeContrast = true,
             exclusiveUpperCutoffs = true
         )
         SensorType.VERTICAL_OSCILLATION,

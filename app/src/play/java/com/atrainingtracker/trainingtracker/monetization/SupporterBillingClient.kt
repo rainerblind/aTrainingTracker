@@ -54,7 +54,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Google Play Billing Library 9.1.0 adapter for querying [ProductDetails.subscriptionOfferDetails],
- * launching prorated [BillingClient.launchBillingFlow] with paired non-PII `obfuscatedAccountId`
+ * launching [BillingClient.launchBillingFlow] (including same-subscription `WITHOUT_PRORATION`
+ * base-plan switches) with paired non-PII `obfuscatedAccountId`
  * and `obfuscatedProfileId`, acknowledging verified purchases within 3 days, and restoring active
  * subscriptions across restarts and device migrations (REQ-SET-086.6, REQ-SET-086.9, REQ-SET-086.10,
  * ATT-6291, ATT-10684).

@@ -207,64 +207,32 @@ object TTColor {
     val Zone6 = Color(0xFF8B5A2B) // Warm Earthy Brown
     val Zone7 = Color(0xFF000000) // Pure Black
 
-    // High-contrast theme-adaptive zone stroke tokens (>= 3.4:1 WCAG 2.1 AA on Light, Dark & AMOLED; REQ-UI-2798.1 / ATT-9164)
-    val Zone1StrokeLight = Color(0xFF4D9900) // Deep Chartreuse-Lime (3.49:1 on Light)
-    val Zone2StrokeLight = Zone2             // Forest Green (5.01:1 on Light)
-    val Zone3StrokeLight = Color(0xFFC97100) // Rich Amber-Orange (3.50:1 on Light)
-    val Zone4StrokeLight = Color(0xFFE51919) // Crisp Red (4.57:1 on Light)
-    val Zone5StrokeLight = Zone5             // Dark Violet (6.40:1 on Light)
-    val Zone6StrokeLight = Zone6             // Warm Earthy Brown (5.70:1 on Light)
-    val Zone7StrokeLight = Color(0xFF111111) // Near-Black Charcoal (18.42:1 on Light)
-
-    val Zone1StrokeDark = Zone1              // Vibrant Chartreuse (14.46:1 Dark / 16.21:1 AMOLED)
-    val Zone2StrokeDark = Color(0xFF2EBD59)  // Vivid Emerald-Green (7.62:1 Dark / 8.54:1 AMOLED)
-    val Zone3StrokeDark = Zone3              // Bright Orange (9.49:1 Dark / 10.63:1 AMOLED)
-    val Zone4StrokeDark = Color(0xFFFF3B30)  // Vivid Red (5.28:1 Dark / 5.92:1 AMOLED)
-    val Zone5StrokeDark = Color(0xFFC65CFF)  // Bright Violet (5.69:1 Dark / 6.38:1 AMOLED)
-    val Zone6StrokeDark = Color(0xFFC88A52)  // Warm Golden-Brown (6.43:1 Dark / 7.21:1 AMOLED)
-    val Zone7StrokeDark = Color(0xFFE2E8F0)  // High-Contrast Silver-White (15.20:1 Dark / 17.03:1 AMOLED)
+    /**
+     * Single narrow Dark/AMOLED contrast fallback for [Zone7] Pure Black (`#000000`) so Zone 7
+     * strokes and markers remain visible on Dark (`#16161A`) and AMOLED (`#000000`) surfaces
+     * (`15.20:1` Dark / `17.03:1` AMOLED; `REQ-UI-2798.1`, `ATT-10831`).
+     *
+     * Canonical [Zone1]..[Zone6] MUST NEVER be darkened or remapped across themes.
+     */
+    val Zone7StrokeDark = Color(0xFFE2E8F0)
 
     /**
-     * Resolves a WCAG 2.1 AA high-contrast telemetry curve stroke color for 1-based [zoneIndex] (`1..7`)
-     * adapted to Light vs. Dark/AMOLED surfaces (`REQ-UI-2798.1` / `ATT-9164`).
+     * Resolves the canonical physiological zone color for 1-based [zoneIndex] (`1..7`) across
+     * Light, Dark, and AMOLED themes (`REQ-UI-2798.1`, `ATT-10831`).
+     *
+     * Returns [Zone1]..[Zone6] verbatim on every surface to preserve 1:1 cross-element palette
+     * parity across curves, area fills, marginal histograms, zone bands, gauges, badges, and live
+     * cockpit sparklines. Applies the single narrow [Zone7StrokeDark] contrast fallback strictly
+     * when `zoneIndex >= 7` on Dark/AMOLED surfaces (`isDarkTheme == true`).
      */
-    fun zoneStrokeColor(zoneIndex: Int, isDarkTheme: Boolean): Color = if (isDarkTheme) {
-        when (zoneIndex) {
-            1 -> Zone1StrokeDark
-            2 -> Zone2StrokeDark
-            3 -> Zone3StrokeDark
-            4 -> Zone4StrokeDark
-            5 -> Zone5StrokeDark
-            6 -> Zone6StrokeDark
-            else -> Zone7StrokeDark
-        }
-    } else {
-        when (zoneIndex) {
-            1 -> Zone1StrokeLight
-            2 -> Zone2StrokeLight
-            3 -> Zone3StrokeLight
-            4 -> Zone4StrokeLight
-            5 -> Zone5StrokeLight
-            6 -> Zone6StrokeLight
-            else -> Zone7StrokeLight
-        }
-    }
-
-    /**
-     * Maps a semantic zone color token ([Zone1]..[Zone7]) to its WCAG 2.1 AA theme-adaptive
-     * stroke/fill token ([Zone1StrokeLight]..[Zone7StrokeDark]) so Lime, Green, Orange, Red,
-     * and Violet remain crisp on Light, Dark, and AMOLED surfaces (`REQ-UI-416.2`, `REQ-TRK-082.2`, `ATT-9726`).
-     * Non-zone colors are returned unchanged.
-     */
-    fun resolveZoneStrokeContrast(color: Color, isDarkTheme: Boolean): Color = when (color) {
-        Zone1 -> zoneStrokeColor(1, isDarkTheme)
-        Zone2 -> zoneStrokeColor(2, isDarkTheme)
-        Zone3 -> zoneStrokeColor(3, isDarkTheme)
-        Zone4 -> zoneStrokeColor(4, isDarkTheme)
-        Zone5 -> zoneStrokeColor(5, isDarkTheme)
-        Zone6 -> zoneStrokeColor(6, isDarkTheme)
-        Zone7 -> zoneStrokeColor(7, isDarkTheme)
-        else -> color
+    fun resolveCanonicalZoneColor(zoneIndex: Int, isDarkTheme: Boolean): Color = when (zoneIndex) {
+        1 -> Zone1
+        2 -> Zone2
+        3 -> Zone3
+        4 -> Zone4
+        5 -> Zone5
+        6 -> Zone6
+        else -> if (isDarkTheme) Zone7StrokeDark else Zone7
     }
 
     /**
@@ -639,6 +607,9 @@ object TTColor {
     val HrvQualityHigh = Color(0xFF2E7D32)
     val HrvQualityModerate = Color(0xFFF57F17)
     val HrvHeartRateRed = Color(0xFFD32F2F)
+    // Morning Resting HR overlay accents (REQ-HRV-057; non-zone red tokens)
+    val HrvRestingHrAccentLight = Color(0xFFE51919) // Crisp Red (>= 4.5:1 Light)
+    val HrvRestingHrAccentDark = Color(0xFFFF3B30)  // Vivid Red (>= 5.2:1 Dark/AMOLED)
     val HrvSuccessGreen = Color(0xFF2E7D32)
     val HrvStabilizationLight = Color(0xFF00796B) // Teal 700 — calm stabilization progress segment (ATT-10096)
     val HrvStabilizationDark = Color(0xFF4DB6AC)  // Teal 300 — stabilization segment on Dark/AMOLED (ATT-10096)

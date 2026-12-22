@@ -179,7 +179,6 @@ class SensorFieldViewDynamicZoneScreenshotTest {
             cutoffs = listOf(2.0f, 5.0f, 10.0f, 16.0f),
             zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
             invertedPolarity = false,
-            useThemeStrokeContrast = true,
             exclusiveUpperCutoffs = true
         )
         val plainOptions = ZoneDisplayOptions(

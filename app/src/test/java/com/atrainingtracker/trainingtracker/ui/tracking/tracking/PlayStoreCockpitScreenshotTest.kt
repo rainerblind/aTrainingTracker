@@ -195,13 +195,11 @@ class PlayStoreCockpitScreenshotTest {
 
         val hrThresholds = SparklineZoneThresholds(
             cutoffs = HR_CUTOFFS.map { it.toFloat() },
-            zoneColors = ZoneGaugeMath.HR_SEGMENT_COLORS,
-            useThemeStrokeContrast = true
+            zoneColors = ZoneGaugeMath.HR_SEGMENT_COLORS
         )
         val powerThresholds = SparklineZoneThresholds(
             cutoffs = POWER_CUTOFFS.map { it.toFloat() },
-            zoneColors = ZoneGaugeMath.POWER_SEGMENT_COLORS,
-            useThemeStrokeContrast = true
+            zoneColors = ZoneGaugeMath.POWER_SEGMENT_COLORS
         )
         val hrGauge = ZoneGaugeMath.calculateZoneGaugeState(
             value = HR_BPM_VALUE,

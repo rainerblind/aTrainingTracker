@@ -31,8 +31,8 @@ import org.junit.Test
 /**
  * Pure-JVM unit tests for [SupporterBasePlan.PRODUCT_ID], [SupporterPurchaseProcessor]
  * purchase validation, non-PII `obfuscatedProfileId` tagging, cold-start fallback cascade,
- * 3-day acknowledgment filtering, and prorated replacement policy (REQ-SET-086.1, REQ-SET-086.9,
- * TST-SET-086.11, ATT-6291).
+ * 3-day acknowledgment filtering, and same-subscription `WITHOUT_PRORATION` replacement policy
+ * (REQ-SET-086.1, REQ-SET-086.9, TST-SET-086.11, ATT-6291, ATT-10823).
  */
 // Linked test specs: TST-SET-086
 class SupporterPurchaseProcessorTest {
@@ -209,7 +209,7 @@ class SupporterPurchaseProcessorTest {
 
     @Test
     @Tst("TST-SET-086", "TST-SET-086.11")
-    fun subscriptionUpdatePolicy_guardsSamePlanAndUsesTimeProration() {
+    fun subscriptionUpdatePolicy_guardsSamePlanAndUsesWithoutProration() {
         assertFalse(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate(null, null, silverYearly))
         assertFalse(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate("", "bronze-yearly", silverYearly))
         assertFalse(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate("tok-1", "silver-yearly", silverYearly))
@@ -220,14 +220,15 @@ class SupporterPurchaseProcessorTest {
         assertTrue(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate("tok-1", "silver-yearly", bronzeMonthly))
         assertTrue(SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate("tok-1", null, goldYearly))
 
-        assertEquals(
-            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION,
-            SupporterPurchaseProcessor.selectReplacementMode("silver-yearly", goldYearly)
-        )
-        assertEquals(
-            SupporterPurchaseProcessor.REPLACEMENT_MODE_WITH_TIME_PRORATION,
-            SupporterPurchaseProcessor.selectReplacementMode("gold-yearly", bronzeMonthly)
-        )
+        val upgradeMode = SupporterPurchaseProcessor.selectReplacementMode("silver-yearly", goldYearly)
+        val downgradeCadenceMode = SupporterPurchaseProcessor.selectReplacementMode("gold-yearly", bronzeMonthly)
+        val silverToBronzeMonthlyMode = SupporterPurchaseProcessor.selectReplacementMode("silver-yearly", bronzeMonthly)
+        assertEquals(SupporterPurchaseProcessor.REPLACEMENT_MODE_WITHOUT_PRORATION, upgradeMode)
+        assertEquals(SupporterPurchaseProcessor.REPLACEMENT_MODE_WITHOUT_PRORATION, downgradeCadenceMode)
+        assertEquals(SupporterPurchaseProcessor.REPLACEMENT_MODE_WITHOUT_PRORATION, silverToBronzeMonthlyMode)
+        assertNotEquals("Must never emit Play Billing WITH_TIME_PRORATION (1)", 1, upgradeMode)
+        assertNotEquals("Must never emit Play Billing WITH_TIME_PRORATION (1)", 1, downgradeCadenceMode)
+        assertNotEquals("Must never emit Play Billing WITH_TIME_PRORATION (1)", 1, silverToBronzeMonthlyMode)
     }
 
     @Test

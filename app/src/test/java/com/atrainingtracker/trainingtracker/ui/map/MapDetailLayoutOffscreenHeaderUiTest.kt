@@ -424,7 +424,7 @@ class MapDetailLayoutOffscreenHeaderUiTest {
         var headerDrawCount = 0
 
         // HR 142..152 bpm and Power 220..240 W sit below Z5 under default/null thresholds,
-        // then move cleanly into Z5 Dark Violet (TTColor.Zone5StrokeLight) once async thresholds arrive.
+        // then move cleanly into Z5 Dark Violet (TTColor.Zone5) once async thresholds arrive.
         val pathWithPower = sampleRunningPath().mapIndexed { idx, pt ->
             pt.copy(power = 220 + idx * 10)
         }
@@ -464,11 +464,11 @@ class MapDetailLayoutOffscreenHeaderUiTest {
             .captureToImage().asAndroidBitmap()
         assertFalse(
             "Before async HR thresholds arrive, 142..152 bpm must NOT render with Zone 5 violet stroke",
-            bitmapContainsColorNear(hrBeforeBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+            bitmapContainsColorNear(hrBeforeBmp, TTColor.Zone5, tolerance = 28)
         )
         assertFalse(
             "Before async Power thresholds arrive, 220..240 W must NOT render with Zone 5 violet stroke",
-            bitmapContainsColorNear(pwrBeforeBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+            bitmapContainsColorNear(pwrBeforeBmp, TTColor.Zone5, tolerance = 28)
         )
 
         // Async-loaded historical HR and Power zone thresholds arrive after initial composition
@@ -484,11 +484,11 @@ class MapDetailLayoutOffscreenHeaderUiTest {
             .captureToImage().asAndroidBitmap()
         assertTrue(
             "After async HR thresholds (z4Max=120) arrive, remember must recompute and render Zone 5 violet stroke",
-            bitmapContainsColorNear(hrAfterBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+            bitmapContainsColorNear(hrAfterBmp, TTColor.Zone5, tolerance = 28)
         )
         assertTrue(
             "After async Power thresholds arrive, remember must recompute and render Zone 5 violet stroke",
-            bitmapContainsColorNear(pwrAfterBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+            bitmapContainsColorNear(pwrAfterBmp, TTColor.Zone5, tolerance = 28)
         )
 
         // Trigger consecutive offscreen snapshots without MutableState mutation during drawWithContent

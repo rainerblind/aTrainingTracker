@@ -1,12 +1,12 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.9  
+**Version**: 1.3.10  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
 **Author**: Antigravity Autonomous Engineering Pair  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
@@ -153,7 +153,7 @@ The application operates within the Android application sandboxing model:
 6. **Firebase Cloud Services**:
    - Application crash logging and operational stability telemetry via standalone `com.google.firebase:firebase-crashlytics` backed by `com.google.firebase:firebase-bom:34.18.0` (analytics and AdServices dependencies omitted for privacy and Play compliance).
 7. **Google Play Services Auth, In-App Review & Play Billing**:
-   - User identity token management via `com.google.android.gms:play-services-auth:21.3.0`, native in-app rating flow via `com.google.android.play:review-ktx:2.0.2`, and Supporter subscription offer querying, prorated purchase flow launch, 3-day acknowledgment, and startup subscription restoration (`att_suppoerter_sub`) via `com.android.billingclient:billing-ktx:9.1.0` (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.6`, `REQ-SET-086.9`).
+   - User identity token management via `com.google.android.gms:play-services-auth:21.3.0`, native in-app rating flow via `com.google.android.play:review-ktx:2.0.2`, and Supporter subscription offer querying, in-app purchase & same-subscription `WITHOUT_PRORATION` base-plan switch launch, 3-day acknowledgment, and startup subscription restoration (`att_suppoerter_sub`) via `com.android.billingclient:billing-ktx:9.1.0` (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.6`, `REQ-SET-086.9`).
 
 ### 3.5 Domain 5: Decommissioned Legacy Interfaces
 1. **Runkeeper HealthGraph API**:
@@ -208,3 +208,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Resolved Mermaid context-diagram contradictions in §2 (`location|shortService` replacing stale `location|health` and standalone `Firebase Crashlytics` replacing stale `Analytics`) matching §3.2/§3.4 and `system_architecture.md` v1.3.0 (Finding `C-07`). |
 | `1.3.8` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated Polar BLE PFTP/PMD service entry in §3.1 for decoupled `120 s` H10 `FETCH_EXERCISE_TIMEOUT_MS` (`5 s` stop connect + PMD quiescence via `PolarPmdStreamCoordinator.kt`, `REQ-SET-148`). |
 | `1.3.9` | 2026-12-11 | Sprint Coordinator (`ATT-10452`) | `ATT-10116` | Replaced removed legacy barometer and ATT-Fused driver references in §3.1 with `AttFusedDevice.kt` (`SystemContextContractTest` parity). |
+| `1.3.10` | 2026-12-22 | Lane 2 Author (`ATT-10823`, `--as agent1`) | `ATT-10823` | Updated Domain 4 §3.4 item 7 from prorated launch to same-subscription `WITHOUT_PRORATION` base-plan switching (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.9`). |

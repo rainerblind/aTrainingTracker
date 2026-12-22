@@ -27,29 +27,29 @@ import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 
 /**
  * Immutable zone threshold specification for multi-color Dynamic Zone sparkline rendering
- * (REQ-TRK-082.2, ATT-7761, ATT-9726).
+ * (REQ-TRK-082.2, ATT-7761, ATT-9726, ATT-10831).
  *
  * @property cutoffs Ascending boundary thresholds (4 HR cutoffs for Zones 1–5, 6 Power cutoffs
  *   for Zones 1–7, `[t2, t1]` for HRV DFA alpha 1, or `[0.10, 0.25, 0.50, 0.80] * totalWPrimeKj`
  *   for W'bal).
- * @property zoneColors Zone colors aligned with intervals around [cutoffs] in ascending metric
- *   value order (`zoneColors.size == cutoffs.size + 1`).
+ * @property zoneColors Canonical zone colors aligned with intervals around [cutoffs] in ascending
+ *   metric value order (`zoneColors.size == cutoffs.size + 1`). `TTColor.Zone1..Zone6` render
+ *   verbatim across Light, Dark, and AMOLED; only `TTColor.Zone7` substitutes `colorScheme.onSurface`
+ *   on Dark/AMOLED surfaces.
  * @property invertedPolarity True for inverted-strain metrics such as HRV DFA alpha 1 where
  *   higher values (`> t1`) correspond to lower strain ([TTColor.Zone2] green) and lower values
  *   (`< t2`) correspond to higher strain ([TTColor.Zone4] red).
- * @property useThemeStrokeContrast When `true`, resolves semantic [TTColor.Zone1]..[TTColor.Zone7]
- *   tokens through [TTColor.resolveZoneStrokeContrast] (`Zone1StrokeLight..Zone5StrokeDark`) so
- *   Lime/Green/Violet remain high-contrast in Light, Dark, and AMOLED modes (`ATT-9726`).
  * @property exclusiveUpperCutoffs When `true`, boundary comparison uses strict `<` (`value < cutoff`)
  *   so exact W'bal cutoffs (`10/25/50/80%` = `2.0/5.0/10.0/16.0 kJ`) match `WPrimeBatteryMath`'s
  *   `>=` tier boundaries 1:1 without shifting one zone more severe (`ATT-9726`).
+ * @property useRunningFormThemePalette When `true`, resolves 5-tier Running Dynamics form-band
+ *   colors via [TTColor.runningFormBandColor] (`ATT-10013`).
  */
 @Immutable
 data class SparklineZoneThresholds(
     val cutoffs: List<Float>,
     val zoneColors: List<Color>,
     val invertedPolarity: Boolean = false,
-    val useThemeStrokeContrast: Boolean = false,
     val exclusiveUpperCutoffs: Boolean = false,
     val useRunningFormThemePalette: Boolean = false
 )

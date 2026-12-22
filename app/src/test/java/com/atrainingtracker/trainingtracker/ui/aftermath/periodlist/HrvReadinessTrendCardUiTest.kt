@@ -724,7 +724,7 @@ class HrvReadinessTrendCardUiTest {
                 val canvasBmp = composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas")
                     .captureToImage()
                     .asAndroidBitmap()
-                val expectedAccent = if (case.isDark) TTColor.Zone4StrokeDark.toArgb() else TTColor.Zone4StrokeLight.toArgb()
+                val expectedAccent = if (case.isDark) TTColor.HrvRestingHrAccentDark.toArgb() else TTColor.HrvRestingHrAccentLight.toArgb()
                 val accentPixels = countMatchingColorPixels(canvasBmp, expectedAccent)
                 if (case.rhrEnabled) {
                     assertTrue(

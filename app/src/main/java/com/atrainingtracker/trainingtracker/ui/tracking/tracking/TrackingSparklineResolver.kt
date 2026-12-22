@@ -190,7 +190,6 @@ internal object TrackingSparklineResolver {
                         TTColor.Zone1
                     ),
                     invertedPolarity = false,
-                    useThemeStrokeContrast = true,
                     exclusiveUpperCutoffs = true
                 )
             }
