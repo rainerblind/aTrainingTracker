@@ -73,6 +73,8 @@ enum class LaneState {
  * @property vehicleLengthMeters Estimated vehicle length in meters.
  * @property vehicleSizeCategory Classified vehicle size category.
  * @property laneState Spatial lane position relative to rider path.
+ * @property wireThreatClass Optional decoded Garmin BLE V2 `byte[1]` wire threat class (`REQ-CON-030.3.3`).
+ * @property rawWireSpeedY Optional signed BLE V2 `byte[7]` speed (`0.5 m/s` units; `null` on `0x80` unknown).
  */
 data class RadarTarget @JvmOverloads constructor(
     val targetId: Int,
@@ -85,7 +87,9 @@ data class RadarTarget @JvmOverloads constructor(
     val vehicleWidthMeters: Float? = null,
     val vehicleLengthMeters: Float? = null,
     val vehicleSizeCategory: VehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT,
-    val laneState: LaneState = LaneState.UNKNOWN
+    val laneState: LaneState = LaneState.UNKNOWN,
+    val wireThreatClass: RadarV2ThreatClass? = null,
+    val rawWireSpeedY: Int? = null
 )
 
 /**

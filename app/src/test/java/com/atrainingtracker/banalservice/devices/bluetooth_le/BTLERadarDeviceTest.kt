@@ -4056,15 +4056,23 @@ class BTLERadarDeviceTest {
             nowMs += 250L
         }
 
-        // Receding rawSpeedY=+1/+2 frames cleanly drop from live overlay and transition overallThreatLevel to NONE
+        // Chesterton's Fence (ATT-10850 / REQ-CON-030.3.6): brief mild receding (+1/+2 within <= 2,000 ms & <= +3.0 m)
+        // stays bridged as APPROACHING in live overlay, then sustained (> 2,000 ms) or strong (+3) receding clears cleanly to NONE.
         for (h in listOf("027CCB1A1D080310070180", "0200CB1A2A700310070280")) {
             every { mockV2Char.value } returns hex(h)
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             val state = RadarStateRepository.getState()
-            assertTrue("Receding tid=203 must clear from live overlay", state.targets.isEmpty())
-            assertEquals("Receding tid=203 must drop overallThreatLevel to NONE", ThreatLevel.NONE, state.overallThreatLevel)
+            assertEquals("Brief mild receding tid=203 within 2s grace stays bridged", listOf(203), state.targets.map { it.targetId })
+            assertEquals(ThreatLevel.APPROACHING, state.overallThreatLevel)
             nowMs += 250L
         }
+        // Strong receding rawSpeedY=+3 (14.1 m) drops immediately to NONE
+        every { mockV2Char.value } returns hex("02F0CB1A19680410070380")
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        val clearedState = RadarStateRepository.getState()
+        assertTrue("Strong receding tid=203 (rawSpeedY=+3) must clear from live overlay", clearedState.targets.isEmpty())
+        assertEquals("Strong receding tid=203 must drop overallThreatLevel to NONE", ThreatLevel.NONE, clearedState.overallThreatLevel)
+        nowMs += 250L
 
         // Clear heartbeat + grace expiry -> vehicleCount stays 0
         every { mockV2Char.value } returns hex("0200")
@@ -4072,5 +4080,79 @@ class BTLERadarDeviceTest {
         nowMs += 1_500L
         radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
         assertEquals("Non-passing speed-matched tid=203 must NOT increment vehicleCount", 0, radarDevice.windowAggregatorForTesting.getVehicleCount())
+    }
+
+    /**
+     * TST-CON-030.3 / REQ-CON-030.3.6 (ATT-10850):
+     * End-to-end live BTLERadarDevice + RadarPoseTrailStore wiring test verifying roundabout 0x10 bridging,
+     * close pacing mild-receding continuity, post-turn masked lat=0.0 snap suppression, and verbatim
+     * RadarRawTelemetryRecorder / RadarWindowAggregator isolation.
+     */
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2LivePoseTrailIntegration_bridgesRoundaboutAndSuppressesPostTurnSnapWithRawSidecarIsolation() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 120_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        radarDevice.setPauseStateSupplierForTesting { false }
+
+        val tempDir = java.nio.file.Files.createTempDirectory("att10850_raw").toFile()
+        val sidecarFile = java.io.File(tempDir, "test_att10850.radar_raw.csv.gz")
+        val recorder = com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder(
+            sidecarFile, com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata()
+        ).also { it.start() }
+        com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+        com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore.clear()
+        val handlebar = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+        try {
+            // 1. Establish mature close-lane tid=207 (16 active frames, lat=-1.2 m, cls=0x24) entering a roundabout turn
+            var eastM = 0.0
+            for (i in 0 until 16) {
+                val turnDeg = if (i >= 8) (i - 7) * 3.0 else 0.0
+                val yaw = if (i >= 8) 0.40 else 0.0
+                com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore.recordPose(nowMs, eastM, 0.0, Math.toRadians(turnDeg), 5.0, yaw, handlebar)
+                every { mockV2Char.value } returns hex("0290CF24F1F7043C090080") // verbatim tid=207, 0x24, 15.9 m, lat=-1.5 m, rawY=0
+                radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+                eastM += 0.625; nowMs += 125L
+            }
+            // 2. Active roundabout turn (>= 24 deg / >= 0.22 rad/s) + verbatim tid=207 0x10 dip -> bridged in live overlay!
+            for (step in 1..8) {
+                com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore.recordPose(
+                    nowMs, eastM + step * 0.5, step * 0.2, Math.toRadians(24.0 + 3.0 * step), 5.0, 0.40, handlebar
+                )
+                every { mockV2Char.value } returns hex("02D0CF10BD67053C09FB80") // verbatim tid=207, 0x10 LOW, 17.2 m, lat=-6.7 m, rawY=-5
+                radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+                val state = RadarStateRepository.getState()
+                assertEquals("Roundabout 0x10 tid=207 must stay bridged in live overlay", listOf(207), state.targets.map { it.targetId })
+                assertEquals(ThreatLevel.APPROACHING, state.overallThreatLevel)
+                nowMs += 125L
+            }
+            // 3. Sharp 90 deg right turn + verbatim tid=113 (-7.2 m -> masked 0.0 m at 81.0 m) -> suppressed!
+            every { mockV2Char.value } returns hex("02AC711AB897191007F180") // verbatim tid=113, 0x1a, 81.9 m, lat=-7.2 m, rawY=-15
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char); nowMs += 125L
+            com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore.recordPose(
+                nowMs, eastM + 6.0, 2.0, Math.toRadians(95.0), 4.0, 0.55, handlebar
+            )
+            every { mockV2Char.value } returns hex("02BC711A0050191007F180") // verbatim tid=113, 0x1a, 81.0 m, lat=0.0 m (masked!), rawY=-15
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            val afterSnap = RadarStateRepository.getState()
+            assertFalse("Post-turn masked lat=0.0 tid=113 must be suppressed from live overlay", afterSnap.targets.any { it.targetId == 113 })
+            assertEquals("Aggregator must not inflate pass count from bridged/suppressed frames", 0, radarDevice.windowAggregatorForTesting.getVehicleCount())
+        } finally {
+            com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore.clear()
+            com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            recorder.stopBlocking()
+        }
+        // Verify raw sidecar recorded verbatim pre-filter ThreatLevel.NONE on tid=207 0x10 frames & raw lat=0.0 on tid=113
+        val rows = java.util.zip.GZIPInputStream(java.io.FileInputStream(sidecarFile)).bufferedReader().readLines()
+            .mapNotNull { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRow.fromCsvLine(it) }
+        assertTrue("Raw sidecar must record tid=207 0x10 frames verbatim as ThreatLevel.NONE", rows.any { it.targetId == 207 && it.threatLevel == ThreatLevel.NONE })
+        assertTrue("Raw sidecar must record tid=113 masked 0.0 m payload verbatim", rows.any { it.targetId == 113 && it.lateralOffsetMeters == 0.0f })
+        tempDir.deleteRecursively()
     }
 }

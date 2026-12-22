@@ -19,17 +19,29 @@
 package com.atrainingtracker.banalservice.devices.radar
 
 import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
- * Unit verification suite for [RadarV2PacketDecoder] (`REQ-CON-030.3.1`–`.3.3`, `TST-CON-030.3`).
+ * Unit verification suite for [RadarV2PacketDecoder] (`REQ-CON-030.3.1`–`.3.6`, `TST-CON-030.3`).
  */
 class RadarV2PacketDecoderTest {
+
+    @Before
+    fun setUpPoseStore() {
+        RadarPoseTrailStore.clear()
+    }
+
+    @After
+    fun tearDownPoseStore() {
+        RadarPoseTrailStore.clear()
+    }
 
     private fun encodeTarget(
         targetId: Int,
@@ -645,13 +657,21 @@ class RadarV2PacketDecoderTest {
             assertEquals("RADAR_THREAT_COUNT must stay 1 while tid=203 trails at 0.0 m/s", 1, snap.threatCount)
             assertTrue("RADAR_CLOSEST_DISTANCE_m must remain ~8-10 m (got ${snap.closestDistanceMeters})", snap.closestDistanceMeters!! in 8.0..10.0)
         }
-        for ((dt, hex) in recedingFrames) {
+        for ((idx, pair) in recedingFrames.withIndex()) {
+            val (dt, hex) = pair
             simTimeMs = 20_000L + dt
             val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
             assertEquals("Receding tid=203 (rawSpeedY > 0) must decode ThreatLevel.NONE", ThreatLevel.NONE, decoded.single().threatLevel)
             assertEquals(0.0f, decoded.single().approachSpeedMps, 0.001f)
             val filtered = phantomFilter.filterScan(decoded, simTimeMs)
-            assertTrue("Receding tid=203 must be excluded from liveDisplayTargets", filtered.liveDisplayTargets.isEmpty())
+            assertEquals("aggregatorTargets must stay raw ThreatLevel.NONE on receding tid=203", ThreatLevel.NONE, filtered.aggregatorTargets.single().threatLevel)
+            // Chesterton's Fence (ATT-10850 / REQ-CON-030.3.6): brief mild receding (+1/+2 within <= 2,000 ms & <= +3.0 m)
+            // bridges live display, then expires cleanly once sustained receding exceeds 2,000 ms (idx=2) or rawSpeedY >= +3 (idx=3).
+            if (idx < 2) {
+                assertEquals("Brief mild receding blip idx=$idx within 2s close pacing grace bridges live display", ThreatLevel.APPROACHING, filtered.liveDisplayTargets.single().threatLevel)
+            } else {
+                assertTrue("Sustained/strong receding tid=203 idx=$idx must clear from liveDisplayTargets", filtered.liveDisplayTargets.isEmpty())
+            }
             aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
         }
         simTimeMs += 125L
@@ -660,5 +680,231 @@ class RadarV2PacketDecoderTest {
         val finalSnap = aggregator.sampleAndResetWindow(simTimeMs)
         assertEquals("Non-passing speed-matched tid=203 must NOT increment RADAR_VEHICLE_COUNT", 0, aggregator.getVehicleCount())
         assertNull("Non-passing tid=203 must NOT latch RADAR_PASSING_DISTANCE_m", finalSnap.passingDistanceMeters)
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261222_preservesClosePacingRoundaboutLowAndSuppressesPostTurnSnapsAndClutter() {
+        val stream = javaClass.classLoader!!.getResourceAsStream("fixtures/att10850_2026_12_22_radar_v2_raw.csv")
+        assertNotNull("Compact 2026-12-22_074337 V2 replay fixture must exist", stream)
+
+        var currentTurn = RiderTurnSnapshot()
+        var simTimeMs = 1_000L
+        val reassembler = RadarV2ScanReassembler()
+        val phantomFilter = RadarV2PhantomTrackFilter(turnStateProvider = { currentTurn })
+        val leg4Aggregator = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { currentTurn })
+
+        var tid207RoundaboutLowTotal = 0
+        var tid207RoundaboutLowBridged = 0
+        var tid207RoundaboutLowAggPromoted = 0
+        var tid207PacingFrames = 0
+        var tid207PacingDrops = 0
+        var tid207PacingAggPromoted = 0
+        var tid113PostSnapLive = 0
+        var tid113PostSnapCount = 0
+        var tid213PostSnapLive = 0
+        var tid213PostSnapCount = 0
+        var clutterLowBridged = 0
+        var tid160Total = 0
+        var tid160Live = 0
+        var tid160Clearance: Double? = null
+        var lastLeg4Ms = 0L
+
+        stream!!.bufferedReader().useLines { lines ->
+            for (line in lines.drop(1)) {
+                if (line.isBlank()) continue
+                val parts = line.split(',')
+                simTimeMs = 1_000L + parts[0].toLong()
+                val cet = parts[2]
+                val payloadHex = parts[3]
+                currentTurn = RiderTurnSnapshot(
+                    absHeadingDeltaRad = Math.toRadians(parts[4].toDouble()),
+                    absSustainedYawRateRadPs = parts[5].toDouble()
+                )
+                val decoded = RadarV2PacketDecoder.decodeV2Packet(hexToBytes(payloadHex)) ?: continue
+                val reassembled = reassembler.onDecodedFrame(decoded, simTimeMs)
+                for (scan in reassembled.completedScans) {
+                    val filtered = phantomFilter.filterScan(scan, simTimeMs)
+                    val liveById = filtered.liveDisplayTargets.associateBy { it.targetId }
+                    val aggById = filtered.aggregatorTargets.associateBy { it.targetId }
+
+                    for (raw in scan) {
+                        val live = liveById[raw.targetId]
+                        val agg = aggById[raw.targetId]!!
+                        if (raw.targetId == 207 && cet in "07:46:38.600".."07:46:40.600" && raw.wireThreatClass == RadarV2ThreatClass.LOW) {
+                            tid207RoundaboutLowTotal++
+                            if (live?.threatLevel == ThreatLevel.APPROACHING) tid207RoundaboutLowBridged++
+                            if (agg.threatLevel != ThreatLevel.NONE) tid207RoundaboutLowAggPromoted++
+                        }
+                        if (raw.targetId == 207 && cet in "07:47:00.000".."07:47:07.900") {
+                            tid207PacingFrames++
+                            if (live == null || live.threatLevel != ThreatLevel.APPROACHING) tid207PacingDrops++
+                            if ((raw.rawWireSpeedY ?: 0) > 0 && agg.threatLevel != ThreatLevel.NONE) tid207PacingAggPromoted++
+                        }
+                        if (raw.targetId == 113 && cet >= "07:47:08.337") {
+                            tid113PostSnapCount++
+                            if (live != null) tid113PostSnapLive++
+                            assertEquals("Post-turn snap tid=113 must be NONE in aggregatorTargets", ThreatLevel.NONE, agg.threatLevel)
+                        }
+                        if (raw.targetId == 213 && cet >= "07:56:32.938") {
+                            tid213PostSnapCount++
+                            if (live != null) tid213PostSnapLive++
+                            assertEquals("Post-turn snap tid=213 must be NONE in aggregatorTargets", ThreatLevel.NONE, agg.threatLevel)
+                        }
+                        if (raw.targetId in setOf(78, 80, 205) && raw.wireThreatClass == RadarV2ThreatClass.LOW && live != null) {
+                            clutterLowBridged++
+                        }
+                        if (raw.targetId == 160) {
+                            tid160Total++
+                            if (live != null) tid160Live++
+                        }
+                    }
+
+                    if (cet >= "07:55:50.000" && cet <= "07:56:08.000") {
+                        lastLeg4Ms = simTimeMs
+                        leg4Aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+                        val snap = leg4Aggregator.sampleAndResetWindow(simTimeMs)
+                        if (snap.passingDistanceMeters != null && tid160Clearance == null) {
+                            tid160Clearance = snap.passingDistanceMeters
+                        }
+                    }
+                }
+            }
+        }
+        // Flush Leg 4 tid=160 pass completion after final negative-range tail frame (1,200 ms disappearance grace)
+        val flushMs = lastLeg4Ms + 1_300L
+        leg4Aggregator.onTargetsUpdated(emptyList(), flushMs)
+        val leg4Snap = leg4Aggregator.sampleAndResetWindow(flushMs)
+        if (leg4Snap.passingDistanceMeters != null && tid160Clearance == null) {
+            tid160Clearance = leg4Snap.passingDistanceMeters
+        }
+
+        // Criterion 2: Roundabout 0x10 bridge for established tid=207 vs clutter tid=78/80/205
+        assertEquals("Verbatim tid=207 roundabout fixture must contain all 16 LOW frames", 16, tid207RoundaboutLowTotal)
+        assertEquals("All 16 tid=207 roundabout LOW frames must bridge to APPROACHING in liveDisplayTargets", 16, tid207RoundaboutLowBridged)
+        assertEquals("Roundabout LOW bridge must NEVER promote aggregatorTargets", 0, tid207RoundaboutLowAggPromoted)
+        assertEquals("Clutter tid=78/80/205 LOW frames must NEVER be bridged", 0, clutterLowBridged)
+
+        // Criterion 1: Close pacing continuity for tid=207 during 07:47:00-07:47:07
+        assertTrue("Verbatim tid=207 pacing window must include >= 50 frames", tid207PacingFrames >= 50)
+        assertEquals("tid=207 must suffer 0 liveDisplayTargets dropouts during 07:47:00-07:47:07 pacing", 0, tid207PacingDrops)
+        assertEquals("Close pacing mild-receding bridge must NEVER promote aggregatorTargets", 0, tid207PacingAggPromoted)
+
+        // Criterion 3: Post-turn masked lat=0.0 snap suppression for tid=113 & bonus tid=213
+        assertEquals("Verbatim tid=113 post-snap burst has 11 frames", 11, tid113PostSnapCount)
+        assertEquals("tid=113 post-turn masked lat=0.0 snap must emit 0 live overlay frames", 0, tid113PostSnapLive)
+        assertEquals("Verbatim tid=213 post-snap burst has 3 frames", 3, tid213PostSnapCount)
+        assertEquals("tid=213 post-turn masked lat=0.0 snap must emit 0 live overlay frames", 0, tid213PostSnapLive)
+
+        // Criterion 4: Leg 4 tid=160 authentic overtake preserved cleanly
+        assertEquals("Leg 4 tid=160 fixture must contain all 128 frames", 128, tid160Total)
+        assertEquals("Leg 4 tid=160 must remain continuously visible across all 128 frames", 128, tid160Live)
+        assertEquals("Leg 4 tid=160 authentic overtake must count strictly once", 1, leg4Aggregator.getVehicleCount())
+        assertTrue("Leg 4 tid=160 passing clearance must match ~3.0 m (got $tid160Clearance)", tid160Clearance != null && tid160Clearance in 2.7..3.3)
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testPhantomTrackFilter_closePacingRoundaboutLowAndPostTurnSnapBoundariesAndAntiRelatch() {
+        var turn = RiderTurnSnapshot()
+        val filter = RadarV2PhantomTrackFilter(turnStateProvider = { turn })
+
+        fun mkTarget(
+            id: Int, rangeM: Float, latM: Float?, cls: RadarV2ThreatClass, rawY: Int?,
+            threat: ThreatLevel = if (cls.isActiveCorridorThreat && rawY != null && rawY <= 0 && rangeM > 0f) ThreatLevel.APPROACHING else ThreatLevel.NONE
+        ) = RadarTarget(
+            targetId = id, rangeMeters = rangeM,
+            approachSpeedMps = if (rawY != null && rawY < 0) -rawY * 0.5f else 0.0f,
+            threatLevel = threat, lateralOffsetMeters = latM,
+            vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f,
+            vehicleSizeCategory = VehicleSizeCategory.CAR,
+            wireThreatClass = cls, rawWireSpeedY = rawY
+        )
+
+        // 1. Close pacing grace expiry (2,000 ms) + anti-re-latch + genuine active recovery + range-growth/strong-recede guards
+        var t = 10_000L
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, 0)), t).liveDisplayTargets.single().threatLevel)
+        // Mild receding +1 at +1,900 ms still bridged; aggregator stays NONE
+        val p1 = filter.filterScan(listOf(mkTarget(1, 18.8f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 100L)
+        assertEquals(ThreatLevel.APPROACHING, p1.liveDisplayTargets.single().threatLevel)
+        assertEquals(ThreatLevel.NONE, p1.aggregatorTargets.single().threatLevel)
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 19.5f, -1.0f, RadarV2ThreatClass.HIGH, 2)), t + 2_000L).liveDisplayTargets.single().threatLevel)
+        // Past 2,000 ms (t + 2,200 ms -> dt = 2,100 ms > 2,000 ms): expires and MUST NOT re-latch on subsequent +1 frames!
+        assertTrue("Past 2,000 ms pacing grace must expire", filter.filterScan(listOf(mkTarget(1, 19.6f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 2_200L).liveDisplayTargets.isEmpty())
+        assertTrue("Expired pacing bridge must NOT re-latch on continued +1", filter.filterScan(listOf(mkTarget(1, 19.6f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 2_325L).liveDisplayTargets.isEmpty())
+        // Genuine active frame (rawY=0) clears block so a new brief blip can bridge again
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 19.6f, -1.0f, RadarV2ThreatClass.HIGH, 0)), t + 2_450L).liveDisplayTargets.single().threatLevel)
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 20.0f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 2_575L).liveDisplayTargets.single().threatLevel)
+        // Strong receding rawY=+3 immediately drops AND blocks re-latch on +2 without active return
+        assertTrue(filter.filterScan(listOf(mkTarget(1, 20.5f, -1.0f, RadarV2ThreatClass.HIGH, 3)), t + 2_700L).liveDisplayTargets.isEmpty())
+        assertTrue("After rawY=+3 strong receding, +2 must NOT re-latch", filter.filterScan(listOf(mkTarget(1, 20.5f, -1.0f, RadarV2ThreatClass.HIGH, 2)), t + 2_825L).liveDisplayTargets.isEmpty())
+        // Range growth > +3.0 m expires cleanly
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, 0)), t + 3_000L).liveDisplayTargets.single().threatLevel)
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(1, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 3_125L).liveDisplayTargets.single().threatLevel)
+        assertTrue("Range growth > +3.0 m must expire pacing bridge", filter.filterScan(listOf(mkTarget(1, 21.2f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t + 3_250L).liveDisplayTargets.isEmpty())
+        // Distant (> 30 m) and never-active mild receding targets stay NONE
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(2, 31.0f, -1.0f, RadarV2ThreatClass.NORMAL_STABLE, 0)), t).liveDisplayTargets.single().threatLevel)
+        assertTrue("Distant > 30 m receding must stay NONE", filter.filterScan(listOf(mkTarget(2, 31.0f, -1.0f, RadarV2ThreatClass.NORMAL_STABLE, 1)), t + 125L).liveDisplayTargets.isEmpty())
+        assertTrue("Never-active close receding must stay NONE", filter.filterScan(listOf(mkTarget(3, 15.0f, -1.0f, RadarV2ThreatClass.HIGH, 1)), t).liveDisplayTargets.isEmpty())
+
+        // 2. Roundabout 0x10 bridge: maturity, close-lane non-zero gating, straight-entry anti-re-latch, coast & total expiry, NaN turn guard
+        t = 30_000L
+        // Track 10: only 15 active frames (< 16) -> MUST NOT bridge 0x10 even during turn
+        turn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(22.0), absSustainedYawRateRadPs = 0.25)
+        repeat(15) { i -> filter.filterScan(listOf(mkTarget(10, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, -2)), t + i * 125L) }
+        assertTrue("Track with < 16 active frames must NOT bridge 0x10", filter.filterScan(listOf(mkTarget(10, 18.0f, -6.5f, RadarV2ThreatClass.LOW, -2)), t + 15 * 125L).liveDisplayTargets.isEmpty())
+
+        // Track 11: 20 active frames at lat=3.0 m (never <= 2.5 m close lane) -> MUST NOT bridge 0x10
+        repeat(20) { i -> filter.filterScan(listOf(mkTarget(11, 18.0f, 3.0f, RadarV2ThreatClass.HIGH, -2)), t + i * 125L) }
+        assertTrue("Track never inside <= 2.5 m close lane must NOT bridge 0x10", filter.filterScan(listOf(mkTarget(11, 18.0f, 6.5f, RadarV2ThreatClass.LOW, -2)), t + 20 * 125L).liveDisplayTargets.isEmpty())
+
+        // Track 12: 16 active frames at lat=0.0 m (masked zero, never non-zero close lane) -> MUST NOT bridge 0x10
+        repeat(16) { i -> filter.filterScan(listOf(mkTarget(12, 18.0f, 0.0f, RadarV2ThreatClass.HIGH, -2)), t + i * 125L) }
+        assertTrue("Masked 0.0 m frames must NOT latch everInCloseLane", filter.filterScan(listOf(mkTarget(12, 18.0f, -6.0f, RadarV2ThreatClass.LOW, -2)), t + 16 * 125L).liveDisplayTargets.isEmpty())
+
+        // Track 13: mature close-lane track enters 0x10 on STRAIGHT road -> blocked, and MUST NOT latch if rider turns 200 ms later
+        t = 50_000L
+        turn = RiderTurnSnapshot(0.0, 0.0)
+        repeat(18) { i -> filter.filterScan(listOf(mkTarget(13, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, -2)), t + i * 125L) }
+        t += 18 * 125L
+        assertTrue("Straight-road 0x10 must NOT bridge", filter.filterScan(listOf(mkTarget(13, 18.0f, -7.0f, RadarV2ThreatClass.LOW, -2)), t).liveDisplayTargets.isEmpty())
+        turn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(30.0), absSustainedYawRateRadPs = 0.30)
+        assertTrue("Straight-entered 0x10 must NOT re-latch when turn starts later", filter.filterScan(listOf(mkTarget(13, 18.0f, -7.0f, RadarV2ThreatClass.LOW, -2)), t + 200L).liveDisplayTargets.isEmpty())
+
+        // Track 14: mature close-lane track enters 0x10 during active turn -> bridges across <= 1,000 ms straight coast, expires > 1,000 ms coast without re-latching!
+        t = 70_000L
+        turn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(22.0), absSustainedYawRateRadPs = 0.25)
+        repeat(16) { i -> filter.filterScan(listOf(mkTarget(14, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, -2)), t + i * 125L) }
+        t += 16 * 125L
+        val b0 = filter.filterScan(listOf(mkTarget(14, 18.0f, -7.5f, RadarV2ThreatClass.LOW, -2)), t)
+        assertEquals(ThreatLevel.APPROACHING, b0.liveDisplayTargets.single().threatLevel)
+        assertEquals(ThreatLevel.NONE, b0.aggregatorTargets.single().threatLevel)
+        // Straight coast at +900 ms still bridged, > 1,000 ms (+1,100 ms) expires and does NOT re-latch even if turn resumes!
+        turn = RiderTurnSnapshot(0.0, 0.0)
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(14, 18.5f, -7.2f, RadarV2ThreatClass.LOW, 0)), t + 900L).liveDisplayTargets.single().threatLevel)
+        assertTrue("Post-turn straight coast > 1,000 ms must expire 0x10 bridge", filter.filterScan(listOf(mkTarget(14, 18.6f, -7.0f, RadarV2ThreatClass.LOW, 0)), t + 1_100L).liveDisplayTargets.isEmpty())
+        turn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(30.0), absSustainedYawRateRadPs = 0.35)
+        assertTrue("Expired 0x10 bridge must NOT re-latch when turn resumes", filter.filterScan(listOf(mkTarget(14, 18.6f, -7.0f, RadarV2ThreatClass.LOW, 0)), t + 1_225L).liveDisplayTargets.isEmpty())
+        // NaN RiderTurnSnapshot fails closed
+        turn = RiderTurnSnapshot(Double.NaN, Double.POSITIVE_INFINITY)
+        filter.filterScan(listOf(mkTarget(14, 18.0f, -1.0f, RadarV2ThreatClass.HIGH, -2)), t + 1_350L)
+        assertTrue("Non-finite RiderTurnSnapshot must fail closed", filter.filterScan(listOf(mkTarget(14, 18.0f, -7.0f, RadarV2ThreatClass.LOW, -2)), t + 1_475L).liveDisplayTargets.isEmpty())
+
+        // 3. Post-turn masked lat=0.0 snap guard: straight center-lane preserved; sharp-turn distant off-axis suppressed & recovers cleanly post-turn
+        t = 100_000L
+        turn = RiderTurnSnapshot(0.0, 0.0)
+        // Straight road lat=0.0 center-lane car -> unaffected
+        filter.filterScan(listOf(mkTarget(20, 60.0f, -6.0f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t)
+        assertEquals("Straight-road lat=0.0 without sharp turn must NOT be suppressed", ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(20, 58.0f, 0.0f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t + 125L).liveDisplayTargets.single().threatLevel)
+        // Distant (50 m) track WITH prior everInCorridor=true swings off-axis (-6.0 m) then snaps to 0.0 m during sharp turn -> suppressed across masked 0.0 frames even after turn ends, recovers on post-turn non-zero in-corridor unmask
+        filter.filterScan(listOf(mkTarget(21, 55.0f, -0.5f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t)
+        filter.filterScan(listOf(mkTarget(21, 52.0f, -6.0f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t + 125L)
+        turn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(30.0), absSustainedYawRateRadPs = 0.40)
+        val snapRes = filter.filterScan(listOf(mkTarget(21, 50.0f, 0.0f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t + 250L)
+        assertTrue("Post-turn distant off-axis -> 0.0 m snap must suppress live overlay", snapRes.liveDisplayTargets.isEmpty())
+        assertEquals("Post-turn snap must suppress aggregatorTargets too", ThreatLevel.NONE, snapRes.aggregatorTargets.single().threatLevel)
+        turn = RiderTurnSnapshot(0.0, 0.0)
+        assertTrue("Subsequent masked 0.0 m frames must stay suppressed after turn ends", filter.filterScan(listOf(mkTarget(21, 48.0f, 0.0f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t + 375L).liveDisplayTargets.isEmpty())
+        assertEquals("Post-turn non-zero in-corridor unmask recovers cleanly once straight", ThreatLevel.APPROACHING, filter.filterScan(listOf(mkTarget(21, 46.0f, -1.5f, RadarV2ThreatClass.NORMAL_STABLE, -12)), t + 500L).liveDisplayTargets.single().threatLevel)
     }
 }
