@@ -427,11 +427,14 @@ class RadarRawTelemetryRecorderTest {
         RadarRawTelemetryRecorder.stopActiveSession()
     }
 
-    private fun writeTruncatedTmpWithTwoRows(tmpFile: File) {
+    private fun writeTruncatedTmpWithTwoRows(
+        tmpFile: File,
+        metadata: RadarRawMetadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L)
+    ) {
         val baos = ByteArrayOutputStream()
         GZIPOutputStream(baos, true).use { gzip ->
             val w = OutputStreamWriter(gzip, StandardCharsets.UTF_8)
-            w.write(RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L).toHeaderLine())
+            w.write(metadata.toHeaderLine())
             w.write("\n")
             w.write(RadarRawTelemetryRow.CSV_HEADER)
             w.write("\n")
@@ -445,5 +448,121 @@ class RadarRawTelemetryRecorderTest {
         }
         val bytes = baos.toByteArray()
         tmpFile.writeBytes(bytes.copyOf(bytes.size - 10))
+    }
+
+    @Test
+    @Tst("TST-EXP-059.2", "TST-EXP-059.3", "TST-EXP-059.5")
+    fun lateSportResolution_rewritesSingleRadarHeaderAndIgnoresInvalidOrTeardownUpdates() {
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        val baseName = "2026-12-21_081305"
+        val rec = RadarRawTelemetryRecorder.startActiveSession(mockContext, baseName, 1L)!!
+
+        // Flush >256 rows so line-1 # metadata header is already written with initial sportId=1
+        for (i in 1..300) {
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { i * 100_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_000_000L + i * 100L }
+            RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+        }
+
+        // Mid-workout sport resolution (1 -> 9) and invalid <= 0 guard
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(9L)
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(0L)
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(-1L)
+        RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+
+        RadarRawTelemetryRecorder.stopActiveSession()
+        // Post-stop call must be a strict no-op
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(1L)
+
+        val finalFile = rec.getTargetFile()
+        assertTrue(finalFile.exists())
+        assertFalse(rec.getTempFile().exists())
+        assertFalse(File(finalFile.parentFile, "${finalFile.name}${RadarRawSidecarRecovery.RECOVERED_TMP_SUFFIX}").exists())
+
+        val lines = readDecompressedLines(finalFile)
+        assertEquals(1, lines.count { it.trimStart().startsWith(RadarRawMetadata.METADATA_PREFIX) })
+        assertTrue("Expected sportId=9 in line 1 header: ${lines[0]}", lines[0].contains("\"sportId\":9"))
+        assertEquals(RadarRawTelemetryRow.CSV_HEADER, lines[1])
+        val parsedMeta = RadarRawMetadata.parseHeaderLine(lines[0])
+        assertEquals(9L, parsedMeta?.sportId)
+        val rows = lines.drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }
+        assertEquals(301, rows.size)
+    }
+
+    @Test
+    @Tst("TST-EXP-059.3")
+    fun resumeOrStartActiveSession_updatesReusedSessionAndSalvagedHeaderSportId() {
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        val reuseBase = "2026-12-21_082000"
+        RadarRawTelemetryRecorder.startActiveSession(mockContext, reuseBase, 1L)
+        val reused = RadarRawTelemetryRecorder.resumeOrStartActiveSession(mockContext, reuseBase, 9L)!!
+        RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+        RadarRawTelemetryRecorder.stopActiveSession()
+
+        val reusedMeta = RadarRawMetadata.parseHeaderLine(readDecompressedLines(reused.getTargetFile())[0])
+        assertEquals(9L, reusedMeta?.sportId)
+
+        // Crash salvage whose .tmp had sportId=1, resumed with sportId=9
+        val salvageBase = "2026-12-21_083000"
+        val tmpFile = RadarRawTelemetryRecorder.getTempSidecarFile(mockContext, salvageBase)!!
+        tmpFile.parentFile?.mkdirs()
+        writeTruncatedTmpWithTwoRows(tmpFile)
+        RadarRawTelemetryRecorder.resumeOrStartActiveSession(mockContext, salvageBase, 9L)
+        RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+        RadarRawTelemetryRecorder.stopActiveSession()
+
+        val salvagedFile = RadarRawTelemetryRecorder.getSidecarFile(mockContext, salvageBase)!!
+        val salvagedMeta = RadarRawMetadata.parseHeaderLine(readDecompressedLines(salvagedFile)[0])
+        assertEquals(9L, salvagedMeta?.sportId)
+    }
+
+    @Test
+    @Tst("TST-EXP-059.3")
+    fun crashSalvageColdResume_preservesOriginalMetadataAndPreventsSportDowngradeTo1() {
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        val salvageBase = "2026-12-21_090500"
+        val tmpFile = RadarRawTelemetryRecorder.getTempSidecarFile(mockContext, salvageBase)!!
+        tmpFile.parentFile?.mkdirs()
+        val origMeta = RadarRawMetadata(
+            schemaVersion = 1,
+            appVersion = "5.0.0-orig",
+            deviceModel = "Pixel 10 Orig",
+            sessionStartTimeMs = 1_700_000_000_000L,
+            sportId = 9L
+        )
+        writeTruncatedTmpWithTwoRows(tmpFile, origMeta)
+
+        // Cold-start resume before sensor reconnect supplies unresolved sportId=1L and new clock
+        RadarRawTelemetryRecorder.wallClockMsProvider = { 1_765_000_999_000L }
+        RadarRawTelemetryRecorder.resumeOrStartActiveSession(mockContext, salvageBase, 1L)
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(1L)
+        RadarRawTelemetryRecorder.stopActiveSession()
+
+        val finalFile = RadarRawTelemetryRecorder.getSidecarFile(mockContext, salvageBase)!!
+        assertTrue(finalFile.exists())
+        val lines = readDecompressedLines(finalFile)
+        val parsed = RadarRawMetadata.parseHeaderLine(lines[0])!!
+        assertEquals(9L, parsed.sportId)
+        assertEquals("5.0.0-orig", parsed.appVersion)
+        assertEquals("Pixel 10 Orig", parsed.deviceModel)
+        assertEquals(1_700_000_000_000L, parsed.sessionStartTimeMs)
+        assertEquals(2, lines.drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }.size)
+
+        // Valid sport transition (> 1L -> > 1L) still updates while preserving salvaged fields
+        val runningUpdateBase = "2026-12-21_090600"
+        val tmpFile2 = RadarRawTelemetryRecorder.getTempSidecarFile(mockContext, runningUpdateBase)!!
+        writeTruncatedTmpWithTwoRows(tmpFile2, origMeta)
+        RadarRawTelemetryRecorder.resumeOrStartActiveSession(mockContext, runningUpdateBase, 1L)
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(6L)
+        RadarRawTelemetryRecorder.updateActiveSessionSportMetadata(1L)
+        RadarRawTelemetryRecorder.stopActiveSession()
+
+        val updatedMeta = RadarRawMetadata.parseHeaderLine(
+            readDecompressedLines(RadarRawTelemetryRecorder.getSidecarFile(mockContext, runningUpdateBase)!!)[0]
+        )!!
+        assertEquals(6L, updatedMeta.sportId)
+        assertEquals("5.0.0-orig", updatedMeta.appVersion)
+        assertEquals("Pixel 10 Orig", updatedMeta.deviceModel)
+        assertEquals(1_700_000_000_000L, updatedMeta.sessionStartTimeMs)
     }
 }

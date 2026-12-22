@@ -36,6 +36,9 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10Offl
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+import com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles
 import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
@@ -3142,6 +3145,200 @@ class TrackerServiceFinalizationTest {
             SmartphoneRawTelemetryRecorder.stopActiveSession()
             SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
             WorkoutPostProcessingCoordinator.resetForTesting()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-059.3", "TST-EXP-059.5")
+    fun testEndWorkout_syncsResolvedSport9ToPhoneAndRadarAndSuppressesTeardownRevert() {
+        val tempDir = java.nio.file.Files.createTempDirectory("att10753_phone_radar_sync").toFile()
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        var capturedBatch: com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedBatch = req.rawSidecarBatch
+            true
+        }
+        mockkStatic(PolarH10OfflineController::class)
+        mockkStatic(PolarVeritySenseOfflineController::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { PolarH10OfflineController.isRecordingArmed() } returns false
+        every { PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        every { SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(any()) } returns
+            com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy.DAYS_7
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val mockApp = mockk<Application>(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
+        every { mockApp.filesDir } returns tempDir
+        every { mockApp.packageName } returns "com.atrainingtracker"
+        every { mockApp.getSystemService(Context.SENSOR_SERVICE) } returns null
+
+        val baseFileName = "2026-12-21_081305"
+        val workoutId = 8511L
+        val spyingService = object : TestableTrackerService() {
+            override fun getApplicationContext(): Context = mockApp
+            override fun sendBroadcast(intent: Intent?) { /* no-op */ }
+        }
+        spyingService.delegateToRealEndWorkout = true
+        every { spyingService.mWorkoutRepository.getWorkoutSportId(workoutId) } returns 9L
+        every { spyingService.mSportTypesRepository.getBSportType(9L) } returns BSportType.BIKE
+
+        try {
+            val phoneRec = SmartphoneRawTelemetryRecorder.startActiveSession(
+                mockApp, baseFileName, 1L, BSportType.UNKNOWN.ordinal
+            )!!
+            val radarRec = RadarRawTelemetryRecorder.startActiveSession(mockApp, baseFileName, 1L)!!
+            phoneRec.record(
+                com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                    100L, 1_765_000_000_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STEP
+                )
+            )
+            RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+
+            // Mid-workout late resolution 1 -> 9
+            RawSensorSidecarFiles.syncActiveSessionSportMetadata(9L, BSportType.BIKE)
+
+            // endWorkout with null snapshot and null mBanalService must preserve 9L on both sidecars
+            spyingService.endWorkout(null, workoutId, baseFileName, null)
+            kotlinx.coroutines.runBlocking { capturedBatch?.awaitAll() }
+
+            val phoneParsed = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader.readAll(
+                SmartphoneRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)!!
+            )
+            assertEquals(9L, phoneParsed.metadata?.sportId)
+            assertEquals("BIKE", phoneParsed.metadata?.bSportType)
+            assertEquals(9L, phoneParsed.metadata?.sportDbId)
+            val stateSports = phoneParsed.rows
+                .filter { it.channel == com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STATE }
+                .map { it.v0 }
+            assertEquals(listOf(1.0, 9.0), stateSports)
+
+            val radarFile = RadarRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)!!
+            val radarLines = java.util.zip.GZIPInputStream(radarFile.inputStream())
+                .bufferedReader().use { it.readLines() }
+            assertEquals(9L, RadarRawMetadata.parseHeaderLine(radarLines[0])?.sportId)
+        } finally {
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            RadarRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            WorkoutPostProcessingCoordinator.resetForTesting()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-059.5")
+    fun testEnqueueSportMetadataSync_skipsDbAndRawSidecarSyncWhenStopping() {
+        val tempDir = java.nio.file.Files.createTempDirectory("att10753_stopping_guard").toFile()
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val mockApp = mockk<Application>(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
+        every { mockApp.filesDir } returns tempDir
+        every { mockApp.packageName } returns "com.atrainingtracker"
+        every { mockApp.getSystemService(Context.SENSOR_SERVICE) } returns null
+
+        val svc = object : TestableTrackerService() {
+            override fun getApplicationContext(): Context = mockApp
+            override fun getSportTypeId(): Long = 6L
+            override fun sendBroadcast(intent: Intent?) { /* no-op */ }
+        }
+        val inlineExec = mockk<ExecutorService>(relaxed = true)
+        every { inlineExec.execute(any()) } answers { firstArg<Runnable>().run() }
+        val banalMock = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+        every { banalMock.getGCDataString() } returns "GC_STOP"
+        every { banalMock.isUserSportLocked } returns false
+        every { svc.mSportTypesRepository.getBSportType(6L) } returns BSportType.RUN
+        every { svc.mSportTypesRepository.isIndoorSportType(6L) } returns false
+
+        val cls = TrackerService::class.java
+        cls.getDeclaredField("mDbExecutor").apply { isAccessible = true }.set(svc, inlineExec)
+        cls.getDeclaredField("mTableInitializationFuture").apply { isAccessible = true }
+            .set(svc, java.util.concurrent.CompletableFuture.completedFuture<Void?>(null))
+        cls.getDeclaredField("mWorkoutID").apply { isAccessible = true }.setLong(svc, 8512L)
+        cls.getDeclaredField("mBanalService").apply { isAccessible = true }.set(svc, banalMock)
+        val stoppingField = cls.getDeclaredField("mIsStopping").apply { isAccessible = true }
+        val syncMethod = cls.getDeclaredMethod(
+            "enqueueSportMetadataSync",
+            com.atrainingtracker.banalservice.BANALService.BANALServiceComm::class.java,
+            String::class.java,
+            Boolean::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            String::class.java,
+            String::class.java
+        ).apply { isAccessible = true }
+
+        try {
+            val stopGuardBase = "2026-12-21_091500"
+            SmartphoneRawTelemetryRecorder.startActiveSession(mockApp, stopGuardBase, 9L, BSportType.BIKE.ordinal)!!.record(
+                com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                    100L, 1_765_000_000_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STEP
+                )
+            )
+            RadarRawTelemetryRecorder.startActiveSession(mockApp, stopGuardBase, 9L)
+            RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+
+            // When mIsStopping == true, queued task must abort before touching sidecars, BANAL indoor mode, or DB
+            stoppingField.setBoolean(svc, true)
+            syncMethod.invoke(svc, banalMock, "GC_STOP", true, false, "err", "skip")
+
+            verify(exactly = 1) { inlineExec.execute(any()) }
+            verify(exactly = 0) { banalMock.setIndoorMode(any()) }
+            verify(exactly = 0) { svc.mWorkoutRepository.updateWorkoutSportAndGcData(any(), any(), any(), any()) }
+            verify(exactly = 0) { svc.mWorkoutRepository.updateWorkoutSport(any(), any(), any(), any()) }
+
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            val phoneMetaStopped = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader.readAll(
+                SmartphoneRawTelemetryRecorder.getSidecarFile(mockApp, stopGuardBase)!!
+            ).metadata!!
+            assertEquals(9L, phoneMetaStopped.sportId)
+            assertEquals("BIKE", phoneMetaStopped.bSportType)
+            val radarLineStopped = java.util.zip.GZIPInputStream(
+                RadarRawTelemetryRecorder.getSidecarFile(mockApp, stopGuardBase)!!.inputStream()
+            ).bufferedReader().use { it.readLine() }
+            assertEquals(9L, RadarRawMetadata.parseHeaderLine(radarLineStopped)?.sportId)
+
+            // Contrast when mIsStopping == false: same call executes full sport/sidecar/DB update (9 -> 6)
+            val activeBase = "2026-12-21_091600"
+            SmartphoneRawTelemetryRecorder.startActiveSession(mockApp, activeBase, 9L, BSportType.BIKE.ordinal)!!.record(
+                com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                    100L, 1_765_000_000_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STEP
+                )
+            )
+            RadarRawTelemetryRecorder.startActiveSession(mockApp, activeBase, 9L)
+            RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", byteArrayOf(0x02, 0x00), emptyList())
+
+            stoppingField.setBoolean(svc, false)
+            syncMethod.invoke(svc, banalMock, "GC_ACTIVE", true, false, "err", "skip")
+
+            verify(exactly = 2) { inlineExec.execute(any()) }
+            verify(exactly = 1) { banalMock.setIndoorMode(false) }
+            verify(exactly = 1) {
+                svc.mWorkoutRepository.updateWorkoutSportAndGcData(8512L, 6L, BSportType.RUN, "GC_ACTIVE")
+            }
+
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            val phoneMetaActive = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader.readAll(
+                SmartphoneRawTelemetryRecorder.getSidecarFile(mockApp, activeBase)!!
+            ).metadata!!
+            assertEquals(6L, phoneMetaActive.sportId)
+            assertEquals("RUN", phoneMetaActive.bSportType)
+            val radarLineActive = java.util.zip.GZIPInputStream(
+                RadarRawTelemetryRecorder.getSidecarFile(mockApp, activeBase)!!.inputStream()
+            ).bufferedReader().use { it.readLine() }
+            assertEquals(6L, RadarRawMetadata.parseHeaderLine(radarLineActive)?.sportId)
+        } finally {
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            RadarRawTelemetryRecorder.setEnabledOverrideForTest(null)
             tempDir.deleteRecursively()
         }
     }

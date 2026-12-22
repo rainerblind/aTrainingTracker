@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.116  
+**Version**: 1.0.118  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -960,21 +960,22 @@
   - **REQ-EXP-056.3** (*Crash Salvage & Export/Deletion Parity*): Truncated `.radar_raw.csv.gz.tmp` rows SHALL salvage on resume/export, exporting finalized archives alongside `.polar_raw.csv.gz`/`.phone_raw.csv.gz` under `FileFormat.RAW_SENSOR` and diagnostic ZIP bundles while `PolarRawTelemetryPruner` / cascade deletion removes all radar artifacts symmetrically.
   - **REQ-EXP-056.4** (*Disconnect, Reconnect & Transport-Switch Resilience*): Mid-workout radar disconnects, reconnects, and BLE/ANT+ transport switches SHALL keep the workout-scoped radar sidecar writer open with monotonic `frameSeq` and produce a valid finalized gzip archive.
 
-### REQ-EXP-059: Single Finalized Polar Raw Header with Negotiated Hz and Unambiguous Dual-Sidecar Sport Metadata (`ATT-10625`) [Verified]
+### REQ-EXP-059: Single Finalized Polar Raw Header with Negotiated Hz and Unambiguous Dual-Sidecar Sport Metadata (`ATT-10625`, `ATT-10753`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-EXP-059`
 - **System Requirement(s)**: `SYSREQ-DEX-001`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PhoneRawSidecarRecovery.kt`, `TrackerService.java` (streaming GZIP rewrite to temp file + atomic rename; `TrackerService.java <= 3,220` LoC)
+- **Implementation**: `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PhoneRawSidecarRecovery.kt`, `RadarRawTelemetryRecorder.kt`, `RawSidecarAtomicFileMover.kt`, `RawSensorSidecarFiles.kt`, `TrackerService.java`, `PostTrimMetadataRecomputer.kt` (streaming GZIP rewrite to temp file + atomic rename; `TrackerService.java <= 3,220` LoC)
 - **Localization Parity**: `N/A - 0 string changes`
-- **Rationale**: Eliminate stale `0 Hz` line-1 headers and mid-body `# metadata:` comment lines emitted during asynchronous Polar PMD stream negotiation, and disambiguate raw sidecar `sportId` values from `WorkoutSummaries.db` primary keys via explicit `bSportType` and `sportDbId` fields across both Polar and smartphone sidecars (`ATT-10625`, refining `REQ-EXP-053` and `REQ-EXP-045`).
+- **Rationale**: Eliminate stale `0 Hz` line-1 headers and mid-body `# metadata:` comment lines emitted during asynchronous Polar PMD stream negotiation, and disambiguate raw sidecar `sportId` values from `WorkoutSummaries.db` primary keys via explicit `bSportType` and `sportDbId` fields across Polar, smartphone, and radar sidecars (`ATT-10625`, `ATT-10753`, refining `REQ-EXP-053`, `REQ-EXP-056`, and `REQ-EXP-045`).
 - **Description**:
   - **REQ-EXP-059.1** (*Single Finalized Polar Raw Header*): Upon clean session finalization or abandoned temporary-file recovery, the Polar raw sidecar exporter SHALL emit strictly one `# metadata:` JSON line on line 1 containing the final negotiated non-zero `accRateHz` and `gyroRateHz` values at both top-level and per-device entries with zero `# metadata:` lines inside the CSV data body.
-  - **REQ-EXP-059.2** (*Bounded-Memory Header Finalization*): Polar and smartphone raw sidecar finalization SHALL rewrite headers using constant-memory line streaming rather than loading full multi-megabyte sidecar archives into heap memory while preserving crash-safe temporary-file capture during recording.
-  - **REQ-EXP-059.3** (*Unambiguous Dual-Sidecar Sport Metadata*): Both `.polar_raw.csv.gz` and `.phone_raw.csv.gz` metadata headers SHALL preserve `"sportId"` for backwards compatibility and additionally record `"bSportType"` (the `BSportType` enum name, such as `"RUN"`) and `"sportDbId"` (the `SportType.db` primary key, such as `6`) matching finalized workout sport resolution.
-  - **REQ-EXP-059.4** (*Backwards-Compatible Legacy Sidecar Parsing*): Polar and smartphone sidecar readers and crash-recovery helpers SHALL parse legacy archives containing multiple `# metadata:` lines or lacking `"bSportType"` and `"sportDbId"` fields without throwing errors.
+  - **REQ-EXP-059.2** (*Bounded-Memory Header Finalization*): Polar, smartphone, and radar raw sidecar finalization SHALL rewrite headers using constant-memory line streaming rather than loading full multi-megabyte sidecar archives into heap memory while preserving crash-safe temporary-file capture during recording.
+  - **REQ-EXP-059.3** (*Unambiguous Sidecar Sport Metadata*): Polar, smartphone, and radar raw sidecar metadata headers SHALL serialize the resolved workout `"sportId"` (plus `"bSportType"` and `"sportDbId"` on Polar and smartphone sidecars) matching finalized workout sport resolution.
+  - **REQ-EXP-059.4** (*Backwards-Compatible Legacy Sidecar Parsing*): Polar, smartphone, and radar sidecar readers and crash-recovery helpers SHALL parse legacy archives containing multiple `# metadata:` lines or lacking `"bSportType"` and `"sportDbId"` fields without throwing errors.
+  - **REQ-EXP-059.5** (*Teardown & Late-Resolution Sport Idempotence*): Workout stop teardown and late post-stop metadata synchronization SHALL NOT emit spurious default-sport (`1` or `3`) `STATE` rows or revert an already-resolved workout `sportId` in smartphone or radar sidecar headers.
 - **Invariants**: Existing 11/12-column Polar CSV and 9-column smartphone CSV data schemas remain unchanged; 4-argument `PolarRawTelemetryRecorder.resumeOrStartActiveSession` signature remains binary- and MockK-compatible; zero `strings*.xml` edits.
 
 ---
@@ -988,6 +989,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.118` | 2026-12-22 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Stage 6 Bounce 1/5 heal on `REQ-EXP-059` (`[Verified]`): extended `RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata` (`285 / 295` LoC) with `.polar_raw.csv.gz` parity and non-clobbering `bSportType` preservation when `null`/`BSportType.UNKNOWN` (`PostTrimMetadataRecomputer.kt`), switched `RawSidecarAtomicFileMover.rewriteHeaderIfChanged` staging suffix to `.recovered.tmp`, synchronized `RadarRawTelemetryRecorder` metadata updates under `sessionLock` + `metadataLock` with salvaged-header preservation and `> 1L -> <= 1L` anti-downgrade, and verified `224/224` targeted tests across `15` suites (`TrackerService.java` `3,219 / 3,220` LoC). |
+| `1.0.117` | 2026-12-21 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Extended `REQ-EXP-059.2`–`.5` (`[Verified]`, `Q1`–`Q5` compliant) across `RadarRawTelemetryRecorder.kt`, `RawSensorSidecarFiles.kt` (`246` LoC), `RawSidecarAtomicFileMover.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PostTrimMetadataRecomputer.kt`, and `TrackerService.java` (`3,219/3,220` LoC) for `.radar_raw.csv.gz` live/post-trim `sportId` header synchronization and stop-teardown non-reversion (`194/194` targeted unit & contract tests PASS across `13` suites; `N/A - 0 string changes`). |
 | `1.0.116` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Promoted `REQ-MIG-069` (`.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10822`) PASS implementation across `DatabaseSchemaRegistry.kt` (`150/160` LoC), `BackupManager.kt` (`482/500` LoC), `MigrationEngine.kt` (`530/540` LoC), SWE.3 `persistence_managers.md`, `98/98` Tier-1 targeted & contract tests PASS across `23` suites (`BackupAndRestoreSdkDbFilteringTest` `4/4`, `BackupManagerWalAndIntegrityTest` `4/4`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `0` fail/err/skip, `0` compiler warnings on modified files), PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10678/`). |
 | `1.0.115` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Added `[Planned]` `REQ-MIG-069` (`.1`–`.3`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`, Q1–Q5 compliant with 4-field Chesterton's Fence audit) for app-owned `.attbackup` database allowlist (excluding third-party SDK DBs & `-wal`/`-shm`/`-journal` sidecars), backward-compatible legacy SDK DB ignore & pre-swap staging purge, and preserved fail-closed rejection of unknown/forward-version DBs (`N/A - 0 string changes`). |
 | `1.0.114` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Added and promoted `REQ-DAT-054` (`.1`–`.4`, `Q1`–`Q5` compliant with Chesterton's Fence audit, `Derived (SW-only)`) to `[Verified]` across `WorkoutSamplesColumnCache.kt` (`208 / 1,500`), `WorkoutSamplesDatabaseManager.java` (`1,480 / 1,500`), `WorkoutRepository.kt` (`5,057 / 5,117`), `SqliteSchemaUtils.kt` (`289`), `MultisportLapSamplesRepositoryHelper.kt` (`221`), SWE.3 `persistence_managers.md` & `workout_repository.md`, `99/99` Tier-1 targeted & contract tests PASS across `15` suites (`WorkoutSamplesColumnCacheTest` `6/6`, `0` fail/err/skip, `0` warnings on modified files), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10720/` (`N/A - 0 string changes`). |
