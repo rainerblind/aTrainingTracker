@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testutil.MockCursorFactory
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.*
@@ -231,5 +232,42 @@ class EquipmentDbHelperRetiredTest {
 
         assertTrue(capturedSelection.captured.contains("Retired IS NULL OR Retired=0"))
         assertTrue(mockCursor.isClosed)
+    }
+
+    @Test
+    @Tst("TST-UI-111")
+    fun testGetEquipment_activeOnly_filtersRetiredForRunBikeAndUnknown() {
+        val testHelper = object : EquipmentDbHelper(mockContext) {
+            override fun getReadableDatabase(): SQLiteDatabase = mockDb
+        }
+
+        val runCursor = MockCursorFactory.create(columns = listOf(EquipmentDbHelper.NAME), rows = listOf(listOf("Brooks DIVIDE 4")))
+        val bikeCursor = MockCursorFactory.create(columns = listOf(EquipmentDbHelper.NAME), rows = listOf(listOf("Road Bike")))
+        val unknownCursor = MockCursorFactory.create(columns = listOf(EquipmentDbHelper.NAME), rows = listOf(listOf("Brooks DIVIDE 4"), listOf("Road Bike")))
+
+        val runSel = slot<String>()
+        val bikeSel = slot<String>()
+        val unknownSel = slot<String>()
+
+        every {
+            mockDb.query(EquipmentDbHelper.EQUIPMENT, null, capture(runSel), arrayOf("RUN"), null, null, null)
+        } returns runCursor
+        every {
+            mockDb.query(EquipmentDbHelper.EQUIPMENT, null, capture(bikeSel), arrayOf("BIKE"), null, null, null)
+        } returns bikeCursor
+        every {
+            mockDb.query(EquipmentDbHelper.EQUIPMENT, null, capture(unknownSel), isNull(), null, null, null)
+        } returns unknownCursor
+
+        assertEquals(listOf("Brooks DIVIDE 4"), testHelper.getEquipment(BSportType.RUN, true))
+        assertEquals(listOf("Road Bike"), testHelper.getEquipment(BSportType.BIKE, true))
+        assertEquals(listOf("Brooks DIVIDE 4", "Road Bike"), testHelper.getEquipment(BSportType.UNKNOWN, true))
+
+        assertTrue(runSel.captured.contains("SportType=?"))
+        assertTrue(runSel.captured.contains("Retired IS NULL OR Retired=0"))
+        assertTrue(bikeSel.captured.contains("SportType=?"))
+        assertTrue(bikeSel.captured.contains("Retired IS NULL OR Retired=0"))
+        assertFalse(unknownSel.captured.contains("SportType=?"))
+        assertTrue(unknownSel.captured.contains("Retired IS NULL OR Retired=0"))
     }
 }

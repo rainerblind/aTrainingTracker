@@ -519,13 +519,22 @@ internal fun EquipmentSheetListContent(
     onSimpleToggle: (String) -> Unit,
     onWheelBikeClick: (String) -> Unit
 ) {
+    // Keep already-linked retired equipment visible & uncheckable for the open sheet session (`REQ-UI-158.15`).
+    val retainedLinkedExtras = remember(availableEquipment) { linkedSetOf<String>() }
+    SideEffect {
+        selectedItems.filterTo(retainedLinkedExtras) { it.isNotBlank() && it !in availableEquipment }
+    }
+    val displayedEquipment = (availableEquipment + selectedItems + retainedLinkedExtras)
+        .filter { it.isNotBlank() }
+        .distinct()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        availableEquipment.filter { it.isNotBlank() }.forEach { equipment ->
+        displayedEquipment.forEach { equipment ->
             val isLinked = selectedItems.contains(equipment)
             if (isWheelSensor) {
                 val position = draftPositions[equipment] ?: WheelPosition.UNSPECIFIED

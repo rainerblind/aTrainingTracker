@@ -191,32 +191,53 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
 
     @NonNull
     public List<String> getEquipment(@NonNull BSportType sportType) {
-        return getEquipment(sportType, 0);
+        return getEquipment(sportType, 0, false);
     }
 
+    /**
+     * Returns equipment names for {@code sportType}, optionally excluding retired items (`REQ-UI-158.14`).
+     * When {@code sportType == BSportType.UNKNOWN}, returns equipment across all sport types.
+     */
+    @NonNull
+    public List<String> getEquipment(@NonNull BSportType sportType, boolean activeOnly) {
+        return getEquipment(sportType, 0, activeOnly);
+    }
 
     @NonNull
     public List<String> getEquipment(@NonNull BSportType sportType, int frameType) {
+        return getEquipment(sportType, frameType, false);
+    }
+
+    @NonNull
+    public List<String> getEquipment(@NonNull BSportType sportType, int frameType, boolean activeOnly) {
         if (DEBUG)
-            Log.d(TAG, "getEquipment, sportType=" + sportType.name() + "frameType=" + frameType);
+            Log.d(TAG, "getEquipment, sportType=" + sportType.name() + ", frameType=" + frameType + ", activeOnly=" + activeOnly);
 
         SQLiteDatabase db = this.getReadableDatabase();
-        String selection = null;
-        String[] selectionArgs = null;
-        if (sportType == BSportType.UNKNOWN) {
-            // query all
-        } else if (frameType == 0) {
-            selection = SPORT_TYPE + "=?";
-            selectionArgs = new String[]{sportType.name()};
-        } else {
-            selection = FRAME_TYPE + "=? AND " + SPORT_TYPE + "=?";
-            selectionArgs = new String[]{Long.toString(frameType), sportType.name()};
+        StringBuilder selectionBuilder = new StringBuilder();
+        List<String> args = new ArrayList<>();
+        if (sportType != BSportType.UNKNOWN) {
+            if (frameType != 0) {
+                selectionBuilder.append(FRAME_TYPE).append("=? AND ");
+                args.add(Long.toString(frameType));
+            }
+            selectionBuilder.append(SPORT_TYPE).append("=?");
+            args.add(sportType.name());
         }
+        if (activeOnly) {
+            if (selectionBuilder.length() > 0) {
+                selectionBuilder.append(" AND ");
+            }
+            selectionBuilder.append("(").append(RETIRED).append(" IS NULL OR ").append(RETIRED).append("=0)");
+        }
+        String selection = selectionBuilder.length() > 0 ? selectionBuilder.toString() : null;
+        String[] selectionArgs = args.isEmpty() ? null : args.toArray(new String[0]);
 
         try (Cursor cursor = db.query(EQUIPMENT, null, selection, selectionArgs, null, null, null)) {
             return CursorUtils.mapList(cursor, c -> {
                 int colIdx = c.getColumnIndex(NAME);
-                return colIdx != -1 ? c.getString(colIdx) : "";
+                String name = colIdx != -1 ? c.getString(colIdx) : null;
+                return name != null ? name : "";
             });
         }
     }
