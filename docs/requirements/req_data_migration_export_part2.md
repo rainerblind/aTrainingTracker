@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.122  
+**Version**: 1.0.124  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 64
+**Total Requirements**: 65
 
 ---
 
@@ -395,6 +395,31 @@
   - *Given* a legacy `.attbackup` archive containing valid app databases plus `databases/google_app_measurement_local.db`, `databases/ue3.db`, and their `-wal`/`-shm`/`-journal` sidecars, *When* full restore validates and installs it, *Then* pre-validation succeeds, all SDK database artifacts are purged before swap, and live `databases/` contains only restored app databases.
   - *Given* a `.attbackup` archive containing an unrecognized database (`malicious.db`), missing `WorkoutSummaries.db`, or an app database with `user_version` exceeding the registry maximum, *When* archive validation runs, *Then* restore is rejected fail-closed with zero live data mutation.
 - **Invariants**: `DatabaseSchemaRegistry.getSupportedDatabases()` remains exact (`discoveredDbNames + "TrackingViews.db"`, `DatabaseSchemaRegistryParityContractTest`); `BackupManager` -> `databaseLock` lock ordering and zero post-swap `SharedPreferences` reads remain unchanged; zero SQLite schema version bumps and zero UI string changes.
+
+### REQ-MIG-072: Separated Multi-GB `.attbackup` Extraction Ceilings, Dynamic Storage Headroom Bounding & Tight Workout `.zip` Retention (`ATT-10677`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-072`
+- **System Requirement(s)**: `SYSREQ-DEX-005`, `SYSREQ-DEX-006`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SecureZipExtractor.kt` (`MAX_BACKUP_SINGLE_FILE_BYTES = 4 GiB`, `MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES = 8 GiB`, `MAX_SINGLE_FILE_BYTES = 512 MiB`, `MAX_TOTAL_UNCOMPRESSED_BYTES = 1 GiB`, `STORAGE_SAFETY_HEADROOM_BYTES = 64 MiB`, trailing `@JvmOverloads` defaults, `<= 490 / 1,500` LoC), `MigrationEngine.kt`, `ImportEngine.kt`, `CloudWorkoutSourceScanner.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Unblock real-world multi-year athlete `.attbackup` restores and selective imports whose `WorkoutSamples.db` exceeds `512 MiB` (observed `1.17 GiB` single file / `1.22 GiB` total at `4.12:1` compression during Pixel 10 `V5.0.0` Beta Systemtest `ATT-8434` / `SYS-VRF-008`) while keeping untrusted workout `.zip` extraction strictly bounded and preserving all Zip-Bomb and sandbox defenses (`ATT-10677`).
+- **Description**:
+  - **REQ-MIG-072.1** (*Separated `.attbackup` Multi-GB Ceilings & Tight Workout `.zip` Retention*): Full backup archive extraction SHALL permit uncompressed single-file entries up to `4 GiB` (`4,294,967,296` B) and total uncompressed archive sizes up to `8 GiB` (`8,589,934,592` B) across full restore and selective backup import while standalone workout `.zip` extraction retains the tighter `512 MiB` single-file and `1 GiB` total uncompressed ceilings.
+  - **REQ-MIG-072.2** (*Dynamic Destination Storage Headroom Bounding*): Backup archive extraction SHALL dynamically bound its effective uncompressed byte limit by the destination filesystem's reported usable space minus a safety headroom (`min(64 MiB, usableSpace / 10)` whenever `usableSpace > 0`), aborting with `SecurityException` and recursively purging the staging directory before exhausting device storage.
+  - **REQ-MIG-072.3** (*Preserved Zip-Bomb, Sandbox & Cleanup Security Invariants*): Archive extraction SHALL continue to enforce Zip-Slip canonical path boundary validation, symbolic link rejection, `.attbackup` top-level directory whitelisting (`databases/`, `shared_prefs/`, `datastore/`), duplicate regular-file rejection, the `10,000`-entry count ceiling, and the `100.0:1` compression-ratio Zip-Bomb guard above the `10 MiB` floor, recursively purging the destination staging directory on any security or I/O failure.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-MIG-040.4` (`req_data_migration_export_part1.md:1061`), preserving `REQ-MIG-040.1`–`.3`/`.5`–`.6`, `REQ-MIG-056`, `REQ-MIG-061.3`, and `REQ-MIG-066.5` (`req_data_migration_export_part2.md:355`) targeting `SecureZipExtractor.kt`.
+  2. *Historical Origin & Commit Trace*: `ATT-3982` introduced `REQ-MIG-040.4` (`512 MB` single file / `1,024 MB` total); `ATT-8135` (`43b95a58`, `REQ-MIG-061.3`) added `extractWorkoutArchive` reusing those constants; `ATT-10199` (`5e66b2fa`, `REQ-MIG-066.5`) added duplicate-file and `100.0:1` ratio bomb defense above `10 MB`; `ATT-10445` (`8e7c5866`) structured requirements to Q1–Q5.
+  3. *Root Reason for Existing Formulation*: Prevent Zip-Bomb decompression DoS (`CWE-409`) from exhausting device storage before streaming ratio detection existed.
+  4. *Preservation of Core Invariants*: Workout `.zip` extraction retains `512 MiB` / `1 GiB`; `.attbackup` extraction enforces `4 GiB` / `8 GiB` dynamically bounded by usable storage headroom alongside `100.0:1` ratio detection, `10,000`-entry cap, Zip-Slip, symlink, whitelist, duplicate-file, and staging-purge defenses.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a valid `.attbackup` archive with `databases/WorkoutSamples.db` larger than `512 MiB` (e.g., `1,258,962,944` B) and total uncompressed size larger than `1 GiB` (e.g., `1,314,237,286` B) at normal SQLite compression (`< 100.0:1`), *When* `SecureZipExtractor.extractBackupArchive()` extracts it with sufficient usable storage, *Then* extraction succeeds without throwing `SecurityException`.
+  - *Given* a malicious archive exceeding `100.0:1` compression ratio above `10 MiB`, exceeding the `4 GiB` single-file / `8 GiB` total ceiling, exceeding dynamic usable storage headroom, exceeding `10,000` entries, or containing Zip-Slip / symlink / duplicate / non-whitelisted entries, *When* `SecureZipExtractor.extractBackupArchive()` runs, *Then* extraction throws `SecurityException` and recursively purges the destination staging directory.
+  - *Given* a workout `.zip` archive exceeding `512 MiB` single-file or `1 GiB` total uncompressed bytes, *When* `SecureZipExtractor.extractWorkoutArchive()` runs, *Then* extraction continues to throw `SecurityException` and purges the staging directory.
+- **Invariants**: `MAX_SINGLE_FILE_BYTES = 512 MiB`, `MAX_TOTAL_UNCOMPRESSED_BYTES = 1 GiB`, `MAX_ENTRY_COUNT = 10_000`, `MAX_COMPRESSION_RATIO = 100.0`, `MIN_BYTES_FOR_RATIO_CHECK = 10 MiB`, all 2..5-arg `@JvmOverloads` signatures of `extractBackupArchive()`, `MigrationEngine` 2-call `usableSpaceProvider` contract, and `0` SQLite/UI/`strings*.xml` changes remain strictly preserved.
 
 ### REQ-MIG-059: Integrated Export Tab 0 in `ImportBackupTabsScreen` & Consolidated Drawer Entry (`ATT-8103`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -1031,6 +1056,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.124` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Promoted `REQ-MIG-072` (`.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10872`) PASS implementation in `SecureZipExtractor.kt` (`487 / 490` LoC, `0` compiler warnings, `0` Detekt issues), SWE.3 `persistence_managers.md` (`v1.0.27`), `174/174` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `32` suites (`SecureZipExtractorBackupLimitsTest` `3/3`, `BackupImportSecurityTest` `15/15`, `RestoreJournalAndSecurityHardeningTest` `4/4`, `BackupStagingReuseTest` `4/4`, `MigrationEngineLockSpaceRollbackTest` `5/5`, `0` fail/err/skip), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10677/`). |
+| `1.0.123` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Added `[Planned]` `REQ-MIG-072` (`.1`–`.3`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) separating `.attbackup` extraction ceilings (`4 GiB` single file / `8 GiB` total uncompressed, dynamically bounded by destination usable space headroom) from tight workout `.zip` limits (`512 MiB` / `1 GiB`) while preserving all Zip-Bomb, Zip-Slip, whitelist, symlink, duplicate, and staging-purge security invariants (`N/A - 0 string changes`). |
 | `1.0.122` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Promoted `REQ-MIG-071` (`REQ-MIG-071.1`–`.5`) to `[Verified]` across `ImportBackupTabsScreen.kt` (`1,397 / 1,500` LoC), `StravaBulkExportGuideBottomSheet.kt` (`287` LoC), `StravaBulkExportBrowserLauncher.kt` (`268` LoC), `AndroidManifest.xml`, and `9/9` `strings_migration.xml` locales (`en, de, es, fr, it, ja, nl, pl, pt`), `63/63` Tier-1 targeted & contract tests PASS across `7` suites (`0` fail/err/skip), `:app:detekt` `0` weighted issues, live `emulator-5554` verification (`CRASH_LOGCAT_CLEAN`) + `4` `Rule 8.5`-inspected screenshots (`en`/`de` `1.3x` + live emulator), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10637/`). |
 | `1.0.121` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Added `[Planned]` `REQ-MIG-071` (`REQ-MIG-071.1`–`.5`, `SYSREQ-DEX-005`, Q1–Q5 atomic single-`SHALL`) for the guided Strava Bulk Export request `AppModalBottomSheet`, browser-only `strava.com/settings/account` launcher excluding `com.strava`, crash-safe fallback Toast, and 9-locale parity (`en, de, es, fr, it, ja, nl, pl, pt`). |
 | `1.0.120` | 2026-12-23 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Promoted `REQ-MIG-070` (`REQ-MIG-070.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10864`) PASS implementation across `AutoImportSyncStateStore.kt` (`340` LoC), `AutoImportForegroundObserver.kt` (`108` LoC), `GoogleDriveQueryBuilder.kt` (`70` LoC), `GoogleDriveClient.kt` (`705` LoC), `CloudWorkoutSourceScanner.kt` (`603` LoC), `AutoImportManager.kt` (`553` LoC), and `TrainingApplication.java` (`2,041 / 2,042` LoC), `95/95` Tier-1 targeted & contract tests PASS across `15` suites (`0` fail/err/skip), `:app:compileOpensourceDebugKotlin` PASS, PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10859/`). |

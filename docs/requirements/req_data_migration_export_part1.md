@@ -1,11 +1,11 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 1 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P1`  
-**Version**: 1.0.9  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.10  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `data_migration_export_part1`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
@@ -1058,7 +1058,7 @@
   - **REQ-MIG-040.1** (*Canonical Path Boundary Validation*): `SecureZipExtractor` SHALL normalize every archive entry against destination directory boundaries and abort with `SecurityException` plus partial cleanup on any traversal outside target root.
   - **REQ-MIG-040.2** (*Symlink Prohibition*): Archive extraction SHALL reject symbolic link entries and symbolic link parent directories with `SecurityException`.
   - **REQ-MIG-040.3** (*Top-Level Archive Directory Whitelist*): `.attbackup` extraction SHALL accept only entries under `databases/`, `shared_prefs/`, or `datastore/`, rejecting all other paths with `SecurityException`.
-  - **REQ-MIG-040.4** (*Bounded Counting Stream Zip-Bomb Defense*): Extraction SHALL enforce maximums of 10,000 entries, 512 MB per entry, and 1,024 MB total uncompressed bytes, aborting with `SecurityException` if exceeded.
+  - **REQ-MIG-040.4** (*Bounded Counting Stream Zip-Bomb Defense*): Extraction SHALL enforce maximums of 10,000 entries, 512 MiB per entry, and 1 GiB total uncompressed bytes for workout `.zip` extraction (`.attbackup` archive ceilings refined by `REQ-MIG-072` to `4 GiB` / `8 GiB` dynamically bounded by usable storage headroom), aborting with `SecurityException` if exceeded.
   - **REQ-MIG-040.5** (*Remote Filename Sanitization*): `LegacyImportEngine` SHALL restrict downloaded Google Drive filenames to simple base names inside `workerDir`.
   - **REQ-MIG-040.6** (*Fail-Safe Staging Cleanup*): Restore and import operations SHALL delete temporary staging directories recursively on any security or I/O failure.
 
@@ -1521,3 +1521,4 @@
 | `1.0.7` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Refined `REQ-DAT-016` (`[Planned]`): added lightweight `RoutesDatabaseManager.getAllRouteStartLocations()`, fail-safe 0-start orphan pruning with Route start-point exemption (`REQ-UI-186`), non-swallowing `WorkoutSummariesDatabaseManager.getAllWorkoutStartLocations()`, post-workout/route deletion reconciliation triggers (`WorkoutDeletionCoordinator`, `RoutesRepository`), and `HIT_COUNT = 0` + immediate start-count reconciliation on manual creation (`+` FAB / Cockpit calibration). |
 | `1.0.8` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `REQ-DAT-016` to `[Verified]` after Stage 4–5 implementation & verification (`139/139` PASS across 15 targeted unit/Robolectric/Compose/contract suites, `:app:lintDebug` + `:app:detekt` `0` findings, Light/Dark emulator verification `LOGCAT_CRASH_LEN=0`, and `auto_gate.py` evidence bundle). |
 | `1.0.9` | 2026-12-16 | Lane 3 Author (`ATT-10445`, `--as agent1`) | `ATT-10445` | Wave 2 feature-structured `Q1`–`Q5` restructuring (`REQ-PRO-161` / `ATT-9522`): organized all `114` REQs into `7` functional capability sections + `1` traceability archive (`REQ-MIG-051` archived as `[Superseded]` by `REQ-MIG-018`), backfilled all `101` missing `- **Description**:` blocks grounded in `app/src/main/`, decomposed bundled multi-`SHALL` descriptions into atomic single-`SHALL` numbered sub-requirements, relocated implementation/process leakage out of normative descriptions, and preserved 100% of `REQ-*`, `TST-*`, and `SYSREQ-*` traceability links. |
+| `1.0.10` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Cross-referenced `REQ-MIG-072` in `REQ-MIG-040.4` clarifying that workout `.zip` extraction retains `512 MiB` / `1 GiB` while `.attbackup` archive ceilings are governed by `REQ-MIG-072` (`4 GiB` / `8 GiB` dynamically bounded by usable storage headroom). |
