@@ -32,6 +32,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -42,7 +43,9 @@ data class DriveFileEntry(
     val id: String,
     val name: String,
     val size: Long? = null,
-    val mimeType: String? = null
+    val mimeType: String? = null,
+    val modifiedTime: String? = null,
+    val modifiedTimeMillis: Long? = null
 )
 
 /**
@@ -73,6 +76,8 @@ class GoogleDriveClient(
         private const val TAG = "GoogleDriveClient"
         private const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
         private const val JSON_MIME_TYPE = "application/json; charset=UTF-8"
+        private const val HTTP_SUCCESS_MIN = 200
+        private const val HTTP_SUCCESS_MAX = 299
 
         private val defaultHttpClient: OkHttpClient by lazy {
             AppHttpClient.newBuilder()
@@ -100,6 +105,16 @@ class GoogleDriveClient(
     @Volatile
     var lastErrorMessage: String? = null
         private set
+
+    /** Exception thrown during the most recent network call, or null if none occurred. */
+    @Volatile
+    var lastNetworkError: Exception? = null
+        private set
+
+    internal fun hadLastCallFailure(): Boolean {
+        val code = lastHttpCode
+        return lastNetworkError != null || (code != null && code !in HTTP_SUCCESS_MIN..HTTP_SUCCESS_MAX)
+    }
 
     @Volatile
     private var activeToken: String? = null
@@ -138,6 +153,8 @@ class GoogleDriveClient(
     }
 
     private fun executeCallWithRetry(buildRequest: (token: String?) -> Request): Response {
+        lastHttpCode = null
+        lastNetworkError = null
         var token = getAuthToken()
         var request = buildRequest(token)
         var response = client.newCall(request).execute()
@@ -224,6 +241,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            lastNetworkError = e
             Log.e(TAG, "Error finding folder $folderName: ${e.message}", e)
         }
         return null
@@ -412,11 +430,13 @@ class GoogleDriveClient(
 
     /**
      * Traverses the specified folder hierarchy recursively and returns a structured [RecursiveScanResult]
-     * exposing all matching files, completion status, and error diagnostics (REQ-DAT-030.5).
+     * exposing all matching files, completion status, and error diagnostics (`REQ-DAT-030.5`, `REQ-MIG-070.1`).
      */
     fun listFilesRecursivelyResult(
         folderId: String,
-        extensions: List<String> = listOf(".fit", ".tcx", ".gpx")
+        extensions: List<String> = listOf(".fit", ".tcx", ".gpx"),
+        modifiedAfterIso: String? = null,
+        orderByModifiedDesc: Boolean = false
     ): RecursiveScanResult {
         val results = mutableListOf<DriveFileEntry>()
         val folderQueue = ArrayDeque<String>()
@@ -425,76 +445,140 @@ class GoogleDriveClient(
         visitedFolderIds.add(folderId)
 
         val lowerExts = extensions.map { it.lowercase() }
+        var scanError: Exception? = null
 
-        while (folderQueue.isNotEmpty()) {
+        while (folderQueue.isNotEmpty() && scanError == null) {
             val currentFolderId = folderQueue.removeFirst()
-            var pageToken: String? = null
-
-            do {
-                val query = GoogleDriveQueryBuilder.buildChildrenQuery(currentFolderId)
-                val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-                var url = "$baseUrl/drive/v3/files?q=$encodedQuery&fields=nextPageToken,files(id,name,size,mimeType)&pageSize=1000&spaces=drive"
-                if (!pageToken.isNullOrBlank()) {
-                    val encodedToken = URLEncoder.encode(pageToken, StandardCharsets.UTF_8.name())
-                    url += "&pageToken=$encodedToken"
-                }
-
-                try {
-                    var pageFailure: Exception? = null
-                    executeCallWithRetry { token ->
-                        Request.Builder()
-                            .url(url)
-                            .apply { addAuthHeader(this, token) }
-                            .get()
-                            .build()
-                    }.use { response ->
-                        if (!response.isSuccessful) {
-                            val msg = "listFilesRecursively failed for folder $currentFolderId with code: ${response.code}: $lastErrorMessage"
-                            Log.e(TAG, msg)
-                            pageFailure = IOException(msg)
-                            return@use
-                        }
-                        val bodyString = response.body?.string() ?: run {
-                            val msg = "listFilesRecursively received null body for folder $currentFolderId"
-                            Log.e(TAG, msg)
-                            pageFailure = IOException(msg)
-                            return@use
-                        }
-                        val json = JSONObject(bodyString)
-                        pageToken = json.optString("nextPageToken").takeIf { it.isNotBlank() }
-                        val filesArray = json.optJSONArray("files")
-                        if (filesArray != null) {
-                            for (i in 0 until filesArray.length()) {
-                                val fileObj = filesArray.getJSONObject(i)
-                                val id = fileObj.getString("id")
-                                val name = fileObj.getString("name")
-                                val mimeType = fileObj.optString("mimeType")
-                                val size = if (fileObj.has("size")) fileObj.optLong("size") else null
-
-                                if (mimeType == FOLDER_MIME_TYPE) {
-                                    if (visitedFolderIds.add(id)) {
-                                        folderQueue.add(id)
-                                    }
-                                } else {
-                                    val nameLower = name.lowercase()
-                                    if (lowerExts.isEmpty() || lowerExts.any { nameLower.endsWith(it) }) {
-                                        results.add(DriveFileEntry(id, name, size, mimeType))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (pageFailure != null) {
-                        return RecursiveScanResult(entries = results, isComplete = false, error = pageFailure)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error listing files in folder $currentFolderId: ${e.message}", e)
-                    return RecursiveScanResult(entries = results, isComplete = false, error = e)
-                }
-            } while (pageToken != null)
+            scanError = scanSingleDriveFolder(
+                folderId = currentFolderId,
+                lowerExts = lowerExts,
+                modifiedAfterIso = modifiedAfterIso,
+                orderByModifiedDesc = orderByModifiedDesc,
+                visitedFolderIds = visitedFolderIds,
+                folderQueue = folderQueue,
+                results = results
+            )
         }
 
-        return RecursiveScanResult(entries = results, isComplete = true, error = null)
+        return RecursiveScanResult(entries = results, isComplete = scanError == null, error = scanError)
+    }
+
+    private fun scanSingleDriveFolder(
+        folderId: String,
+        lowerExts: List<String>,
+        modifiedAfterIso: String?,
+        orderByModifiedDesc: Boolean,
+        visitedFolderIds: MutableSet<String>,
+        folderQueue: ArrayDeque<String>,
+        results: MutableList<DriveFileEntry>
+    ): Exception? {
+        var pageToken: String? = null
+        var failure: Exception? = null
+        do {
+            val url = buildChildrenListUrl(folderId, modifiedAfterIso, orderByModifiedDesc, pageToken)
+            val pageOutcome = fetchDriveChildrenPage(
+                url, folderId, lowerExts, visitedFolderIds, folderQueue, results
+            )
+            pageToken = pageOutcome.first
+            failure = pageOutcome.second
+        } while (pageToken != null && failure == null)
+        return failure
+    }
+
+    private fun fetchDriveChildrenPage(
+        url: String,
+        folderId: String,
+        lowerExts: List<String>,
+        visitedFolderIds: MutableSet<String>,
+        folderQueue: ArrayDeque<String>,
+        results: MutableList<DriveFileEntry>
+    ): Pair<String?, Exception?> = try {
+        executeCallWithRetry { token ->
+            Request.Builder().url(url).apply { addAuthHeader(this, token) }.get().build()
+        }.use { response ->
+            handleDriveChildrenResponse(response, folderId, lowerExts, visitedFolderIds, folderQueue, results)
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "Error listing files in folder $folderId: ${e.message}", e)
+        null to e
+    }
+
+    private fun handleDriveChildrenResponse(
+        response: Response,
+        folderId: String,
+        lowerExts: List<String>,
+        visitedFolderIds: MutableSet<String>,
+        folderQueue: ArrayDeque<String>,
+        results: MutableList<DriveFileEntry>
+    ): Pair<String?, Exception?> {
+        if (!response.isSuccessful) {
+            val msg = "listFilesRecursively failed for folder $folderId (${response.code}): $lastErrorMessage"
+            Log.e(TAG, msg)
+            return null to IOException(msg)
+        }
+        val json = JSONObject(response.body.string())
+        val nextToken = json.optString("nextPageToken").takeIf { it.isNotBlank() }
+        parseDriveFilesPage(json.optJSONArray("files"), lowerExts, visitedFolderIds, folderQueue, results)
+        return nextToken to null
+    }
+
+    private fun buildChildrenListUrl(
+        folderId: String,
+        modifiedAfterIso: String?,
+        orderByModifiedDesc: Boolean,
+        pageToken: String?
+    ): String {
+        val query = GoogleDriveQueryBuilder.buildChildrenQuery(folderId, modifiedAfterIso)
+        val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val fields = "nextPageToken,files(id,name,size,mimeType,modifiedTime)"
+        val sb = StringBuilder("$baseUrl/drive/v3/files?q=$encodedQuery&fields=$fields&pageSize=1000&spaces=drive")
+        if (orderByModifiedDesc) sb.append("&orderBy=modifiedTime%20desc")
+        if (!pageToken.isNullOrBlank()) {
+            sb.append("&pageToken=").append(URLEncoder.encode(pageToken, StandardCharsets.UTF_8.name()))
+        }
+        return sb.toString()
+    }
+
+    private fun parseDriveFilesPage(
+        filesArray: JSONArray?,
+        lowerExts: List<String>,
+        visitedFolderIds: MutableSet<String>,
+        folderQueue: ArrayDeque<String>,
+        results: MutableList<DriveFileEntry>
+    ) {
+        if (filesArray == null) return
+        for (i in 0 until filesArray.length()) {
+            parseDriveFileObject(filesArray.getJSONObject(i), lowerExts, visitedFolderIds, folderQueue, results)
+        }
+    }
+
+    private fun parseDriveFileObject(
+        fileObj: JSONObject,
+        lowerExts: List<String>,
+        visitedFolderIds: MutableSet<String>,
+        folderQueue: ArrayDeque<String>,
+        results: MutableList<DriveFileEntry>
+    ) {
+        val id = fileObj.getString("id")
+        val name = fileObj.getString("name")
+        val mimeType = fileObj.optString("mimeType")
+        if (mimeType == FOLDER_MIME_TYPE) {
+            if (visitedFolderIds.add(id)) folderQueue.add(id)
+            return
+        }
+        val nameLower = name.lowercase()
+        if (lowerExts.isEmpty() || lowerExts.any { nameLower.endsWith(it) }) {
+            val size = if (fileObj.has("size")) fileObj.optLong("size") else null
+            val modifiedTime = fileObj.optString("modifiedTime").takeIf { it.isNotBlank() }
+            results.add(
+                DriveFileEntry(id, name, size, mimeType, modifiedTime, parseRfc3339Millis(modifiedTime))
+            )
+        }
+    }
+
+    private fun parseRfc3339Millis(raw: String?): Long? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { Instant.parse(trimmed).toEpochMilli() }.getOrNull()
     }
 
     /**

@@ -53,9 +53,18 @@ internal object GoogleDriveQueryBuilder {
 
     /**
      * Builds a children query for recursive directory traversal under the specified folder ID.
+     * When [modifiedAfterIso] is provided, filters non-folder files by `modifiedTime > cutoff`
+     * while always preserving subfolders so nested hierarchies remain traversable (`REQ-MIG-070.1`).
      */
-    fun buildChildrenQuery(folderId: String): String {
+    fun buildChildrenQuery(folderId: String, modifiedAfterIso: String? = null): String {
         val escapedFolderId = escapeQueryValue(folderId)
-        return "'$escapedFolderId' in parents and trashed = false"
+        val base = "'$escapedFolderId' in parents and trashed = false"
+        val cutoff = modifiedAfterIso?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cutoff == null) {
+            base
+        } else {
+            val escapedCutoff = escapeQueryValue(cutoff)
+            "$base and (mimeType = '$FOLDER_MIME_TYPE' or modifiedTime > '$escapedCutoff')"
+        }
     }
 }

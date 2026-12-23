@@ -673,6 +673,7 @@ public class TrainingApplication extends Application {
     public static void setUploadToDropbox(boolean value) {
         if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_UPLOAD_TO_DROPBOX, value).apply();
+        if (!value && cAppContext != null) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateDropboxState(cAppContext);
     }
 
     public static boolean uploadWorkoutsToDropbox() {
@@ -758,6 +759,7 @@ public class TrainingApplication extends Application {
         if (cAppContext != null) {
             AuthCredentialsStore.deleteDropboxCredential(cAppContext);
             AuthCredentialsStore.deleteDropboxAccountEmail(cAppContext);
+            com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateDropboxState(cAppContext);
         }
         if (cSharedPreferences != null) {
             cSharedPreferences.edit().remove(SP_DROPBOX_CREDENTIAL).apply();
@@ -775,6 +777,7 @@ public class TrainingApplication extends Application {
     public static void setUploadToGoogleDrive(boolean value) {
         if (cSharedPreferences == null) return;
         cSharedPreferences.edit().putBoolean(SP_UPLOAD_TO_GOOGLE_DRIVE, value).apply();
+        if (!value && cAppContext != null) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateGoogleDriveState(cAppContext);
     }
 
     public static boolean uploadWorkoutsToGoogleDrive() {
@@ -847,6 +850,7 @@ public class TrainingApplication extends Application {
     public static void deleteGoogleDriveCredential() {
         if (cAppContext != null) {
             AuthCredentialsStore.deleteGoogleDriveCredential(cAppContext);
+            com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateGoogleDriveState(cAppContext);
         }
         if (cSharedPreferences != null) {
             cSharedPreferences.edit()
@@ -954,7 +958,9 @@ public class TrainingApplication extends Application {
 
     public static void setAutoImportFormat(@Nullable String format) {
         if (cSharedPreferences == null) return;
-        cSharedPreferences.edit().putString(SP_AUTO_IMPORT_FORMAT, format != null ? format : "fit").apply();
+        String prev = cSharedPreferences.getString(SP_AUTO_IMPORT_FORMAT, "fit"), next = format != null ? format : "fit";
+        cSharedPreferences.edit().putString(SP_AUTO_IMPORT_FORMAT, next).apply();
+        if (cAppContext != null && !next.equalsIgnoreCase(prev)) com.atrainingtracker.trainingtracker.migration.AutoImportManager.invalidateAllState(cAppContext);
     }
 
     public static boolean isSyncImportedWorkoutsToHealthConnect() {
@@ -1514,6 +1520,8 @@ public class TrainingApplication extends Application {
         // ATT-3989 / REQ-MIG-041 / ATT-9893 / REQ-STB-033.3: Transactional restore recovery for interrupted
         // operations (executes emergency rollback before performing the single stale-staging purge).
         com.atrainingtracker.trainingtracker.migration.RestoreJournalManager.recoverInterruptedRestoreIfNecessary(this);
+        // ATT-10859 / REQ-MIG-070.5: Cooldown-throttled foreground-resume cloud Auto-Import trigger
+        com.atrainingtracker.trainingtracker.migration.AutoImportForegroundObserver.attachGlobal(this);
 
         // ATT-1406 / REQ-UI-445: Initialize dynamic launcher icon manager with deferred lifecycle observer
         com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager.Companion.getInstance(this).init();
