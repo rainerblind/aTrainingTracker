@@ -30,8 +30,8 @@ You may optionally attach photos to workouts using Android's zero-permission Sys
 
 If you explicitly enable Android Health Connect integration and grant runtime permissions, **aTrainingTracker** exchanges data exclusively with the on-device **Android Health Connect** platform for the purposes listed below.
 
-### Data Written to Health Connect (Optional Workout Export)
-When you enable workout export or trigger a manual sync, **aTrainingTracker** may write completed workouts and recorded telemetry series using the following 9 write permissions:
+### Data Written to Health Connect (Optional Workout & Morning Check Export)
+When you enable workout export, trigger a manual sync, or enable Morning Check export, **aTrainingTracker** may write completed workouts, recorded telemetry series, and Morning Check recovery measurements using the following 12 write permissions:
 * `android.permission.health.WRITE_EXERCISE` — Exercise sessions (sport type, start/end time, title) and cycling pedaling cadence series (`CyclingPedalingCadenceRecord`)
 * `android.permission.health.WRITE_EXERCISE_ROUTE` — GPS route coordinates and elevation track points (only when route permission is granted)
 * `android.permission.health.WRITE_HEART_RATE` — Heart rate time-series samples
@@ -41,6 +41,9 @@ When you enable workout export or trigger a manual sync, **aTrainingTracker** ma
 * `android.permission.health.WRITE_ELEVATION_GAINED` — Total elevation gain records
 * `android.permission.health.WRITE_TOTAL_CALORIES_BURNED` — Total energy expenditure records
 * `android.permission.health.WRITE_STEPS` — Running step cadence series (`StepsCadenceRecord`)
+* `android.permission.health.WRITE_HEART_RATE_VARIABILITY` — Morning Check HRV (RMSSD) measurements (only when Morning Check export is enabled)
+* `android.permission.health.WRITE_RESTING_HEART_RATE` — Morning Check resting heart rate measurements (only when Morning Check export is enabled)
+* `android.permission.health.WRITE_SLEEP` — Morning Check sleep duration and bedtime/wake sessions (only when Morning Check export is enabled)
 
 ### Data Read from Health Connect (Optional Recovery & Readiness Import)
 When you explicitly enable overnight recovery import, **aTrainingTracker** reads the following 3 data types solely to calculate local recovery, readiness, and training-load insights on your device:

@@ -12,12 +12,16 @@
     <string name="health_connect_hrv_import_title">Importar VFC em repouso do Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importar dados nocturnos de VFC em repouso e frequência cardíaca em repouso de dispositivos vestíveis</string>
     <string name="health_connect_hrv_permissions_needed">Permissões de leitura do Health Connect são necessárias para importar dados noturnos de VFC</string>
+    <string name="health_connect_morning_check_export_title">Exportar check matinal para o Health Connect</string>
+    <string name="health_connect_morning_check_export_summary">Publicar automaticamente VFC, frequência cardíaca em repouso e sono do check matinal no Health Connect</string>
+    <string name="health_connect_morning_check_permissions_needed">São necessárias permissões de escrita do Health Connect para VFC, frequência cardíaca em repouso e sono para exportar todos os valores</string>
+    <string name="health_connect_grant_permissions_cta">Conceder permissões</string>
 
     <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
     <string name="health_connect_rationale_title">Privacidade do Health Connect</string>
     <string name="health_connect_rationale_intro">O aTrainingTracker é uma aplicação de treino local. O acesso ao Health Connect é opcional e usado estritamente para as funcionalidades que ativar.</string>
     <string name="health_connect_rationale_write_heading">Exportação de treinos (Escrita)</string>
-    <string name="health_connect_rationale_write_body">Quando a sincronização está ativa, o aTrainingTracker escreve sessões concluídas, rotas GPS, frequência cardíaca, potência, velocidade, distância, ganho de elevação, calorias e cadência no Health Connect.</string>
+    <string name="health_connect_rationale_write_body">Quando a exportação de treinos ou do check matinal está ativa, o aTrainingTracker escreve sessões concluídas, rotas GPS, frequência cardíaca, potência, velocidade, distância, ganho de elevação, calorias, cadência e VFC, frequência cardíaca em repouso e sono no Health Connect.</string>
     <string name="health_connect_rationale_read_heading">Importação de recuperação (Leitura)</string>
     <string name="health_connect_rationale_read_body">Quando a importação de recuperação está ativa, o aTrainingTracker lê a VFC em repouso, a frequência cardíaca em repouso e o sono para calcular tendências locais de prontidão no dispositivo.</string>
     <string name="health_connect_rationale_limited_use_heading">Armazenamento local e uso limitado</string>

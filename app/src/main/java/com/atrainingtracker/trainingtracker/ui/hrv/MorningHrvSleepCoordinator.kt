@@ -110,6 +110,10 @@ internal class MorningHrvSleepCoordinator(
         try {
             val session = HealthConnectManager.getLastNightSleepSession(application)
             if (session != null && session.durationMinutes > 0) {
+                val ownPackage = application.packageName.orEmpty()
+                val isExternalOrigin = session.sourcePackageName == null ||
+                    ownPackage.isBlank() ||
+                    !session.sourcePackageName.equals(ownPackage, ignoreCase = true)
                 synchronized(lock) {
                     if (!hasUserEditedSleep.get() && !hasHydratedEntrySleep.get()) {
                         hasAppliedHealthConnectSleep.set(true)
@@ -117,7 +121,8 @@ internal class MorningHrvSleepCoordinator(
                             it.copy(
                                 sleepBedtimeMinutes = SleepScheduleMath.normalizeMinutes(session.bedtimeMin),
                                 sleepWakeMinutes = SleepScheduleMath.normalizeMinutes(session.wakeTimeMin),
-                                sleepDurationMinutes = session.durationMinutes
+                                sleepDurationMinutes = session.durationMinutes,
+                                isSleepPrefilledFromExternalHealthConnect = isExternalOrigin
                             )
                         }
                     }
@@ -168,7 +173,8 @@ internal class MorningHrvSleepCoordinator(
                 it.copy(
                     sleepBedtimeMinutes = normBed,
                     sleepWakeMinutes = normWake,
-                    sleepDurationMinutes = duration
+                    sleepDurationMinutes = duration,
+                    isSleepPrefilledFromExternalHealthConnect = false
                 )
             }
         }
@@ -183,6 +189,7 @@ internal class MorningHrvSleepCoordinator(
         uiState.update {
             it.copy(
                 sleepDurationMinutes = minutes,
+                isSleepPrefilledFromExternalHealthConnect = false,
                 hasUserEditedWellness = true,
                 isWellnessSaved = false,
                 wellnessAutoSavedNoticeResId = null
@@ -197,6 +204,7 @@ internal class MorningHrvSleepCoordinator(
             it.copy(
                 sleepBedtimeMinutes = norm,
                 sleepDurationMinutes = SleepScheduleMath.computeDurationMinutes(norm, it.sleepWakeMinutes),
+                isSleepPrefilledFromExternalHealthConnect = false,
                 hasUserEditedWellness = true,
                 isWellnessSaved = false,
                 wellnessAutoSavedNoticeResId = null
@@ -211,6 +219,7 @@ internal class MorningHrvSleepCoordinator(
             it.copy(
                 sleepWakeMinutes = norm,
                 sleepDurationMinutes = SleepScheduleMath.computeDurationMinutes(it.sleepBedtimeMinutes, norm),
+                isSleepPrefilledFromExternalHealthConnect = false,
                 hasUserEditedWellness = true,
                 isWellnessSaved = false,
                 wellnessAutoSavedNoticeResId = null

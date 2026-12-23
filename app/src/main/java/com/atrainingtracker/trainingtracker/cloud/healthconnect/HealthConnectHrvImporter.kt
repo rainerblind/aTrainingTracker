@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -129,6 +130,8 @@ object HealthConnectHrvImporter {
         try {
             val client = clientOverride ?: HealthConnectManager.getClient(context)
 
+            val ownPackageName = context.packageName.orEmpty()
+
             // Query HeartRateVariabilityRmssdRecord with pageToken pagination (REQ-PER-031.2)
             val hrvRecords = mutableListOf<HeartRateVariabilityRmssdRecord>()
             var hrvPageToken: String? = null
@@ -139,7 +142,7 @@ object HealthConnectHrvImporter {
                     pageToken = hrvPageToken
                 )
                 val hrvResponse = client.readRecords(hrvRequest)
-                hrvRecords.addAll(hrvResponse.records)
+                hrvRecords.addAll(filterExternalRecords(hrvResponse.records, ownPackageName))
                 hrvPageToken = hrvResponse.pageToken
             } while (hrvPageToken != null)
 
@@ -159,7 +162,7 @@ object HealthConnectHrvImporter {
                         pageToken = rhrPageToken
                     )
                     val rhrResponse = client.readRecords(rhrRequest)
-                    records.addAll(rhrResponse.records)
+                    records.addAll(filterExternalRecords(rhrResponse.records, ownPackageName))
                     rhrPageToken = rhrResponse.pageToken
                 } while (rhrPageToken != null)
                 records
@@ -273,6 +276,17 @@ object HealthConnectHrvImporter {
         } catch (e: Exception) {
             Log.e(TAG, "Error importing Health Connect HRV records: ${e.message}", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Excludes records written by this application itself to prevent Morning Check export ->
+     * nocturnal HRV import echo loops (`REQ-SET-153.6`).
+     */
+    private fun <T : Record> filterExternalRecords(records: List<T>, ownPackageName: String): List<T> {
+        if (ownPackageName.isBlank()) return records
+        return records.filterNot { record ->
+            record.metadata.dataOrigin.packageName.equals(ownPackageName, ignoreCase = true)
         }
     }
 }

@@ -97,6 +97,7 @@ data class MorningHrvUiState(
     val sleepBedtimeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
     val sleepWakeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN,
     val sleepDurationMinutes: Int = SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
+    val isSleepPrefilledFromExternalHealthConnect: Boolean = false,
     val sleepQuality1To5: Int = 3,
     val morningEnergy1To5: Int = 3,
     val muscleFeel1To5: Int = HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5,

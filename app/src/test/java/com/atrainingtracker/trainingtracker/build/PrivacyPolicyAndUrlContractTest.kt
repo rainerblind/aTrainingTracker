@@ -79,8 +79,8 @@ class PrivacyPolicyAndUrlContractTest {
             .toSet()
 
         assertEquals(
-            "Expected exactly 12 Health Connect permissions in AndroidManifest.xml",
-            12,
+            "Expected exactly 15 Health Connect permissions in AndroidManifest.xml",
+            15,
             healthPermissions.size
         )
         for (perm in healthPermissions) {

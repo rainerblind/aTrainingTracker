@@ -1,11 +1,11 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.5  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.6  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 This document formalizes the software interface specifications of **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v4.0) SWE.2 Base Practice 1 (Specify static aspects of the software architecture — interfaces of software elements)**.
 
@@ -24,7 +24,7 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `IF-SWE-05` | Service/Repo $\to$ Domain & Clustering | Pure JVM Calculators (`AutoPauseManager`, `PowerPhysiologyCalculator`, `PowerHrDynamicsCalculator`, `ClimbDetector`) + SQLite/Context Engine (`WorkoutClusterEngine` via `ClusterWorkoutDataPort`) | Services, Repositories & `ClusterWorkoutDataPort` | Pure JVM Synchronous Methods (Calculators) & Synchronized Port/SQLite (`clusterLock`) | Caller Thread (`Dispatchers.IO` for Clustering/DB) |
 | `IF-SWE-06` | Service/Repo $\to$ SQLite | Database Managers (`WorkoutSamplesDatabaseManager`) | `TrackerService`, Repositories | SQLite WAL Mode & Synchronized Transactions | `dbDispatcher` / `Dispatchers.IO` |
 | `IF-SWE-07` | Repository $\to$ Exporters | Exporters (`FitFileWriter`, `GPXFileWriter`, `TCXFileWriter`) | `ExportManager`, `WorkoutRepository` | Streaming File Writers & Serializers | `Dispatchers.IO` (WorkManager) |
-| `IF-SWE-08` | Repository $\to$ Cloud APIs | Cloud Endpoints (`StravaUploader`, `HealthConnectManager`, `HealthConnectHrvImporter`) | `ExportManager`, UI Controllers, `HrvReadinessRepository` | REST (OkHttp) & HealthConnectClient | `Dispatchers.IO` (WorkManager) |
+| `IF-SWE-08` | Repository $\to$ Cloud APIs | Cloud Endpoints (`StravaUploader`, `HealthConnectManager`, `HealthConnectHrvImporter`, `HealthConnectMorningCheckExporter`) | `ExportManager`, UI Controllers, `HrvReadinessRepository` | REST (OkHttp) & HealthConnectClient | `Dispatchers.IO` (WorkManager) |
 
 ---
 
@@ -161,12 +161,13 @@ Each architectural interface defines its provider, consumer, operations, data sc
   * Two-phase atomic writes using `.tmp` files to prevent partial or corrupted file artifacts upon process termination.
 
 ### 2.8 IF-SWE-08: Repository Layer to Cloud APIs & Health Connect
-* **Provider**: External Network Clients (`StravaUploader`, `DropboxUploader`, `HealthConnectManager`, `HealthConnectHrvImporter`).
+* **Provider**: External Network Clients (`StravaUploader`, `DropboxUploader`, `HealthConnectManager`, `HealthConnectHrvImporter`, `HealthConnectMorningCheckExporter`, `HealthConnectMorningCheckMapper`).
 * **Consumer**: `ExportManager`, `TrainingApplication`, `EditWorkoutScreen`, `HrvReadinessRepository`.
 * **Operations / Method Signatures**:
   * `fun export(exportInfo: ExportInfo): ExportResult`: Direct OkHttp REST multipart upload (`StravaUploader`) or Dropbox API v2 export (`DropboxUploader`).
   * `suspend fun syncWorkout(context: Context, workoutData: WorkoutData, force: Boolean = false): Result<Unit>`: Idempotent session and telemetry sync to Android Health Connect (`HealthConnectManager`).
   * `suspend fun importRecentHrv(context: Context, daysBack: Int = 14, repository: HrvReadinessRepository = ..., clientOverride: HealthConnectClient? = null): Result<Int>`: Nocturnal resting HRV and HR ingestion (`HealthConnectHrvImporter`).
+  * `fun exportEntryAsync(context: Context, entry: HrvReadinessEntry, skipSleepExport: Boolean = false)`: Opt-in, echo-loop-safe asynchronous Morning Check HRV, resting heart rate, and sleep upsert to Android Health Connect (`HealthConnectMorningCheckExporter`).
 * **Data Payloads / Schemas**:
   * `ExportInfo`, `ExportResult`, `WorkoutData`, `HealthConnectClient`.
 * **Concurrency & Threading**:
@@ -187,3 +188,4 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `1.0.3` | 2026-11-27 | Lane 2 Author (`ATT-9523`, `--as agent1`) | `ATT-9523` | Re-aligned `IF-SWE-04` error-handling note with `BTLERadarDevice`/`ANTBikeRadarDevice` 3.5 s watchdog and `MySensorManager`/`ProxySensor` event-driven priority fallback (`REQ-NFR-008`). |
 | `1.0.4` | 2026-11-30 | Lane 1 Author (`ATT-9944`, `--as agent1`) | `ATT-9944` | Updated `IF-SWE-06` `WorkoutRepository.recordLiveSample()` DTO parameter types to acyclic `tracker.model.ExtremaUpdate` and `tracker.model.StreamIncrement` (`REQ-PRO-143.4`). |
 | `1.0.5` | 2026-12-01 | Lane 2 Author (`ATT-9949`, `--as agent1`) | `ATT-9949` | Updated `IF-SWE-03` `DualWheelTpmsEstimator.processTelemetry()` parameter `yawRateRadPerSec` to nullable `Double?` to prevent silent `0.0` cornering-gate bypass (`REQ-SEN-037.3`, `REQ-SEN-037.4`). |
+| `1.0.6` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Grounded `HealthConnectMorningCheckExporter` (`exportEntryAsync`) and `HealthConnectMorningCheckMapper` under `IF-SWE-08` for opt-in Morning Check HRV, resting HR, and sleep export (`REQ-SET-153`, `Rule 8.7`). |

@@ -12,12 +12,16 @@
     <string name="health_connect_hrv_import_title">Importuj spoczynkowe HRV z Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importuj nocne dane spoczynkowego HRV i tętna spoczynkowego z urządzeń ubieralnych</string>
     <string name="health_connect_hrv_permissions_needed">Uprawnienia do odczytu Health Connect są wymagane do importowania nocnych danych HRV</string>
+    <string name="health_connect_morning_check_export_title">Eksportuj poranny test do Health Connect</string>
+    <string name="health_connect_morning_check_export_summary">Automatycznie zapisuj poranne HRV, tętno spoczynkowe i sen w Health Connect</string>
+    <string name="health_connect_morning_check_permissions_needed">Do eksportu wszystkich wartości porannego testu wymagane są uprawnienia zapisu Health Connect dla HRV, tętna spoczynkowego i snu</string>
+    <string name="health_connect_grant_permissions_cta">Przyznaj uprawnienia</string>
 
     <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
     <string name="health_connect_rationale_title">Prywatność Health Connect</string>
     <string name="health_connect_rationale_intro">aTrainingTracker to lokalna aplikacja treningowa. Dostęp do Health Connect jest opcjonalny i służy wyłącznie funkcjom, które włączysz.</string>
     <string name="health_connect_rationale_write_heading">Eksport treningów i telemetrii (Zapis)</string>
-    <string name="health_connect_rationale_write_body">Po włączeniu synchronizacji aTrainingTracker zapisuje w Health Connect ukończone treningi, trasy GPS, tętno, moc, prędkość, dystans, przewyższenie, kalorie i kadencję.</string>
+    <string name="health_connect_rationale_write_body">Po włączeniu eksportu treningów lub porannego testu aTrainingTracker zapisuje w Health Connect ukończone treningi, trasy GPS, tętno, moc, prędkość, dystans, przewyższenie, kalorie, kadencję oraz poranne HRV, tętno spoczynkowe i sen.</string>
     <string name="health_connect_rationale_read_heading">Import regeneracji i gotowości (Odczyt)</string>
     <string name="health_connect_rationale_read_body">Po włączeniu importu regeneracji aTrainingTracker odczytuje spoczynkowe HRV, tętno spoczynkowe i sen, aby lokalnie obliczać trendy gotowości na urządzeniu.</string>
     <string name="health_connect_rationale_limited_use_heading">Lokalne dane i ograniczone użycie</string>

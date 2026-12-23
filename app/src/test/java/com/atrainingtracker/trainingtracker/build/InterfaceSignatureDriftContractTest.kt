@@ -85,7 +85,8 @@ class InterfaceSignatureDriftContractTest {
             "StravaUploader" to "com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploader",
             "DropboxUploader" to "com.atrainingtracker.trainingtracker.exporter.uploader.DropboxUploader",
             "HealthConnectManager" to "com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager",
-            "HealthConnectHrvImporter" to "com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter"
+            "HealthConnectHrvImporter" to "com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter",
+            "HealthConnectMorningCheckExporter" to "com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMorningCheckExporter"
         )
 
         private val TYPE_FQCNS: Map<String, String> = mapOf(
@@ -129,6 +130,7 @@ class InterfaceSignatureDriftContractTest {
             "ExportResult" to "com.atrainingtracker.trainingtracker.exporter.BaseExporter\$ExportResult",
             "FileFormat" to "com.atrainingtracker.trainingtracker.exporter.FileFormat",
             "HrvReadinessRepository" to "com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository",
+            "HrvReadinessEntry" to "com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry",
             "RadarLightMode" to "com.atrainingtracker.banalservice.devices.radar.RadarLightMode"
         )
     }
