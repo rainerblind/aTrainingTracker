@@ -102,12 +102,25 @@ enum class RadarSource(val priority: Int) {
 }
 
 /**
- * Compact reactive status slice indicating whether the active V2-capable BLE radar fell back to
- * legacy V1 due to missing Android Bluetooth bonding (`REQ-CON-061.1`).
+ * Visual presentation mode for the floating Radar V2 bonding overlay (`REQ-CON-061.3`).
  */
-data class RadarV2BondingStatus(
+enum class RadarV2BondingPromptMode {
+    NONE,
+    PAIR_REQUIRED,
+    BONDING_FAILED
+}
+
+/**
+ * Compact reactive status slice indicating whether the active V2-capable BLE radar fell back to
+ * legacy V1 due to missing Android Bluetooth bonding or experienced an asynchronous bonding failure
+ * (`REQ-CON-061.1`, `REQ-CON-061.3`).
+ */
+data class RadarV2BondingStatus @JvmOverloads constructor(
     val isRequired: Boolean = false,
-    val deviceAddress: String? = null
+    val deviceAddress: String? = null,
+    val promptMode: RadarV2BondingPromptMode =
+        if (isRequired) RadarV2BondingPromptMode.PAIR_REQUIRED else RadarV2BondingPromptMode.NONE,
+    val hasBondingFailed: Boolean = promptMode == RadarV2BondingPromptMode.BONDING_FAILED
 )
 
 /**

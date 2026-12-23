@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">Pair</string>
     <string name="radar_v2_bonding_initiated_hint">Bluetooth pairing started. V2 telemetry activates once paired and on next connection.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar running in V1 mode. Pair via Bluetooth to unlock 2D V2 telemetry.</string>
+    <string name="radar_v2_bonding_failed_title">Bluetooth pairing failed</string>
+    <string name="radar_v2_bonding_failed_message">Put the radar in pairing mode and retry in Sensor Settings, or pair via Android Bluetooth settings. Radar stays active in V1 mode.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Last pairing attempt failed. Put the radar in pairing mode and retry, or pair via Android Bluetooth settings.</string>
+    <string name="radar_v2_bonding_open_settings_action">Bluetooth Settings</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

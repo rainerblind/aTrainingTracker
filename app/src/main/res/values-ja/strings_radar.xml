@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">ペアリング</string>
     <string name="radar_v2_bonding_initiated_hint">Bluetoothペアリングを開始しました。ペアリング完了後の次回接続時にV2テレメトリが有効になります。</string>
     <string name="radar_v2_bonding_snackbar_message">レーダーはV1モードで動作中です。Bluetoothでペアリングして2D V2テレメトリを有効にしてください。</string>
+    <string name="radar_v2_bonding_failed_title">Bluetoothペアリングに失敗しました</string>
+    <string name="radar_v2_bonding_failed_message">レーダーをペアリングモードにしてセンサー設定から再試行するか、AndroidのBluetooth設定からペアリングしてください。レーダーはV1モードで動作し続けます。</string>
+    <string name="radar_v2_bonding_failed_card_hint">前回のペアリングに失敗しました。レーダーをペアリングモードにして再試行するか、AndroidのBluetooth設定からペアリングしてください。</string>
+    <string name="radar_v2_bonding_open_settings_action">Bluetooth設定</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

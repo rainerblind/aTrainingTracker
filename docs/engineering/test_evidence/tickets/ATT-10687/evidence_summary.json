@@ -1,0 +1,231 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "cache_reused_xml_count": 0,
+    "details": "1049 Android unit tests passed (80 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1049,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "0bc975b8-e59d-4d90-8153-fad7fde3ca17",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 1049 Android unit tests passed (80 JUnit XML, 2 batch(es)). | Python: 15 Python tests passed. | Suite cap: 80 (T0=15, T1=16, T2=49; deferred direct/hub=0, deferred transitive=51) | Deferred wall-clock NFR benchmark(s): com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (14 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (13747 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "0 governed PNG(s) in diff.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "f0929c86bb298a4365b421c9a5a35fd742004bbe",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [
+    "com.atrainingtracker.banalservice.devices.DeviceManagerDiscoveryTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerIndoorModeTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerLocationInitTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerQuotaClampingTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerRrSourceTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerSearchQueueTest",
+    "com.atrainingtracker.banalservice.devices.DeviceManagerTeardownTest",
+    "com.atrainingtracker.banalservice.devices.FreshInstallLocationInitTest",
+    "com.atrainingtracker.banalservice.devices.PressureSensorRegistrationAndIconTest",
+    "com.atrainingtracker.banalservice.devices.ant_plus.AntAdapterAvailabilityTrackerTest",
+    "com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFilesTest",
+    "com.atrainingtracker.banalservice.devices.raw.RawTelemetryRecorderConcurrencyTest",
+    "com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorderTest",
+    "com.atrainingtracker.banalservice.filters.FilterManagerAccumulatorResetTest",
+    "com.atrainingtracker.banalservice.filters.FilterManagerRebindTest",
+    "com.atrainingtracker.banalservice.filters.ProxySensorAndFilterManagerIdKeyTest",
+    "com.atrainingtracker.banalservice.filters.SensorAndFilterHardeningTest",
+    "com.atrainingtracker.banalservice.sensor.MySensorManagerHrvPriorityTest",
+    "com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStoreTest",
+    "com.atrainingtracker.banalservice.tpms.ItpmsLocationBridgeAndSyncTest",
+    "com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepositoryEquipmentSyncTest",
+    "com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest",
+    "com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenPromptContractTest",
+    "com.atrainingtracker.trainingtracker.TrainingApplicationLapTest",
+    "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest",
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+    "com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest",
+    "com.atrainingtracker.trainingtracker.exporter.RawSensorFileExporterTest",
+    "com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinatorTest",
+    "com.atrainingtracker.trainingtracker.tracker.TrackerServiceCrashRecoveryCharacterisationTest",
+    "com.atrainingtracker.trainingtracker.tracker.TrackerServiceFinalizationTest",
+    "com.atrainingtracker.trainingtracker.ui.RepositoryServiceCleanlinessContractTest",
+    "com.atrainingtracker.trainingtracker.ui.dialogs.SensorDiagnosticBundlePackagerTest",
+    "com.atrainingtracker.trainingtracker.ui.equipment.FootPodCalibrationUiAndChartTest",
+    "com.atrainingtracker.trainingtracker.ui.settings.radar.RadarSettingsSectionTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.AmoledThemeTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.DarkThemeTonalHierarchyTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.DarkThemeVisualContractTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.RouteColorPaletteContractTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.SafePainterResourceContractTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.SensorBatteryAlertColorsTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.SensorSourceColorContractTest",
+    "com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwitchSheetTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelHrvTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.StopTrackingCoachmarkTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsBackNavigationTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsFallbackAndPurityUiTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsLandscapeLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenWakeupIsolationTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsViewModelTest"
+  ],
+  "deferred_transitive_suite_count": 51,
+  "deferred_transitive_suites_count": 51,
+  "deferred_wall_clock_benchmark_count": 1,
+  "deferred_wall_clock_benchmarks": [
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+  ],
+  "deferred_wall_clock_suites": [
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+  ],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/radar/RadarBluetoothBondingHelper.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/radar/RadarState.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/radar/RadarStateRepository.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceDialog.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/devices/editdevice/RadarV2BondingHintCard.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/devices/radar/RadarV2BondingPromptOverlay.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/BTLERadarDeviceTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/radar/RadarBluetoothBondingHelperTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/radar/RadarStateRepositoryTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceDialogRadarBondingTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 53,
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "73defab315912c38bcf9be15711f0d60759a6b49",
+  "integrated_source_tree_sha": "e37752787a816a14424f9db1ee746590ef7559560c8507c711b1a94879010433",
+  "integrated_sprint": "sprint/2026-12-23_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 80,
+    "suites": 80,
+    "tests": 1049,
+    "time_seconds": 1131.209
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "f0929c86bb298a4365b421c9a5a35fd742004bbe",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "15 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 15,
+    "ran": 15,
+    "skipped": 0,
+    "time_seconds": 63.311784
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 15,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 15,
+    "time_seconds": 63.304992
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-23T18:01:05.391417+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10687_bonding_failed_de_360dp_themes.png",
+    "screenshots/att10687_emu_smoke.png"
+  ],
+  "suites_capped": true,
+  "ticket_key": "ATT-10687",
+  "tier0_count": 15,
+  "tier1_count": 16,
+  "tier2_selected_count": 49,
+  "transitive_only_candidates_count": 78,
+  "transitive_suites_capped": true,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

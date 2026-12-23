@@ -50,6 +50,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository;
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
 import com.atrainingtracker.banalservice.devices.radar.RadarV1SpeedEstimator;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2BondingStatus;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2DecodedFrame;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2FilteredScan;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
@@ -151,8 +152,9 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 return;
             }
             int bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+            int previousBondState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR);
             BluetoothDevice device = getBluetoothDeviceExtra(intent);
-            handleBondStateChanged(device != null ? device.getAddress() : null, bondState);
+            handleBondStateChanged(device != null ? device.getAddress() : null, previousBondState, bondState);
         }
     };
     private volatile BluetoothGattCharacteristic mLightControlCharacteristic;
@@ -308,19 +310,22 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
     }
 
-    /**
-     * Clears V2 bonding-required status when this radar peripheral completes Bluetooth bonding
-     * (`REQ-CON-061.1`). Package-visible for deterministic JVM unit testing.
-     */
     void handleBondStateChanged(@Nullable String deviceAddress, int bondState) {
-        if (mIsShutDown || bondState != BluetoothDevice.BOND_BONDED) {
-            return;
-        }
-        if (matchesDeviceAddress(mAddress, deviceAddress)) {
+        handleBondStateChanged(deviceAddress, BluetoothDevice.ERROR, bondState);
+    }
+
+    /** Handles `ACTION_BOND_STATE_CHANGED` recovery (`BOND_BONDED`) & failure (`BOND_BONDING -> BOND_NONE`, `REQ-CON-061.1`). */
+    void handleBondStateChanged(@Nullable String deviceAddress, int previousBondState, int bondState) {
+        if (mIsShutDown || !matchesDeviceAddress(mAddress, deviceAddress)) return;
+        if (bondState == BluetoothDevice.BOND_BONDED) {
             if (DEBUG) Log.i(TAG, "Radar peripheral bonded (" + deviceAddress + "); clearing V2 bonding hint.");
             mUnbondedV2FallbackActive = false;
             mWatchdogStarved = false;
             setV2BondingRequiredState(false);
+            RadarStateRepository.markV2DeviceBonded(mAddress);
+        } else if (previousBondState == BluetoothDevice.BOND_BONDING && bondState == BluetoothDevice.BOND_NONE) {
+            Log.w(TAG, "Radar BLE bonding failed (" + deviceAddress + "): BOND_BONDING -> BOND_NONE.");
+            RadarStateRepository.reportV2BondingFailed(mAddress);
         }
     }
 
@@ -339,7 +344,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         if (dev != null) {
             try { bondedNow = (dev.getBondState() == BluetoothDevice.BOND_BONDED); } catch (SecurityException ignored) { bondedNow = false; }
         }
-        if (bondedNow) { mUnbondedV2FallbackActive = false; return; }
+        if (bondedNow) { mUnbondedV2FallbackActive = false; RadarStateRepository.markV2DeviceBonded(mAddress); return; }
         synchronized (mBondReceiverLock) {
             if (mIsShutDown || mBondDeviceShutDown) return;
             mBondSessionActive = true;
@@ -490,6 +495,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             fallbackToV1(gatt, btGattService);
         } else if (v2Char != null && isBonded) {
             if (DEBUG) Log.i(TAG, "Garmin Varia V2 characteristic 6a4e3204 discovered and device is bonded. Initiating V2 handshake.");
+            RadarStateRepository.markV2DeviceBonded(mAddress);
             mIsV2Stream = true;
             enqueueRequestMtu(247);
 
@@ -720,11 +726,14 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             if (mHandler != null) {
                 mHandler.removeCallbacks(mV2SilenceRunnable);
             }
+            boolean wasV2Stream = mIsV2Stream;
             mIsV2Stream = true;
             mUnbondedV2FallbackActive = false;
             mWatchdogStarved = false;
-            if (RadarStateRepository.getV2BondingStatus().isRequired()) {
+            RadarV2BondingStatus bondingStatus = RadarStateRepository.getV2BondingStatus();
+            if (!wasV2Stream || bondingStatus.isRequired() || bondingStatus.getHasBondingFailed()) {
                 setV2BondingRequiredState(false);
+                RadarStateRepository.markV2DeviceBonded(mAddress);
             }
             byte[] payload = characteristic.getValue();
             if (isV2StatusFrame(payload)) {
@@ -1454,6 +1463,9 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             return mBondReceiverRegistered;
         }
     }
+
+    @androidx.annotation.VisibleForTesting
+    public BroadcastReceiver getBondStateReceiverForTesting() { return mBondStateReceiver; }
 
     @Nullable @androidx.annotation.VisibleForTesting
     public RearVueSystemSettings getCachedSystemSettingsForTesting() {
