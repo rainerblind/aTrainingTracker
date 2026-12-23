@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.108  
+**Version**: 1.0.110  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1149,18 +1149,21 @@
 
 ---
 
-### TST-FIL-092: **VerticalSpeedAndSlopeDevice Post-Pause Ring-Buffer Reset, Warm-Up Slope Gating & Single-Sample Spike Rejection Suite (`ATT-10650`)** [Verified]
-- **Target Release**: `V5.0.0` | **Jira**: `ATT-10650` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
-- **Requirement(s)**: `REQ-FIL-092` (`REQ-FIL-092.1`–`REQ-FIL-092.3`)
+### TST-FIL-092: **VerticalSpeedAndSlopeDevice Post-Pause Ring-Buffer Reset, Warm-Up Slope Gating, Single-Sample & Stationary Pocket-Pressure Glitch Rejection Suite (`ATT-10650`, `ATT-10836`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10650`, `ATT-10836` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Requirement(s)**: `REQ-FIL-092` (`REQ-FIL-092.1`–`REQ-FIL-092.4`)
 - **Component**: `VerticalSpeedAndSlopeDevice.java`, `VerticalSpeedAndSlopeDeviceTest.kt`
 - **Test Methods (`@Tst("TST-FIL-092.*")`)**:
   - `VerticalSpeedAndSlopeDeviceTest#testBakeryAutoPauseResumeSequence_2026_12_17_060455_clearsHistoryAndPreventsMinus38SlopeSpike_tstFil092_1`
   - `VerticalSpeedAndSlopeDeviceTest#testManualPauseAndTrackingStateBroadcastResume_resetsRingBufferAndGatesSlopeWarmup_tstFil092_2`
   - `VerticalSpeedAndSlopeDeviceTest#testIsolatedSingleSampleAltitudeGlitch_rejectedDuringStationaryAndMovingTicks_tstFil092_3`
+  - `VerticalSpeedAndSlopeDeviceTest#testStationaryBasementPocketPressureTransient_suppresses3000MphSpikeAndLimitsAscentDescent_tstFil092_4`
+  - `VerticalSpeedAndSlopeDeviceTest#testLegitimateClimbingDescendingAndStairAscent_preservedWithSlewGuard_tstFil092_4`
 - **Test Description**:
   1. *`2026-12-17_060455` Bakery Auto-Pause Resume Regression (`TST-FIL-092.1` — `VerticalSpeedAndSlopeDeviceTest`)*: Replicate pre-pause descent (`-643 m/h`, `alt = 442.64 m`), `235 s` auto-pause (`isAutoPaused() == true`) filling real `21 s` `TimedMovingAverageFilter` `cSpeedFilter` with `0.0 m/s` and injecting the `t = 431.21 s` `+20 m` barometer glitch, followed by resume (`spd = 1.92..2.92 m/s`, `alt = 442.53..442.15 m`); assert `mAltitudeHistory` and `cSpeedFilter` clear, `SLOPE` holds `0%` during the initial `4` post-resume moving ticks, and `SLOPE` stays bounded within `[-5, +5]%` with zero `-38%` spike and zero phantom pause ascent/descent.
   2. *Manual Pause & `TRACKING_STATE_CHANGED` Broadcast Resume + `[-35, 35]%` Grade Bounds (`TST-FIL-092.2` — `VerticalSpeedAndSlopeDeviceTest`)*: Verify both manual pause (`isPaused() == true`) and rapid `TRACKING_STATE_CHANGED` pause/resume transitions reset `mAltitudeHistoryCount == 0`, reseed `cSpeedFilter`, suppress slope emission for `4` moving ticks (`< 5`), resume slope publication on the `5th` moving tick, and clamp extreme finite slope outputs strictly to `[-35, 35]%`.
-  3. *Isolated Single-Sample Barometric/Altitude Spike Rejection & Sustained Motion Preservation (`TST-FIL-092.3` — `VerticalSpeedAndSlopeDeviceTest`)*: Inject isolated `+20.0 m` and `-10.0 m` single-sample altitude excursions during both stationary and moving (`2.5 m/s`) flat segments; assert `mAltitudeHistory`, `SLOPE`, `VERTICAL_SPEED`, `ASCENT`, and `DESCENT` remain uncorrupted (`0.0 m` phantom gain/loss), while `2+` consecutive steep climb samples and `>= 15.0 m` non-baro source/anchor step reseeds continue working cleanly (`Localization Parity: N/A - 0 string changes`).
+  3. *Isolated Single-Sample Barometric/Altitude Spike Rejection & Sustained Motion Preservation (`TST-FIL-092.3` — `VerticalSpeedAndSlopeDeviceTest`)*: Inject isolated `+20.0 m` and `-10.0 m` single-sample altitude excursions during both stationary and moving (`2.5 m/s`) flat segments; assert `mAltitudeHistory`, `SLOPE`, `VERTICAL_SPEED`, `ASCENT`, and `DESCENT` remain uncorrupted (`0.0 m` phantom gain/loss), while `2+` consecutive steep climb samples and `>= 15.0 m` non-baro source/anchor step reseeds continue working cleanly.
+  4. *Stationary Basement Pocket-Pressure Transient & Legitimate Climb/Descent/Stair Preservation (`TST-FIL-092.4` — `VerticalSpeedAndSlopeDeviceTest`)*: Replay the `2026-12-21_195915` basement startup timeline (`436.4 -> 427.0 -> 445.4 -> 421.6 -> 437.0 m` at `0 m/s`, both direct 1-Hz, real `TimedMovingAverageFilter` `21 s` / `300 s`, and 2-tick plateau spike), asserting `VERTICAL_SPEED` never hits `3000 m/h` and `ASCENT` / `DESCENT` remain `<= 1.0 m`; verify moving climbs/descents across `±0.1..±1.5 m/s` (`+0.15 m/s` @ `2.0 m/s`, `-1.5 m/s` @ `5.0 m/s`) and slow stair ascents (`+0.3 m/s` @ `0.8 m/s` for `15 s` and `@ 0.2 m/s` for `21 s`) accumulate accurate `ASCENT`, `DESCENT`, `VERTICAL_SPEED`, and `SLOPE` (`Localization Parity: N/A - 0 string changes`).
 
 ---
 
@@ -1574,3 +1577,5 @@
 | `1.0.106` | 2026-12-22 | Lane 2 Author (`ATT-10833`, `--as agent1`) | `ATT-10833` | Promoted `TST-SEN-048` (`.1`–`.5`, symmetric with `REQ-SEN-048` `v1.0.89`) to `[Verified]` with `7/7` passing `@Tst("TST-SEN-048.*")` test methods (`84/84` core Tier-1 PASS: `CscRevolutionTrackerTest 21/21`, `BTLEMeasurementParsingTest 28/28`, `AttFusedDeviceTest 35/35` + `auto_gate.py` dependency-selected suite & online SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10833/`; `N/A - 0 string changes`). |
 | `1.0.107` | 2026-12-22 | Lane 1 Author (`ATT-10835`, `--as agent1`) | `ATT-10835` | Added `[Planned]` `TST-FIL-098` (`.1`–`.3`, symmetric with `REQ-FIL-098` `v1.0.90`, `3` planned `@Tst("TST-FIL-098.*")` methods across `PhoneCarriageClassifierTest`, `KinematicAltitudeSlopeEkfTest`, and `OfflineTelemetryReplayHarnessTest` + non-regression on vertical & contract suites) covering `RUN_WAIST_HIP`/`RUN_BICEP_ARM` baro profile regularization, $C^0$ calibrated-anchor noise taper, and `4.32 m` stride-noise drift suppression (`N/A - 0 string changes`). |
 | `1.0.108` | 2026-12-22 | Lane 1 Author (`ATT-10835`, `--as agent1`) | `ATT-10835` | Promoted `TST-FIL-098` (`.1`–`.3`, symmetric with `REQ-FIL-098` `v1.0.91`) to `[Verified]` with `3/3` passing `@Tst("TST-FIL-098.*")` methods (`198/198 PASS` across `7` targeted Tier-1 vertical/replay suites: `PhoneCarriageClassifierTest 43/43`, `KinematicAltitudeSlopeEkfTest 26/26`, `AttFusedDeviceTest 34/34`, `BarometricBucketDispersionTest 6/6`, `BarometricAltitudeFilterTest 7/7`, `ExtendedRtsAltitudeSlopeSmootherTest 34/34`, `OfflineTelemetryReplayHarnessTest 48/48` [`ATT-10835_RUN_WAIST_HIP`: `maxErr=2.09 m`, `asc=61.0 m`, `desc=60.9 m`, `subIqrMaxErr=2.32 m`; `2026-12-12_135458` & `2026-12-14_164520` archived Pixel 10 PASS; `ATT-10623` `r=0.9966`; `ATT-10750` `rmse=0.69 m`, `asym=0.05 m`]), `:app:detekt` (`0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10835/`; `N/A - 0 string changes`). |
+| `1.0.109` | 2026-12-23 | Lane 1 Author (`ATT-10836`, `--as agent1`) | `ATT-10836` | Updated `TST-FIL-092` to `[Planned]` (symmetric with `REQ-FIL-092` `v1.0.92`) adding `TST-FIL-092.4` (`testStationaryBasementPocketPressureTransient_suppresses3000MphSpikeAndLimitsAscentDescent_tstFil092_4` and `testLegitimateClimbingDescendingAndStairAscent_preservedWithSlewGuard_tstFil092_4` in `VerticalSpeedAndSlopeDeviceTest`; `N/A - 0 string changes`). |
+| `1.0.110` | 2026-12-23 | Lane 1 Author (`ATT-10836`, `--as agent1`) | `ATT-10836` | Promoted `TST-FIL-092` (`.1`–`.4`, symmetric with `REQ-FIL-092` `v1.0.93`) to `[Verified]` after `41/41` Tier-1 unit & contract PASS (`VerticalSpeedAndSlopeDeviceTest 29/29`, `BarometricAltitudeFilterTest 7/7`, `DataStoreHotPathContractTest 4/4`, `ScheduledMetricsDeviceHardeningTest 1/1`), static baseline check PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10836/` (`N/A - 0 string changes`). |

@@ -1331,4 +1331,226 @@ class VerticalSpeedAndSlopeDeviceTest {
             device.shutDown()
         }
     }
+
+    /**
+     * TST-FIL-092.4a: Reproduces the 2026-12-21_195915 stationary basement pocket-pressure transient
+     * (436.4 -> 427.0 -> 445.4 -> 421.6 -> 437.0 m at 0 m/s) across direct 1-Hz steps, real 21 s / 300 s
+     * TimedMovingAverageFilters, and a 2-tick corroborated plateau spike, asserting no 3000 m/h spike
+     * and ASCENT/DESCENT <= 1.0 m.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-092.4")
+    @Test
+    fun testStationaryBasementPocketPressureTransient_suppresses3000MphSpikeAndLimitsAscentDescent_tstFil092_4() {
+        val basementTrace = listOf(436.4, 427.0, 445.4, 421.6, 437.0, 437.0, 437.0, 437.0)
+
+        // 1. Direct 1-Hz altitude sequence at 0 m/s
+        run {
+            var alt = 436.4
+            val device = createStandardDevice(altProvider = { alt }, speedProvider = { 0.0 })
+            try {
+                for (sample in basementTrace) {
+                    alt = sample
+                    device.calculateMetrics()
+                    val vam = (device.verticalSpeedSensor.value as Number).toInt()
+                    assertTrue("Stationary basement VAM must not spike to +/-3000 m/h (was $vam)", kotlin.math.abs(vam) < 3000)
+                }
+                assertTrue("Direct trace ASCENT must stay <= 1.0 m", (device.ascentSensor.value as Number).toDouble() <= 1.0)
+                assertTrue("Direct trace DESCENT must stay <= 1.0 m", (device.descentSensor.value as Number).toDouble() <= 1.0)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+
+        // 2. Real 21s / 300s TimedMovingAverageFilter feeding the basement transient at 0 m/s
+        run {
+            var clockMs = 5_000L
+            val alt21 = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 21L) { clockMs }
+            val alt300 = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 300L) { clockMs }
+            var rawAlt = 436.4
+            val device = createFilterBackedDevice(
+                altFilter = alt21,
+                altSuperFilter = alt300,
+                rawAltProvider = { rawAlt },
+                speedProvider = { 0.0 }
+            )
+            try {
+                for ((idx, sample) in basementTrace.withIndex()) {
+                    clockMs = (5 + idx) * 1_000L
+                    rawAlt = sample
+                    alt21.newValue(sample)
+                    alt300.newValue(sample)
+                    device.calculateMetrics()
+                    val vam = (device.verticalSpeedSensor.value as Number).toInt()
+                    assertTrue("Filtered basement VAM must not spike to +/-3000 m/h (was $vam)", kotlin.math.abs(vam) < 3000)
+                }
+                assertTrue("Filtered trace ASCENT must stay <= 1.0 m", (device.ascentSensor.value as Number).toDouble() <= 1.0)
+                assertTrue("Filtered trace DESCENT must stay <= 1.0 m", (device.descentSensor.value as Number).toDouble() <= 1.0)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+
+        // 3. 2-tick corroborated plateau (+18.4 m squeeze held 2s before returning) must slew-clamp, not teleport +20.5 m
+        run {
+            var alt = 436.4
+            val device = createStandardDevice(altProvider = { alt }, speedProvider = { 0.0 })
+            try {
+                repeat(5) { device.calculateMetrics() }
+                for (sample in listOf(427.0, 445.4, 444.8, 421.6, 437.0, 437.0)) {
+                    alt = sample
+                    device.calculateMetrics()
+                    val vam = (device.verticalSpeedSensor.value as Number).toInt()
+                    assertTrue("2-tick plateau VAM must not spike to +/-3000 m/h (was $vam)", kotlin.math.abs(vam) < 3000)
+                }
+                assertTrue("2-tick plateau ASCENT must stay <= 1.0 m", (device.ascentSensor.value as Number).toDouble() <= 1.0)
+                assertTrue("2-tick plateau DESCENT must stay <= 1.0 m", (device.descentSensor.value as Number).toDouble() <= 1.0)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+    }
+
+    /**
+     * TST-FIL-092.4b: Verifies legitimate climbs/descents (+-0.1..+-1.5 m/s while moving) and
+     * slow stair ascents (+0.3 m/s at 0.2..0.8 m/s) remain accurate under the slew-rate and stationary guards.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-092.4")
+    @Test
+    fun testLegitimateClimbingDescendingAndStairAscent_preservedWithSlewGuard_tstFil092_4() {
+        var alt = 400.0
+        var speed = 2.0
+        val movingDevice = createStandardDevice(altProvider = { alt }, speedProvider = { speed })
+        try {
+            // 1. Gentle moving climb: +0.15 m/s (540 m/h) at 2.0 m/s for 10s -> +1.5 m ASCENT, 540 m/h VAM
+            movingDevice.calculateMetrics()
+            repeat(10) {
+                alt += 0.15
+                movingDevice.calculateMetrics()
+            }
+            assertEquals(1.5, (movingDevice.ascentSensor.value as Number).toDouble(), 0.01)
+            assertEquals(540, (movingDevice.verticalSpeedSensor.value as Number).toInt())
+
+            // 2. Steep moving descent: -1.5 m/s (-5400 m/h clamped to -3000 m/h) at 5.0 m/s for 10s -> +15.0 m DESCENT, -30% slope
+            speed = 5.0
+            repeat(10) {
+                alt -= 1.5
+                movingDevice.calculateMetrics()
+            }
+            assertEquals(15.0, (movingDevice.descentSensor.value as Number).toDouble(), 0.01)
+            assertEquals(-3000, (movingDevice.verticalSpeedSensor.value as Number).toInt())
+            val steepSlope = (movingDevice.slopeSensor.value as Number).toInt()
+            assertTrue("Expected steep negative slope <= -20%, was $steepSlope%", steepSlope <= -20)
+
+            // 3. Slow moving stair/trail climb at 0.8 m/s (>= minSpeed 0.5 m/s) climbing +0.3 m/s for 15s -> +4.5 m ASCENT, 1080 m/h VAM
+            val ascentBeforeStair = (movingDevice.ascentSensor.value as Number).toDouble()
+            speed = 0.8
+            repeat(15) {
+                alt += 0.3
+                movingDevice.calculateMetrics()
+            }
+            assertEquals(4.5, (movingDevice.ascentSensor.value as Number).toDouble() - ascentBeforeStair, 0.01)
+            assertEquals(1080, (movingDevice.verticalSpeedSensor.value as Number).toInt())
+        } finally {
+            movingDevice.shutDown()
+            unmockkAll()
+        }
+
+        // 4. Slow indoor stair ascent at 0.2 m/s (< minSpeed 0.5 m/s) climbing +0.3 m/s for 21s (+6.3 m) -> booked via 2.0 m hysteresis & 1080 m/h VAM
+        var stairAlt = 400.0
+        val stairDevice = createStandardDevice(altProvider = { stairAlt }, speedProvider = { 0.2 })
+        try {
+            stairDevice.calculateMetrics()
+            repeat(21) {
+                stairAlt += 0.3
+                stairDevice.calculateMetrics()
+            }
+            assertEquals(6.3, (stairDevice.ascentSensor.value as Number).toDouble(), 0.01)
+            assertEquals(1080, (stairDevice.verticalSpeedSensor.value as Number).toInt())
+        } finally {
+            stairDevice.shutDown()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createStandardDevice(
+        altProvider: () -> Double,
+        speedProvider: () -> Double
+    ): VerticalSpeedAndSlopeDevice {
+        val mockFilterManager = mockBaseFilterManager()
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when (fd.sensorType) {
+                SensorType.ALTITUDE -> {
+                    val v = altProvider()
+                    FilteredSensorData(SensorType.ALTITUDE, v, "$v m", null, FilterType.MOVING_AVERAGE_TIME, fd.filterConstant)
+                }
+                SensorType.SPEED_mps -> {
+                    val s = speedProvider()
+                    FilteredSensorData(SensorType.SPEED_mps, s, "$s m/s", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                }
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+        return buildDeviceWithBaroSensor(altProvider)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createFilterBackedDevice(
+        altFilter: TimedMovingAverageFilter,
+        altSuperFilter: TimedMovingAverageFilter,
+        rawAltProvider: () -> Double,
+        speedProvider: () -> Double
+    ): VerticalSpeedAndSlopeDevice {
+        val mockFilterManager = mockBaseFilterManager()
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when {
+                fd.sensorType == SensorType.ALTITUDE && fd.filterConstant == 21.0 -> altFilter.filteredSensorData
+                fd.sensorType == SensorType.ALTITUDE -> altSuperFilter.filteredSensorData
+                fd.sensorType == SensorType.SPEED_mps -> {
+                    val s = speedProvider()
+                    FilteredSensorData(SensorType.SPEED_mps, s, "$s m/s", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                }
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+        return buildDeviceWithBaroSensor(rawAltProvider)
+    }
+
+    private fun mockBaseFilterManager(): FilterManager {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockk(relaxed = true)
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        val mockFilterManager = mockk<FilterManager>(relaxed = true)
+        BANALService.setFilterManager(mockFilterManager)
+        return mockFilterManager
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildDeviceWithBaroSensor(rawAltProvider: () -> Double): VerticalSpeedAndSlopeDevice {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val baroDevice = mockk<MyDevice>(relaxed = true)
+        every { baroDevice.deviceType } returns DeviceType.ALTITUDE_FROM_PRESSURE
+        val altSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { altSensor.device } returns baroDevice
+        every { altSensor.value } answers { rawAltProvider() }
+        every { mockSensorManager.getSensor(SensorType.ALTITUDE) } returns altSensor
+        return VerticalSpeedAndSlopeDevice(mockContext, mockSensorManager, false)
+    }
 }
