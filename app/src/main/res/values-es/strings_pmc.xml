@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Ratio de carga (7d/28d)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28d</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">Mostrar u ocultar la curva crónica de 28 días en el gráfico principal</string>
+    <string name="pmc_info_dialog_title">Guía de carga y ACWR</string>
+    <string name="pmc_info_core_title">Forma física, fatiga y estado</string>
+    <string name="pmc_info_fitness_desc">Forma física (42d): Media ponderada exponencial de 42 días de tu carga diaria de entrenamiento.</string>
+    <string name="pmc_info_fatigue_desc">Fatiga (7d): Media ponderada de 7 días que refleja la carga aguda reciente.</string>
+    <string name="pmc_info_form_desc">Estado (Balance): Forma física menos fatiga. Valores positivos indican frescura; valores negativos reflejan sobrecarga productiva o fatiga.</string>
+    <string name="pmc_info_acwr_title">Ratio de carga (ACWR = 7d / 28d)</string>
+    <string name="pmc_info_acwr_desc">Compara la carga aguda de 7 días con tu base crónica de 28 días. Activa el botón 28d para superponer la curva discontinua de 28 días arriba.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Tapering — carga reciente reducida o fase de recuperación.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Zona óptima — progresión productiva y sostenible.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Carga alta — esfuerzo elevado; vigila tu recuperación.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Zona de riesgo — aumento brusco con mayor riesgo de sobrecarga.</string>
+    <string name="pmc_info_building_base_title">Creando base (28d &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Mientras la base crónica de 28 días sea inferior a 20, las alertas ACWR se pausan (\u2014) y la tendencia se muestra en línea discontinua suave para evitar falsas alarmas.</string>
+    <string name="pmc_info_ramp_title">Progresión 7d</string>
+    <string name="pmc_info_ramp_desc">Cambio semanal de la forma física (42d) en los últimos 7 días. Aumentos superiores a +8,0/sem. activan un aviso de progresión alta.</string>
+</resources>

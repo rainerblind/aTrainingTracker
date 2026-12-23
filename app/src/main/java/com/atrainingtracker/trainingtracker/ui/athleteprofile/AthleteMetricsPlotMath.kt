@@ -83,6 +83,7 @@ data class PmcYAxisScale(
 object AthleteMetricsPlotMath {
 
     private const val MILLIS_PER_DAY = 86_400_000L
+    private const val MIN_ACWR_Y_RANGE = 0.1f
     private val NICE_PMC_STEP_MULTIPLIERS = floatArrayOf(1f, 1.5f, 2f, 2.5f, 5f, 10f)
 
     /**
@@ -353,18 +354,53 @@ object AthleteMetricsPlotMath {
         return PmcYAxisScale(yMin = cleanMin, yMax = cleanMax, ticks = ticks)
     }
 
+    /** Fixed ACWR trend chart Y-axis lower bound (`REQ-UI-2814.1`). */
+    const val ACWR_CHART_Y_MIN: Float = 0.0f
+
+    /** Fixed outlier-clamped ACWR trend chart Y-axis upper bound (`REQ-UI-2814.1`). */
+    const val ACWR_CHART_Y_MAX: Float = 2.2f
+
+    /** Canonical ACWR trend chart Y-axis tick values (`0.8, 1.3, 1.5, 2.0`, `REQ-UI-2814.1`). */
+    val ACWR_CHART_Y_TICKS: List<Float> = listOf(0.8f, 1.3f, 1.5f, 2.0f)
+
     /**
-     * Convenience overload computing [PmcYAxisScale] directly across CTL, ATL, and TSB in [points].
+     * Convenience overload computing [PmcYAxisScale] directly across CTL, ATL, TSB,
+     * and optionally 28-day chronic load in [points].
      */
     fun computePmcYAxisScale(
-        points: List<com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint>
+        points: List<com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint>,
+        includeChronic28d: Boolean = false
     ): PmcYAxisScale {
         if (points.isEmpty()) {
             return PmcYAxisScale(0f, 10f, listOf(0f, 5f, 10f))
         }
-        val minVal = points.minOf { minOf(it.ctl, it.atl, it.tsb) }.toFloat()
-        val maxVal = points.maxOf { maxOf(it.ctl, it.atl, it.tsb) }.toFloat()
+        val minVal = points.minOf { pt ->
+            val baseMin = minOf(pt.ctl, pt.atl, pt.tsb)
+            if (includeChronic28d) minOf(baseMin, pt.chronicLoad28d) else baseMin
+        }.toFloat()
+        val maxVal = points.maxOf { pt ->
+            val baseMax = maxOf(pt.ctl, pt.atl, pt.tsb)
+            if (includeChronic28d) maxOf(baseMax, pt.chronicLoad28d) else baseMax
+        }.toFloat()
         return computePmcYAxisScale(minVal, maxVal)
+    }
+
+    /**
+     * Maps an ACWR scalar value onto a vertical Canvas pixel coordinate inside `[topPad, topPad + plotH]`,
+     * clamping extreme building-base spikes (`> 2.2`) to the top edge (`REQ-UI-2814.1`).
+     */
+    fun computeAcwrPlotY(
+        acwrValue: Double,
+        topPad: Float,
+        plotH: Float,
+        yMin: Float = ACWR_CHART_Y_MIN,
+        yMax: Float = ACWR_CHART_Y_MAX
+    ): Float {
+        val safePlotH = plotH.coerceAtLeast(1f)
+        val range = (yMax - yMin).coerceAtLeast(MIN_ACWR_Y_RANGE)
+        val clamped = if (acwrValue.isFinite()) acwrValue.toFloat().coerceIn(yMin, yMax) else yMin
+        val norm = ((clamped - yMin) / range).coerceIn(0f, 1f)
+        return topPad + safePlotH * (1f - norm)
     }
 
     private fun nextNicePmcStep(targetStep: Float): Float {

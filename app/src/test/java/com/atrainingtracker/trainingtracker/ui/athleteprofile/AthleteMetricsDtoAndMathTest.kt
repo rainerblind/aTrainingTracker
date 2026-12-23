@@ -386,6 +386,50 @@ class AthleteMetricsDtoAndMathTest {
     }
 
     @Test
+    fun `computeAcwrPlotY and computePmcYAxisScale with chronicLoad28d obey bounds and ticks (TST-UI-2814_1)`() {
+        assertEquals(listOf(0.8f, 1.3f, 1.5f, 2.0f), AthleteMetricsPlotMath.ACWR_CHART_Y_TICKS)
+
+        val topPad = 10f
+        val plotH = 110f
+        // 0.0 -> bottom edge; 2.2 -> top edge; 1.1 -> exact vertical midpoint
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(0.0, topPad, plotH), 1e-3f)
+        assertEquals(topPad, AthleteMetricsPlotMath.computeAcwrPlotY(2.2, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH * 0.5f, AthleteMetricsPlotMath.computeAcwrPlotY(1.1, topPad, plotH), 1e-3f)
+
+        // Day-1 Aufbauphase spike (4.0) clamps to topPad; negative/NaN clamps to bottom edge
+        assertEquals(topPad, AthleteMetricsPlotMath.computeAcwrPlotY(4.0, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(-0.5, topPad, plotH), 1e-3f)
+        assertEquals(topPad + plotH, AthleteMetricsPlotMath.computeAcwrPlotY(Double.NaN, topPad, plotH), 1e-3f)
+
+        // Monotonic tick order: y(2.0) < y(1.5) < y(1.3) < y(0.8)
+        val tickYs = AthleteMetricsPlotMath.ACWR_CHART_Y_TICKS.map {
+            AthleteMetricsPlotMath.computeAcwrPlotY(it.toDouble(), topPad, plotH)
+        }
+        assertTrue("Higher ACWR ticks must map to smaller Y coordinates: $tickYs", tickYs.zipWithNext().all { (a, b) -> b < a })
+
+        // includeChronic28d expands PMC Y-axis when chronicLoad28d exceeds ctl/atl/tsb
+        val samplePoint = com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint(
+            dayEpochIndex = 20_000L,
+            dayStartTimestampMs = 1_728_000_000_000L,
+            dailyTss = 0.0,
+            ctl = 20.0,
+            atl = 15.0,
+            tsb = 5.0,
+            acwr = 0.3,
+            rampRate7d = 0.0,
+            tsbZone = com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone.FRESH_RACE_READY,
+            acwrZone = com.atrainingtracker.trainingtracker.physiology.AcwrZone.UNDER_TRAINING,
+            isAggressiveRampUp = false,
+            chronicLoad28d = 55.0,
+            rawAcwr = 0.3
+        )
+        val without28d = AthleteMetricsPlotMath.computePmcYAxisScale(listOf(samplePoint), includeChronic28d = false)
+        val with28d = AthleteMetricsPlotMath.computePmcYAxisScale(listOf(samplePoint), includeChronic28d = true)
+        assertTrue("yMax without 28d (${without28d.yMax}) should be below 55", without28d.yMax < 55f)
+        assertTrue("yMax with 28d (${with28d.yMax}) must cover chronicLoad28d=55", with28d.yMax >= 55f)
+    }
+
+    @Test
     fun `sport-specific AthleteMetricType bounds and unknown token batch skip (TST-SET-135_1)`() {
         assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(80.0))
         assertTrue(AthleteMetricType.HR_MAX_RUN_BPM.isValidMetricValue(240.0))
