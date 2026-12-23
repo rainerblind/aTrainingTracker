@@ -148,11 +148,13 @@ fun RaceSportChipRow(
 @Composable
 fun TriathlonSplitsDisplayStrip(
     splits: TriathlonSplits,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightedLegKey: String? = null,
+    showTransitions: Boolean = true
 ) {
     if (!splits.hasAnySplit()) return
     val mainLegs = buildTriathlonMainLegEntries(splits)
-    val transitions = buildTriathlonTransitionEntries(splits)
+    val transitions = if (showTransitions) buildTriathlonTransitionEntries(splits) else emptyList()
     if (mainLegs.isEmpty() && transitions.isEmpty()) return
 
     Surface(
@@ -191,6 +193,7 @@ fun TriathlonSplitsDisplayStrip(
                         }
                         TriathlonSplitLegCell(
                             leg = leg,
+                            isHighlighted = highlightedLegKey != null && leg.key == highlightedLegKey,
                             modifier = Modifier.weight(legWeight)
                         )
                     }
@@ -219,6 +222,7 @@ private data class TriathlonSplitEntry(
 @Composable
 private fun TriathlonSplitLegCell(
     leg: TriathlonSplitEntry,
+    isHighlighted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -232,7 +236,12 @@ private fun TriathlonSplitLegCell(
         Text(
             text = leg.label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
+            color = if (isHighlighted) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
@@ -240,8 +249,12 @@ private fun TriathlonSplitLegCell(
         Text(
             text = leg.time,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isHighlighted) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis

@@ -78,4 +78,7 @@
     <string name="race_history_best_finish">Mejor puesto</string>
     <string name="race_history_best_ag_finish">Mejor cat.</string>
     <string name="race_history_seasons">Temporadas</string>
+    <string name="race_history_tri_discipline_total">Total</string>
+    <string name="race_history_tri_callout_total_format">Total %1$s</string>
+    <string name="race_history_tri_split_empty_hint">Aún no hay tiempos parciales registrados para esta disciplina.</string>
 </resources>

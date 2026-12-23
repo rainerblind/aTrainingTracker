@@ -78,4 +78,7 @@
     <string name="race_history_best_finish">Beste plaats</string>
     <string name="race_history_best_ag_finish">Beste LG</string>
     <string name="race_history_seasons">Seizoenen</string>
+    <string name="race_history_tri_discipline_total">Totaal</string>
+    <string name="race_history_tri_callout_total_format">Totaal %1$s</string>
+    <string name="race_history_tri_split_empty_hint">Nog geen splittijden vastgelegd voor deze discipline.</string>
 </resources>

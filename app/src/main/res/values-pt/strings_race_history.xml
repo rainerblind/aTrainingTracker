@@ -78,4 +78,7 @@
     <string name="race_history_best_finish">Melhor posição</string>
     <string name="race_history_best_ag_finish">Melhor FE</string>
     <string name="race_history_seasons">Épocas</string>
+    <string name="race_history_tri_discipline_total">Total</string>
+    <string name="race_history_tri_callout_total_format">Total %1$s</string>
+    <string name="race_history_tri_split_empty_hint">Ainda não há tempos parciais registrados para esta disciplina.</string>
 </resources>

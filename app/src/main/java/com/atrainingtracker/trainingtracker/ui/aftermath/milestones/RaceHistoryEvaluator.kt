@@ -173,7 +173,10 @@ data class RacePerformancePoint(
     val normalizedX: Float,
     val normalizedY: Float,
     val isPr: Boolean,
-    val isClampedOutlier: Boolean = false
+    val isClampedOutlier: Boolean = false,
+    val metricTimeMs: Long? = entry.officialTimeMs,
+    val formattedMetricTime: String = entry.formattedTime,
+    val formattedLegPaceOrSpeed: String = ""
 )
 
 /**
@@ -188,7 +191,11 @@ data class RacePerformanceSeries(
     val yAxisMidLabel: String = "",
     val yAxisBottomLabel: String = "",
     val xAxisStartLabel: String = "",
-    val xAxisEndLabel: String = ""
+    val xAxisEndLabel: String = "",
+    val triathlonDiscipline: TriathlonTrendDiscipline = TriathlonTrendDiscipline.TOTAL,
+    val xAxisTicks: List<ChartAxisTick> = emptyList(),
+    val minEpochSec: Long? = null,
+    val maxEpochSec: Long? = null
 ) {
     val isEmpty: Boolean get() = points.isEmpty()
     val isSinglePoint: Boolean get() = points.size == 1
@@ -220,7 +227,10 @@ data class RacePlacementSeries(
     val yAxisMidLabel: String = "",
     val yAxisBottomLabel: String = "",
     val xAxisStartLabel: String = "",
-    val xAxisEndLabel: String = ""
+    val xAxisEndLabel: String = "",
+    val xAxisTicks: List<ChartAxisTick> = emptyList(),
+    val minEpochSec: Long? = null,
+    val maxEpochSec: Long? = null
 ) {
     val isEmpty: Boolean get() = overallPoints.isEmpty() && ageGroupPoints.isEmpty()
     val totalUniqueRaceCount: Int
@@ -244,7 +254,9 @@ data class RaceHistoryEvaluation(
     val careerSummary: RaceCareerSummary,
     val filteredEntries: List<EvaluatedRaceEntry>,
     val performanceSeries: RacePerformanceSeries,
-    val placementSeries: RacePlacementSeries
+    val placementSeries: RacePlacementSeries,
+    val supportsTriathlonSplitTrends: Boolean = false,
+    val selectedTriathlonDiscipline: TriathlonTrendDiscipline = TriathlonTrendDiscipline.TOTAL
 )
 
 /**
@@ -295,17 +307,22 @@ object RaceHistoryEvaluator {
      * When [placementMode] is `null`, automatically resolves the smart default via
      * [resolveDefaultPlacementMode].
      */
-    fun evaluate(
-        raceResults: List<RaceResult>,
-        workouts: List<WorkoutData>,
-        selectedSport: RaceSportType? = null,
-        selectedBucket: RaceDistanceBucket? = null,
-        selectedCustomDistanceKey: String? = null,
-        placementMode: RacePlacementMode? = null,
-        unit: MyUnits = MyUnits.METRIC,
-        locale: Locale = Locale.getDefault()
-    ): RaceHistoryEvaluation {
-        val activeEntries = resolveActiveRaceEntries(raceResults, workouts, unit, locale)
+    private data class ResolvedFilterScope(
+        val availableSports: List<RaceSportType>,
+        val selectedSport: RaceSportType,
+        val availableBuckets: List<RaceDistanceBucket>,
+        val selectedBucket: RaceDistanceBucket,
+        val customOptions: List<CustomDistanceOption>,
+        val selectedCustomKey: String?,
+        val scopedEntries: List<EvaluatedRaceEntry>
+    )
+
+    private fun resolveFilterScope(
+        activeEntries: List<EvaluatedRaceEntry>,
+        selectedSport: RaceSportType?,
+        selectedBucket: RaceDistanceBucket?,
+        selectedCustomDistanceKey: String?
+    ): ResolvedFilterScope {
         val availableSports = CANONICAL_SPORT_ORDER.filter { sport -> activeEntries.any { it.sportType == sport } }
         val resolvedSport = resolveSelectedSport(selectedSport, availableSports)
         val sportEntries = activeEntries.filter { it.sportType == resolvedSport }
@@ -325,35 +342,68 @@ object RaceHistoryEvaluator {
         val scopedEntries = resolvedCustomKey?.let { key ->
             bucketEntries.filter { it.customDistanceKey == key }
         } ?: bucketEntries
+        return ResolvedFilterScope(
+            availableSports, resolvedSport, availableBuckets, resolvedBucket,
+            customOptions, resolvedCustomKey, scopedEntries
+        )
+    }
 
+    fun evaluate(
+        raceResults: List<RaceResult>,
+        workouts: List<WorkoutData>,
+        selectedSport: RaceSportType? = null,
+        selectedBucket: RaceDistanceBucket? = null,
+        selectedCustomDistanceKey: String? = null,
+        placementMode: RacePlacementMode? = null,
+        unit: MyUnits = MyUnits.METRIC,
+        locale: Locale = Locale.getDefault(),
+        triathlonDiscipline: TriathlonTrendDiscipline = TriathlonTrendDiscipline.TOTAL
+    ): RaceHistoryEvaluation {
+        val activeEntries = resolveActiveRaceEntries(raceResults, workouts, unit, locale)
+        val scope = resolveFilterScope(activeEntries, selectedSport, selectedBucket, selectedCustomDistanceKey)
+        val isDistanceScoped = scope.selectedCustomKey != null || scope.customOptions.size <= 1
         val prEntryKey = findPersonalBestEntryKey(
-            entries = scopedEntries,
-            bucket = resolvedBucket,
-            sportType = resolvedSport,
-            isDistanceScoped = resolvedCustomKey != null || customOptions.size <= 1
+            entries = scope.scopedEntries,
+            bucket = scope.selectedBucket,
+            sportType = scope.selectedSport,
+            isDistanceScoped = isDistanceScoped
         )
-        val markedEntries = scopedEntries.map { it.copy(isPr = it.entryKey == prEntryKey) }
-        val careerSummary = buildCareerSummary(activeEntries, resolvedSport)
+        val markedEntries = scope.scopedEntries.map { it.copy(isPr = it.entryKey == prEntryKey) }
+        val supportsSplitTrends = RaceHistoryChartMath.supportsTriathlonSplitTrends(scope.selectedSport, markedEntries)
+        val resolvedDiscipline = if (supportsSplitTrends) triathlonDiscipline else TriathlonTrendDiscipline.TOTAL
         val performanceSeries = buildPerformanceSeries(
-            markedEntries, resolvedBucket, resolvedSport, prEntryKey, unit, locale
+            PerformanceSeriesInput(
+                entries = markedEntries,
+                bucket = scope.selectedBucket,
+                sportType = scope.selectedSport,
+                overallPrEntryKey = prEntryKey,
+                isDistanceScoped = isDistanceScoped,
+                discipline = resolvedDiscipline,
+                unit = unit,
+                locale = locale
+            )
         )
-        val resolvedPlacementMode = placementMode ?: resolveDefaultPlacementMode(markedEntries)
-        val placementSeries = buildPlacementSeries(markedEntries, resolvedPlacementMode, locale)
-
+        val placementSeries = buildPlacementSeries(
+            markedEntries,
+            placementMode ?: resolveDefaultPlacementMode(markedEntries),
+            locale
+        )
         return RaceHistoryEvaluation(
             allActiveEntries = activeEntries,
-            availableSports = availableSports,
-            selectedSport = resolvedSport,
-            availableBuckets = availableBuckets,
-            selectedBucket = resolvedBucket,
-            customDistanceOptions = customOptions,
-            selectedCustomDistanceKey = resolvedCustomKey,
-            careerSummary = careerSummary,
+            availableSports = scope.availableSports,
+            selectedSport = scope.selectedSport,
+            availableBuckets = scope.availableBuckets,
+            selectedBucket = scope.selectedBucket,
+            customDistanceOptions = scope.customOptions,
+            selectedCustomDistanceKey = scope.selectedCustomKey,
+            careerSummary = buildCareerSummary(activeEntries, scope.selectedSport),
             filteredEntries = markedEntries.sortedWith(
                 compareByDescending<EvaluatedRaceEntry> { it.epochSec }.thenByDescending { it.entryKey }
             ),
             performanceSeries = performanceSeries,
-            placementSeries = placementSeries
+            placementSeries = placementSeries,
+            supportsTriathlonSplitTrends = supportsSplitTrends,
+            selectedTriathlonDiscipline = resolvedDiscipline
         )
     }
 
@@ -366,7 +416,8 @@ object RaceHistoryEvaluator {
         selectedCustomDistanceKey: String? = null,
         placementMode: RacePlacementMode? = null,
         unit: MyUnits = MyUnits.METRIC,
-        locale: Locale = Locale.getDefault()
+        locale: Locale = Locale.getDefault(),
+        triathlonDiscipline: TriathlonTrendDiscipline = TriathlonTrendDiscipline.TOTAL
     ): RaceHistoryEvaluation = evaluate(
         raceResults = raceResults,
         workouts = workouts,
@@ -375,7 +426,8 @@ object RaceHistoryEvaluator {
         selectedCustomDistanceKey = selectedCustomDistanceKey,
         placementMode = placementMode,
         unit = unit,
-        locale = locale
+        locale = locale,
+        triathlonDiscipline = triathlonDiscipline
     )
 
     private data class RaceVelocityMetrics(
@@ -824,104 +876,6 @@ object RaceHistoryEvaluator {
         else -> RaceDistanceBucket.CAT_CUSTOM
     }
 
-    private fun resolvePlotMode(
-        bucket: RaceDistanceBucket,
-        sportType: RaceSportType
-    ): RacePerformancePlotMode = when {
-        bucket.isStandard || sportType == RaceSportType.TRIATHLON -> RacePerformancePlotMode.OFFICIAL_TIME
-        sportType == RaceSportType.RUN -> RacePerformancePlotMode.OFFICIAL_PACE
-        else -> RacePerformancePlotMode.OFFICIAL_SPEED
-    }
-
-    private fun extractPerformanceMetric(
-        entry: EvaluatedRaceEntry,
-        plotMode: RacePerformancePlotMode
-    ): Double? = when (plotMode) {
-        RacePerformancePlotMode.OFFICIAL_TIME -> entry.officialTimeMs?.takeIf { it > 0L }?.toDouble()
-        RacePerformancePlotMode.OFFICIAL_PACE -> entry.officialPaceMinPerUnit?.takeIf { it > 0.0 }
-        RacePerformancePlotMode.OFFICIAL_SPEED -> entry.officialSpeedUserUnit?.takeIf { it > 0.0 }
-    }
-
-    private fun formatPerformanceAxisLabels(
-        plotMode: RacePerformancePlotMode,
-        scaleMin: Double,
-        scaleMid: Double,
-        scaleMax: Double,
-        unit: MyUnits,
-        locale: Locale
-    ): Triple<String, String, String> {
-        val isFlatDomain = abs(scaleMax - scaleMin) < 1e-6
-        val formatVal: (Double) -> String = when (plotMode) {
-            RacePerformancePlotMode.OFFICIAL_TIME -> { v -> formatOfficialTimeMs(v.roundToLong()) }
-            RacePerformancePlotMode.OFFICIAL_PACE ->
-                PaceFormatter().let { pf -> { v -> pf.formatPaceMinutes(v, unit) } }
-            RacePerformancePlotMode.OFFICIAL_SPEED ->
-                SpeedFormatter().let { sf -> { v -> sf.formatUserUnit(v, locale) } }
-        }
-        return if (isFlatDomain) {
-            Triple("", formatVal(scaleMid), "")
-        } else if (plotMode == RacePerformancePlotMode.OFFICIAL_SPEED) {
-            Triple(formatVal(scaleMax), formatVal(scaleMid), formatVal(scaleMin))
-        } else {
-            Triple(formatVal(scaleMin), formatVal(scaleMid), formatVal(scaleMax))
-        }
-    }
-
-    private fun buildPerformanceSeries(
-        entries: List<EvaluatedRaceEntry>,
-        bucket: RaceDistanceBucket,
-        sportType: RaceSportType,
-        prEntryKey: String?,
-        unit: MyUnits,
-        locale: Locale
-    ): RacePerformanceSeries {
-        val plotMode = resolvePlotMode(bucket, sportType)
-        val chronologicalPairs = entries
-            .sortedWith(compareBy<EvaluatedRaceEntry> { it.epochSec }.thenBy { it.entryKey })
-            .mapNotNull { entry -> extractPerformanceMetric(entry, plotMode)?.let { entry to it } }
-        if (chronologicalPairs.isEmpty()) {
-            return RacePerformanceSeries(plotMode = plotMode, points = emptyList(), prEntryKey = null)
-        }
-
-        val chronological = chronologicalPairs.map { it.first }
-        val rawValues = chronologicalPairs.map { it.second }
-        val (scaleMin, scaleMax, hasFencing) = computeScalingBounds(rawValues.sorted())
-        val scaleMid = (scaleMin + scaleMax) / 2.0
-        val xCoords = computeChronologicalNormalizedX(chronological)
-
-        val points = chronological.mapIndexed { index, entry ->
-            val value = rawValues[index]
-            val normY = when {
-                scaleMax <= scaleMin -> 0.5f
-                plotMode == RacePerformancePlotMode.OFFICIAL_SPEED ->
-                    ((value - scaleMin) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
-                else ->
-                    ((scaleMax - value) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
-            }
-            RacePerformancePoint(
-                entry = entry,
-                normalizedX = xCoords[index],
-                normalizedY = normY,
-                isPr = entry.entryKey == prEntryKey,
-                isClampedOutlier = hasFencing && (value < scaleMin || value > scaleMax)
-            )
-        }
-        val (topLabel, midLabel, bottomLabel) = formatPerformanceAxisLabels(
-            plotMode, scaleMin, scaleMid, scaleMax, unit, locale
-        )
-
-        return RacePerformanceSeries(
-            plotMode = plotMode,
-            points = points,
-            prEntryKey = prEntryKey,
-            yAxisTopLabel = topLabel,
-            yAxisMidLabel = midLabel,
-            yAxisBottomLabel = bottomLabel,
-            xAxisStartLabel = chronological.first().axisDateLabel,
-            xAxisEndLabel = if (chronological.size > 1) chronological.last().axisDateLabel else ""
-        )
-    }
-
     private fun buildPlacementSeries(
         entries: List<EvaluatedRaceEntry>,
         mode: RacePlacementMode,
@@ -1024,7 +978,7 @@ object RaceHistoryEvaluator {
             )
         }
 
-        val isFlatDomain = abs(scaleMax - scaleMin) < 1e-6
+        val isFlatDomain = abs(scaleMax - scaleMin) < FLAT_DOMAIN_EPSILON
         val (topLabel, midLabel, bottomLabel) = when (mode) {
             RacePlacementMode.PERCENTILE -> if (isFlatDomain) {
                 Triple("", formatPercentTick(scaleMid, locale), "")
@@ -1046,6 +1000,15 @@ object RaceHistoryEvaluator {
             }
         }
 
+        val minEpoch = participatingEntries.first().epochSec
+        val maxEpoch = participatingEntries.last().epochSec
+        val xTicks = RaceHistoryChartMath.computeTimeAxisTicks(
+            minEpochSec = minEpoch,
+            maxEpochSec = maxEpoch,
+            pointCount = participatingEntries.size,
+            locale = locale
+        )
+
         return RacePlacementSeries(
             mode = mode,
             overallPoints = overallPoints,
@@ -1055,21 +1018,25 @@ object RaceHistoryEvaluator {
             yAxisMidLabel = midLabel,
             yAxisBottomLabel = bottomLabel,
             xAxisStartLabel = participatingEntries.first().axisDateLabel,
-            xAxisEndLabel = if (participatingEntries.size > 1) participatingEntries.last().axisDateLabel else ""
+            xAxisEndLabel = if (participatingEntries.size > 1) participatingEntries.last().axisDateLabel else "",
+            xAxisTicks = xTicks,
+            minEpochSec = minEpoch,
+            maxEpochSec = maxEpoch
         )
     }
 
-    private fun computeChronologicalNormalizedX(entries: List<EvaluatedRaceEntry>): List<Float> {
-        val n = entries.size
-        if (n == 0) return emptyList()
-        if (n == 1) return listOf(0.5f)
-        val minEpoch = entries.first().epochSec
-        val maxEpoch = entries.last().epochSec
-        val span = maxEpoch - minEpoch
-        return if (span > 0L) {
-            entries.map { ((it.epochSec - minEpoch).toDouble() / span.toDouble()).toFloat().coerceIn(0f, 1f) }
-        } else {
-            entries.indices.map { it.toFloat() / (n - 1).toFloat() }
+    internal fun computeChronologicalNormalizedX(entries: List<EvaluatedRaceEntry>): List<Float> = when (entries.size) {
+        0 -> emptyList()
+        1 -> listOf(CENTER_NORMALIZED_Y)
+        else -> {
+            val minEpoch = entries.first().epochSec
+            val maxEpoch = entries.last().epochSec
+            val span = maxEpoch - minEpoch
+            if (span > 0L) {
+                entries.map { ((it.epochSec - minEpoch).toDouble() / span.toDouble()).toFloat().coerceIn(0f, 1f) }
+            } else {
+                entries.indices.map { it.toFloat() / (entries.size - 1).toFloat() }
+            }
         }
     }
 
@@ -1079,6 +1046,196 @@ object RaceHistoryEvaluator {
         } else {
             String.format(locale, "%.0f%%", pct)
         }
+}
+
+private const val FLAT_DOMAIN_EPSILON = 1e-6
+private const val CENTER_NORMALIZED_Y = 0.5f
+
+private data class PerformanceSeriesInput(
+    val entries: List<EvaluatedRaceEntry>,
+    val bucket: RaceDistanceBucket,
+    val sportType: RaceSportType,
+    val overallPrEntryKey: String?,
+    val isDistanceScoped: Boolean,
+    val discipline: TriathlonTrendDiscipline,
+    val unit: MyUnits,
+    val locale: Locale
+)
+
+private fun resolvePlotMode(
+    bucket: RaceDistanceBucket,
+    sportType: RaceSportType
+): RacePerformancePlotMode = when {
+    bucket.isStandard || sportType == RaceSportType.TRIATHLON -> RacePerformancePlotMode.OFFICIAL_TIME
+    sportType == RaceSportType.RUN -> RacePerformancePlotMode.OFFICIAL_PACE
+    else -> RacePerformancePlotMode.OFFICIAL_SPEED
+}
+
+private fun extractPerformanceMetric(
+    entry: EvaluatedRaceEntry,
+    plotMode: RacePerformancePlotMode
+): Double? = when (plotMode) {
+    RacePerformancePlotMode.OFFICIAL_TIME -> entry.officialTimeMs?.takeIf { it > 0L }?.toDouble()
+    RacePerformancePlotMode.OFFICIAL_PACE -> entry.officialPaceMinPerUnit?.takeIf { it > 0.0 }
+    RacePerformancePlotMode.OFFICIAL_SPEED -> entry.officialSpeedUserUnit?.takeIf { it > 0.0 }
+}
+
+private fun formatPerformanceAxisLabels(
+    plotMode: RacePerformancePlotMode,
+    scaleMin: Double,
+    scaleMid: Double,
+    scaleMax: Double,
+    unit: MyUnits,
+    locale: Locale
+): Triple<String, String, String> {
+    val isFlatDomain = abs(scaleMax - scaleMin) < FLAT_DOMAIN_EPSILON
+    val formatVal: (Double) -> String = when (plotMode) {
+        RacePerformancePlotMode.OFFICIAL_TIME -> { v -> RaceHistoryEvaluator.formatOfficialTimeMs(v.roundToLong()) }
+        RacePerformancePlotMode.OFFICIAL_PACE ->
+            PaceFormatter().let { pf -> { v -> pf.formatPaceMinutes(v, unit) } }
+        RacePerformancePlotMode.OFFICIAL_SPEED ->
+            SpeedFormatter().let { sf -> { v -> sf.formatUserUnit(v, locale) } }
+    }
+    return if (isFlatDomain) {
+        Triple("", formatVal(scaleMid), "")
+    } else if (plotMode == RacePerformancePlotMode.OFFICIAL_SPEED) {
+        Triple(formatVal(scaleMax), formatVal(scaleMid), formatVal(scaleMin))
+    } else {
+        Triple(formatVal(scaleMin), formatVal(scaleMid), formatVal(scaleMax))
+    }
+}
+
+private fun buildPerformanceSeries(input: PerformanceSeriesInput): RacePerformanceSeries {
+    val basePlotMode = resolvePlotMode(input.bucket, input.sportType)
+    val isLegMode = input.discipline != TriathlonTrendDiscipline.TOTAL
+    val chronologicalPairs = extractPerformancePairs(input, basePlotMode, isLegMode)
+    if (chronologicalPairs.isEmpty()) {
+        return RacePerformanceSeries(
+            plotMode = basePlotMode,
+            points = emptyList(),
+            prEntryKey = null,
+            triathlonDiscipline = input.discipline
+        )
+    }
+
+    val chronological = chronologicalPairs.map { it.first }
+    val rawValues = chronologicalPairs.map { it.second }
+    val seriesPrEntryKey = resolvePerformanceSeriesPrKey(input, chronologicalPairs, isLegMode)
+    val bounds = RaceHistoryEvaluator.computeScalingBounds(rawValues.sorted())
+    val effectivePlotMode = if (isLegMode) RacePerformancePlotMode.OFFICIAL_TIME else basePlotMode
+    val points = buildPerformancePoints(
+        input = input,
+        chronological = chronological,
+        rawValues = rawValues,
+        bounds = bounds,
+        seriesPrEntryKey = seriesPrEntryKey,
+        effectivePlotMode = effectivePlotMode
+    )
+    val (scaleMin, scaleMax, _) = bounds
+    val (topLabel, midLabel, bottomLabel) = formatPerformanceAxisLabels(
+        effectivePlotMode, scaleMin, (scaleMin + scaleMax) / 2.0, scaleMax, input.unit, input.locale
+    )
+    val minEpoch = chronological.first().epochSec
+    val maxEpoch = chronological.last().epochSec
+    return RacePerformanceSeries(
+        plotMode = effectivePlotMode,
+        points = points,
+        prEntryKey = seriesPrEntryKey,
+        yAxisTopLabel = topLabel,
+        yAxisMidLabel = midLabel,
+        yAxisBottomLabel = bottomLabel,
+        xAxisStartLabel = chronological.first().axisDateLabel,
+        xAxisEndLabel = if (chronological.size > 1) chronological.last().axisDateLabel else "",
+        triathlonDiscipline = input.discipline,
+        xAxisTicks = RaceHistoryChartMath.computeTimeAxisTicks(
+            minEpochSec = minEpoch,
+            maxEpochSec = maxEpoch,
+            pointCount = chronological.size,
+            locale = input.locale
+        ),
+        minEpochSec = minEpoch,
+        maxEpochSec = maxEpoch
+    )
+}
+
+private fun extractPerformancePairs(
+    input: PerformanceSeriesInput,
+    basePlotMode: RacePerformancePlotMode,
+    isLegMode: Boolean
+): List<Pair<EvaluatedRaceEntry, Double>> = input.entries
+    .sortedWith(compareBy<EvaluatedRaceEntry> { it.epochSec }.thenBy { it.entryKey })
+    .mapNotNull { entry ->
+        val raw = if (isLegMode) {
+            RaceHistoryChartMath.extractTriathlonDisciplineTimeMs(entry, input.discipline)?.toDouble()
+        } else {
+            extractPerformanceMetric(entry, basePlotMode)
+        }
+        raw?.let { entry to it }
+    }
+
+private fun resolvePerformanceSeriesPrKey(
+    input: PerformanceSeriesInput,
+    pairs: List<Pair<EvaluatedRaceEntry, Double>>,
+    isLegMode: Boolean
+): String? = when {
+    !isLegMode -> input.overallPrEntryKey
+    input.bucket.isStandard || input.isDistanceScoped -> pairs
+        .minWithOrNull(
+            compareBy<Pair<EvaluatedRaceEntry, Double>> { it.second }.thenBy { it.first.epochSec }
+        )
+        ?.first?.entryKey
+    else -> null
+}
+
+private fun buildPerformancePoints(
+    input: PerformanceSeriesInput,
+    chronological: List<EvaluatedRaceEntry>,
+    rawValues: List<Double>,
+    bounds: Triple<Double, Double, Boolean>,
+    seriesPrEntryKey: String?,
+    effectivePlotMode: RacePerformancePlotMode
+): List<RacePerformancePoint> {
+    val isLegMode = input.discipline != TriathlonTrendDiscipline.TOTAL
+    val (scaleMin, scaleMax, hasFencing) = bounds
+    val xCoords = RaceHistoryEvaluator.computeChronologicalNormalizedX(chronological)
+    return chronological.mapIndexed { index, entry ->
+        val value = rawValues[index]
+        val normY = normalizePerformanceY(value, scaleMin, scaleMax, effectivePlotMode)
+        val metricTimeMs = if (isLegMode) value.roundToLong() else entry.officialTimeMs
+        val formattedMetricTime = if (isLegMode) {
+            RaceHistoryEvaluator.formatOfficialTimeMs(value.roundToLong())
+        } else {
+            entry.formattedTime
+        }
+        val legPaceOrSpeed = if (isLegMode) {
+            RaceHistoryChartMath.formatTriathlonLegPaceOrSpeed(entry, input.discipline, input.unit, input.locale)
+        } else {
+            ""
+        }
+        RacePerformancePoint(
+            entry = entry,
+            normalizedX = xCoords[index],
+            normalizedY = normY,
+            isPr = entry.entryKey == seriesPrEntryKey,
+            isClampedOutlier = hasFencing && (value < scaleMin || value > scaleMax),
+            metricTimeMs = metricTimeMs,
+            formattedMetricTime = formattedMetricTime,
+            formattedLegPaceOrSpeed = legPaceOrSpeed
+        )
+    }
+}
+
+private fun normalizePerformanceY(
+    value: Double,
+    scaleMin: Double,
+    scaleMax: Double,
+    plotMode: RacePerformancePlotMode
+): Float = when {
+    scaleMax <= scaleMin -> CENTER_NORMALIZED_Y
+    plotMode == RacePerformancePlotMode.OFFICIAL_SPEED ->
+        ((value - scaleMin) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
+    else ->
+        ((scaleMax - value) / (scaleMax - scaleMin)).toFloat().coerceIn(0f, 1f)
 }
 
 private const val INFER_TOLERANCE_5K_M: Double = 75.0

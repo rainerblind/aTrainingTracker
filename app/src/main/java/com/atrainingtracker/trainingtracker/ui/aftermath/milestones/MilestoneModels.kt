@@ -591,9 +591,13 @@ object RaceHistoryTestTags {
     const val SINGLE_RACE_NOTE = "race_history_single_race_note"
     const val OMITTED_DENOMINATORS_NOTE = "race_history_omitted_denominators_note"
     const val SELECTED_POINT_DETAIL = "race_history_selected_point_detail"
+    const val SELECTED_POINT_SPLITS = "race_history_selected_point_splits"
+    const val TRIATHLON_DISCIPLINE_ROW = "race_history_triathlon_discipline_row"
+    const val TRIATHLON_SPLIT_EMPTY_HINT = "race_history_triathlon_split_empty_hint"
 
     fun sportChip(sport: String): String = "race_history_sport_$sport"
     fun distanceChip(bucketKey: String): String = "race_history_dist_$bucketKey"
     fun customDistanceChip(key: String): String = "race_history_custom_dist_$key"
+    fun triathlonDisciplineChip(disciplineKey: String): String = "race_history_tri_discipline_$disciplineKey"
     fun entryRow(entryKey: String): String = "race_history_entry_$entryKey"
 }

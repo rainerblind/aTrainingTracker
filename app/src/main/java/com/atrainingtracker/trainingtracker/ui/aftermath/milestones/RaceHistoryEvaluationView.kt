@@ -180,18 +180,20 @@ fun RaceHistoryEvaluationContent(
     var selectedBucketName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCustomDistanceKey by rememberSaveable { mutableStateOf<String?>(null) }
     var placementModeOverrideName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTriathlonDisciplineName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val requestedSport = resolveSavedRaceSport(selectedSportName)
     val requestedBucket = resolveSavedDistanceBucket(selectedBucketName)
     val requestedPlacementMode = resolveSavedPlacementMode(placementModeOverrideName)
+    val requestedTriathlonDiscipline = resolveSavedTriathlonDiscipline(selectedTriathlonDisciplineName)
     val evaluation = remember(
         raceResults, workouts, requestedSport, requestedBucket,
-        selectedCustomDistanceKey, requestedPlacementMode, unit, locale
+        selectedCustomDistanceKey, requestedPlacementMode, requestedTriathlonDiscipline, unit, locale
     ) {
         RaceHistoryEvaluator.evaluate(
             raceResults, workouts, requestedSport, requestedBucket,
-            selectedCustomDistanceKey, requestedPlacementMode, unit, locale
+            selectedCustomDistanceKey, requestedPlacementMode, unit, locale, requestedTriathlonDiscipline
         )
     }
 
@@ -200,22 +202,29 @@ fun RaceHistoryEvaluationContent(
         standaloneResultsById = standaloneResultsById,
         placementMode = evaluation.placementSeries.mode,
         selectedEntryKey = selectedEntryKey,
+        locale = locale,
         listState = listState,
         topContentPadding = topContentPadding,
         bottomContentPadding = bottomContentPadding,
         headerExtensionSlot = headerExtensionSlot,
         onSelectSport = { sport ->
             selectedSportName = sport.storageKey; selectedBucketName = null
-            selectedCustomDistanceKey = null; placementModeOverrideName = null; selectedEntryKey = null
+            selectedCustomDistanceKey = null; placementModeOverrideName = null
+            selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onSelectBucket = { bucket ->
             selectedBucketName = bucket.name; selectedCustomDistanceKey = null
-            placementModeOverrideName = null; selectedEntryKey = null
+            placementModeOverrideName = null; selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onSelectCustomDistance = { key ->
-            selectedCustomDistanceKey = key; placementModeOverrideName = null; selectedEntryKey = null
+            selectedCustomDistanceKey = key; placementModeOverrideName = null
+            selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onPlacementModeChange = { mode -> placementModeOverrideName = mode.name },
+        onSelectTriathlonDiscipline = { discipline ->
+            selectedTriathlonDisciplineName = discipline.name
+            selectedEntryKey = null
+        },
         onSelectEntry = { key -> selectedEntryKey = key },
         onOpenWorkout = onOpenWorkout,
         onEditStandaloneRace = onEditStandaloneRace,
@@ -233,6 +242,10 @@ private fun resolveSavedDistanceBucket(name: String?): RaceDistanceBucket? =
 private fun resolveSavedPlacementMode(name: String?): RacePlacementMode? =
     name?.let { n -> RacePlacementMode.entries.firstOrNull { it.name == n } }
 
+private fun resolveSavedTriathlonDiscipline(name: String?): TriathlonTrendDiscipline =
+    name?.let { n -> TriathlonTrendDiscipline.entries.firstOrNull { it.name == n || it.key == n } }
+        ?: TriathlonTrendDiscipline.TOTAL
+
 @Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun RaceHistoryEvaluationList(
@@ -240,6 +253,7 @@ private fun RaceHistoryEvaluationList(
     standaloneResultsById: Map<Long, RaceResult>,
     placementMode: RacePlacementMode,
     selectedEntryKey: String?,
+    locale: Locale,
     listState: LazyListState,
     topContentPadding: Dp,
     bottomContentPadding: Dp,
@@ -248,6 +262,7 @@ private fun RaceHistoryEvaluationList(
     onSelectBucket: (RaceDistanceBucket) -> Unit,
     onSelectCustomDistance: (String?) -> Unit,
     onPlacementModeChange: (RacePlacementMode) -> Unit,
+    onSelectTriathlonDiscipline: (TriathlonTrendDiscipline) -> Unit,
     onSelectEntry: (String) -> Unit,
     onOpenWorkout: (Long) -> Unit,
     onEditStandaloneRace: ((RaceResult) -> Unit)?,
@@ -336,7 +351,11 @@ private fun RaceHistoryEvaluationList(
                 series = evaluation.performanceSeries,
                 selectedEntryKey = selectedEntryKey,
                 onSelectEntry = { entry -> onSelectEntry(entry.entryKey) },
-                onOpenWorkout = onOpenWorkout
+                onOpenWorkout = onOpenWorkout,
+                supportsTriathlonSplitTrends = evaluation.supportsTriathlonSplitTrends,
+                selectedTriathlonDiscipline = evaluation.selectedTriathlonDiscipline,
+                onSelectTriathlonDiscipline = onSelectTriathlonDiscipline,
+                locale = locale
             )
         }
 
@@ -347,7 +366,8 @@ private fun RaceHistoryEvaluationList(
                 onPlacementModeChange = onPlacementModeChange,
                 selectedEntryKey = selectedEntryKey,
                 onSelectEntry = { entry -> onSelectEntry(entry.entryKey) },
-                onOpenWorkout = onOpenWorkout
+                onOpenWorkout = onOpenWorkout,
+                locale = locale
             )
         }
 

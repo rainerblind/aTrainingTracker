@@ -19,10 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,18 +31,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -58,19 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -85,20 +71,25 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
-import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
+import java.util.Locale
 
 private val CHART_LEFT_GUTTER = 58.dp
 private val CHART_RIGHT_PADDING = 14.dp
 private val CHART_TOP_PADDING = 20.dp
 private val CHART_BOTTOM_PADDING = 24.dp
+private const val PERF_GRADIENT_TOP_ALPHA = 0.24f
+private const val PERF_GRADIENT_BOTTOM_ALPHA = 0.02f
+private const val PERF_SELECTED_HALO_ALPHA = 0.28f
 
 /**
- * AMOLED-safe Compose Canvas chart plotting chronological Official Finish Time (for standard
- * presets) or Official Pace / Speed (for Custom distances) with Personal Best highlight
- * (`REQ-REV-020.2`, `ATT-9027`, `Design Guidelines §2.6`).
+ * AMOLED-safe Compose Canvas chart plotting chronological Official Finish Time (or Triathlon leg
+ * split times) for standard presets or Official Pace / Speed for Custom distances, with adaptive
+ * multi-year X-axis ticks, Gold PB callout, and selected-race detail card
+ * (`REQ-REV-020.2`, `REQ-REV-027.3`, `ATT-9027`, `ATT-10738`, `Design Guidelines §2.6`).
  */
 @Composable
 fun RacePerformanceTrendChartCard(
@@ -106,29 +97,17 @@ fun RacePerformanceTrendChartCard(
     selectedEntryKey: String?,
     onSelectEntry: (EvaluatedRaceEntry) -> Unit,
     onOpenWorkout: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    supportsTriathlonSplitTrends: Boolean = false,
+    selectedTriathlonDiscipline: TriathlonTrendDiscipline = TriathlonTrendDiscipline.TOTAL,
+    onSelectTriathlonDiscipline: (TriathlonTrendDiscipline) -> Unit = {},
+    locale: Locale = Locale.getDefault()
 ) {
     val titleRes = when (series.plotMode) {
         RacePerformancePlotMode.OFFICIAL_TIME -> R.string.race_history_chart_time_title
         RacePerformancePlotMode.OFFICIAL_PACE -> R.string.race_history_chart_pace_title
         RacePerformancePlotMode.OFFICIAL_SPEED -> R.string.race_history_chart_speed_title
     }
-    val prBadgeLabel = stringResource(R.string.race_history_pr_badge)
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val epicColors = TTColor.epicBadgeColors()
-
-    val density = LocalDensity.current
-    val axisTextSizePx = with(density) { 10.sp.toPx() }
-    val badgeTextSizePx = with(density) { 9.5.sp.toPx() }
-    val axisPaint = rememberAxisPaint(onSurfaceVariantColor, axisTextSizePx)
-    val prTextPaint = rememberAxisPaint(epicColors.onContainer, badgeTextSizePx, bold = true)
-
-    val latestPoints by rememberUpdatedState(series.points)
-    val latestOnSelect by rememberUpdatedState(onSelectEntry)
-
     val selectedPoint = remember(series.points, selectedEntryKey) {
         series.points.firstOrNull { it.entry.entryKey == selectedEntryKey }
             ?: series.points.firstOrNull { it.isPr }
@@ -151,212 +130,343 @@ fun RacePerformanceTrendChartCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.race_history_faster_is_higher_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
+            ChartCardHeaderRow(
+                title = stringResource(titleRes),
+                hint = stringResource(R.string.race_history_faster_is_higher_hint)
+            )
+            if (supportsTriathlonSplitTrends) {
+                TriathlonDisciplineSelectorRow(
+                    selected = selectedTriathlonDiscipline,
+                    onSelect = onSelectTriathlonDiscipline
                 )
             }
-
             if (series.isEmpty) {
-                Text(
-                    text = stringResource(R.string.race_history_empty_filter_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
+                PerformanceEmptyStateText(
+                    isEmptyTriLeg = supportsTriathlonSplitTrends &&
+                        selectedTriathlonDiscipline != TriathlonTrendDiscipline.TOTAL
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(176.dp)
-                ) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag(RaceHistoryTestTags.PERFORMANCE_CHART_CANVAS)
-                            .pointerInput(Unit) {
-                                detectTapGestures { offset ->
-                                    val leftPx = CHART_LEFT_GUTTER.toPx()
-                                    val rightPx = CHART_RIGHT_PADDING.toPx()
-                                    val topPx = CHART_TOP_PADDING.toPx()
-                                    val bottomPx = CHART_BOTTOM_PADDING.toPx()
-                                    val hit = RaceHistoryEvaluator.findNearestNormalizedPoint(
-                                        points = latestPoints,
-                                        normalizedX = { it.normalizedX },
-                                        normalizedY = { it.normalizedY },
-                                        touchX = offset.x - leftPx,
-                                        touchY = offset.y - topPx,
-                                        plotWidthPx = (size.width - leftPx - rightPx).coerceAtLeast(1f),
-                                        plotHeightPx = (size.height - topPx - bottomPx).coerceAtLeast(1f),
-                                        maxDistancePx = 40.dp.toPx()
-                                    )
-                                    if (hit != null) {
-                                        latestOnSelect(hit.entry)
-                                    }
-                                }
-                            }
-                    ) {
-                        val leftPad = CHART_LEFT_GUTTER.toPx()
-                        val rightPad = CHART_RIGHT_PADDING.toPx()
-                        val topPad = CHART_TOP_PADDING.toPx()
-                        val bottomPad = CHART_BOTTOM_PADDING.toPx()
-                        val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                        val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-
-                        drawGridAndAxes(
-                            leftPad = leftPad,
-                            rightPad = rightPad,
-                            topPad = topPad,
-                            plotH = plotH,
-                            yTop = series.yAxisTopLabel,
-                            yMid = series.yAxisMidLabel,
-                            yBottom = series.yAxisBottomLabel,
-                            xStart = series.xAxisStartLabel,
-                            xEnd = series.xAxisEndLabel,
-                            gridColor = outlineVariantColor,
-                            textPaint = axisPaint
-                        )
-
-                        val coords = series.points.map { p ->
-                            Offset(
-                                x = leftPad + p.normalizedX * plotW,
-                                y = topPad + (1f - p.normalizedY) * plotH
-                            )
-                        }
-
-                        if (coords.size >= 2) {
-                            val fillPath = Path().apply {
-                                moveTo(coords.first().x, coords.first().y)
-                                for (i in 1 until coords.size) lineTo(coords[i].x, coords[i].y)
-                                lineTo(coords.last().x, topPad + plotH)
-                                lineTo(coords.first().x, topPad + plotH)
-                                close()
-                            }
-                            drawPath(
-                                path = fillPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        primaryColor.copy(alpha = 0.24f),
-                                        primaryColor.copy(alpha = 0.02f)
-                                    ),
-                                    startY = topPad,
-                                    endY = topPad + plotH
-                                )
-                            )
-
-                            val linePath = Path().apply {
-                                moveTo(coords.first().x, coords.first().y)
-                                for (i in 1 until coords.size) lineTo(coords[i].x, coords[i].y)
-                            }
-                            drawPath(
-                                path = linePath,
-                                color = primaryColor,
-                                style = Stroke(
-                                    width = 2.5.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
-                                )
-                            )
-                        }
-
-                        val activeKey = selectedPoint?.entry?.entryKey
-                        for (i in series.points.indices) {
-                            val pt = series.points[i]
-                            val c = coords[i]
-                            val isSelected = pt.entry.entryKey == activeKey
-                            if (isSelected) {
-                                drawCircle(
-                                    color = primaryColor.copy(alpha = 0.28f),
-                                    radius = 10.dp.toPx(),
-                                    center = c
-                                )
-                            }
-                            if (pt.isPr) {
-                                drawCircle(color = TTColor.Gold, radius = 6.5.dp.toPx(), center = c)
-                                drawCircle(color = surfaceColor, radius = 2.6.dp.toPx(), center = c)
-                                drawPrCalloutBadge(
-                                    anchor = c,
-                                    label = prBadgeLabel,
-                                    leftBound = leftPad,
-                                    rightBound = size.width - rightPad,
-                                    topBound = 2.dp.toPx(),
-                                    containerColor = epicColors.container,
-                                    borderColor = epicColors.accent,
-                                    textPaint = prTextPaint
-                                )
-                            } else if (pt.isClampedOutlier) {
-                                drawCircle(
-                                    color = outlineVariantColor,
-                                    radius = 6.dp.toPx(),
-                                    center = c,
-                                    style = Stroke(width = 1.5.dp.toPx())
-                                )
-                                drawCircle(color = primaryColor, radius = 4.dp.toPx(), center = c)
-                                drawCircle(color = surfaceColor, radius = 1.8.dp.toPx(), center = c)
-                            } else {
-                                drawCircle(color = primaryColor, radius = 4.5.dp.toPx(), center = c)
-                                drawCircle(color = surfaceColor, radius = 2.dp.toPx(), center = c)
-                            }
-                        }
-                    }
-                }
-
-                if (series.isSinglePoint) {
-                    Text(
-                        text = stringResource(R.string.race_history_single_race_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag(RaceHistoryTestTags.SINGLE_RACE_NOTE)
-                    )
-                }
-
-                selectedPoint?.let { pt ->
-                    SelectedRacePointBanner(
-                        entry = pt.entry,
-                        primaryValue = if (series.plotMode == RacePerformancePlotMode.OFFICIAL_TIME) {
-                            pt.entry.formattedTime
-                        } else {
-                            pt.entry.formattedPaceOrSpeed
-                        },
-                        secondaryValue = if (series.plotMode == RacePerformancePlotMode.OFFICIAL_TIME) {
-                            pt.entry.formattedPaceOrSpeed.ifBlank { pt.entry.formattedDistance }
-                        } else {
-                            listOf(pt.entry.formattedDistance, pt.entry.formattedTime)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                        },
-                        showPrBadge = pt.isPr,
-                        onOpenWorkout = onOpenWorkout
-                    )
-                }
+                RacePerformancePopulatedContent(
+                    series = series,
+                    selectedPoint = selectedPoint,
+                    onSelectEntry = onSelectEntry,
+                    onOpenWorkout = onOpenWorkout,
+                    locale = locale
+                )
             }
         }
     }
 }
 
+@Composable
+private fun RacePerformancePopulatedContent(
+    series: RacePerformanceSeries,
+    selectedPoint: RacePerformancePoint?,
+    onSelectEntry: (EvaluatedRaceEntry) -> Unit,
+    onOpenWorkout: (Long) -> Unit,
+    locale: Locale
+) {
+    RacePerformanceCanvas(
+        series = series,
+        selectedEntryKey = selectedPoint?.entry?.entryKey,
+        onSelectEntry = onSelectEntry,
+        locale = locale
+    )
+    if (series.isSinglePoint) {
+        Text(
+            text = stringResource(R.string.race_history_single_race_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag(RaceHistoryTestTags.SINGLE_RACE_NOTE)
+        )
+    }
+    selectedPoint?.let { pt ->
+        PerformanceSelectedPointCallout(
+            series = series,
+            point = pt,
+            onOpenWorkout = onOpenWorkout
+        )
+    }
+}
+
+@Composable
+private fun ChartCardHeaderRow(title: String, hint: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun PerformanceEmptyStateText(isEmptyTriLeg: Boolean) {
+    Text(
+        text = stringResource(
+            if (isEmptyTriLeg) {
+                R.string.race_history_tri_split_empty_hint
+            } else {
+                R.string.race_history_empty_filter_hint
+            }
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(vertical = 12.dp)
+            .then(
+                if (isEmptyTriLeg) {
+                    Modifier.testTag(RaceHistoryTestTags.TRIATHLON_SPLIT_EMPTY_HINT)
+                } else {
+                    Modifier
+                }
+            )
+    )
+}
+
+@Suppress("LongMethod")
+@Composable
+private fun RacePerformanceCanvas(
+    series: RacePerformanceSeries,
+    selectedEntryKey: String?,
+    onSelectEntry: (EvaluatedRaceEntry) -> Unit,
+    locale: Locale
+) {
+    val prBadgeLabel = stringResource(R.string.race_history_pr_badge)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val epicColors = TTColor.epicBadgeColors()
+
+    val density = LocalDensity.current
+    val axisPaint = rememberAxisPaint(onSurfaceVariantColor, with(density) { 10.sp.toPx() })
+    val prTextPaint = rememberAxisPaint(epicColors.onContainer, with(density) { 9.5.sp.toPx() }, bold = true)
+    val latestPoints by rememberUpdatedState(series.points)
+    val latestOnSelect by rememberUpdatedState(onSelectEntry)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag(RaceHistoryTestTags.PERFORMANCE_CHART_CANVAS)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val leftPx = CHART_LEFT_GUTTER.toPx()
+                        val rightPx = CHART_RIGHT_PADDING.toPx()
+                        val topPx = CHART_TOP_PADDING.toPx()
+                        val bottomPx = CHART_BOTTOM_PADDING.toPx()
+                        val hit = RaceHistoryEvaluator.findNearestNormalizedPoint(
+                            points = latestPoints,
+                            normalizedX = { it.normalizedX },
+                            normalizedY = { it.normalizedY },
+                            touchX = offset.x - leftPx,
+                            touchY = offset.y - topPx,
+                            plotWidthPx = (size.width - leftPx - rightPx).coerceAtLeast(1f),
+                            plotHeightPx = (size.height - topPx - bottomPx).coerceAtLeast(1f),
+                            maxDistancePx = 40.dp.toPx()
+                        )
+                        if (hit != null) latestOnSelect(hit.entry)
+                    }
+                }
+        ) {
+            val leftPad = CHART_LEFT_GUTTER.toPx()
+            val rightPad = CHART_RIGHT_PADDING.toPx()
+            val topPad = CHART_TOP_PADDING.toPx()
+            val bottomPad = CHART_BOTTOM_PADDING.toPx()
+            val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+            val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+            drawGridAndAxes(
+                spec = ChartAxesSpec(
+                    leftPad = leftPad,
+                    rightPad = rightPad,
+                    topPad = topPad,
+                    plotH = plotH,
+                    yTop = series.yAxisTopLabel,
+                    yMid = series.yAxisMidLabel,
+                    yBottom = series.yAxisBottomLabel,
+                    xStartFallback = series.xAxisStartLabel,
+                    xEndFallback = series.xAxisEndLabel,
+                    xTicks = series.xAxisTicks,
+                    minEpochSec = series.minEpochSec,
+                    maxEpochSec = series.maxEpochSec,
+                    pointCount = series.points.size,
+                    locale = locale
+                ),
+                gridColor = outlineVariantColor,
+                textPaint = axisPaint
+            )
+
+            val coords = series.points.map { p ->
+                Offset(x = leftPad + p.normalizedX * plotW, y = topPad + (1f - p.normalizedY) * plotH)
+            }
+            drawPerformanceLineAndFill(coords, topPad, plotH, primaryColor)
+            drawPerformancePointMarkers(
+                points = series.points,
+                coords = coords,
+                activeKey = selectedEntryKey,
+                primaryColor = primaryColor,
+                outlineVariantColor = outlineVariantColor,
+                surfaceColor = surfaceColor,
+                prBadgeLabel = prBadgeLabel,
+                badgeStyle = PrBadgeStyle(
+                    leftBound = leftPad,
+                    rightBound = size.width - rightPad,
+                    topBound = 2.dp.toPx(),
+                    containerColor = epicColors.container,
+                    borderColor = epicColors.accent,
+                    textPaint = prTextPaint
+                )
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawPerformanceLineAndFill(
+    coords: List<Offset>,
+    topPad: Float,
+    plotH: Float,
+    primaryColor: Color
+) {
+    if (coords.size < 2) return
+    val fillPath = Path().apply {
+        moveTo(coords.first().x, coords.first().y)
+        for (i in 1 until coords.size) lineTo(coords[i].x, coords[i].y)
+        lineTo(coords.last().x, topPad + plotH)
+        lineTo(coords.first().x, topPad + plotH)
+        close()
+    }
+    drawPath(
+        path = fillPath,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = PERF_GRADIENT_TOP_ALPHA),
+                primaryColor.copy(alpha = PERF_GRADIENT_BOTTOM_ALPHA)
+            ),
+            startY = topPad,
+            endY = topPad + plotH
+        )
+    )
+    val linePath = Path().apply {
+        moveTo(coords.first().x, coords.first().y)
+        for (i in 1 until coords.size) lineTo(coords[i].x, coords[i].y)
+    }
+    drawPath(
+        path = linePath,
+        color = primaryColor,
+        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawPerformancePointMarkers(
+    points: List<RacePerformancePoint>,
+    coords: List<Offset>,
+    activeKey: String?,
+    primaryColor: Color,
+    outlineVariantColor: Color,
+    surfaceColor: Color,
+    prBadgeLabel: String,
+    badgeStyle: PrBadgeStyle
+) {
+    for (i in points.indices) {
+        val pt = points[i]
+        val c = coords[i]
+        if (pt.entry.entryKey == activeKey) {
+            drawCircle(color = primaryColor.copy(alpha = PERF_SELECTED_HALO_ALPHA), radius = 10.dp.toPx(), center = c)
+        }
+        if (pt.isPr) {
+            drawCircle(color = TTColor.Gold, radius = 6.5.dp.toPx(), center = c)
+            drawCircle(color = surfaceColor, radius = 2.6.dp.toPx(), center = c)
+            drawPrCalloutBadge(anchor = c, label = prBadgeLabel, style = badgeStyle)
+        } else if (pt.isClampedOutlier) {
+            drawCircle(
+                color = outlineVariantColor,
+                radius = 6.dp.toPx(),
+                center = c,
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+            drawCircle(color = primaryColor, radius = 4.dp.toPx(), center = c)
+            drawCircle(color = surfaceColor, radius = 1.8.dp.toPx(), center = c)
+        } else {
+            drawCircle(color = primaryColor, radius = 4.5.dp.toPx(), center = c)
+            drawCircle(color = surfaceColor, radius = 2.dp.toPx(), center = c)
+        }
+    }
+}
+
+@Composable
+private fun PerformanceSelectedPointCallout(
+    series: RacePerformanceSeries,
+    point: RacePerformancePoint,
+    onOpenWorkout: (Long) -> Unit
+) {
+    val isTriathlonLeg = series.triathlonDiscipline != TriathlonTrendDiscipline.TOTAL
+    val primaryValue = if (isTriathlonLeg) {
+        val legLabel = stringResource(triathlonDisciplineLabelRes(series.triathlonDiscipline))
+        listOf("$legLabel ${point.formattedMetricTime}", point.formattedLegPaceOrSpeed)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+    } else if (series.plotMode == RacePerformancePlotMode.OFFICIAL_TIME) {
+        point.entry.formattedTime
+    } else {
+        point.entry.formattedPaceOrSpeed
+    }
+    val secondaryValue = if (isTriathlonLeg) {
+        val totalPart = point.entry.formattedTime
+            .takeIf { it.isNotBlank() && it != "--" }
+            ?.let { stringResource(R.string.race_history_tri_callout_total_format, it) }
+        totalPart ?: point.entry.formattedDistance
+    } else if (series.plotMode == RacePerformancePlotMode.OFFICIAL_TIME) {
+        point.entry.formattedPaceOrSpeed.ifBlank { point.entry.formattedDistance }
+    } else {
+        listOf(point.entry.formattedDistance, point.entry.formattedTime)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+    }
+    val calloutSplits = point.entry.triathlonSplits.takeIf {
+        point.entry.sportType == RaceSportType.TRIATHLON &&
+            RaceHistoryChartMath.hasMainLegSplitTime(it)
+    }
+
+    SelectedRacePointBanner(
+        entry = point.entry,
+        primaryValue = primaryValue,
+        secondaryValue = secondaryValue,
+        showPrBadge = point.isPr,
+        onOpenWorkout = onOpenWorkout,
+        triathlonSplits = calloutSplits,
+        highlightedTriathlonLegKey = series.triathlonDiscipline.legKeyOrNull()
+    )
+}
+
 /**
  * AMOLED-safe dual-series Compose Canvas chart plotting Overall and Age-Group placement
- * progression in either Top-% percentile or raw Rank (#) mode (`REQ-REV-020.3`, `ATT-9027`).
+ * progression in either Top-% percentile or raw Rank (#) mode (`REQ-REV-020.3`, `ATT-9027`, `ATT-10738`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("LongMethod")
 @Composable
 fun RacePlacementTrendChartCard(
     series: RacePlacementSeries,
@@ -365,7 +475,8 @@ fun RacePlacementTrendChartCard(
     selectedEntryKey: String?,
     onSelectEntry: (EvaluatedRaceEntry) -> Unit,
     onOpenWorkout: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    locale: Locale = Locale.getDefault()
 ) {
     val overallColor = MaterialTheme.colorScheme.primary
     val ageGroupColor = TelemetryGraphColor.TEAL.resolveColor(MaterialTheme.colorScheme)
@@ -374,8 +485,7 @@ fun RacePlacementTrendChartCard(
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val density = LocalDensity.current
-    val axisTextSizePx = with(density) { 10.sp.toPx() }
-    val axisPaint = rememberAxisPaint(onSurfaceVariantColor, axisTextSizePx)
+    val axisPaint = rememberAxisPaint(onSurfaceVariantColor, with(density) { 10.sp.toPx() })
 
     val allCombinedPoints = remember(series.overallPoints, series.ageGroupPoints) {
         series.overallPoints + series.ageGroupPoints
@@ -404,31 +514,11 @@ fun RacePlacementTrendChartCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.race_history_chart_placement_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.race_history_better_is_higher_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+            ChartCardHeaderRow(
+                title = stringResource(R.string.race_history_chart_placement_title),
+                hint = stringResource(R.string.race_history_better_is_higher_hint)
+            )
 
-            // Binary mode switcher: Top % vs Rank # (Design Guidelines §1.1, harmonized with Races palette)
             val placementSegmentedColors = SegmentedButtonDefaults.colors(
                 activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -478,7 +568,6 @@ fun RacePlacementTrendChartCard(
                 }
             }
 
-            // Compact legend
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -495,7 +584,9 @@ fun RacePlacementTrendChartCard(
             }
 
             if (series.isEmpty) {
-                val emptyRes = if (placementMode == RacePlacementMode.PERCENTILE && series.omittedMissingDenominatorCount > 0) {
+                val missingPctData = placementMode == RacePlacementMode.PERCENTILE &&
+                    series.omittedMissingDenominatorCount > 0
+                val emptyRes = if (missingPctData) {
                     R.string.race_history_no_percentile_data
                 } else {
                     R.string.race_history_no_placement_data
@@ -532,9 +623,7 @@ fun RacePlacementTrendChartCard(
                                         plotHeightPx = (size.height - topPx - bottomPx).coerceAtLeast(1f),
                                         maxDistancePx = 40.dp.toPx()
                                     )
-                                    if (hit != null) {
-                                        latestOnSelect(hit.entry)
-                                    }
+                                    if (hit != null) latestOnSelect(hit.entry)
                                 }
                             }
                     ) {
@@ -546,19 +635,27 @@ fun RacePlacementTrendChartCard(
                         val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
                         drawGridAndAxes(
-                            leftPad = leftPad,
-                            rightPad = rightPad,
-                            topPad = topPad,
-                            plotH = plotH,
-                            yTop = series.yAxisTopLabel,
-                            yMid = series.yAxisMidLabel,
-                            yBottom = series.yAxisBottomLabel,
-                            xStart = series.xAxisStartLabel,
-                            xEnd = series.xAxisEndLabel,
+                            spec = ChartAxesSpec(
+                                leftPad = leftPad,
+                                rightPad = rightPad,
+                                topPad = topPad,
+                                plotH = plotH,
+                                yTop = series.yAxisTopLabel,
+                                yMid = series.yAxisMidLabel,
+                                yBottom = series.yAxisBottomLabel,
+                                xStartFallback = series.xAxisStartLabel,
+                                xEndFallback = series.xAxisEndLabel,
+                                xTicks = series.xAxisTicks,
+                                minEpochSec = series.minEpochSec,
+                                maxEpochSec = series.maxEpochSec,
+                                pointCount = series.totalUniqueRaceCount,
+                                locale = locale
+                            ),
                             gridColor = outlineVariantColor,
                             textPaint = axisPaint
                         )
 
+                        val bounds = ChartPlotBounds(leftPad, topPad, plotW, plotH)
                         val activeKey = selectedEntry?.entryKey
                         drawPlacementPolylineAndMarkers(
                             points = series.overallPoints,
@@ -566,10 +663,7 @@ fun RacePlacementTrendChartCard(
                             surfaceColor = surfaceColor,
                             selectedEntryKey = activeKey,
                             dashed = false,
-                            leftPad = leftPad,
-                            topPad = topPad,
-                            plotW = plotW,
-                            plotH = plotH
+                            bounds = bounds
                         )
                         drawPlacementPolylineAndMarkers(
                             points = series.ageGroupPoints,
@@ -577,10 +671,7 @@ fun RacePlacementTrendChartCard(
                             surfaceColor = surfaceColor,
                             selectedEntryKey = activeKey,
                             dashed = true,
-                            leftPad = leftPad,
-                            topPad = topPad,
-                            plotW = plotW,
-                            plotH = plotH
+                            bounds = bounds
                         )
                     }
                 }
@@ -626,391 +717,65 @@ fun RacePlacementTrendChartCard(
     }
 }
 
-@Composable
-private fun formatPlacementSummary(
-    prefix: String,
-    place: Int?,
-    total: Int?,
-    pct: Double?
-): String? {
-    if (place == null) return null
-    val rankPart = if (total != null && total >= place) {
-        stringResource(R.string.race_history_rank_of_format, place, total)
-    } else {
-        stringResource(R.string.race_history_rank_format, place)
-    }
-    val pctPart = pct?.let {
-        " (${stringResource(R.string.race_history_top_percent_format, it)})"
-    }.orEmpty()
-    return "$prefix $rankPart$pctPart"
-}
-
-@Composable
-private fun ChartSeriesLegendItem(
-    color: Color,
-    label: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(color = color, shape = CircleShape)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-@Composable
-private fun SelectedRacePointBanner(
-    entry: EvaluatedRaceEntry,
-    primaryValue: String,
-    secondaryValue: String,
-    showPrBadge: Boolean,
-    onOpenWorkout: (Long) -> Unit
-) {
-    val epicColors = TTColor.epicBadgeColors()
-    val linkedId = entry.workoutId
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(RaceHistoryTestTags.SELECTED_POINT_DETAIL)
-            .then(
-                if (linkedId != null) Modifier.clickable { onOpenWorkout(linkedId) } else Modifier
-            ),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = entry.eventName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (showPrBadge) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = epicColors.container,
-                            border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = epicColors.accent,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.race_history_pr_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = epicColors.onContainer,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = primaryValue,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = listOf(entry.displayDate, secondaryValue)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (linkedId != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.race_history_open_workout),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberAxisPaint(
-    color: Color,
-    textSizePx: Float,
-    bold: Boolean = false
-): android.graphics.Paint {
-    val argb = color.toArgb()
-    return remember(argb, textSizePx, bold) {
-        android.graphics.Paint().apply {
-            isAntiAlias = true
-            this.color = argb
-            textSize = textSizePx
-            typeface = if (bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-        }
-    }
-}
-
-private fun DrawScope.drawGridAndAxes(
-    leftPad: Float,
-    rightPad: Float,
-    topPad: Float,
-    plotH: Float,
-    yTop: String,
-    yMid: String,
-    yBottom: String,
-    xStart: String,
-    xEnd: String,
-    gridColor: Color,
-    textPaint: android.graphics.Paint
-) {
-    val strokePx = 1.dp.toPx()
-    val plotRight = size.width - rightPad
-    val midY = topPad + plotH * 0.5f
-    val bottomY = topPad + plotH
-
-    drawLine(gridColor.copy(alpha = 0.4f), Offset(leftPad, topPad), Offset(plotRight, topPad), strokePx)
-    drawLine(
-        color = gridColor.copy(alpha = 0.25f),
-        start = Offset(leftPad, midY),
-        end = Offset(plotRight, midY),
-        strokeWidth = strokePx,
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-    )
-    drawLine(gridColor.copy(alpha = 0.4f), Offset(leftPad, bottomY), Offset(plotRight, bottomY), strokePx)
-
-    val textOffset = textPaint.textSize * 0.35f
-    drawContext.canvas.nativeCanvas.apply {
-        if (yTop.isNotEmpty()) {
-            drawText(yTop, 2.dp.toPx(), topPad + textOffset, textPaint)
-        }
-        if (yMid.isNotEmpty()) {
-            drawText(yMid, 2.dp.toPx(), midY + textOffset, textPaint)
-        }
-        if (yBottom.isNotEmpty()) {
-            drawText(yBottom, 2.dp.toPx(), bottomY + textOffset, textPaint)
-        }
-        val xBaseline = size.height - 4.dp.toPx()
-        if (xStart.isNotEmpty()) {
-            drawText(xStart, leftPad, xBaseline, textPaint)
-        }
-        if (xEnd.isNotEmpty()) {
-            val endWidth = textPaint.measureText(xEnd)
-            drawText(xEnd, (plotRight - endWidth).coerceAtLeast(leftPad), xBaseline, textPaint)
-        }
-    }
-}
-
-private fun DrawScope.drawPrCalloutBadge(
-    anchor: Offset,
-    label: String,
-    leftBound: Float,
-    rightBound: Float,
-    topBound: Float,
-    containerColor: Color,
-    borderColor: Color,
-    textPaint: android.graphics.Paint
-) {
-    val padH = 5.dp.toPx()
-    val padV = 2.dp.toPx()
-    val textW = textPaint.measureText(label)
-    val badgeW = textW + padH * 2f
-    val badgeH = textPaint.textSize + padV * 2f
-    val desiredLeft = (anchor.x - badgeW / 2f).coerceIn(leftBound, (rightBound - badgeW).coerceAtLeast(leftBound))
-    val aboveTop = anchor.y - 10.dp.toPx() - badgeH
-    val badgeTop = if (aboveTop >= topBound) aboveTop else anchor.y + 10.dp.toPx()
-
-    drawRoundRect(
-        color = containerColor,
-        topLeft = Offset(desiredLeft, badgeTop),
-        size = Size(badgeW, badgeH),
-        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-    )
-    drawRoundRect(
-        color = borderColor.copy(alpha = TTAlpha.Medium),
-        topLeft = Offset(desiredLeft, badgeTop),
-        size = Size(badgeW, badgeH),
-        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-        style = Stroke(width = 1.dp.toPx())
-    )
-    drawContext.canvas.nativeCanvas.drawText(
-        label,
-        desiredLeft + padH,
-        badgeTop + badgeH - padV - 1.dp.toPx(),
-        textPaint
-    )
-}
-
-private fun DrawScope.drawPlacementPolylineAndMarkers(
-    points: List<RacePlacementPoint>,
-    lineColor: Color,
-    surfaceColor: Color,
-    selectedEntryKey: String?,
-    dashed: Boolean,
-    leftPad: Float,
-    topPad: Float,
-    plotW: Float,
-    plotH: Float
-) {
-    if (points.isEmpty()) return
-    val coords = points.map { p ->
-        Offset(
-            x = leftPad + p.normalizedX * plotW,
-            y = topPad + (1f - p.normalizedY) * plotH
-        )
-    }
-
-    if (coords.size >= 2) {
-        val path = Path().apply {
-            moveTo(coords.first().x, coords.first().y)
-            for (i in 1 until coords.size) lineTo(coords[i].x, coords[i].y)
-        }
-        drawPath(
-            path = path,
-            color = lineColor,
-            style = Stroke(
-                width = 2.4.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f) else null
-            )
-        )
-    }
-
-    for (i in points.indices) {
-        val pt = points[i]
-        val c = coords[i]
-        val isSelected = pt.entry.entryKey == selectedEntryKey
-        if (isSelected) {
-            drawCircle(color = lineColor.copy(alpha = 0.28f), radius = 9.5.dp.toPx(), center = c)
-        }
-        if (pt.isPodium) {
-            drawCircle(color = TTColor.Gold, radius = 6.dp.toPx(), center = c)
-            drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = c)
-        } else {
-            drawCircle(color = lineColor, radius = 4.5.dp.toPx(), center = c)
-            drawCircle(color = surfaceColor, radius = 2.dp.toPx(), center = c)
-        }
-    }
-}
-
 // --- PREVIEWS (Design Guidelines §4: Light, Dark & AMOLED) ---
 
-private fun previewSampleEvaluation(): RaceHistoryEvaluation {
-    val results = listOf(
-        RaceResult(
-            id = 1L,
-            workoutId = 101L,
-            bSport = "RUN",
-            raceDate = "2024-04-14",
-            eventName = "Spring City 10K",
-            distanceCategory = RaceDistanceCategory.CAT_10K,
-            officialDistanceM = 10_000.0,
-            officialTimeMs = 2_610_000L, // 43:30
-            placeOverall = 92,
-            totalFinishers = 600,
-            ageGroup = "M40",
-            placeAgeGroup = 14,
-            totalAgeGroupFinishers = 90
+@Suppress("LongParameterList", "MagicNumber")
+private fun previewTriRace(
+    id: Long,
+    date: String,
+    name: String,
+    totalMs: Long,
+    place: Int,
+    finishers: Int,
+    swimMs: Long,
+    bikeMs: Long,
+    runMs: Long
+): RaceResult = RaceResult(
+    id = id,
+    workoutId = 100L + id,
+    bSport = RaceSportType.TRIATHLON.storageKey,
+    raceDate = date,
+    eventName = name,
+    distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+    officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+    officialTimeMs = totalMs,
+    placeOverall = place,
+    totalFinishers = finishers,
+    ageGroup = "M35",
+    placeAgeGroup = place / 8,
+    totalAgeGroupFinishers = finishers / 7,
+    triathlonSplits = TriathlonSplits(swimTimeMs = swimMs, bikeTimeMs = bikeMs, runTimeMs = runMs)
+)
+
+@Suppress("MagicNumber")
+private fun previewSampleTriathlonEvaluation(): RaceHistoryEvaluation = RaceHistoryEvaluator.evaluate(
+    raceResults = listOf(
+        previewTriRace(
+            1L, "2007-06-24", "Ironman Switzerland (2007)", 37_800_000L, 420, 1_800,
+            3_960_000L, 19_200_000L, 13_800_000L
         ),
-        RaceResult(
-            id = 2L,
-            workoutId = 102L,
-            bSport = "RUN",
-            raceDate = "2025-05-11",
-            eventName = "Riverfront 10K",
-            distanceCategory = RaceDistanceCategory.CAT_10K,
-            officialDistanceM = 10_000.0,
-            officialTimeMs = 2_475_000L, // 41:15
-            placeOverall = 48,
-            totalFinishers = 650,
-            ageGroup = "M40",
-            placeAgeGroup = 6,
-            totalAgeGroupFinishers = 95
+        previewTriRace(
+            2L, "2010-07-18", "Challenge Roth (2010)", 35_400_000L, 280, 2_400,
+            3_660_000L, 18_120_000L, 12_960_000L
         ),
-        RaceResult(
-            id = 3L,
-            workoutId = 103L,
-            bSport = "RUN",
-            raceDate = "2026-10-18",
-            eventName = "Autumn Championship 10K",
-            distanceCategory = RaceDistanceCategory.CAT_10K,
-            officialDistanceM = 10_000.0,
-            officialTimeMs = 2_382_000L, // 39:42 PR
-            placeOverall = 21,
-            totalFinishers = 720,
-            ageGroup = "M40",
-            placeAgeGroup = 2,
-            totalAgeGroupFinishers = 105
+        previewTriRace(
+            3L, "2013-07-14", "Challenge Roth (2013)", 34_620_000L, 195, 2_600,
+            3_540_000L, 17_820_000L, 12_600_000L
         )
-    )
-    return RaceHistoryEvaluator.evaluate(
-        raceResults = results,
-        workouts = emptyList(),
-        selectedSport = RaceSportType.RUN,
-        selectedBucket = RaceDistanceBucket.CAT_10K,
-        placementMode = RacePlacementMode.PERCENTILE,
-        unit = MyUnits.METRIC
-    )
-}
+    ),
+    workouts = emptyList(),
+    selectedSport = RaceSportType.TRIATHLON,
+    selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+    placementMode = RacePlacementMode.PERCENTILE,
+    unit = MyUnits.METRIC,
+    triathlonDiscipline = TriathlonTrendDiscipline.BIKE
+)
 
 @Preview(name = "Race Charts Light", showBackground = true)
 @Preview(name = "Race Charts Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewRaceHistoryCharts() {
-    val eval = previewSampleEvaluation()
+    val eval = previewSampleTriathlonEvaluation()
     ATrainingTrackerTheme {
         Surface {
             Column(
@@ -1021,7 +786,10 @@ private fun PreviewRaceHistoryCharts() {
                     series = eval.performanceSeries,
                     selectedEntryKey = eval.performanceSeries.prEntryKey,
                     onSelectEntry = {},
-                    onOpenWorkout = {}
+                    onOpenWorkout = {},
+                    supportsTriathlonSplitTrends = eval.supportsTriathlonSplitTrends,
+                    selectedTriathlonDiscipline = eval.selectedTriathlonDiscipline,
+                    onSelectTriathlonDiscipline = {}
                 )
                 HorizontalDivider()
                 RacePlacementTrendChartCard(
@@ -1040,7 +808,7 @@ private fun PreviewRaceHistoryCharts() {
 @Preview(name = "Race Charts AMOLED", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewRaceHistoryChartsAmoled() {
-    val eval = previewSampleEvaluation()
+    val eval = previewSampleTriathlonEvaluation()
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         Surface {
             Column(
@@ -1051,7 +819,10 @@ private fun PreviewRaceHistoryChartsAmoled() {
                     series = eval.performanceSeries,
                     selectedEntryKey = eval.performanceSeries.prEntryKey,
                     onSelectEntry = {},
-                    onOpenWorkout = {}
+                    onOpenWorkout = {},
+                    supportsTriathlonSplitTrends = eval.supportsTriathlonSplitTrends,
+                    selectedTriathlonDiscipline = eval.selectedTriathlonDiscipline,
+                    onSelectTriathlonDiscipline = {}
                 )
                 RacePlacementTrendChartCard(
                     series = eval.placementSeries,
