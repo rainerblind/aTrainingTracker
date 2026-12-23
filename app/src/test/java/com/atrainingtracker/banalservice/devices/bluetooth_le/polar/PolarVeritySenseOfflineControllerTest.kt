@@ -1913,4 +1913,229 @@ class PolarVeritySenseOfflineControllerTest {
         verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8506L, verityPolarId, any(), any(), any()) }
         assertEquals(null, PolarRetrySyncCoordinator.stateFor(8506L).failureReason)
     }
+
+    @Tst("TST-SET-154.1")
+    @Test
+    @Suppress("LongMethod")
+    fun testFreshBleConnection_onlyOfflineRecordingCallbackReady_succeedsWithoutTrainingDataCallback_TST_SET_154_1() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.featureTimeoutMs = 2_000L
+
+        // Invariant: ALL_POLAR_FEATURES still contains FEATURE_POLAR_TRAINING_DATA (REQ-SET-110.1)
+        assertTrue(
+            PolarOfflineGattCoordinator.ALL_POLAR_FEATURES.contains(
+                PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
+            )
+        )
+
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+
+        val startMs = java.time.Instant.parse("2026-12-22T16:52:33Z").toEpochMilli()
+        val endMs = startMs + 60_000L
+        val hrEntry = PolarOfflineRecordingEntry(
+            path = "/U/0/20261222/R/165233/HR.BPB",
+            size = 128L,
+            date = java.time.Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+            type = PolarBleApi.PolarDeviceDataType.HR
+        )
+        val hrData = PolarOfflineRecordingData.HrOfflineRecording(
+            data = PolarHrData(listOf(createHrSample(138), createHrSample(142))),
+            startTime = java.time.Instant.ofEpochMilli(startMs).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime()
+        )
+
+        // Fresh BLE connection: isFeatureReady initially false; never emits FEATURE_POLAR_TRAINING_DATA callback
+        var offlineReadyFlag = false
+        val featureChecks = java.util.concurrent.atomic.AtomicInteger(0)
+        var featureWaitEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        every { sharedApi.isFeatureReady(any(), any()) } answers {
+            if (featureChecks.incrementAndGet() >= 3) featureWaitEntered.complete(Unit)
+            offlineReadyFlag && secondArg<PolarBleApi.PolarBleSdkFeature>() !=
+                PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
+        }
+        var connectIssued = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { sharedApi.connectToDevice(verityPolarId) } answers {
+            connectIssued.complete(Unit)
+        }
+        coEvery { sharedApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { sharedApi.getOfflineRecordingStatus(verityPolarId) } returns listOf(PolarBleApi.PolarDeviceDataType.HR)
+        coEvery { sharedApi.stopOfflineRecording(verityPolarId, PolarBleApi.PolarDeviceDataType.HR) } just Runs
+        every { sharedApi.listOfflineRecordings(verityPolarId) } returns flowOf(hrEntry)
+        coEvery { sharedApi.getOfflineRecord(verityPolarId, hrEntry, null) } returns hrData
+        coEvery { sharedApi.removeOfflineRecord(verityPolarId, hrEntry) } just Runs
+        coEvery { sharedApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        val workoutId = 8601L
+        val baseFileName = "2026-12-22_175232_fresh_retry"
+        every { mockSummariesDb.getPolarPendingSyncData(workoutId) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData(
+                verityPolarId,
+                "${PolarVeritySenseOfflineController.VERITY_EXERCISE_PREFIX}${hrEntry.path}",
+                startMs,
+                endMs,
+                true
+            )
+        every { mockWorkoutRepo.getBaseFileName(workoutId) } returns baseFileName
+        every { mockSamplesDb.hasMissingHeartRateSamples(baseFileName) } returns true
+        every { mockSamplesDb.patchMissingHeartRateSamples(baseFileName, any(), any()) } returns 2
+        every { mockSamplesDb.calcHeartRateStats(baseFileName) } returns
+            WorkoutSamplesDatabaseManager.HrStats(138.0, 142.0, 140.0, 2)
+
+        val retryJob = async(kotlinx.coroutines.Dispatchers.Default) {
+            PolarVeritySenseOfflineController.syncPendingWorkoutResult(context, workoutId)
+        }
+        kotlinx.coroutines.withTimeout(2_000L) { connectIssued.await() }
+        mux.deviceConnected(
+            com.polar.sdk.api.model.PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Sense $verityPolarId", true)
+        )
+        kotlinx.coroutines.withTimeout(2_000L) { featureWaitEntered.await() }
+        offlineReadyFlag = true
+        // Authentic Verity Sense behavior: ONLY FEATURE_POLAR_OFFLINE_RECORDING callback arrives
+        mux.bleSdkFeatureReady(verityMac, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+
+        val retryResult = kotlinx.coroutines.withTimeout(3_000L) { retryJob.await() }
+        assertTrue("Aftermath retry on fresh BLE connection must succeed without FEATURE_POLAR_TRAINING_DATA", retryResult.success)
+        assertEquals(null, retryResult.failureReason)
+        verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(workoutId) }
+        coVerify(exactly = 1) { sharedApi.removeOfflineRecord(verityPolarId, hrEntry) }
+
+        // Fresh BLE stop-time cleanup with zero-gap HR (startup grace): stops & deletes backup without TRANSFER_TIMEOUT or pending banner
+        offlineReadyFlag = false
+        featureChecks.set(0)
+        featureWaitEntered = kotlinx.coroutines.CompletableDeferred()
+        connectIssued = kotlinx.coroutines.CompletableDeferred()
+        val cleanBase = "2026-12-22_175232_fresh_stop_clean"
+        every { mockSamplesDb.hasMissingHeartRateSamples(cleanBase) } returns false
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        val stopJob = async(kotlinx.coroutines.Dispatchers.Default) {
+            PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+                context = context,
+                workoutId = 8604L,
+                baseFileName = cleanBase,
+                startTimeMs = startMs
+            )
+        }
+        kotlinx.coroutines.withTimeout(2_000L) { connectIssued.await() }
+        mux.deviceConnected(
+            com.polar.sdk.api.model.PolarDeviceInfo(verityPolarId, verityMac, -55, "Polar Sense $verityPolarId", true)
+        )
+        kotlinx.coroutines.withTimeout(2_000L) { featureWaitEntered.await() }
+        offlineReadyFlag = true
+        mux.bleSdkFeatureReady(verityMac, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+        val stopCleanOk = kotlinx.coroutines.withTimeout(3_000L) { stopJob.await() }
+        assertTrue("Fresh BLE stop-time cleanup must succeed without FEATURE_POLAR_TRAINING_DATA callback", stopCleanOk)
+        verify(exactly = 0) { mockSummariesDb.setPolarSyncPending(8604L, any(), any(), any(), any()) }
+        coVerify(exactly = 2) { sharedApi.removeOfflineRecord(verityPolarId, hrEntry) }
+
+        // Also verify apiOverride stopAndFetchOfflineHr & removeOfflineRecord only require FEATURE_POLAR_OFFLINE_RECORDING
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING) } returns true
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA) } returns false
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns flowOf(hrEntry)
+        coEvery { mockApi.getOfflineRecord(verityPolarId, hrEntry, null) } returns hrData
+        coEvery { mockApi.removeOfflineRecord(verityPolarId, hrEntry) } just Runs
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        val fetched = PolarVeritySenseOfflineController.stopAndFetchOfflineHr(context, verityMac, verityPolarId, startMs, endMs)
+        assertEquals(hrEntry.path, fetched.entry?.path)
+        assertEquals(null, fetched.errorMessage)
+        assertTrue(PolarVeritySenseOfflineController.removeOfflineRecord(context, verityMac, verityPolarId, hrEntry))
+    }
+
+    @Tst("TST-SET-154.2")
+    @Test
+    @Suppress("LongMethod")
+    fun testDynamicPoolSwimPftpFallback_succeedsViaFileTransferAndSkipsWhenUnready_TST_SET_154_2() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        PolarVeritySenseOfflineController.featureTimeoutMs = 2_000L
+
+        val startLdt = LocalDateTime.of(2026, 12, 22, 17, 0, 0)
+        val anchorMs = startLdt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val ref = PolarTrainingSessionReference(
+            date = java.time.LocalDate.of(2026, 12, 22),
+            path = "/U/0/20261222/E/170000",
+            trainingDataTypes = emptyList(),
+            exercises = emptyList(),
+            fileSize = 1024L
+        )
+        val startPb = Types.PbLocalDateTime.newBuilder()
+            .setDate(Types.PbDate.newBuilder().setYear(2026).setMonth(12).setDay(22).buildPartial())
+            .setTime(Types.PbTime.newBuilder().setHour(17).setMinute(0).setSeconds(0).setMillis(0).buildPartial())
+            .buildPartial()
+        val durPb = Types.PbDuration.newBuilder().setHours(0).setMinutes(1).setSeconds(0).setMillis(0).buildPartial()
+        val sportId = PbSportIdentifier.newBuilder().setValue(PolarVeritySenseOfflineController.POLAR_SPORT_POOL_SWIMMING).buildPartial()
+        val exSummary = PbExerciseBase.newBuilder()
+            .setStart(startPb)
+            .setDuration(durPb)
+            .setSport(sportId)
+            .buildPartial()
+        val exSamples = PbExerciseSamples.newBuilder()
+            .addAllHeartRateSamples(listOf(132, 136, 140))
+            .addAllDistanceSamples(listOf(0f, 25f, 50f))
+            .buildPartial()
+        val pbSession = PbTrainingSession.newBuilder()
+            .setStart(startPb)
+            .setDuration(durPb)
+            .setSport(sportId)
+            .buildPartial()
+        val trainingSession = PolarTrainingSession(
+            reference = ref,
+            sessionSummary = pbSession,
+            exercises = listOf(
+                PolarExercise(
+                    index = 0,
+                    path = ref.path,
+                    exerciseDataTypes = emptyList(),
+                    exerciseSummary = exSummary,
+                    samples = exSamples
+                )
+            )
+        )
+
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns emptyFlow()
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } returns flowOf(ref)
+        coEvery { mockApi.getTrainingSession(verityPolarId, ref) } returns trainingSession
+        coEvery { mockApi.deleteTrainingSession(verityPolarId, ref) } just Runs
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        // Case 1: FEATURE_POLAR_OFFLINE_RECORDING + FEATURE_POLAR_FILE_TRANSFER ready (TRAINING_DATA false) -> swim fallback works
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING) } returns true
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_FILE_TRANSFER) } returns true
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA) } returns false
+
+        val swimBase = "2026-12-22_180000_swim_fallback"
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        every { mockSamplesDb.hasMissingHeartRateSamples(swimBase) } returns true
+        every { mockSamplesDb.patchMissingHeartRateSamples(swimBase, any(), any()) } returns 3
+        every { mockSamplesDb.calcHeartRateStats(swimBase) } returns
+            WorkoutSamplesDatabaseManager.HrStats(132.0, 140.0, 136.0, 3)
+
+        val swimOk = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context, workoutId = 8602L, baseFileName = swimBase, startTimeMs = anchorMs
+        )
+        assertTrue("Pool-swim fallback must succeed via dynamic FEATURE_POLAR_FILE_TRANSFER readiness", swimOk)
+        coVerify(exactly = 1) { mockApi.deleteTrainingSession(verityPolarId, ref) }
+
+        // Case 2: Neither FEATURE_POLAR_FILE_TRANSFER nor FEATURE_POLAR_TRAINING_DATA ready -> skip getTrainingSessionReferences cleanly
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_FILE_TRANSFER) } returns false
+        every { mockApi.isFeatureReady(verityPolarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA) } returns false
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        val unreadyBase = "2026-12-22_180500_no_pftp_training"
+        every { mockSamplesDb.hasMissingHeartRateSamples(unreadyBase) } returns true
+
+        val skippedOk = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context, workoutId = 8603L, baseFileName = unreadyBase, startTimeMs = anchorMs
+        )
+        assertFalse("Missing PFTP training readiness with empty offline entries must return false cleanly", skippedOk)
+        // Only the 1 invocation from Case 1 occurred; Case 2 skipped cleanly
+        verify(exactly = 1) { mockApi.getTrainingSessionReferences(verityPolarId) }
+    }
 }

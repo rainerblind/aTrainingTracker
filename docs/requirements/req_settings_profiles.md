@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.151  
+**Version**: 1.0.153  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 152
+**Total Requirements**: 153
 
 ---
 
@@ -2855,6 +2855,32 @@
 3. *Root Reason for Existing Formulation*: `ATT-8018` only projected 1D vertical gravity (VO + GCT), so `ATT-8191`/`ATT-8991` intentionally omitted `DeviceType.HRM` from `GROUND_CONTACT_BALANCE` to avoid advertising an unimplemented sensor channel.
 4. *Preservation of Core Invariants*: Existing VO/GCT formulas, `ATT-10361` sub-sample `IC`/`TO` interpolation (`0.168`), `< 130 spm` walk & `>= 2.5 s` standstill suppression, Verity Sense/ANT+/non-opted-in exclusion, `STEP_LENGTH`/`VERTICAL_RATIO` HRM exclusion, `BTLEHeartRateDevice.java`, SQLite schemas, FIT codecs, and 9-locale strings remain 100% preserved.
 
+### REQ-SET-154: Polar Verity Sense Fresh-Connection Offline Feature Readiness, Dynamic Swim PFTP Fallback & Initial BLE HR Startup Grace (`ATT-10858`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-154`
+- **System Requirement(s)**: `SYSREQ-DEX-007`, `SYSREQ-TRK-002`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolarVeritySenseOfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesHrRrBackfillHelper.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: On physical Polar Verity Sense hardware (`polar-ble-sdk-8.6.0`), `assets/polar_device_capabilities.json` inherits `activityDataSupported: false` for `"sense"` and `"oh1"`, so `bleSdkFeatureReady(..., FEATURE_POLAR_TRAINING_DATA)` is never emitted. Awaiting `FEATURE_POLAR_TRAINING_DATA` on fresh BLE connections caused deterministic `20 s` `TRANSFER_TIMEOUT` failures, while zero-grace `hasMissingHeartRateSamples()` triggered unnecessary stop-time backfill on normal `1–5 s` initial BLE HR warm-up null rows.
+- **Description**:
+  1. *Verity Sense / OH1 Offline Feature Readiness (`REQ-SET-154.1`)*: On fresh BLE connections across stop-time cleanup, `stopAndFetchOfflineHr`, `removeOfflineRecord`, and Aftermath retry sync, `PolarVeritySenseOfflineController` SHALL await exclusively `FEATURE_POLAR_OFFLINE_RECORDING` via `PolarOfflineGattCoordinator.awaitFeaturesReady()` so readiness completes as soon as PMD and PFTP report ready without waiting for the unreachable `bleSdkFeatureReady(FEATURE_POLAR_TRAINING_DATA)` callback while preserving `FEATURE_POLAR_TRAINING_DATA` in `PolarOfflineGattCoordinator.ALL_POLAR_FEATURES`.
+  2. *Dynamic Pool-Swim PFTP Fallback Readiness (`REQ-SET-154.2`)*: When raw offline HR listing yields no matching entry, `PolarVeritySenseOfflineController` SHALL dynamically verify alias-aware PFTP training-session readiness (`FEATURE_POLAR_FILE_TRANSFER` or `FEATURE_POLAR_TRAINING_DATA` via `PolarOfflineGattCoordinator.isAnyFeatureReadyAcrossAliases()`) before invoking `getTrainingSessionReferences()`, `getTrainingSession()`, and `deleteTrainingSession()` so White Swimming Mode lap, distance, and HR import continues without blocking on unsupported callbacks.
+  3. *Callback-Driven Synchronous Readiness Re-Check (`REQ-SET-154.3`)*: Whenever any `bleSdkFeatureReady` callback matching the target Polar device or its registered aliases arrives during `PolarOfflineGattCoordinator.awaitFeaturesReady()`, the coordinator SHALL re-evaluate `isFeatureReadyAcrossAliases()` for all remaining unready required features across both managed (`isManagedApi`) and unmanaged (`apiOverride`) sessions so synchronous SDK feature readiness immediately satisfies pending waits.
+  4. *Initial BLE Startup Grace in Missing-HR Detection (`REQ-SET-154.4`)*: `WorkoutSamplesDatabaseManager.hasMissingHeartRateSamples()` (delegated to `WorkoutSamplesHrRrBackfillHelper`) SHALL return `false` when at least one positive `SensorType.HR` sample exists, zero missing (`NULL` or `<= 0`) `SensorType.HR` rows occur after the first positive HR row, and leading missing startup rows stay within `<= 5` rows and `<= 5` seconds elapsed (`MAX_INITIAL_HR_STARTUP_GRACE_SECONDS = 5L`), while returning `true` for missing/empty tables, zero positive HR rows, any mid-workout or trailing HR dropout, or any leading startup gap exceeding `5` rows or `5` seconds.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `[Verified]` `REQ-SET-109` (Verity stop-time HR backfill & zero-gap fast path), `REQ-SET-110` (Verity swim session reader), and `REQ-SET-129` (alias-aware `20 s` `awaitFeaturesReady()`).
+  2. *Historical Origin & Commit Trace*: `5795a8d2` (`ATT-7924`), `8f4df4f8` (`ATT-8000`), `34b78941` (`ATT-8690`), `b17c6563` (`ATT-9611`), `ATT-9612`.
+  3. *Root Reason for Existing Formulation*: `ATT-8000` added `FEATURE_POLAR_TRAINING_DATA` to `REQUIRED_OFFLINE_FEATURES` assuming Verity Sense emitted its readiness callback like Polar watches, and `ATT-7918`/`ATT-7924` checked strict `validHrCount < totalCount` before physical traces revealed `1–5 s` initial BLE HR warm-up null rows.
+  4. *Preservation of Core Invariants*: Preserves `FEATURE_POLAR_TRAINING_DATA` in `ALL_POLAR_FEATURES` (`REQ-SET-110.1`), pool-swim session import (`REQ-SET-110`/`REQ-SET-111`), single-DB `shouldBackfill()` contract (`REQ-SET-109.3`), zero `WorkoutRr.db` writes by Verity, `MAX_HR_MATCH_TOLERANCE_MS = 5_000L` (`REQ-SET-130.2`), 1-arg `hasMissingHeartRateSamples(String)` signature, and zero UI/string/DB schema changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a Polar Verity Sense on a fresh BLE connection with no open `PolarOnlineStreamingBridge` PFTP session where `bleSdkFeatureReady` emits only `FEATURE_POLAR_OFFLINE_RECORDING` (never `FEATURE_POLAR_TRAINING_DATA`), *When* stop-time cleanup, `stopAndFetchOfflineHr`, `removeOfflineRecord`, or Aftermath `syncPendingWorkoutResult()` executes, *Then* feature readiness succeeds without `TRANSFER_TIMEOUT` and completes download/cleanup cleanly.
+  • *Given* a workout with continuous live `SensorType.HR` after `1–5` leading warm-up null rows (`<= 5 s` elapsed, `0` mid-workout or trailing gaps), *When* `hasMissingHeartRateSamples()` / `shouldBackfill()` runs at workout stop or retry, *Then* it returns `false` so zero-gap cleanup runs without unnecessary PFTP download or stranded retry banners, whereas `0` valid HR rows, `>= 6` leading rows, `> 5 s` leading span, or any single missing HR row after the first valid HR returns `true`.
+  • *Given* a White Swimming Mode pool-swim workout on Verity Sense where raw offline HR listing has no match and synchronous `isFeatureReady` reports `FEATURE_POLAR_FILE_TRANSFER` or `FEATURE_POLAR_TRAINING_DATA` ready after `FEATURE_POLAR_OFFLINE_RECORDING`, *When* stop-time or Aftermath sync runs, *Then* `getTrainingSessionReferences()` / `getTrainingSession()` / `deleteTrainingSession()` import swim HR, laps, and distance without blocking on `bleSdkFeatureReady(FEATURE_POLAR_TRAINING_DATA)`.
+- **Invariants**: `PolarOfflineGattCoordinator.ALL_POLAR_FEATURES` keeps `FEATURE_POLAR_TRAINING_DATA`; `WorkoutRr.db` stays untouched by Verity Sense; post-commit-only flash deletion; `PolarOnlineStreamingBridge.kt` & `PolarH10OfflineController.kt` untouched; exact 1-arg `hasMissingHeartRateSamples(String)` JVM signature preserved; `0` UI/string/DB schema changes.
+
 ## 6. Privacy, Permissions, Health Connect & Localization
 
 ### REQ-PRI-001: Permission Transparency [Implemented]
@@ -3849,3 +3875,5 @@
 | `1.0.149` | 2026-12-22 | Lane 3 Author (`ATT-10636`, `--as agent1`) | `ATT-10636` | Promoted `REQ-PRI-003` (`REQ-PRI-003.3`–`.4`) and `REQ-PRI-007` (`REQ-PRI-007.13`–`.19`) to `[Verified]` and grounded `PermissionOnboardingHelpers.kt` (`314` LoC) + `strings_permissions.xml` (9/9 locales) following Stage 4/5 verification & Stage 6 Bounce 1/5 heal (`PermissionOnboardingSheet.kt` `374/400` LoC — clearing stale FG settings guide on `ON_RESUME` Fine grant + `DeviceLocalPermissionPrefs`/`shouldShowRationale` permanent-denial parity, `BackgroundReliabilityPromptCard.kt` `799/820` LoC, `PermissionRationaleSheet.kt` `496/520` LoC, `DeviceLocalPermissionPrefs.kt` `82/90` LoC; `80/80 PASS` across 8 targeted suites incl. `BackgroundReliabilityPromptTest` `20/20`, `OnboardingStepDedupTest` `10/10`, `TranslationParityTest` `12/12`, `TrackingDesignGuidelineComplianceUiTest` `11/11`; 4 `Rule 8.5` `de`/`en` Light/Dark PNGs `<= 720px` & `<= 250 KB` visually inspected via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10636/`). |
 | `1.0.150` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Added `REQ-SET-153` (`[Planned]`, `.1`–`.6`, Q1–Q5 compliant) for opt-in Morning Check Health Connect export (HRV, Resting HR & Sleep), deterministic `clientRecordId` + monotonic `clientRecordVersion` upserts, partial-permission resilience, bidirectional echo-loop suppression, and 9-locale `strings_health_connect.xml` parity; amended `REQ-SET-100.5` and `REQ-PRI-008.1` (`[Planned]`, `12 -> 15` Health Connect permissions with Chesterton's Fence audit; net-new helper filenames deferred until Stage 5 per `Rule 8.7`). |
 | `1.0.151` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Promoted `REQ-SET-153` (`.1`–`.6`), `REQ-SET-100` (`.5`), and `REQ-PRI-008` (`.1`) to `[Verified]` and grounded `HealthConnectMorningCheckMapper.kt` (`289` LoC) & `HealthConnectMorningCheckExporter.kt` (`260` LoC) following Stage 4/5 construction & verification (`134/134 PASS` across 17 targeted JVM/Robolectric/Compose/contract/9-locale parity suites, `:app:detekt` `0` issues, `TrainingApplication.java` `+0` LoC, EN Dark + DE Light `Rule 8.5` PNGs visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10860/`). |
+| `1.0.152` | 2026-12-22 | Lane 2 Author (`ATT-10858`, `--as agent1`) | `ATT-10858` | Added `REQ-SET-154` (`[Planned]`, `.1`–`.4`, linked to `SYSREQ-DEX-007` & `SYSREQ-TRK-002`, refining `REQ-SET-109`, `REQ-SET-110`, `REQ-SET-129`) for Verity Sense / OH1 `FEATURE_POLAR_OFFLINE_RECORDING`-only feature wait, dynamic PFTP pool-swim fallback readiness, callback-driven `isFeatureReadyAcrossAliases()` re-check in `PolarOfflineGattCoordinator`, and `<= 5 s` / `<= 5`-row leading-only BLE startup grace in `hasMissingHeartRateSamples()` (`N/A - 0 string changes`). |
+| `1.0.153` | 2026-12-22 | Lane 2 Author (`ATT-10858`, `--as agent1`) | `ATT-10858` | Promoted `REQ-SET-154` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction & verification (`PolarVeritySenseOfflineController.kt` `1,494/1,500` LoC, `PolarOfflineGattCoordinator.kt` `1,480/1,485` LoC, `WorkoutSamplesDatabaseManager.java` `1,484/1,500` LoC, `WorkoutSamplesHrRrBackfillHelper.kt` `399/1,500` LoC; `134/134 PASS` across 8 targeted Polar/SQLite/contract suites + `:app:detekt` `0` issues; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10858/`). |

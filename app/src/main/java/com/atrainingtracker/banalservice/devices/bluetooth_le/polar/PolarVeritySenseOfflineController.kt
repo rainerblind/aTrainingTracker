@@ -99,8 +99,9 @@ object PolarVeritySenseOfflineController {
         PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_DEVICE_TIME_SETUP
     )
 
-    private val REQUIRED_OFFLINE_FEATURES = setOf(
-        PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING,
+    private val REQUIRED_OFFLINE_FEATURES = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+    private val SWIM_TRAINING_PFTP_FEATURES = setOf(
+        PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_FILE_TRANSFER,
         PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
     )
 
@@ -616,12 +617,7 @@ object PolarVeritySenseOfflineController {
                 val ready = PolarOfflineGattCoordinator.awaitFeaturesReady(
                     api, polarId, REQUIRED_OFFLINE_FEATURES, featureTimeoutMs
                 )
-                if (!ready) {
-                    false
-                } else {
-                    api.removeOfflineRecord(polarId, entry)
-                    true
-                }
+                if (!ready) false else { api.removeOfflineRecord(polarId, entry); true }
             } ?: false
         } catch (ce: CancellationException) {
             throw ce
@@ -937,12 +933,10 @@ object PolarVeritySenseOfflineController {
             return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.SENSOR_UNREACHABLE)
         }
         onConnected()
-        if (!PolarOfflineGattCoordinator.awaitFeaturesReady(
-                api, polarId, REQUIRED_OFFLINE_FEATURES, featureTimeoutMs
-            )
-        ) {
-            return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.TRANSFER_TIMEOUT)
-        }
+        val ready = PolarOfflineGattCoordinator.awaitFeaturesReady(
+            api, polarId, REQUIRED_OFFLINE_FEATURES, featureTimeoutMs
+        )
+        if (!ready) return MatchedSession(ready = false, failureReason = PolarSyncFailureReason.TRANSFER_TIMEOUT)
         try {
             stopActiveHrIfRunning(api, polarId, macAddress)
         } catch (ce: CancellationException) {
@@ -973,7 +967,12 @@ object PolarVeritySenseOfflineController {
         }
         val match = selectMatchingHrEntry(entries, windowStartMs, windowEndMs, preferredPath, toleranceMs)
         if (match != null) return MatchedSession(ready = true, offlineEntry = match)
-        val trainingRefs = try {
+        val trainingRefs = if (!PolarOfflineGattCoordinator.isAnyFeatureReadyAcrossAliases(
+                api, polarId, SWIM_TRAINING_PFTP_FEATURES
+            )
+        ) {
+            Log.d(TAG, "Skipping swim training lookup on $polarId: PFTP training feature not ready"); emptyList()
+        } else try {
             runPftp(api, polarId, macAddress, "getTrainingSessionReferences") {
                 api.getTrainingSessionReferences(polarId).toList()
             }

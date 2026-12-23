@@ -31,6 +31,7 @@ import com.polar.androidcommunications.api.ble.BleLogger
 import com.polar.androidcommunications.api.ble.model.DisInfo
 import com.polar.sdk.api.PolarBleApi
 import com.polar.sdk.api.PolarBleApiCallback
+import com.polar.sdk.api.PolarBleApiCallbackProvider
 import com.polar.sdk.api.model.PolarDeviceInfo
 import com.polar.sdk.api.model.PolarHealthThermometerData
 import com.polar.sdk.api.model.PolarHrData
@@ -1314,4 +1315,80 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
             PolarOfflineGattCoordinator.releasePolarApi(api)
         }
     }
+
+    @Test
+    @Tst("TST-SET-154.3")
+    @Suppress("LongMethod")
+    fun awaitFeaturesReady_rechecksIsFeatureReadyAcrossAliasesOnAnyCallback_bothManagedAndApiOverride_tstSet154_3() =
+        runTest {
+            val polarId = "24825632"
+            val mac = "24:AC:AC:24:82:56"
+            val required = setOf(
+                PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING,
+                PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
+            )
+
+            // Part 1: Managed shared API — FEATURE_POLAR_TRAINING_DATA callback never fires,
+            // but isFeatureReady(mac, FEATURE_POLAR_TRAINING_DATA) flips true when OFFLINE_RECORDING arrives.
+            val sharedApi = mockk<PolarBleApi>(relaxed = true)
+            var pftpReady = false
+            every { sharedApi.isFeatureReady(any(), any()) } answers {
+                val id = firstArg<String>()
+                val feat = secondArg<PolarBleApi.PolarBleSdkFeature>()
+                pftpReady && id.equals(mac, ignoreCase = true) &&
+                    feat == PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
+            }
+            PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+            val managedApi = PolarOfflineGattCoordinator.acquirePolarApi(context)
+            PolarOfflineGattCoordinator.registerDeviceAliases(polarId, mac)
+            val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+            try {
+                val managedDeferred = async {
+                    PolarOfflineGattCoordinator.awaitFeaturesReady(managedApi, polarId, required, 2_000L)
+                }
+                kotlinx.coroutines.yield()
+                pftpReady = true
+                mux.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+                assertTrue(
+                    "Managed awaitFeaturesReady must resolve via alias isFeatureReady re-check",
+                    managedDeferred.await()
+                )
+            } finally {
+                PolarOfflineGattCoordinator.releasePolarApi(managedApi)
+            }
+
+            // Part 2: Unmanaged apiOverride path — same callback-driven synchronous re-check
+            val overrideApi = mockk<PolarBleApi>(relaxed = true)
+            val capturedCb = AtomicReference<PolarBleApiCallbackProvider?>(null)
+            every { overrideApi.setApiCallback(any()) } answers {
+                capturedCb.set(firstArg())
+            }
+            var overridePftpReady = false
+            every { overrideApi.isFeatureReady(any(), any()) } answers {
+                val id = firstArg<String>()
+                val feat = secondArg<PolarBleApi.PolarBleSdkFeature>()
+                overridePftpReady && id.equals(mac, ignoreCase = true) &&
+                    feat == PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_TRAINING_DATA
+            }
+            PolarOfflineGattCoordinator.registerDeviceAliases(polarId, mac)
+            val overrideDeferred = async {
+                PolarOfflineGattCoordinator.awaitFeaturesReady(overrideApi, polarId, required, 2_000L)
+            }
+            kotlinx.coroutines.yield()
+            assertNotNull("Unmanaged apiOverride must register transient callback", capturedCb.get())
+            overridePftpReady = true
+            capturedCb.get()!!.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+            assertTrue(
+                "Unmanaged apiOverride awaitFeaturesReady must resolve via alias isFeatureReady re-check",
+                overrideDeferred.await()
+            )
+
+            // Part 3: Genuinely unready feature still times out cleanly
+            val unreadyApi = mockk<PolarBleApi>(relaxed = true)
+            every { unreadyApi.isFeatureReady(any(), any()) } returns false
+            assertFalse(
+                "Genuinely unready required feature must still return false on timeout",
+                PolarOfflineGattCoordinator.awaitFeaturesReady(unreadyApi, polarId, required, 80L)
+            )
+        }
 }

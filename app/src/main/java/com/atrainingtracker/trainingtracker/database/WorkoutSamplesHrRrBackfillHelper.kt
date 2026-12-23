@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteStatement
@@ -40,9 +41,16 @@ import kotlin.math.abs
  */
 object WorkoutSamplesHrRrBackfillHelper {
 
+    const val DEFAULT_INITIAL_HR_STARTUP_GRACE_SECONDS = 5L
     private const val TAG = "WorkoutSamplesBackfill"
     private const val MS_PER_SECOND = 1000L
     private const val MISSING_FLAG_COLUMN_OFFSET = 3
+    private const val COL_TOTAL_COUNT = 0
+    private const val COL_VALID_HR_COUNT = 1
+    private const val COL_LEADING_MISSING = 2
+    private const val COL_POST_FIRST_MISSING = 3
+    private const val COL_FIRST_ROW_TIME = 4
+    private const val COL_FIRST_VALID_TIME = 5
 
     /** Timestamped offline heart-rate sample with optional beat RR duration in milliseconds. */
     data class HrRrSample @JvmOverloads constructor(val timestampMs: Long, val hrBpm: Int, val rrMs: Int? = null)
@@ -60,6 +68,62 @@ object WorkoutSamplesHrRrBackfillHelper {
     /** Formats the canonical unquoted per-device column name (`"<SENSOR_TYPE> (<deviceName>)"`). */
     @JvmStatic
     fun perDeviceColumnName(sensorType: SensorType, deviceName: String): String = "${sensorType.name} ($deviceName)"
+
+    /** Checks whether HR has missing (`NULL`/`<= 0`) rows beyond bounded initial BLE grace (`REQ-SET-154.4`). */
+    @JvmStatic
+    @JvmOverloads
+    fun hasMissingHeartRateSamples(
+        db: SQLiteDatabase, table: String, maxStartupGraceSeconds: Long = DEFAULT_INITIAL_HR_STARTUP_GRACE_SECONDS
+    ): Boolean {
+        val cols = SqliteSchemaUtils.getTableColumnNames(db, table)
+        val hrCol = findExactColumn(cols, SensorType.HR.name) ?: return true
+        val hasTimeCol = findExactColumn(cols, WorkoutSamplesDbHelper.TIME) != null
+        val sql = buildMissingHrCoverageQuery(table, quoteSqlIdentifier(hrCol), hasTimeCol)
+        return try {
+            db.rawQuery(sql, null).use { c ->
+                if (!c.moveToFirst()) true else isHrCoverageMissing(c, hasTimeCol, maxStartupGraceSeconds)
+            }
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Error checking missing HR samples in $table: ${e.message}"); true
+        }
+    }
+
+    private fun buildMissingHrCoverageQuery(table: String, quotedHr: String, hasTimeCol: Boolean): String {
+        val idCol = WorkoutSamplesDbHelper.C_ID
+        val valid = "$quotedHr IS NOT NULL AND $quotedHr > 0"
+        val missing = "t.$quotedHr IS NULL OR t.$quotedHr <= 0"
+        val tCol = WorkoutSamplesDbHelper.TIME
+        val timeCols = if (hasTimeCol) {
+            ", MIN(CASE WHEN t.$idCol = s.f0 THEN t.$tCol END), MIN(CASE WHEN t.$idCol = s.fv THEN t.$tCol END)"
+        } else ""
+        return "WITH s AS (SELECT COUNT(*) AS tot, COUNT(CASE WHEN $valid THEN 1 END) AS ok, " +
+            "MIN($idCol) AS f0, MIN(CASE WHEN $valid THEN $idCol END) AS fv FROM $table) " +
+            "SELECT s.tot, s.ok, COUNT(CASE WHEN t.$idCol < s.fv THEN 1 END), " +
+            "COUNT(CASE WHEN t.$idCol > s.fv AND ($missing) THEN 1 END)$timeCols " +
+            "FROM s LEFT JOIN $table t ON 1=1"
+    }
+
+    private fun isHrCoverageMissing(c: Cursor, hasTimeCol: Boolean, maxStartupGraceSeconds: Long): Boolean {
+        val total = if (c.isNull(COL_TOTAL_COUNT)) 0 else c.getInt(COL_TOTAL_COUNT)
+        val valid = if (c.isNull(COL_VALID_HR_COUNT)) 0 else c.getInt(COL_VALID_HR_COUNT)
+        val spanExceeded = hasTimeCol && isStartupSpanExceeded(c, maxStartupGraceSeconds)
+        return when {
+            total == 0 || valid == 0 -> true
+            valid >= total -> false
+            maxStartupGraceSeconds <= 0L -> true
+            else -> c.getInt(COL_POST_FIRST_MISSING) > 0 ||
+                c.getInt(COL_LEADING_MISSING) > maxStartupGraceSeconds || spanExceeded
+        }
+    }
+
+    private fun isStartupSpanExceeded(c: Cursor, maxStartupGraceSeconds: Long): Boolean {
+        val firstRowStr = if (c.isNull(COL_FIRST_ROW_TIME)) null else c.getString(COL_FIRST_ROW_TIME)
+        val firstValidStr = if (c.isNull(COL_FIRST_VALID_TIME)) null else c.getString(COL_FIRST_VALID_TIME)
+        val firstRowMs = HrvPostWorkoutRecomputer.parseTimestampMs(firstRowStr) ?: 0L
+        val firstValidMs = HrvPostWorkoutRecomputer.parseTimestampMs(firstValidStr) ?: 0L
+        val ordered = firstRowMs > 0L && firstValidMs >= firstRowMs
+        return ordered && (firstValidMs - firstRowMs) > maxStartupGraceSeconds * MS_PER_SECOND
+    }
 
     /**
      * Checks strictly **existing** `RR_INTERVAL` and matching Polar H10 per-device `HR`/`RR_INTERVAL`
