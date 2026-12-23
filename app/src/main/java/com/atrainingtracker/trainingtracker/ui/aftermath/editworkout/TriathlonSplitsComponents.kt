@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInput
+import com.atrainingtracker.trainingtracker.ui.components.core.ResponsiveDurationFieldPair
 
 /**
  * Collapsible Material 3 section for entering optional Triathlon leg and transition splits
@@ -276,40 +278,37 @@ private fun TriathlonLegPairRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = timeValue,
-                onValueChange = onTimeChange,
-                label = {
-                    Text(
-                        stringResource(R.string.race_result_split_time_label),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
-                singleLine = true,
-                isError = timeError,
-                supportingText = splitFieldSupportingError(timeError, timeErrorRes),
-                modifier = Modifier.weight(1f).testTag(timeTag)
-            )
-            OutlinedTextField(
-                value = distanceValue,
-                onValueChange = onDistanceChange,
-                label = {
-                    Text(
-                        stringResource(R.string.race_result_official_distance_label, distanceUnit),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                singleLine = true,
-                isError = distanceError,
-                supportingText = splitFieldSupportingError(distanceError, distanceErrorRes),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f).testTag(distanceTag)
-            )
-        }
+        ResponsiveDurationFieldPair(
+            first = { fieldModifier ->
+                DurationInput(
+                    value = timeValue,
+                    onValueChange = onTimeChange,
+                    label = stringResource(R.string.race_result_split_time_label),
+                    isError = timeError,
+                    supportingText = splitFieldSupportingError(timeError, timeErrorRes),
+                    testTagPrefix = timeTag,
+                    modifier = fieldModifier
+                )
+            },
+            second = { fieldModifier ->
+                OutlinedTextField(
+                    value = distanceValue,
+                    onValueChange = onDistanceChange,
+                    label = {
+                        Text(
+                            stringResource(R.string.race_result_official_distance_label, distanceUnit),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    isError = distanceError,
+                    supportingText = splitFieldSupportingError(distanceError, distanceErrorRes),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = fieldModifier.testTag(distanceTag)
+                )
+            }
+        )
     }
 }
 
@@ -322,15 +321,14 @@ private fun TriathlonTransitionTimeField(
     @StringRes errorRes: Int?,
     testTag: String
 ) {
-    OutlinedTextField(
+    DurationInput(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
-        singleLine = true,
+        label = label,
         isError = isError,
         supportingText = splitFieldSupportingError(isError, errorRes),
-        modifier = Modifier.fillMaxWidth().testTag(testTag)
+        testTagPrefix = testTag,
+        modifier = Modifier.fillMaxWidth()
     )
 }
 

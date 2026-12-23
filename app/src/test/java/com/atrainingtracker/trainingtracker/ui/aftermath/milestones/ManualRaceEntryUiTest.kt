@@ -73,6 +73,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultF
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInputTestTags
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -380,9 +381,11 @@ class ManualRaceEntryUiTest {
         composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_10K))
             .performScrollTo()
             .performClick()
-        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.TIME_FIELD)
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(OfficialRaceResultFormTestTags.TIME_FIELD))
             .performScrollTo()
-            .performTextInput("41:15")
+            .performTextInput("41")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(OfficialRaceResultFormTestTags.TIME_FIELD))
+            .performTextInput("15")
         composeTestRule.onNodeWithTag(ManualRaceTestTags.NOTES_FIELD)
             .performScrollTo()
             .performTextInput("Flat riverside course")

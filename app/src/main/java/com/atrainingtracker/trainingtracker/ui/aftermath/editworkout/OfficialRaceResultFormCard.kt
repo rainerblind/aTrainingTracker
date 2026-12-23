@@ -67,6 +67,8 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInput
+import com.atrainingtracker.trainingtracker.ui.components.core.ResponsiveDurationFieldPair
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
@@ -392,47 +394,37 @@ private fun OfficialRaceResultDistanceTimeRow(
 ) {
     val showDistanceError = showValidation && errors.distanceErrorRes != null
     val showTimeError = showValidation && errors.officialTimeErrorRes != null
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedTextField(
-            value = formState.officialDistanceText,
-            onValueChange = onDistanceChange,
-            label = {
-                Text(
-                    text = stringResource(R.string.race_result_official_distance_label, unitLabel),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            singleLine = true,
-            isError = showDistanceError,
-            supportingText = supportingError(showDistanceError, errors.distanceErrorRes),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier
-                .weight(1f)
-                .testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
-        )
-        OutlinedTextField(
-            value = formState.officialTimeText,
-            onValueChange = onTimeChange,
-            label = {
-                Text(
-                    text = stringResource(R.string.race_result_official_time_label),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
-            singleLine = true,
-            isError = showTimeError,
-            supportingText = supportingError(showTimeError, errors.officialTimeErrorRes),
-            modifier = Modifier
-                .weight(1f)
-                .testTag(OfficialRaceResultFormTestTags.TIME_FIELD)
-        )
-    }
+    ResponsiveDurationFieldPair(
+        first = { fieldModifier ->
+            OutlinedTextField(
+                value = formState.officialDistanceText,
+                onValueChange = onDistanceChange,
+                label = {
+                    Text(
+                        text = stringResource(R.string.race_result_official_distance_label, unitLabel),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                singleLine = true,
+                isError = showDistanceError,
+                supportingText = supportingError(showDistanceError, errors.distanceErrorRes),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = fieldModifier.testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
+            )
+        },
+        second = { fieldModifier ->
+            DurationInput(
+                value = formState.officialTimeText,
+                onValueChange = onTimeChange,
+                label = stringResource(R.string.race_result_official_time_label),
+                isError = showTimeError,
+                supportingText = supportingError(showTimeError, errors.officialTimeErrorRes),
+                testTagPrefix = OfficialRaceResultFormTestTags.TIME_FIELD,
+                modifier = fieldModifier
+            )
+        }
+    )
 }
 
 @Composable
