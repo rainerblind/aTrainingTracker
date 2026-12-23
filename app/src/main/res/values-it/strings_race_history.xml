@@ -72,4 +72,5 @@
     <string name="race_history_dist_tri_olympic">Olimpico</string>
     <string name="race_history_dist_tri_middle">Medio (70.3)</string>
     <string name="race_history_dist_tri_full">Lunga distanza</string>
+    <string name="race_history_more_actions">Altre azioni</string>
 </resources>

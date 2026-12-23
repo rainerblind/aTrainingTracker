@@ -450,6 +450,7 @@ object ManualRaceTestTags {
     fun standaloneCard(raceResultId: Long): String = "races_epics_standalone_card_$raceResultId"
     fun standaloneEditButton(raceResultId: Long): String = "races_epics_standalone_edit_$raceResultId"
     fun standaloneDeleteButton(raceResultId: Long): String = "races_epics_standalone_delete_$raceResultId"
+    fun historyOverflowButton(raceResultId: Long): String = "race_history_standalone_overflow_$raceResultId"
     fun historyEditButton(raceResultId: Long): String = "race_history_standalone_edit_$raceResultId"
     fun historyDeleteButton(raceResultId: Long): String = "race_history_standalone_delete_$raceResultId"
 }

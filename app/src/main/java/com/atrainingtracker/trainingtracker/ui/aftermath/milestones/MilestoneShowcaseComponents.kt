@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -83,6 +85,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
@@ -350,6 +353,46 @@ private fun HallOfFameStatCell(
 }
 
 /**
+ * Resolved header presentation for [MilestoneWorkoutCard] (`REQ-REV-019.3.1`, `REQ-REV-027.3.1`,
+ * `ATT-10736`).
+ */
+internal data class ResolvedMilestoneCardHeader(
+    val title: String,
+    @param:DrawableRes val sportIconResId: Int,
+    @param:StringRes val sportLabelRes: Int?,
+    val fallbackSportName: String
+)
+
+/**
+ * Resolves card title, sport icon, and sport label for a linked [workout] on [MilestoneWorkoutCard]
+ * (`REQ-REV-019.3.1`, `REQ-REV-027.3.1`, `ATT-10736`).
+ *
+ * When rendered on [MilestoneTab.RACES] with an attached [raceResult], prefers non-blank
+ * [RaceResult.eventName] as the card title and [RaceSportType.fromStorageKey] for the sport icon
+ * and label whenever [RaceResult.bSport] is non-blank (e.g. a recorded Bike split linked to a
+ * Triathlon `RaceResult` displays the Triathlon icon, `"Triathlon"` label, and official event name).
+ * Leaves Epics and unlinked workouts unchanged.
+ */
+internal fun resolveLinkedRaceHeader(
+    workout: WorkoutData,
+    raceResult: RaceResult?,
+    isRaceTab: Boolean
+): ResolvedMilestoneCardHeader {
+    val activeResult = raceResult?.takeIf { isRaceTab }
+    val resolvedTitle = activeResult?.eventName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: workout.workoutName
+    val resolvedRaceSport = activeResult?.bSport?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+        RaceSportType.fromStorageKey(raw, fallback = workout.bSportType)
+    }
+    return ResolvedMilestoneCardHeader(
+        title = resolvedTitle,
+        sportIconResId = resolvedRaceSport?.iconResId ?: workout.bSportType.iconResId,
+        sportLabelRes = resolvedRaceSport?.labelRes,
+        fallbackSportName = workout.sportName
+    )
+}
+
+/**
  * Prominent celebratory workout showcase card for [MilestoneTab.RACES] and [MilestoneTab.EPICS]
  * (`REQ-REV-019.3`, `ATT-9023`).
  *
@@ -377,6 +420,13 @@ fun MilestoneWorkoutCard(
     }
     val storyText = resolveMilestoneStoryText(workout)
     val displayableRaceResult = raceResult?.takeIf { isRaceTab && it.hasShowcaseDisplayableResult() }
+    val resolvedHeader = resolveLinkedRaceHeader(
+        workout = workout,
+        raceResult = raceResult,
+        isRaceTab = isRaceTab
+    )
+    val headerSportLabel = resolvedHeader.sportLabelRes?.let { stringResource(it) }
+        ?: resolvedHeader.fallbackSportName
 
     ElevatedCard(
         modifier = modifier
@@ -409,58 +459,11 @@ fun MilestoneWorkoutCard(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 1. Header: Sport icon + Title + Date/Sport metadata + Distinction badges
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = workout.bSportType.iconResId),
-                        contentDescription = workout.sportName,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = workout.workoutName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = workout.formattedDate,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Text(
-                                text = workout.sportName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (workout.race) {
-                                MilestoneDistinctionBadge(isRace = true)
-                            }
-                            if (workout.epic) {
-                                MilestoneDistinctionBadge(isRace = false)
-                            }
-                        }
-                    }
-                }
+                MilestoneWorkoutCardHeader(
+                    workout = workout,
+                    resolvedHeader = resolvedHeader,
+                    headerSportLabel = headerSportLabel
+                )
 
                 // 2. Official Race Result Strip (strictly on Races tab when a displayable RaceResult exists)
                 if (displayableRaceResult != null) {
@@ -517,6 +520,67 @@ fun MilestoneWorkoutCard(
                         storyText = storyText,
                         accentColor = accentColor
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MilestoneWorkoutCardHeader(
+    workout: WorkoutData,
+    resolvedHeader: ResolvedMilestoneCardHeader,
+    headerSportLabel: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Image(
+            painter = painterResource(id = resolvedHeader.sportIconResId),
+            contentDescription = headerSportLabel,
+            modifier = Modifier.size(32.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = resolvedHeader.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = workout.formattedDate,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = headerSportLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (workout.race) {
+                    MilestoneDistinctionBadge(isRace = true)
+                }
+                if (workout.epic) {
+                    MilestoneDistinctionBadge(isRace = false)
                 }
             }
         }
