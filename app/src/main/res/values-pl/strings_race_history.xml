@@ -73,4 +73,9 @@
     <string name="race_history_dist_tri_middle">Średni (70.3)</string>
     <string name="race_history_dist_tri_full">Pełny</string>
     <string name="race_history_more_actions">Więcej akcji</string>
+    <string name="race_list_filter_all">Wszystkie</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Najlepsze miejsce</string>
+    <string name="race_history_best_ag_finish">Najl. kat.</string>
+    <string name="race_history_seasons">Sezony</string>
 </resources>

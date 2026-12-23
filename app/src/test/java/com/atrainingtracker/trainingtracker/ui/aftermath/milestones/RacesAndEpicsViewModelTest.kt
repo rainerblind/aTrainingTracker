@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
@@ -38,6 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDateTime
@@ -168,5 +171,21 @@ class RacesAndEpicsViewModelTest {
         assertEquals(listOf(photo1), viewModel.uiState.value.workoutPhotos[10L])
         assertEquals(listOf(photo2), viewModel.uiState.value.workoutPhotos[20L])
         collector.cancel()
+    }
+
+    @Test
+    @Tst("TST-REV-026.2")
+    fun selectListSport_updatesSelectedListSportStateFlow() = runTest(testDispatcher) {
+        val viewModel = RacesAndEpicsViewModel(application, testDispatcher)
+        assertNull(viewModel.selectedListSport.value)
+
+        viewModel.selectListSport(RaceSportType.TRIATHLON)
+        assertEquals(RaceSportType.TRIATHLON, viewModel.selectedListSport.value)
+
+        viewModel.selectListSport(RaceSportType.RUN)
+        assertEquals(RaceSportType.RUN, viewModel.selectedListSport.value)
+
+        viewModel.selectListSport(null)
+        assertNull(viewModel.selectedListSport.value)
     }
 }

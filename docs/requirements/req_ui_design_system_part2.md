@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 2 of 5)
 
 **Document ID**: `DOC-REQ-UI-P2`  
-**Version**: 1.0.8  
-**Status**: Approved  
+**Version**: 1.0.10  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part2`  
 **Prefixes**: `UI`, `UNT`  
@@ -1268,13 +1268,13 @@
 
 **Invariants**: Active chart zoom/pan preserved; 100% clean-room test suite pass rate.
 
-### REQ-UI-250: Aftermath/Layout: Collapsing Upper Metadata Architecture & Map Squashing Prevention via NestedScroll in MapDetailLayout [Verified]
+### REQ-UI-250: Aftermath/Layout: Collapsing Upper Metadata Architecture & Map Squashing Prevention via NestedScroll in MapDetailLayout (`ATT-2150`, refined `ATT-10737`) [Verified]
 - **Tests**: `TST-UI-209`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `MapDetailLayout.kt`
-- **Rationale**: The system SHALL decouple upper workout metadata (header, description, extrema, Strava) from static viewport allocation in `MapDetailLayout.kt` by integrating a collapsible nested-scroll connection, preventing map squashing and enabling full-screen expansion for map and telemetry analytics (ATT-2150).
+- **Implementation**: `MapDetailLayout.kt`, `CollapsingTabHeaderScaffold.kt`
+- **Rationale**: The system SHALL decouple upper workout metadata (header, description, extrema, Strava) from static viewport allocation in `MapDetailLayout.kt` by integrating a collapsible nested-scroll connection, preventing map squashing and enabling full-screen expansion for map and telemetry analytics (`ATT-2150`), and protect scrolled system status-bar legibility via a subtle translucent gradient scrim strictly when collapsed in `CollapsingTabHeaderScaffold` (`ATT-10737`).
 - **Description**:
   1. *Collapsing AppBar NestedScroll Connection (`MapDetailLayout.kt`) (`REQ-UI-250.1`)*: The root container of `MapDetailLayout` SHALL attach a `CollapsingAppBarNestedScrollConnection` via `Modifier.nestedScroll(connection)`.
   2. *Collapsing AppBar NestedScroll Connection (`MapDetailLayout.kt`) (`REQ-UI-250.2`)*: The upper section containing `header()` and optional `metadataContent` SHALL translate vertically using `Modifier.offset { IntOffset(0, connection.appBarOffset) }`.
@@ -1282,12 +1282,13 @@
   4. *Collapsing AppBar NestedScroll Connection (`MapDetailLayout.kt`) (`REQ-UI-250.4`)*: The viewport container (`BoxWithConstraints`) SHALL dynamically expand into the released vertical space, granting the map and telemetry graphs up to the full screen height.
   5. *Downward Scroll Restoration (`REQ-UI-250.5`)*: On downward scroll gestures, `connection.appBarOffset` SHALL increment smoothly back towards `0`, sliding the header and metadata back into view.
   6. *Guaranteed Minimum Map Height in Base State (`REQ-UI-250.6`)*: In the uncollapsed base state (`connection.appBarOffset == 0`), the maximum initial height of the upper metadata container SHALL be bounded to $\text{totalScreenHeight} - (\text{MIN\_MAP\_HEIGHT} + \text{DIVIDER\_TOUCH\_HEIGHT} + \text{toolbarHeight} + \text{MIN\_LOWER\_HEIGHT})$ with an internal scroll state attached if contents exceed this threshold, ensuring that the map viewport is NEVER squashed below `SplitPaneMath.MIN_MAP_HEIGHT` (120dp) regardless of metadata volume. Custom callers with `metadataContent == null` (Routes, Segments, Heatmaps, LiveSegmentSheet) retain their existing layout. Bottom sheet presentation (`!useStatusBarsPadding`) with sheet drag handle and `onHeaderHeightMeasured` callback remains intact. 9-language translation parity maintained.
+  7. *Scrolled Translucent Status-Bar Fade Scrim (`CollapsingTabHeaderScaffold.kt`) (`REQ-UI-250.7`, `ATT-10737`)*: `CollapsingTabHeaderScaffold` SHALL overlay a lightweight non-intercepting vertical gradient fade (`MaterialTheme.colorScheme.surface` maintaining `0.99f -> 0.95f` opacity across `WindowInsets.statusBars` height and feathering smoothly to `0f` over a `16.dp` bottom feather) strictly when `appBarOffsetPx < 0` (omitted when `appBarOffsetPx == 0`), preventing scrolled card text from colliding with system status-bar clock/icons while preserving `statusBarHeight` inclusion in `appBarMaxHeightPx`, zero pinned opaque `primaryContainer` bar (`ATT-10029`), and 1:1 downward Quick Return.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement (`REQ-UI-250`), refining `REQ-UI-245` (*Upper Metadata Slot Architecture & Reactive Detail Section Rendering in MapDetailLayout*) and `REQ-UI-223` (*Interactive Drag-Handle Splitter for Vertical Proportional Resizing*) under Epic `ATT-111` (*Compact Post-Workout Visual Analytics & Graphs*).
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.13 (`ATT-2112`, `ATT-2137`) relocated description, extrema, and Strava above the map in a static column.
-3. *Root Reason for Existing Formulation*: Static column placement squeezed the map on devices with extensive notes or extrema. Converting to nested scroll allows smooth collapsing on scroll and full-screen map expansion.
-4. *Preservation of Core Invariants*: Bottom sheet mode, minimum map height safety, and 9-language localization parity are 100% strictly preserved.
+1. *Original Requirement ID & Target*: `REQ-UI-250` (`ATT-2150`), refining `REQ-UI-245` and `REQ-UI-223`, extended for `CollapsingTabHeaderScaffold` (`ATT-10029` / `ATT-10737`).
+2. *Historical Origin & Commit Trace*: Sprint 2026-40.13 (`ATT-2112`, `ATT-2137`, `ATT-2150`) added nested-scroll collapsing; `ATT-10029` (`d28cb1a2`) extracted `CollapsingTabHeaderScaffold` and removed a permanently pinned opaque `primaryContainer` status-bar bar.
+3. *Root Reason for Existing Formulation*: `ATT-10029` prevented a permanent opaque blue bar over the status bar when scrolling, but fully transparent scrolling allowed dark card text to collide directly behind black status-bar clock/icons on Pixel 10.
+4. *Preservation of Core Invariants*: `MapDetailLayout` minimum map height & bottom sheet mode remain untouched; `CollapsingTabHeaderScaffold` keeps `statusBarHeight` inside `appBarMaxHeightPx`, emits zero pinned `primaryContainer` bar, omits the scrim at `appBarOffsetPx == 0`, and preserves Quick Return across Light, Dark, and AMOLED themes (`0` inline hex colors).
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the detailed workout view (`MapDetailLayout`) with active upper metadata (description, extrema, Strava),
@@ -3017,3 +3018,5 @@
 | `1.0.5` | 2026-11-23 | Lane 2 Author (`ATT-9610`, `--as agent1`) | `ATT-9610` | Scoped `REQ-UI-268.5` to non-HR sensor types; `SensorType.HR` health- and modality-aware ordering is specified in `REQ-UI-2804` (`req_ui_design_system_part6.md`). |
 | `1.0.7` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Refined `REQ-UI-272` (`[Verified]`): added `ElevationProfileZoomMath.resolveReadableDistanceStep` and decoupled `boundaryClearancePx = 10.dp.toPx()` from inter-tick `minSpacingPx = 24.dp.toPx()` in `ElevationProfile.kt` so X-axis ticks render evenly (`2 4 6 8 9.65 km`) without terminal gaps or collisions (`docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.8` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 79 requirements into 3 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), and removed `Q3`/`Q4` leakage. Formally transitioned `REQ-UI-222` to `[Superseded]` (`ATT-8130`). |
+| `1.0.9` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Refined `REQ-UI-250` (`[Planned]`, `REQ-UI-250.7` with Chesterton's Fence audit against `ATT-10029`): add lightweight non-intercepting `surface`-to-transparent top gradient fade over `statusBars` height strictly when `appBarOffsetPx < 0` in `CollapsingTabHeaderScaffold.kt` while preserving `statusBarHeight` inclusion, zero pinned opaque `primaryContainer` bar, and Quick Return. |
+| `1.0.10` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `REQ-UI-250` (`REQ-UI-250.7`) to `[Verified]` following `CollapsingTabHeaderScaffoldTest` `3/3` PASS, `:app:detekt` `0` findings, live `emulator-5554` scrolled status-bar scrim & Quick Return visual verification (`read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |

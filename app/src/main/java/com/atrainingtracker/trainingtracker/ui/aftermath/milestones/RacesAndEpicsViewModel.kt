@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
@@ -63,6 +64,9 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
 
     private val _racesSubView = MutableStateFlow(RacesSubView.LIST)
     val racesSubView: StateFlow<RacesSubView> = _racesSubView.asStateFlow()
+
+    private val _selectedListSport = MutableStateFlow<RaceSportType?>(null)
+    val selectedListSport: StateFlow<RaceSportType?> = _selectedListSport.asStateFlow()
 
     private val _raceResults = MutableStateFlow<List<RaceResult>>(emptyList())
     private val _workoutPhotos = MutableStateFlow<Map<Long, List<WorkoutPhotoEntry>>>(emptyMap())
@@ -148,6 +152,14 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
 
     fun selectRacesSubView(subView: RacesSubView) {
         _racesSubView.value = subView
+    }
+
+    /**
+     * Selects the active sport filter chip in **Races -> List** (`null` = All sports)
+     * (`REQ-REV-026.3.1`, `ATT-10737`).
+     */
+    fun selectListSport(sport: RaceSportType?) {
+        _selectedListSport.value = sport
     }
 
     fun openAddManualRace() {

@@ -428,7 +428,15 @@ fun RacePlacementTrendChartCard(
                 )
             }
 
-            // Binary mode switcher: Top % vs Rank # (Design Guidelines §1.1)
+            // Binary mode switcher: Top % vs Rank # (Design Guidelines §1.1, harmonized with Races palette)
+            val placementSegmentedColors = SegmentedButtonDefaults.colors(
+                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant
+            )
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,6 +446,7 @@ fun RacePlacementTrendChartCard(
                     selected = placementMode == RacePlacementMode.PERCENTILE,
                     onClick = { onPlacementModeChange(RacePlacementMode.PERCENTILE) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    colors = placementSegmentedColors,
                     icon = {},
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.testTag(RaceHistoryTestTags.PLACEMENT_MODE_PERCENTILE)
@@ -454,6 +463,7 @@ fun RacePlacementTrendChartCard(
                     selected = placementMode == RacePlacementMode.RANK,
                     onClick = { onPlacementModeChange(RacePlacementMode.RANK) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    colors = placementSegmentedColors,
                     icon = {},
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.testTag(RaceHistoryTestTags.PLACEMENT_MODE_RANK)

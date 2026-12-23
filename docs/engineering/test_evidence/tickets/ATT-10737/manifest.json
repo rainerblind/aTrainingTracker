@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b2c0f7a9c1a68261f24412fcb57bc3ed340d4c60",
+  "files": {
+    "evidence_summary.json": "4fb604dcee5f1527ce5614c545321d2f27685d4171db6efe30d254b4b2f31586",
+    "junit_summary.json": "c87531e484ba8ec32b4ce03c7dabe6b6747142192118a8fd70abb9c15dcedf33",
+    "screenshots/01_races_trophy_light_dark_amoled.png": "104334acbd7fc1267bc09e9e36194d7442242fb037a61be42b8229ff9eb5515c",
+    "screenshots/02_races_epics_de_360_130_stress.png": "41b8d362cc6fba1269de51fec98bd7bdd0028dd0bc80b23cefeba7a1bd93dce5",
+    "screenshots/03_trends_de_360_130_stress.png": "5d658967b48daf3c664974a7310f27d74fc5e228f18f100a461538db146e51bb",
+    "screenshots/04_emu_races_list_light.png": "d742b9d7cebf0ae8869f8634c7c8b814df1a5055b7ddbc8eb9c0d598acc63268",
+    "screenshots/05_emu_races_scrolled_scrim_light.png": "17f62ca02c4faac9fc24fe04df6269460d15542841e3c8256a134ecd0a3abe0f",
+    "screenshots/06_emu_races_list_dark.png": "ff3bb6cff84c3f0e31359b318928d2c1d99c649ceee12f2d4ae6e3a8fe2e01b4"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "873fab5825dc015166aa8684bfad107a38c96b34",
+  "integrated_source_tree_sha": "2ebe882596e82afc55bab4d9acdd76d775cd93e8669d455feb8b6e58799dd39c",
+  "integrated_sprint": "sprint/2026-12-23_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "b2c0f7a9c1a68261f24412fcb57bc3ed340d4c60",
+  "run_started_utc": "2026-12-23T16:34:48.935912+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10737"
+}

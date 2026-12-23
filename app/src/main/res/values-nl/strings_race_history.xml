@@ -73,4 +73,9 @@
     <string name="race_history_dist_tri_middle">Halve (70.3)</string>
     <string name="race_history_dist_tri_full">Hele afstand</string>
     <string name="race_history_more_actions">Meer acties</string>
+    <string name="race_list_filter_all">Alle</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Beste plaats</string>
+    <string name="race_history_best_ag_finish">Beste LG</string>
+    <string name="race_history_seasons">Seizoenen</string>
 </resources>

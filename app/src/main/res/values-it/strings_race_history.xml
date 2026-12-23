@@ -73,4 +73,9 @@
     <string name="race_history_dist_tri_middle">Medio (70.3)</string>
     <string name="race_history_dist_tri_full">Lunga distanza</string>
     <string name="race_history_more_actions">Altre azioni</string>
+    <string name="race_list_filter_all">Tutti</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Miglior piazzamento</string>
+    <string name="race_history_best_ag_finish">Migliore cat.</string>
+    <string name="race_history_seasons">Stagioni</string>
 </resources>

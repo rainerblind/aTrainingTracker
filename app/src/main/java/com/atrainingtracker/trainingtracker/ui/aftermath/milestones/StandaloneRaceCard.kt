@@ -19,15 +19,12 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
@@ -80,7 +76,7 @@ fun StandaloneRaceCard(
     modifier: Modifier = Modifier
 ) {
     val result = item.raceResult
-    val accentColor = MaterialTheme.colorScheme.tertiary
+    val accentColor = MaterialTheme.colorScheme.primary
 
     ElevatedCard(
         modifier = modifier
@@ -97,7 +93,7 @@ fun StandaloneRaceCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .background(accentColor)
             )
             Column(
@@ -120,7 +116,6 @@ fun StandaloneRaceCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StandaloneRaceCardHeader(
     item: RaceListItem.StandaloneRace,
@@ -129,56 +124,44 @@ private fun StandaloneRaceCardHeader(
 ) {
     val result = item.raceResult
     val displayTitle = result.eventName?.trim()?.takeIf { it.isNotEmpty() } ?: item.displayDate
-    Row(
+    val sportLabel = stringResource(manualRaceSportLabelRes(item.sportType))
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Image(
-            painter = painterResource(id = item.sportType.iconResId),
-            contentDescription = stringResource(manualRaceSportLabelRes(item.sportType)),
-            modifier = Modifier.size(32.dp)
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Image(
+                painter = painterResource(id = item.sportType.iconResId),
+                contentDescription = sportLabel,
+                modifier = Modifier.size(32.dp)
+            )
             Text(
                 text = displayTitle,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = item.displayDate,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Text(
-                    text = stringResource(manualRaceSportLabelRes(item.sportType)),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                StandaloneHistoricalBadge()
-            }
+            StandaloneRaceActionIcons(
+                raceResultId = result.id,
+                onEdit = onEdit,
+                onDelete = onDelete
+            )
         }
-        StandaloneRaceActionIcons(
-            raceResultId = result.id,
-            onEdit = onEdit,
-            onDelete = onDelete
+        Text(
+            text = "${item.displayDate} · $sportLabel",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 44.dp)
         )
     }
 }
@@ -260,38 +243,9 @@ private fun StandaloneRaceCardDetails(
     if (notesText != null) {
         MilestoneStoryCallout(
             storyText = notesText,
-            accentColor = accentColor
+            accentColor = accentColor,
+            maxLines = 3
         )
-    }
-}
-
-@Composable
-private fun StandaloneHistoricalBadge() {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(12.dp)
-            )
-            Text(
-                text = stringResource(R.string.race_history_standalone_entry),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 

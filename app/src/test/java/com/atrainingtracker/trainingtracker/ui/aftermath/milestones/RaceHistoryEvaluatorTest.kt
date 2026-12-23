@@ -833,4 +833,100 @@ class RaceHistoryEvaluatorTest {
         )
         assertEquals(RacePlacementMode.PERCENTILE, singleRankEval.placementSeries.mode)
     }
+
+    @Tst("TST-REV-021.1")
+    @Test
+    fun careerSummary_scopesTotalsToSelectedSport_andComputesBestFinishesAndSeasons() {
+        val mixedResults = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2012-09-23",
+                eventName = "HM 2012",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_820_000L,
+                placeOverall = 45,
+                totalFinishers = 1_000,
+                placeAgeGroup = 11
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2013-09-22",
+                eventName = "HM 2013",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_520_000L,
+                placeOverall = 14,
+                totalFinishers = 1_000,
+                placeAgeGroup = 5
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = "RUN",
+                raceDate = "2014-09-21",
+                eventName = "Marathon 2014",
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialDistanceM = 42_195.0,
+                officialTimeMs = 11_700_000L,
+                placeOverall = 210,
+                totalFinishers = 4_000,
+                placeAgeGroup = 24
+            ),
+            RaceResult(
+                id = 4L,
+                bSport = "TRIATHLON",
+                raceDate = "2013-07-07",
+                eventName = "Tri 2013",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = 51_500.0,
+                officialTimeMs = 8_700_000L,
+                placeOverall = 32,
+                totalFinishers = 600,
+                placeAgeGroup = 2
+            ),
+            RaceResult(
+                id = 5L,
+                bSport = "TRIATHLON",
+                raceDate = "2014-07-06",
+                eventName = "Tri 2014",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_MIDDLE_70_3,
+                officialDistanceM = 113_000.0,
+                officialTimeMs = 17_400_000L,
+                placeOverall = 80,
+                totalFinishers = 900,
+                placeAgeGroup = 9
+            )
+        )
+
+        val runEval = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            locale = Locale.US
+        )
+        assertEquals(RaceSportType.RUN, runEval.careerSummary.selectedSport)
+        assertEquals(3, runEval.careerSummary.totalRaces)
+        assertEquals(0, runEval.careerSummary.overallPodiums)
+        assertEquals(0, runEval.careerSummary.ageGroupPodiums)
+        assertEquals(14, runEval.careerSummary.bestOverallPlace)
+        assertEquals(1.4, runEval.careerSummary.bestOverallPercentilePct ?: 0.0, 0.01)
+        assertEquals(5, runEval.careerSummary.bestAgeGroupPlace)
+        assertEquals(3, runEval.careerSummary.seasonCount)
+
+        val triEval = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            locale = Locale.US
+        )
+        assertEquals(RaceSportType.TRIATHLON, triEval.careerSummary.selectedSport)
+        assertEquals(2, triEval.careerSummary.totalRaces)
+        assertEquals(0, triEval.careerSummary.overallPodiums)
+        assertEquals(1, triEval.careerSummary.ageGroupPodiums)
+        assertEquals(32, triEval.careerSummary.bestOverallPlace)
+        assertEquals(2, triEval.careerSummary.bestAgeGroupPlace)
+        assertEquals(2, triEval.careerSummary.seasonCount)
+    }
 }

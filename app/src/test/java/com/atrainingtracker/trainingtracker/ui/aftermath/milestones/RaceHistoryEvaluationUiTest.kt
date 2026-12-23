@@ -860,4 +860,101 @@ class RaceHistoryEvaluationUiTest {
         )
         assertTrue(out.exists() && out.length() > 0)
     }
+
+    @Test
+    @Tst("TST-REV-021.2")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1300dp-xhdpi")
+    fun careerSummary_hidesZeroPodiumColumns_alignsTotalsWithSport_andCapturesStressPreview() {
+        val mixedResults = listOf(
+            RaceResult(
+                id = 951L,
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2012-09-23",
+                eventName = "Herbst-Halbmarathon 2012",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_820_000L,
+                placeOverall = 48,
+                totalFinishers = 1_200,
+                ageGroup = "M35",
+                placeAgeGroup = 9
+            ),
+            RaceResult(
+                id = 952L,
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2013-09-22",
+                eventName = "Herbst-Halbmarathon 2013",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_520_000L,
+                placeOverall = 24,
+                totalFinishers = 1_200,
+                ageGroup = "M35",
+                placeAgeGroup = 5
+            ),
+            RaceResult(
+                id = 953L,
+                workoutId = null,
+                bSport = "TRIATHLON",
+                raceDate = "2014-07-06",
+                eventName = "CityTriathlon Heilbronn",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = 51_500.0,
+                officialTimeMs = 8_700_000L,
+                placeOverall = 28,
+                totalFinishers = 600,
+                ageGroup = "M35",
+                placeAgeGroup = 2
+            )
+        )
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .height(1200.dp)
+                            .testTag("att10737_trends_de_360")
+                    ) {
+                        RaceHistoryEvaluationContent(
+                            raceResults = mixedResults,
+                            workouts = emptyList(),
+                            onOpenWorkout = {},
+                            headerExtensionSlot = {
+                                RacesSubViewSwitcher(selected = RacesSubView.HISTORY, onSelect = {})
+                            },
+                            unit = MyUnits.METRIC,
+                            locale = Locale.GERMANY
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default sport is RUN (2 races, 0 podiums): hide both 0 Podium columns, surface Best Finish & Best AG
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_OVERALL_PODIUMS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_AG_PODIUMS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_BEST_FINISH).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_BEST_AG).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("att10737_trends_de_360").captureToImage().asAndroidBitmap()
+        val out = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10737/screenshots/03_trends_de_360_130_stress.png"
+        )
+        assertTrue(out.exists() && out.length() > 0)
+
+        // Switch to Triathlon (1 race, 1 AG podium, 0 Overall podiums): AG Podium appears, Overall Podium stays hidden
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.sportChip("TRIATHLON")).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_AG_PODIUMS).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_OVERALL_PODIUMS).assertDoesNotExist()
+    }
 }

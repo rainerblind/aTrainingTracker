@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -471,7 +472,7 @@ class RacesAndEpicsUiTest {
             .assert(hasAnyDescendant(hasText("#2 M40")))
         composeTestRule.onNodeWithTag(MilestoneTestTags.bibBadge(workoutId), useUnmergedTree = true)
             .assertIsDisplayed()
-            .assert(hasAnyDescendant(hasText("1482", substring = true)))
+            .assertTextContains("1482", substring = true)
     }
 
     @Test
@@ -1126,5 +1127,349 @@ class RacesAndEpicsUiTest {
             .assertIsDisplayed()
             .assert(hasAnyDescendant(hasText("#856 M/W")))
         composeTestRule.onNodeWithText("Geschlecht", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-REV-020.2", "TST-REV-020.4", "TST-REV-026.4", "TST-REV-027.3")
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h1200dp-xhdpi")
+    fun redesignedTrophyCards_sportFilters_yearDividers_smartHallOfFame_andStoryForwardEpics() {
+        val linkedRun = buildWorkout(
+            id = 851L,
+            name = "Stuttgart Halbmarathon",
+            sportType = BSportType.RUN,
+            race = true,
+            distanceM = 21_097.5,
+            ascentM = 120L,
+            activeTimeSec = 5_520L,
+            description = "Starkes Rennen bei warmen Temperaturen."
+        ).copy(
+            startTimeS = 1_403_424_000L,
+            formattedDate = "22.06.2014",
+            localDateTime = LocalDateTime.of(2014, 6, 22, 9, 0)
+        )
+        val epicWorkout = buildWorkout(
+            id = 852L,
+            name = "Alpenpass-Runde",
+            sportType = BSportType.BIKE,
+            race = false,
+            epic = true,
+            distanceM = 162_000.0,
+            ascentM = 3_420L,
+            activeTimeSec = 24_000L,
+            description = "Sonnenaufgang über dem Pass und rasante Abfahrt ins Tal."
+        )
+        val epicPhotos = listOf(
+            createTempPhotoEntry(852L, 85L, 0xFF1565C0.toInt(), 0xFF90CAF9.toInt(), "Pass"),
+            createTempPhotoEntry(852L, 86L, 0xFF2E7D32.toInt(), 0xFFA5D6A7.toInt(), "Tal")
+        )
+        val standaloneTri = RaceResult(
+            id = 861L,
+            workoutId = null,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            raceDate = "2014-07-06",
+            eventName = "Challenge Roth",
+            distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+            officialDistanceM = 226_000.0,
+            officialTimeMs = 37_215_000L,
+            placeOverall = 412,
+            totalFinishers = 3_400,
+            ageGroup = "M35",
+            placeAgeGroup = 18,
+            notes = "Gänsehaut am Solarer Berg.",
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 3_720_000L,
+                t1TimeMs = 190_000L,
+                bikeTimeMs = 19_800_000L,
+                t2TimeMs = 165_000L,
+                runTimeMs = 13_340_000L
+            )
+        )
+        val standaloneOldRun1 = RaceResult(
+            id = 862L,
+            workoutId = null,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2013-10-27",
+            eventName = "Frankfurt Marathon",
+            distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+            officialDistanceM = 42_195.0,
+            officialTimeMs = 11_700_000L
+        )
+        val standaloneOldRun2 = RaceResult(
+            id = 863L,
+            workoutId = null,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2013-04-14",
+            eventName = "Freiburg Halbmarathon",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5,
+            officialTimeMs = 5_700_000L
+        )
+        val linkedRunResult = RaceResult(
+            id = 860L,
+            workoutId = 851L,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2014-06-22",
+            eventName = "Stuttgart Halbmarathon",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5,
+            officialTimeMs = 5_520_000L
+        )
+        val results = listOf(linkedRunResult, standaloneTri, standaloneOldRun1, standaloneOldRun2)
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = listOf(linkedRun),
+            epicWorkouts = listOf(epicWorkout),
+            raceResults = results,
+            raceStats = calculateRaceMilestoneAggregateStats(listOf(linkedRun), results),
+            raceOfficialStats = calculateRaceHallOfFameOfficialStats(listOf(linkedRun), results),
+            epicStats = calculateMilestoneAggregateStats(listOf(epicWorkout)),
+            workoutPhotos = mapOf(852L to epicPhotos)
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                RacesAndEpicsContent(
+                    uiState = uiState,
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {},
+                    onEditStandaloneRace = {},
+                    onDeleteStandaloneRace = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Smart Hall-of-Fame omits misleading Hoch (only 1/4 has ascent) and shows discipline chips
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_ASCENT).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME_DISCIPLINE_CHIPS).assertIsDisplayed()
+
+        // Populated sport filters (All, Run, Triathlon; Bike omitted) and chronological year headers
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST_SPORT_FILTER_ROW).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST_SPORT_FILTER_ALL).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.listSportFilterChip(RaceSportType.RUN)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.listSportFilterChip(RaceSportType.TRIATHLON)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.listSportFilterChip(RaceSportType.BIKE)).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.yearHeader(2014)).assertIsDisplayed()
+
+        // Redundant Wettkampf & Historischer Eintrag pills removed
+        composeTestRule.onNodeWithTag(MilestoneTestTags.distinctionBadge(851L, isRace = true)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.race_history_standalone_entry)).assertDoesNotExist()
+
+        // Structured Triathlon splits strip displayed on Challenge Roth card
+        composeTestRule.onNodeWithTag(
+            com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsTestTags.DISPLAY_STRIP,
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(
+            com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsTestTags.displayPill("swim"),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+
+        // Tap Triathlon filter chip -> only Triathlon race & 2014 header remain, Run cards filtered out
+        composeTestRule.onNodeWithTag(MilestoneTestTags.listSportFilterChip(RaceSportType.TRIATHLON)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Challenge Roth").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Stuttgart Halbmarathon").assertDoesNotExist()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.yearHeader(2013)).assertDoesNotExist()
+
+        // Switch to Epics tab -> redundant Episch badge removed; photo strip & story excerpt rendered
+        composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.distinctionBadge(852L, isRace = false)).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.photoStrip(852L), useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.WORKOUT_NOTES, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-REV-020.5", "TST-REV-026.4", "TST-REV-027.4")
+    @Config(sdk = [34], qualifiers = "en-rUS-w1140dp-h1150dp-xhdpi")
+    fun captureVisualPreview_att10737_lightDarkAmoledTrophyCabinet() {
+        val standaloneTri = RaceResult(
+            id = 901L,
+            workoutId = null,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            raceDate = "2014-07-06",
+            eventName = "Challenge Roth",
+            distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+            officialDistanceM = 226_000.0,
+            officialTimeMs = 37_215_000L,
+            placeOverall = 412,
+            totalFinishers = 3_400,
+            ageGroup = "M35",
+            placeAgeGroup = 3,
+            bibNumber = "841",
+            notes = "Unforgettable crowd energy up Solarer Berg and steady marathon pacing.",
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 3_720_000L,
+                t1TimeMs = 190_000L,
+                bikeTimeMs = 19_800_000L,
+                t2TimeMs = 165_000L,
+                runTimeMs = 13_340_000L
+            )
+        )
+        val standaloneRun = RaceResult(
+            id = 902L,
+            workoutId = null,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2013-10-27",
+            eventName = "Frankfurt Marathon",
+            distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+            officialDistanceM = 42_195.0,
+            officialTimeMs = 11_340_000L,
+            placeOverall = 210,
+            totalFinishers = 11_500,
+            ageGroup = "M35",
+            placeAgeGroup = 18
+        )
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = emptyList(),
+            raceResults = listOf(standaloneTri, standaloneRun)
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .testTag("att10737_themes_preview")
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(false to false, true to false, true to true).forEach { (dark, amoled) ->
+                    ATrainingTrackerTheme(darkTheme = dark, amoled = amoled, setWindowColors = false) {
+                        Surface(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .height(1080.dp)
+                        ) {
+                            RacesAndEpicsContent(
+                                uiState = uiState,
+                                isPlayServiceAvailable = false,
+                                onWorkoutClick = {},
+                                onAddManualRace = {},
+                                onEditStandaloneRace = {},
+                                onDeleteStandaloneRace = {},
+                                onMenuClick = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("att10737_themes_preview").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10737/screenshots/01_races_trophy_light_dark_amoled.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-REV-020.5", "TST-REV-026.4", "TST-REV-027.4")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1400dp-xhdpi")
+    fun captureVisualPreview_att10737_germanStress360dp130pct() {
+        val standaloneTri = RaceResult(
+            id = 911L,
+            workoutId = null,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            raceDate = "2014-07-06",
+            eventName = "4. Sparkassen CityTriathlon Heilbronn",
+            distanceCategory = RaceDistanceCategory.CAT_TRI_MIDDLE_70_3,
+            officialDistanceM = 113_000.0,
+            officialTimeMs = 17_645_000L,
+            placeOverall = 195,
+            totalFinishers = 1_450,
+            ageGroup = "M35",
+            placeAgeGroup = 24,
+            placeGender = 170,
+            bibNumber = "1482",
+            notes = "Konstantes Radfahren im Gegenwind und solider Halbmarathon zum Abschluss.",
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 2_140_000L,
+                t1TimeMs = 155_000L,
+                bikeTimeMs = 9_620_000L,
+                t2TimeMs = 130_000L,
+                runTimeMs = 5_600_000L
+            )
+        )
+        val standaloneRun = RaceResult(
+            id = 912L,
+            workoutId = null,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2013-09-29",
+            eventName = "36. Schönbuch-Halbmarathon",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5,
+            officialTimeMs = 5_680_000L
+        )
+        val sampleEpic = buildWorkout(
+            id = 913L,
+            name = "Stilfser Joch & Gavia Alpenrunde",
+            sportType = BSportType.BIKE,
+            epic = true,
+            distanceM = 148_500.0,
+            ascentM = 3_840L,
+            activeTimeSec = 23_400L,
+            description = "48 Kehren bei Sonnenaufgang in dünner Höhenluft und unvergessliche Abfahrt nach Bormio."
+        )
+        val epicPhotos = listOf(
+            createTempPhotoEntry(913L, 91L, 0xFF1565C0.toInt(), 0xFF90CAF9.toInt(), "Passhöhe"),
+            createTempPhotoEntry(913L, 92L, 0xFF2E7D32.toInt(), 0xFFA5D6A7.toInt(), "Kehren")
+        )
+        val raceItems = interleaveRaceListItems(emptyList(), listOf(standaloneTri, standaloneRun))
+
+        composeTestRule.setContent {
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density = baseDensity.density,
+                    fontScale = 1.3f
+                )
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .testTag("att10737_de_stress_360")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RaceListSportFilterRow(
+                                availableSports = extractAvailableRaceListSports(raceItems),
+                                selectedSport = null,
+                                onSelectSport = {}
+                            )
+                            MilestoneHallOfFameCard(
+                                tab = MilestoneTab.RACES,
+                                stats = calculateRaceListAggregateStats(raceItems),
+                                disciplineBreakdown = calculateRaceDisciplineBreakdown(raceItems)
+                            )
+                            RaceYearDividerHeader(year = 2014, raceCount = 1)
+                            StandaloneRaceCard(
+                                item = raceItems.first() as RaceListItem.StandaloneRace,
+                                onEdit = {},
+                                onDelete = {}
+                            )
+                            MilestoneWorkoutCard(
+                                workout = sampleEpic,
+                                tab = MilestoneTab.EPICS,
+                                isPlayServiceAvailable = false,
+                                onClick = {},
+                                photos = epicPhotos
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        waitForPhotoThumbnailsToDecode()
+
+        val bmp = composeTestRule.onNodeWithTag("att10737_de_stress_360").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10737/screenshots/02_races_epics_de_360_130_stress.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
     }
 }

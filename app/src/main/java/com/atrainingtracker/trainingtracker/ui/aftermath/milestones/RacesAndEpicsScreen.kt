@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,6 +89,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySy
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
@@ -128,6 +130,7 @@ fun RacesAndEpicsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val racesSubView by viewModel.racesSubView.collectAsStateWithLifecycle()
+    val selectedListSport by viewModel.selectedListSport.collectAsStateWithLifecycle()
 
     var selectedWorkoutIdForDetails by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedWorkoutIdForEdit by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -218,8 +221,10 @@ fun RacesAndEpicsScreen(
                 isPlayServiceAvailable = isPlayAvailable,
                 initialTab = selectedTab,
                 racesSubView = racesSubView,
+                selectedListSport = selectedListSport,
                 onTabSelected = { viewModel.selectTab(it) },
                 onRacesSubViewSelected = { viewModel.selectRacesSubView(it) },
+                onListSportSelected = viewModel::selectListSport,
                 onWorkoutClick = { workout ->
                     selectedWorkoutIdForDetails = workout.id
                     trackOnMapViewModel.loadAftermathData(workout)
@@ -353,8 +358,10 @@ fun RacesAndEpicsContent(
     modifier: Modifier = Modifier,
     initialTab: MilestoneTab = MilestoneTab.RACES,
     racesSubView: RacesSubView = RacesSubView.LIST,
+    selectedListSport: RaceSportType? = null,
     onTabSelected: (MilestoneTab) -> Unit = {},
     onRacesSubViewSelected: (RacesSubView) -> Unit = {},
+    onListSportSelected: ((RaceSportType?) -> Unit)? = null,
     onWorkoutClickById: (Long) -> Unit = { id ->
         val target = uiState.raceWorkouts.find { it.id == id }
             ?: uiState.epicWorkouts.find { it.id == id }
@@ -444,6 +451,8 @@ fun RacesAndEpicsContent(
                     onDeleteStandaloneRace = onDeleteStandaloneRace,
                     racesSubView = racesSubView,
                     onRacesSubViewSelected = onRacesSubViewSelected,
+                    selectedListSport = selectedListSport,
+                    onListSportSelected = onListSportSelected,
                     racesHeaderExtensionSlot = racesHeaderExtensionSlot,
                     racesSubViewContent = racesSubViewContent
                 )
@@ -593,6 +602,8 @@ fun RacesTabContent(
     onDeleteStandaloneRace: ((RaceResult) -> Unit)? = null,
     racesSubView: RacesSubView = RacesSubView.LIST,
     onRacesSubViewSelected: (RacesSubView) -> Unit = {},
+    selectedListSport: RaceSportType? = null,
+    onListSportSelected: ((RaceSportType?) -> Unit)? = null,
     racesHeaderExtensionSlot: (@Composable () -> Unit)? = null,
     racesSubViewContent: (@Composable (RacesSubView, List<WorkoutData>, MilestoneAggregateStats) -> Unit)? = null
 ) {
@@ -600,18 +611,51 @@ fun RacesTabContent(
     val raceListItems = remember(races, raceResults) {
         interleaveRaceListItems(races, raceResults)
     }
-    val effectiveRaceStats = remember(races, raceResults, stats) {
-        if (raceResults.any { it.workoutId == null } && stats.workoutCount == races.size) {
-            calculateRaceMilestoneAggregateStats(races, raceResults)
+    var localSportKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val requestedListSport = if (onListSportSelected != null) {
+        selectedListSport
+    } else {
+        localSportKey?.let { key -> RaceSportType.entries.firstOrNull { it.storageKey == key } }
+    }
+    val handleSelectListSport: (RaceSportType?) -> Unit = { sport ->
+        if (onListSportSelected != null) {
+            onListSportSelected(sport)
         } else {
-            stats
+            localSportKey = sport?.storageKey
         }
     }
-    val effectiveOfficialStats = remember(races, raceResults, raceOfficialStats) {
-        if (raceOfficialStats.officialResultsCount > 0 || raceResults.isEmpty()) {
-            raceOfficialStats
-        } else {
-            calculateRaceHallOfFameOfficialStats(races, raceResults)
+    val availableListSports = remember(raceListItems) {
+        extractAvailableRaceListSports(raceListItems)
+    }
+    val effectiveSelectedSport = requestedListSport?.takeIf { it in availableListSports }
+    val filteredRaceListItems = remember(raceListItems, effectiveSelectedSport) {
+        filterRaceListItemsBySport(raceListItems, effectiveSelectedSport)
+    }
+    val yearSections = remember(filteredRaceListItems) {
+        groupRaceListItemsByYear(filteredRaceListItems)
+    }
+    val disciplineBreakdown = remember(filteredRaceListItems, effectiveSelectedSport) {
+        calculateRaceDisciplineBreakdown(filteredRaceListItems, effectiveSelectedSport)
+    }
+    val effectiveRaceStats = remember(races, raceResults, stats, filteredRaceListItems, effectiveSelectedSport) {
+        when {
+            effectiveSelectedSport != null -> calculateRaceListAggregateStats(filteredRaceListItems)
+            raceResults.any { it.workoutId == null } && stats.workoutCount == races.size ->
+                calculateRaceListAggregateStats(raceListItems)
+            else -> stats
+        }
+    }
+    val effectiveOfficialStats = remember(
+        races,
+        raceResults,
+        raceOfficialStats,
+        filteredRaceListItems,
+        effectiveSelectedSport
+    ) {
+        when {
+            effectiveSelectedSport != null -> calculateRaceListOfficialStats(filteredRaceListItems)
+            raceOfficialStats.officialResultsCount > 0 || raceResults.isEmpty() -> raceOfficialStats
+            else -> calculateRaceHallOfFameOfficialStats(races, raceResults)
         }
     }
     val effectiveHeaderSlot: @Composable () -> Unit = racesHeaderExtensionSlot ?: {
@@ -651,9 +695,13 @@ fun RacesTabContent(
     }
 
     RacesPopulatedListView(
-        raceListItems = raceListItems,
+        yearSections = yearSections,
+        availableListSports = availableListSports,
+        selectedListSport = effectiveSelectedSport,
+        onSelectListSport = handleSelectListSport,
         effectiveRaceStats = effectiveRaceStats,
         effectiveOfficialStats = effectiveOfficialStats,
+        disciplineBreakdown = disciplineBreakdown,
         workoutPhotos = workoutPhotos,
         listState = listState,
         headerHeightDp = headerHeightDp,
@@ -746,9 +794,13 @@ private fun RacesEmptyListView(
 @Suppress("LongParameterList")
 @Composable
 private fun RacesPopulatedListView(
-    raceListItems: List<RaceListItem>,
+    yearSections: List<RaceYearSection>,
+    availableListSports: List<RaceSportType>,
+    selectedListSport: RaceSportType?,
+    onSelectListSport: (RaceSportType?) -> Unit,
     effectiveRaceStats: MilestoneAggregateStats,
     effectiveOfficialStats: RaceHallOfFameOfficialStats,
+    disciplineBreakdown: List<RaceDisciplineBreakdownItem>,
     workoutPhotos: Map<Long, List<WorkoutPhotoEntry>>,
     listState: LazyListState,
     headerHeightDp: Dp,
@@ -782,32 +834,69 @@ private fun RacesPopulatedListView(
                 effectiveHeaderSlot()
             }
         }
+        if (availableListSports.size >= 2) {
+            item(key = "races_list_sport_filters") {
+                RaceListSportFilterRow(
+                    availableSports = availableListSports,
+                    selectedSport = selectedListSport,
+                    onSelectSport = onSelectListSport
+                )
+            }
+        }
         item(key = "races_hall_of_fame") {
             MilestoneHallOfFameCard(
                 tab = MilestoneTab.RACES,
                 stats = effectiveRaceStats,
-                officialStats = effectiveOfficialStats
+                officialStats = effectiveOfficialStats,
+                disciplineBreakdown = disciplineBreakdown,
+                activeSportFilter = selectedListSport
             )
         }
-        items(items = raceListItems, key = { it.stableKey }) { item ->
-            when (item) {
-                is RaceListItem.LinkedWorkout -> MilestoneWorkoutCard(
-                    workout = item.workout,
-                    tab = MilestoneTab.RACES,
-                    isPlayServiceAvailable = isPlayServiceAvailable,
-                    onClick = { onWorkoutClick(item.workout) },
-                    raceResult = item.raceResult,
-                    photos = workoutPhotos[item.workout.id].orEmpty()
-                )
-                is RaceListItem.StandaloneRace -> StandaloneRaceCard(
-                    item = item,
-                    onEdit = { onEditStandaloneRace?.invoke(item.raceResult) },
-                    onDelete = { onDeleteStandaloneRace?.invoke(item.raceResult) }
-                )
-            }
+        yearSections.forEach { section ->
+            raceYearSectionItems(
+                section = section,
+                workoutPhotos = workoutPhotos,
+                isPlayServiceAvailable = isPlayServiceAvailable,
+                onWorkoutClick = onWorkoutClick,
+                onEditStandaloneRace = onEditStandaloneRace,
+                onDeleteStandaloneRace = onDeleteStandaloneRace
+            )
         }
         item(key = "races_bottom_spacer") {
             Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+private fun LazyListScope.raceYearSectionItems(
+    section: RaceYearSection,
+    workoutPhotos: Map<Long, List<WorkoutPhotoEntry>>,
+    isPlayServiceAvailable: Boolean,
+    onWorkoutClick: (WorkoutData) -> Unit,
+    onEditStandaloneRace: ((RaceResult) -> Unit)?,
+    onDeleteStandaloneRace: ((RaceResult) -> Unit)?
+) {
+    item(key = "races_year_${section.year ?: "unknown"}") {
+        RaceYearDividerHeader(
+            year = section.year,
+            raceCount = section.items.size
+        )
+    }
+    items(items = section.items, key = { it.stableKey }) { item ->
+        when (item) {
+            is RaceListItem.LinkedWorkout -> MilestoneWorkoutCard(
+                workout = item.workout,
+                tab = MilestoneTab.RACES,
+                isPlayServiceAvailable = isPlayServiceAvailable,
+                onClick = { onWorkoutClick(item.workout) },
+                raceResult = item.raceResult,
+                photos = workoutPhotos[item.workout.id].orEmpty()
+            )
+            is RaceListItem.StandaloneRace -> StandaloneRaceCard(
+                item = item,
+                onEdit = { onEditStandaloneRace?.invoke(item.raceResult) },
+                onDelete = { onDeleteStandaloneRace?.invoke(item.raceResult) }
+            )
         }
     }
 }

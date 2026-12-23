@@ -137,14 +137,20 @@ data class StandardDistancePr(
 )
 
 /**
- * Career-level Race Summary totals across active race results (`REQ-REV-020.1`).
+ * Career-level Race Summary totals scoped to the active sport filter (`REQ-REV-020.1.2`,
+ * `ATT-10737`).
  */
 @Immutable
 data class RaceCareerSummary(
     val totalRaces: Int = 0,
     val overallPodiums: Int = 0,
     val ageGroupPodiums: Int = 0,
-    val standardPrs: List<StandardDistancePr> = emptyList()
+    val standardPrs: List<StandardDistancePr> = emptyList(),
+    val selectedSport: RaceSportType? = null,
+    val bestOverallPlace: Int? = null,
+    val bestOverallPercentilePct: Double? = null,
+    val bestAgeGroupPlace: Int? = null,
+    val seasonCount: Int = 0
 )
 
 /**
@@ -776,11 +782,22 @@ object RaceHistoryEvaluator {
                 workoutId = best.workoutId
             )
         }
+        val distinctSeasons = sportEntries
+            .asSequence()
+            .filter { it.epochSec > 0L }
+            .map { Instant.ofEpochSecond(it.epochSec).atZone(ZoneOffset.UTC).year }
+            .toSet()
+            .size
         return RaceCareerSummary(
-            totalRaces = allActiveEntries.size,
-            overallPodiums = allActiveEntries.count { it.isOverallPodium },
-            ageGroupPodiums = allActiveEntries.count { it.isAgeGroupPodium },
-            standardPrs = prs
+            totalRaces = sportEntries.size,
+            overallPodiums = sportEntries.count { it.isOverallPodium },
+            ageGroupPodiums = sportEntries.count { it.isAgeGroupPodium },
+            standardPrs = prs,
+            selectedSport = selectedSport,
+            bestOverallPlace = sportEntries.mapNotNull { it.placeOverall }.minOrNull(),
+            bestOverallPercentilePct = sportEntries.mapNotNull { it.overallPercentilePct }.minOrNull(),
+            bestAgeGroupPlace = sportEntries.mapNotNull { it.placeAgeGroup }.minOrNull(),
+            seasonCount = distinctSeasons
         )
     }
 

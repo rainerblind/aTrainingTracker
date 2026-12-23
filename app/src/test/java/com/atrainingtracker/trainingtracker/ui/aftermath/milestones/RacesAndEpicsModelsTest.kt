@@ -328,4 +328,113 @@ class RacesAndEpicsModelsTest {
         assertEquals(BSportType.BIKE.iconResId, epicsHeader.sportIconResId)
         assertNull(epicsHeader.sportLabelRes)
     }
+
+    @Test
+    @Tst("TST-REV-020.1", "TST-REV-026.1")
+    fun smartHallOfFameAscent_disciplineBreakdown_sportFilter_andYearGrouping_att10737() {
+        val linkedRuns = (1L..5L).map { idx ->
+            sampleWorkout(
+                id = 600L + idx,
+                name = "City HM #$idx",
+                race = true,
+                distanceM = 21_097.5,
+                ascentM = 180L,
+                activeTimeSec = 5_400L,
+                startTimeS = 1_400_000_000L + idx * 86_400L
+            ).copy(localDateTime = LocalDateTime.of(2014, 5, idx.toInt(), 9, 0))
+        }
+        val standaloneTris = (1L..11L).map { idx ->
+            RaceResult(
+                id = 700L + idx,
+                workoutId = null,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = if (idx <= 5L) "2014-07-0$idx" else "2013-06-${10 + idx}",
+                eventName = "Triathlon #$idx",
+                distanceCategory = if (idx <= 6L) {
+                    RaceDistanceCategory.CAT_TRI_MIDDLE_70_3
+                } else {
+                    RaceDistanceCategory.CAT_TRI_OLYMPIC
+                },
+                officialDistanceM = 113_000.0,
+                officialTimeMs = 18_000_000L
+            )
+        }
+        val standaloneMarathons = (1L..8L).map { idx ->
+            RaceResult(
+                id = 800L + idx,
+                workoutId = null,
+                bSport = RaceSportType.RUN.storageKey,
+                raceDate = "2012-10-0$idx",
+                eventName = "Marathon #$idx",
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialDistanceM = 42_195.0,
+                officialTimeMs = 11_400_000L
+            )
+        }
+        val standaloneHms = (1L..11L).map { idx ->
+            RaceResult(
+                id = 900L + idx,
+                workoutId = null,
+                bSport = RaceSportType.RUN.storageKey,
+                raceDate = "2011-09-${10 + idx}",
+                eventName = "Half Marathon #$idx",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_600_000L
+            )
+        }
+        val linkedHmResults = linkedRuns.map { w ->
+            RaceResult(
+                id = 500L + w.id,
+                workoutId = w.id,
+                bSport = RaceSportType.RUN.storageKey,
+                raceDate = "2014-05-01",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_400_000L
+            )
+        }
+        val allResults = linkedHmResults + standaloneTris + standaloneMarathons + standaloneHms
+        val allItems = interleaveRaceListItems(linkedRuns, allResults)
+
+        // 35 races where only 5 have elevation (30 standalone) -> misleading Hoch MUST be omitted
+        val allStats = calculateRaceListAggregateStats(allItems)
+        assertEquals(35, allStats.workoutCount)
+        assertEquals(5, allStats.entriesWithAscentCount)
+        assertFalse(shouldShowRaceHallOfFameAscent(allStats))
+
+        // Mostly GPS-tracked races -> ascent IS shown
+        val gpsOnlyStats = calculateMilestoneAggregateStats(linkedRuns)
+        assertTrue(shouldShowRaceHallOfFameAscent(gpsOnlyStats))
+
+        // Populated sports in canonical order (Run, Triathlon — Bike & Other omitted)
+        val availableSports = extractAvailableRaceListSports(allItems)
+        assertEquals(listOf(RaceSportType.RUN, RaceSportType.TRIATHLON), availableSports)
+
+        // All-sport discipline breakdown: 16x HM, 11x Triathlon, 8x Marathon
+        val allBreakdown = calculateRaceDisciplineBreakdown(allItems, activeSportFilter = null)
+        assertEquals(listOf(16, 11, 8), allBreakdown.map { it.count })
+        assertEquals(
+            listOf(
+                R.string.race_history_dist_half_marathon,
+                R.string.race_history_sport_triathlon,
+                R.string.race_history_dist_marathon
+            ),
+            allBreakdown.map { it.labelRes }
+        )
+
+        // Filtering to Triathlon updates items, stats, year dividers, and distance breakdown
+        val triItems = filterRaceListItemsBySport(allItems, RaceSportType.TRIATHLON)
+        assertEquals(11, triItems.size)
+        assertEquals(11, calculateRaceListAggregateStats(triItems).workoutCount)
+        val triYears = groupRaceListItemsByYear(triItems)
+        assertEquals(listOf(2014, 2013), triYears.map { it.year })
+        assertEquals(listOf(5, 6), triYears.map { it.items.size })
+        val triBreakdown = calculateRaceDisciplineBreakdown(triItems, activeSportFilter = RaceSportType.TRIATHLON)
+        assertEquals(listOf(6, 5), triBreakdown.map { it.count })
+        assertEquals(
+            listOf(R.string.race_history_dist_tri_middle, R.string.race_history_dist_tri_olympic),
+            triBreakdown.map { it.labelRes }
+        )
+    }
 }

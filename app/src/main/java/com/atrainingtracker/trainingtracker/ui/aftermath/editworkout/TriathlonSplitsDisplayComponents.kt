@@ -22,20 +22,26 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 
 import android.content.res.Configuration
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -134,71 +140,192 @@ fun RaceSportChipRow(
 }
 
 /**
- * Compact wrapping pill strip rendering populated Swim/T1/Bike/T2/Run splits across Workout Detail,
- * Standalone Race Cards, Linked Race Showcase Cards, and History & Trends (`REQ-REV-027.3`).
+ * Compact structured tabular-numeral split strip rendering populated Swim / Bike / Run legs in
+ * aligned equal-width columns with an optional compact T1 / T2 transitions line across Workout
+ * Detail, Standalone Race Cards, Linked Race Showcase Cards, and History & Trends
+ * (`REQ-REV-027.3.1`, `ATT-10737`).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TriathlonSplitsDisplayStrip(
     splits: TriathlonSplits,
     modifier: Modifier = Modifier
 ) {
     if (!splits.hasAnySplit()) return
-    val pills = buildTriathlonSplitPills(splits)
-    if (pills.isEmpty()) return
+    val mainLegs = buildTriathlonMainLegEntries(splits)
+    val transitions = buildTriathlonTransitionEntries(splits)
+    if (mainLegs.isEmpty() && transitions.isEmpty()) return
 
-    FlowRow(
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
         modifier = modifier
             .fillMaxWidth()
-            .testTag(TriathlonSplitsTestTags.DISPLAY_STRIP),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .testTag(TriathlonSplitsTestTags.DISPLAY_STRIP)
     ) {
-        pills.forEach { (key, text) ->
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .semantics(mergeDescendants = true) {}
-                    .testTag(TriathlonSplitsTestTags.displayPill(key))
-            ) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (mainLegs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    mainLegs.forEachIndexed { index, leg ->
+                        if (index > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(26.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            )
+                        }
+                        val legWeight = when {
+                            mainLegs.size == FULL_TRIATHLON_MAIN_LEG_COUNT && leg.key == "swim" ->
+                                SWIM_LEG_COL_WEIGHT
+                            mainLegs.size == FULL_TRIATHLON_MAIN_LEG_COUNT ->
+                                OTHER_LEG_COL_WEIGHT
+                            else -> 1f
+                        }
+                        TriathlonSplitLegCell(
+                            leg = leg,
+                            modifier = Modifier.weight(legWeight)
+                        )
+                    }
+                }
+            }
+            if (transitions.isNotEmpty()) {
+                if (mainLegs.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                }
+                TriathlonTransitionsRow(transitions = transitions)
             }
         }
     }
 }
 
+private const val FULL_TRIATHLON_MAIN_LEG_COUNT = 3
+private const val SWIM_LEG_COL_WEIGHT = 1.12f
+private const val OTHER_LEG_COL_WEIGHT = 0.94f
+
+private data class TriathlonSplitEntry(
+    val key: String,
+    val label: String,
+    val time: String
+)
+
 @Composable
-private fun buildTriathlonSplitPills(splits: TriathlonSplits): List<Pair<String, String>> = buildList {
-    splits.swimTimeMs?.takeIf { it > 0L }?.let { ms ->
-        val label = stringResource(R.string.race_result_split_swim)
-        add("swim" to "$label ${RaceResultFormatting.formatOfficialTime(ms)}")
+private fun TriathlonSplitLegCell(
+    leg: TriathlonSplitEntry,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .padding(horizontal = 2.dp)
+            .semantics(mergeDescendants = true) {}
+            .testTag(TriathlonSplitsTestTags.displayPill(leg.key)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = leg.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = leg.time,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
-    splits.t1TimeMs?.takeIf { it > 0L }?.let { ms ->
-        val label = stringResource(R.string.race_result_split_t1)
-        add("t1" to "$label ${RaceResultFormatting.formatOfficialTime(ms)}")
+}
+
+@Composable
+private fun TriathlonTransitionsRow(
+    transitions: List<TriathlonSplitEntry>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        transitions.forEach { tr ->
+            Text(
+                text = "${tr.label} ${tr.time}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) {}
+                    .testTag(TriathlonSplitsTestTags.displayPill(tr.key))
+            )
+        }
+    }
+}
+
+@Composable
+private fun buildTriathlonMainLegEntries(splits: TriathlonSplits): List<TriathlonSplitEntry> = buildList {
+    splits.swimTimeMs?.takeIf { it > 0L }?.let { ms ->
+        add(
+            TriathlonSplitEntry(
+                key = "swim",
+                label = stringResource(R.string.race_result_split_swim),
+                time = RaceResultFormatting.formatOfficialTime(ms)
+            )
+        )
     }
     splits.bikeTimeMs?.takeIf { it > 0L }?.let { ms ->
-        val label = stringResource(R.string.race_result_split_bike)
-        add("bike" to "$label ${RaceResultFormatting.formatOfficialTime(ms)}")
-    }
-    splits.t2TimeMs?.takeIf { it > 0L }?.let { ms ->
-        val label = stringResource(R.string.race_result_split_t2)
-        add("t2" to "$label ${RaceResultFormatting.formatOfficialTime(ms)}")
+        add(
+            TriathlonSplitEntry(
+                key = "bike",
+                label = stringResource(R.string.race_result_split_bike),
+                time = RaceResultFormatting.formatOfficialTime(ms)
+            )
+        )
     }
     splits.runTimeMs?.takeIf { it > 0L }?.let { ms ->
-        val label = stringResource(R.string.race_result_split_run)
-        add("run" to "$label ${RaceResultFormatting.formatOfficialTime(ms)}")
+        add(
+            TriathlonSplitEntry(
+                key = "run",
+                label = stringResource(R.string.race_result_split_run),
+                time = RaceResultFormatting.formatOfficialTime(ms)
+            )
+        )
+    }
+}
+
+@Composable
+private fun buildTriathlonTransitionEntries(splits: TriathlonSplits): List<TriathlonSplitEntry> = buildList {
+    splits.t1TimeMs?.takeIf { it > 0L }?.let { ms ->
+        add(
+            TriathlonSplitEntry(
+                key = "t1",
+                label = stringResource(R.string.race_result_split_t1),
+                time = RaceResultFormatting.formatOfficialTime(ms)
+            )
+        )
+    }
+    splits.t2TimeMs?.takeIf { it > 0L }?.let { ms ->
+        add(
+            TriathlonSplitEntry(
+                key = "t2",
+                label = stringResource(R.string.race_result_split_t2),
+                time = RaceResultFormatting.formatOfficialTime(ms)
+            )
+        )
     }
 }
 

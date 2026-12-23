@@ -73,4 +73,9 @@
     <string name="race_history_dist_tri_middle">Middle (70.3)</string>
     <string name="race_history_dist_tri_full">Full</string>
     <string name="race_history_more_actions">More actions</string>
+    <string name="race_list_filter_all">All</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Best Finish</string>
+    <string name="race_history_best_ag_finish">Best AG</string>
+    <string name="race_history_seasons">Seasons</string>
 </resources>

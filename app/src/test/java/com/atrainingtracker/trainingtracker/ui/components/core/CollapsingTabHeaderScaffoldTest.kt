@@ -19,6 +19,8 @@
 package com.atrainingtracker.trainingtracker.ui.components.core
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -424,5 +426,116 @@ class CollapsingTabHeaderScaffoldTest {
             capturedPrimaryContainer.toArgb(),
             racesCollapsedBmp.getPixel(racesCollapsedBmp.width / 2, statusBarSampleY)
         )
+    }
+
+    @Test
+    @Tst("TST-REV-026.4", "TST-UI-209")
+    fun collapsedStatusBarFadeScrim_appearsStrictlyWhenScrolledUp_softensDarkContent_andPreservesQuickReturn() {
+        val statusBarDp = 48.dp
+        var capturedPrimaryContainer = Color.Unspecified
+        var capturedDarkContent = Color.Unspecified
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                capturedPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
+                capturedDarkContent = MaterialTheme.colorScheme.onSurface
+                CompositionLocalProvider(
+                    LocalCollapsingHeaderStatusBarInsets provides WindowInsets(top = statusBarDp)
+                ) {
+                    CollapsingTabHeaderScaffold(
+                        modifier = Modifier.testTag("scrim_root"),
+                        headerContentHeight = LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT,
+                        header = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Header")
+                            }
+                        }
+                    ) { headerState ->
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("scrim_list"),
+                            contentPadding = PaddingValues(top = headerState.visibleHeaderHeightDp)
+                        ) {
+                            items(20) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(80.dp)
+                                        .background(capturedDarkContent)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Expanded (appBarOffsetPx == 0): scrim MUST NOT be composed
+        composeTestRule.onNodeWithTag(CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM).assertDoesNotExist()
+
+        // Collapse header by swiping up: scrim MUST appear and soften dark scrolled card behind status bar
+        composeTestRule.onNodeWithTag("scrim_list").performTouchInput {
+            swipeUp(startY = bottom * 0.8f, endY = top + 60f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM).assertExists()
+        val scrimBounds = composeTestRule.onNodeWithTag(CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM)
+            .fetchSemanticsNode().boundsInRoot
+        val expectedStatusBarPx = with(composeTestRule.density) { statusBarDp.roundToPx() }
+        val expectedScrimPx = with(composeTestRule.density) {
+            (statusBarDp + STATUS_BAR_SCRIM_FEATHER_DP).roundToPx()
+        }
+        assertEquals(
+            "Scrim must cover statusBarHeight + 16.dp feather",
+            expectedScrimPx.toFloat(),
+            scrimBounds.height,
+            2f
+        )
+
+        val collapsedBmp = composeTestRule.onNodeWithTag("scrim_root").captureToImage().asAndroidBitmap()
+        val sampleX = collapsedBmp.width / 2
+        val midBarY = expectedStatusBarPx / 2
+        val lowerBarY = (expectedStatusBarPx * 0.75f).toInt()
+        for ((label, sampleY) in listOf("mid status bar (50%)" to midBarY, "lower status bar (75%)" to lowerBarY)) {
+            val pixel = collapsedBmp.getPixel(sampleX, sampleY)
+            assertNotEquals(
+                "Collapsed status-bar scrim at $label must NOT be pinned primaryContainer",
+                capturedPrimaryContainer.toArgb(),
+                pixel
+            )
+            assertNotEquals(
+                "Collapsed status-bar scrim at $label must shield clock/icons from raw dark content",
+                capturedDarkContent.toArgb(),
+                pixel
+            )
+            val blendedRed = android.graphics.Color.red(pixel)
+            assertTrue(
+                "Status-bar clock/icon band at $label must stay strongly veiled toward Light surface (red=$blendedRed)",
+                blendedRed >= 235
+            )
+        }
+        val featherEdgeRed = android.graphics.Color.red(collapsedBmp.getPixel(sampleX, expectedScrimPx - 2))
+        assertTrue(
+            "Bottom edge of 16.dp feather must smoothly fade back toward scrolled content (red=$featherEdgeRed)",
+            featherEdgeRed < 120
+        )
+
+        // Downward Quick Return restores header cleanly and removes the collapsed scrim
+        composeTestRule.onNodeWithTag("scrim_list").performTouchInput {
+            swipeDown(startY = top + 120f, endY = bottom * 0.8f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM).assertDoesNotExist()
+        val expandedTopPixel = composeTestRule.onNodeWithTag("scrim_root").captureToImage().asAndroidBitmap()
+            .getPixel(collapsedBmp.width / 2, expectedStatusBarPx / 2)
+        assertEquals(capturedPrimaryContainer.toArgb(), expandedTopPixel)
     }
 }
