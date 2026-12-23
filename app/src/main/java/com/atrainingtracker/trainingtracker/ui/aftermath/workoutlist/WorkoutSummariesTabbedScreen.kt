@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -235,11 +236,16 @@ fun WorkoutSummariesTabbedScreen(
     }
 
     var selectedWorkoutIdForDetails by rememberSaveable(initialWorkoutId) { mutableStateOf<Long?>(initialWorkoutId) }
+    val initialNavEditWorkoutId = WorkoutNavigationEvents.navigateToEdit.replayCache
+        .lastOrNull()
+        ?.takeIf { it != -1L }
     var selectedWorkoutIdForEdit by rememberSaveable {
-        mutableStateOf(
-            WorkoutNavigationEvents.navigateToEdit.replayCache.lastOrNull()?.takeIf { it != -1L }
-        )
+        mutableStateOf(initialNavEditWorkoutId)
     }
+    var isPostTrackingEdit by rememberSaveable {
+        mutableStateOf(initialNavEditWorkoutId != null)
+    }
+    var headerExpandCounter by rememberSaveable { mutableIntStateOf(0) }
     var autoShareSnapshotOnOpen by rememberSaveable { mutableStateOf(false) }
     var initialDetailSection by rememberSaveable { mutableStateOf<WorkoutDetailSectionType?>(null) }
     var hasWorkoutTabsModalActive by remember { mutableStateOf(false) }
@@ -247,8 +253,9 @@ fun WorkoutSummariesTabbedScreen(
     // Observe the event stream
     LaunchedEffect(Unit) {
         WorkoutNavigationEvents.navigateToEdit.collect { workoutId ->
-            if (workoutId != -1L) {
+            if (workoutId != null && workoutId != -1L) {
                 selectedWorkoutIdForEdit = workoutId
+                isPostTrackingEdit = true
             }
         }
     }
@@ -341,7 +348,10 @@ fun WorkoutSummariesTabbedScreen(
                     onToggleTrackType = { trackOnMapViewModel.toggleTrackTypeEnabled(it) },
                     showTechnicalTracks = true,
                     onClusterClick = { clusterId -> WorkoutNavigationEvents.triggerCluster(clusterId) },
-                    onEditWorkout = { id -> selectedWorkoutIdForEdit = id },
+                    onEditWorkout = { id ->
+                        isPostTrackingEdit = false
+                        selectedWorkoutIdForEdit = id
+                    },
                     hrZoneDistribution = aftermathUIState.hrZoneDistribution,
                     powerZoneDistribution = aftermathUIState.powerZoneDistribution,
                     gradeZoneDistribution = aftermathUIState.gradeZoneDistribution,
@@ -414,6 +424,7 @@ fun WorkoutSummariesTabbedScreen(
                         viewModel.deleteWorkout(workoutId)
                     },
                     onEditWorkout = { workoutId ->
+                        isPostTrackingEdit = false
                         selectedWorkoutIdForEdit = workoutId
                     },
                     onMapClick = { workoutData ->
@@ -438,6 +449,7 @@ fun WorkoutSummariesTabbedScreen(
                     sortOrder = sortOrder,
                     onSortOrderChange = { viewModel.setSortOrder(it) },
                     scrollToTop = viewModel.shouldScrollToTop(sortOrder),
+                    headerExpandTrigger = headerExpandCounter,
                     isCompactView = isCompactView,
                     onToggleCompactView = { viewModel.toggleCompactView() },
                     onDeleteOldWorkouts = { daysToKeep ->
@@ -498,8 +510,26 @@ fun WorkoutSummariesTabbedScreen(
                         EditWorkoutScreen(
                             viewModel = editViewModel,
                             onBack = {
+                                val shouldScrollToTopAfterPostTrackingEdit =
+                                    isPostTrackingEdit && sortOrder == WorkoutSortOrder.DATE
+                                isPostTrackingEdit = false
                                 selectedWorkoutIdForEdit = null
                                 WorkoutNavigationEvents.reset()
+                                if (shouldScrollToTopAfterPostTrackingEdit) {
+                                    val activeListState = when (pagerState.currentPage) {
+                                        1 -> bikeListState
+                                        2 -> runListState
+                                        3 -> otherListState
+                                        else -> allListState
+                                    }
+                                    headerExpandCounter++
+                                    scope.launch {
+                                        activeListState.scrollToItem(0)
+                                        if (activeListState !== allListState) {
+                                            allListState.scrollToItem(0)
+                                        }
+                                    }
+                                }
                             }
                         )
                     }

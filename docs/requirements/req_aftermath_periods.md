@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.128  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 92
+**Total Requirements**: 93
 
 ---
 
@@ -800,6 +800,23 @@
   3. *Independent Stage 6 Fault Isolation & HR Extrema Position Preservation (`REQ-WKO-044.3`)*: `PostWorkoutFinalizer` SHALL isolate milestone evaluation into an independent top-level failure guard outside Stage 5, route aerobic/dynamics recomputation through one shared `PostWorkoutPhysiologyRecomputer` helper, and preserve existing valid extrema coordinates when post-backfill updates omit positions.
   4. *Pre-Mutation Empty-Split Guard & Repository Encapsulation in `MultisportLapCoordinator` (`REQ-WKO-044.4`)*: `MultisportLapCoordinator` SHALL evaluate empty-split guards prior to mutating lap/leg anchors, capture an immutable pre-mutation start timestamp per lap task, and delegate multisport `LAP_NR` backfill exclusively through `MultisportLapSamplesRepositoryHelper` with zero direct database-manager imports.
   5. *`VehicleDrivingAlertManager` Lifecycle Hardening & RR Trim Logging (`REQ-WKO-044.5`)*: `VehicleDrivingAlertManager` SHALL retain application-scoped context only, cancel/release TTS and tone generators deterministically across stops, isolate Binder IPC outside locks with monotonic utterance/TTS-generation guards, propagate cancellation cleanly, and log non-fatal RR trim deletion errors.
+
+---
+
+### REQ-WKO-046: Workout List Top-Anchored Prepend Retention & Post-Tracking Edit Scroll-to-Top (`ATT-10871`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-WKO-046`
+- **System Requirement(s)**: Derived (SW-only) refining `REQ-UI-159` under `SYSREQ-TRK-006` (Compose Workout List scroll-state retention and post-tracking edit dismissal positioning without external hardware, RF, or SQLite schema changes)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: When tracking stops, `TrainingApplication.trackingStopped()` emits `WorkoutNavigationEvents.triggerEdit(mWorkoutID)` while `WorkoutRepository.reloadWorkoutData()` asynchronously prepends the newly finished workout at index `0` of `WorkoutList` (`key = { it.id }`), causing Jetpack Compose key-anchored scroll preservation to shift `LazyListState.firstVisibleItemIndex` from `0` to `1` and hiding the newly finished workout above the viewport after `EditWorkoutScreen` closes (`ATT-10871`).
+- **Description**:
+  1. *Top-Anchored Prepend Retention (`REQ-WKO-046.1`)*: When `sortOrder == WorkoutSortOrder.DATE` and a new top workout (`newFirstId != prevTopId` with `prevTopId` shifted to `prevTopNewIndex > 0`) is prepended onto any Workout List tab (`All`, `Bike`, `Run`, `Other`) whose `LazyListState` is anchored on `prevTopId` at scroll offset `0` (`(firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0)` pre-layout or `(firstVisibleItemIndex == prevTopNewIndex && firstVisibleItemScrollOffset == 0)` with `prevTopId` at `prevTopNewIndex` in `visibleItemsInfo` post-layout), `WorkoutTabsScreen` SHALL scroll that tab's `LazyListState` to index `0` so the newly prepended workout stays visible at the top of the viewport.
+  2. *Post-Tracking Edit Dismissal Scroll-to-Top (`REQ-WKO-046.2`)*: When `EditWorkoutScreen` was launched via post-tracking `WorkoutNavigationEvents.navigateToEdit` (`isPostTrackingEdit == true`) and closes while `sortOrder == WorkoutSortOrder.DATE`, `WorkoutSummariesTabbedScreen` SHALL scroll the active tab's `LazyListState` and `allListState` to index `0` (re-expanding a collapsed header if needed) while clearing the sticky navigation event.
+  3. *Manual Mid-List Edit Scroll Preservation (`REQ-WKO-046.3`)*: When `EditWorkoutScreen` is opened manually from a workout card or detail view (`isPostTrackingEdit == false`), or when a user is scrolled past the top (`firstVisibleItemScrollOffset > 0` or `index > 0` below `prevTopId`), `WorkoutSummariesTabbedScreen` and `WorkoutTabsScreen` SHALL preserve the existing `LazyListState` scroll position upon prepend or `EditWorkoutScreen` dismissal.
 
 ---
 
@@ -1640,3 +1657,5 @@
 | `1.0.126` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Promoted `REQ-PER-034` (`REQ-PER-034.3`) and `REQ-PER-044` (`REQ-PER-044.2`/`.6`) to `[Verified]` (`79/79` targeted unit/UI/contract PASS across 6 suites, `:app:detekt` `0` issues, `0` production compiler warnings, `Rule 8.5` PNG audited via `read_file`). |
 | `1.0.127` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Refined `REQ-WKO-040.2` (`[Planned]`, with Chesterton's Fence audit): adopt shared numeric segmented `HH:MM:SS` `DurationInput` in `OfficialRaceResultFormCard` with auto-advance, backspace segment navigation, blank `< 1h` hours, smart paste, `MM/SS < 60` & non-zero validation, untouched sub-second preservation, tracked/clear hydration sync, and `360dp @ 1.3x` responsive layout (`N/A - 0 string changes`). |
 | `1.0.128` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Promoted `REQ-WKO-040` (`REQ-WKO-040.2`) to `[Verified]` following `53/53` targeted tests PASS across 7 suites (`DurationInputTest` `6/6`, `OfficialRaceResultUiTest` `7/7`, `RaceResultFormStateTest` `9/9`, `EditWorkoutRaceResultViewModelTest` `7/7`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntryUiTest` `9/9`, `TriathlonRaceUiTest` `7/7`), `:app:detekt` `0` issues, `0` touched warnings, `Rule 8.5` `read_file` visual verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10733/`). |
+| `1.0.129` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Added `[Planned]` `REQ-WKO-046` (`.1`–`.3`, Derived SW-only refining `REQ-UI-159` under `SYSREQ-TRK-006`) for Workout List top-anchored `DATE` prepend retention (`WorkoutTabsScreen.kt`), post-tracking `EditWorkoutScreen` close scroll-to-top (`WorkoutSummariesTabbedScreen.kt`), and manual mid-list edit scroll preservation (`N/A - 0 string changes`). |
+| `1.0.130` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Promoted `REQ-WKO-046` (`.1`–`.3`) to `[Verified]` following implementation in `WorkoutTabsScreen.kt` (`405` LoC) & `WorkoutSummariesTabbedScreen.kt` (`540` LoC), `19/19` targeted Robolectric Compose UI tests PASS across 4 suites (`0` warnings on touched files), `Rule 8.5` PNG & live `emulator-5554` (`PID=16995`, `CRASH_LOG=0`) verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10871/`). |
