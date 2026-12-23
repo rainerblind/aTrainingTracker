@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices.radar
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -448,8 +449,8 @@ class RadarStateRepositoryTest {
         assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("aa:bb:cc:dd:ee:ff"))
         assertFalse(RadarStateRepository.consumeV2BondingPromptIfPending("AA:BB:CC:DD:EE:FF"))
 
-        // 4. Explicit clear (ALREADY_BONDED) clears flag & resets latch; subsequent CONNECTED frame never resurrects it
-        RadarStateRepository.setV2BondingRequired(false, null)
+        // 4. Explicit clear (ALREADY_BONDED / markV2DeviceBonded) clears flag & suppression; subsequent CONNECTED frame never resurrects it
+        RadarStateRepository.markV2DeviceBonded(null)
         assertFalse(RadarStateRepository.getState().isV2BondingRequired)
         assertEquals(null, RadarStateRepository.getState().v2BondingDeviceAddress)
         RadarStateRepository.updateThreatState(
@@ -457,7 +458,7 @@ class RadarStateRepositoryTest {
         )
         assertFalse("Subsequent CONNECTED frame must not resurrect cleared bonding flag", RadarStateRepository.getState().isV2BondingRequired)
 
-        // 5. BLE > ANT_PLUS arbitration + disconnect auto-clear & failover + prompt latch reset
+        // 5. BLE > ANT_PLUS arbitration + disconnect auto-clear & failover + session-scoped suppression (ATT-10687)
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.ANT_PLUS)
         )
@@ -465,7 +466,7 @@ class RadarStateRepositoryTest {
         assertTrue(RadarStateRepository.getState().isV2BondingRequired)
         assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("AA:BB:CC:DD:EE:FF"))
 
-        // BLE disconnects -> auto-clears BLE bonding, resets latch, fails over to ANT_PLUS
+        // BLE disconnects -> auto-clears BLE bonding, fails over to ANT_PLUS, keeps session prompt suppression
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
         )
@@ -473,12 +474,22 @@ class RadarStateRepositoryTest {
         assertFalse(RadarStateRepository.getState().isV2BondingRequired)
         assertFalse(RadarStateRepository.getState(RadarSource.BLE).isV2BondingRequired)
 
-        // Reconnect unbonded BLE -> prompt latch was reset on disconnect, so prompt can fire once again
+        // Reconnect unbonded BLE -> session suppression prevents endless prompt loop until bonded (REQ-CON-061.3.3)
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
         )
         RadarStateRepository.setV2BondingRequired(true, "AA:BB:CC:DD:EE:FF")
-        assertTrue("Disconnect must reset one-shot prompt latch for next connection", RadarStateRepository.consumeV2BondingPromptIfPending("AA:BB:CC:DD:EE:FF"))
+        assertFalse(
+            "Transient disconnect/reconnect must keep prompt suppressed within session (REQ-CON-061.3.3)",
+            RadarStateRepository.consumeV2BondingPromptIfPending("AA:BB:CC:DD:EE:FF")
+        )
+        // Authoritative bond recovery resets suppression cleanly
+        RadarStateRepository.markV2DeviceBonded("AA:BB:CC:DD:EE:FF")
+        RadarStateRepository.setV2BondingRequired(true, "AA:BB:CC:DD:EE:FF")
+        assertTrue(
+            "markV2DeviceBonded must clear session suppression for future unbonded sessions",
+            RadarStateRepository.consumeV2BondingPromptIfPending("AA:BB:CC:DD:EE:FF")
+        )
 
         // DISCONNECTED_ERROR and CONNECTING auto-clear bonding flag
         RadarStateRepository.updateThreatState(
@@ -572,13 +583,23 @@ class RadarStateRepositoryTest {
             RadarStateRepository.observePendingV2BondingPrompt().first()
         )
 
-        // Disconnect + reconnect unbonded -> latch resets and pending prompt re-arms
+        // Disconnect + reconnect unbonded -> floating prompt stays suppressed within session (REQ-CON-061.3.3),
+        // while underlying bonding-required re-arms for EditDeviceDialog manual pairing
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
         )
         RadarStateRepository.updateThreatState(
             RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
         )
+        RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertEquals(
+            RadarV2BondingStatus(false, null),
+            RadarStateRepository.getPendingV2BondingPrompt()
+        )
+
+        // Authoritative bond recovery resets suppression cleanly
+        RadarStateRepository.markV2DeviceBonded("C6:CC:E3:F5:F0:37")
         RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
         assertEquals(
             RadarV2BondingStatus(true, "C6:CC:E3:F5:F0:37"),
@@ -616,6 +637,7 @@ class RadarStateRepositoryTest {
             )
 
             // 2. Dismissed prompt + BLE disconnect -> zero phantom true emissions
+            RadarStateRepository.markV2DeviceBonded("C6:CC:E3:F5:F0:37")
             RadarStateRepository.setV2BondingRequired(true, "C6:CC:E3:F5:F0:37")
             assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending("C6:CC:E3:F5:F0:37"))
 
@@ -629,6 +651,7 @@ class RadarStateRepositoryTest {
             )
 
             // 3. Dismissed prompt + reset() -> zero phantom true emissions
+            RadarStateRepository.markV2DeviceBonded("C6:CC:E3:F5:F0:37")
             RadarStateRepository.updateThreatState(
                 RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
             )
@@ -775,5 +798,118 @@ class RadarStateRepositoryTest {
         assertEquals(RadarConnectionState.CONNECTING, RadarStateRepository.getState().connectionState)
         assertTrue(RadarStateRepository.clearBleConnectingState(mac1) != null)
         assertEquals(RadarConnectionState.DISCONNECTED, RadarStateRepository.getState().connectionState)
+    }
+
+    /**
+     * TST-CON-061.5 / REQ-CON-061.3.3, REQ-CON-061.3.4, REQ-CON-061.1.4 (ATT-10687):
+     * Verifies pairing-failure banner survives transient peripheral ACL drops (`DISCONNECTED` +
+     * `CONNECTING` + `CONNECTED`), suppresses reconnect `PAIR_REQUIRED` loops, clears cleanly on
+     * single-shot `dismissV2BondingFailure()`, resets for retry via `clearV2BondingFailureForRetry()`,
+     * clears stale failure banner on distinct-MAC reconnect after disconnect (Gate 3 Guardrail 1),
+     * and recovers completely on `markV2DeviceBonded()`.
+     */
+    @Test
+    @Tst("TST-CON-061.5")
+    fun testV2BondingFailure_sessionSuppressionAcrossAclDrop_distinctMacHandoffAfterDisconnect_andBondedRecovery_tstCon061_5() = runBlocking {
+        val macA = "C6:CC:E3:F5:F0:37"
+        val macB = "AA:BB:CC:DD:EE:02"
+
+        // 1. Connect MAC_A unbonded, user taps Pair -> bonding fails asynchronously
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, macA)
+        assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending(macA))
+        RadarStateRepository.reportV2BondingFailed(macA)
+
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        assertTrue(RadarStateRepository.getPendingV2BondingPrompt().hasBondingFailed)
+        assertEquals(macA, RadarStateRepository.getPendingV2BondingPrompt().deviceAddress)
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+
+        // 2. Peripheral drops ACL (~2 s later): failure banner AND Settings card failure status survive!
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+        )
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        assertEquals(macA, RadarStateRepository.getPendingV2BondingPrompt().deviceAddress)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(macA, RadarStateRepository.getV2BondingStatus().deviceAddress)
+
+        // 3. Auto-reconnect (~6 s later): failure banner stays steady; after dismiss, NO PAIR_REQUIRED loop!
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, macA)
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // Foreign MAC dismiss ignored; matching MAC dismiss returns true strictly once (double-tap safe)
+        assertFalse(RadarStateRepository.dismissV2BondingFailure(macB))
+        assertTrue(RadarStateRepository.dismissV2BondingFailure(macA))
+        assertFalse(RadarStateRepository.dismissV2BondingFailure(macA))
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        // EditDeviceDialog still shows failure guidance + manual retry while connected unbonded
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+
+        // Subsequent ACL drop + reconnect MUST NOT resurface PAIR_REQUIRED
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, macA)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 4. Manual retry in Sensor Settings clears failure flag without un-suppressing floating loop
+        RadarStateRepository.clearV2BondingFailureForRetry(macA)
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 5. Gate 3 Guardrail 1: MAC_A fail -> MAC_A DISCONNECTED -> MAC_B CONNECTED clears MAC_A failure banner
+        RadarStateRepository.reportV2BondingFailed(macA)
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        RadarStateRepository.updateBleDeviceThreatState(
+            macA,
+            RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.updateBleDeviceThreatState(
+            macB,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        assertEquals(
+            "Connecting distinct MAC_B after MAC_A disconnect must clear MAC_A failure banner",
+            RadarV2BondingPromptMode.NONE,
+            RadarStateRepository.getPendingV2BondingPrompt().promptMode
+        )
+        RadarStateRepository.setV2BondingRequired(true, macB)
+        assertEquals(RadarV2BondingPromptMode.PAIR_REQUIRED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        assertEquals(macB, RadarStateRepository.getPendingV2BondingPrompt().deviceAddress)
+
+        // 6. Authoritative markV2DeviceBonded clears failure, suppression, and emits zero phantom PAIR_REQUIRED
+        val emissions = mutableListOf<RadarV2BondingStatus>()
+        val job = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            RadarStateRepository.observePendingV2BondingPrompt().collect { emissions.add(it) }
+        }
+        try {
+            RadarStateRepository.reportV2BondingFailed(macB)
+            emissions.clear()
+            RadarStateRepository.markV2DeviceBonded(macB)
+            assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+            assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+            assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+            assertTrue("markV2DeviceBonded must emit zero phantom PAIR_REQUIRED", emissions.none { it.promptMode == RadarV2BondingPromptMode.PAIR_REQUIRED })
+        } finally {
+            job.cancel()
+        }
     }
 }

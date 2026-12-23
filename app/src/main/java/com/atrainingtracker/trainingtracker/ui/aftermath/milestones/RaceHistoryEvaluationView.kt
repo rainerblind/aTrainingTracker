@@ -52,6 +52,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +103,14 @@ fun RacesSubViewSwitcher(
     onSelect: (RacesSubView) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val segmentedColors = SegmentedButtonDefaults.colors(
+        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        inactiveContainerColor = MaterialTheme.colorScheme.surface,
+        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant
+    )
     SingleChoiceSegmentedButtonRow(
         modifier = modifier
             .fillMaxWidth()
@@ -112,6 +121,7 @@ fun RacesSubViewSwitcher(
             selected = selected == RacesSubView.LIST,
             onClick = { onSelect(RacesSubView.LIST) },
             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            colors = segmentedColors,
             icon = {},
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.testTag(RaceHistoryTestTags.SUBVIEW_LIST)
@@ -128,6 +138,7 @@ fun RacesSubViewSwitcher(
             selected = selected == RacesSubView.HISTORY,
             onClick = { onSelect(RacesSubView.HISTORY) },
             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            colors = segmentedColors,
             icon = {},
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.testTag(RaceHistoryTestTags.SUBVIEW_HISTORY)
@@ -169,18 +180,20 @@ fun RaceHistoryEvaluationContent(
     var selectedBucketName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCustomDistanceKey by rememberSaveable { mutableStateOf<String?>(null) }
     var placementModeOverrideName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTriathlonDisciplineName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val requestedSport = resolveSavedRaceSport(selectedSportName)
     val requestedBucket = resolveSavedDistanceBucket(selectedBucketName)
     val requestedPlacementMode = resolveSavedPlacementMode(placementModeOverrideName)
+    val requestedTriathlonDiscipline = resolveSavedTriathlonDiscipline(selectedTriathlonDisciplineName)
     val evaluation = remember(
         raceResults, workouts, requestedSport, requestedBucket,
-        selectedCustomDistanceKey, requestedPlacementMode, unit, locale
+        selectedCustomDistanceKey, requestedPlacementMode, requestedTriathlonDiscipline, unit, locale
     ) {
         RaceHistoryEvaluator.evaluate(
             raceResults, workouts, requestedSport, requestedBucket,
-            selectedCustomDistanceKey, requestedPlacementMode, unit, locale
+            selectedCustomDistanceKey, requestedPlacementMode, unit, locale, requestedTriathlonDiscipline
         )
     }
 
@@ -189,22 +202,29 @@ fun RaceHistoryEvaluationContent(
         standaloneResultsById = standaloneResultsById,
         placementMode = evaluation.placementSeries.mode,
         selectedEntryKey = selectedEntryKey,
+        locale = locale,
         listState = listState,
         topContentPadding = topContentPadding,
         bottomContentPadding = bottomContentPadding,
         headerExtensionSlot = headerExtensionSlot,
         onSelectSport = { sport ->
             selectedSportName = sport.storageKey; selectedBucketName = null
-            selectedCustomDistanceKey = null; placementModeOverrideName = null; selectedEntryKey = null
+            selectedCustomDistanceKey = null; placementModeOverrideName = null
+            selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onSelectBucket = { bucket ->
             selectedBucketName = bucket.name; selectedCustomDistanceKey = null
-            placementModeOverrideName = null; selectedEntryKey = null
+            placementModeOverrideName = null; selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onSelectCustomDistance = { key ->
-            selectedCustomDistanceKey = key; placementModeOverrideName = null; selectedEntryKey = null
+            selectedCustomDistanceKey = key; placementModeOverrideName = null
+            selectedTriathlonDisciplineName = null; selectedEntryKey = null
         },
         onPlacementModeChange = { mode -> placementModeOverrideName = mode.name },
+        onSelectTriathlonDiscipline = { discipline ->
+            selectedTriathlonDisciplineName = discipline.name
+            selectedEntryKey = null
+        },
         onSelectEntry = { key -> selectedEntryKey = key },
         onOpenWorkout = onOpenWorkout,
         onEditStandaloneRace = onEditStandaloneRace,
@@ -222,6 +242,10 @@ private fun resolveSavedDistanceBucket(name: String?): RaceDistanceBucket? =
 private fun resolveSavedPlacementMode(name: String?): RacePlacementMode? =
     name?.let { n -> RacePlacementMode.entries.firstOrNull { it.name == n } }
 
+private fun resolveSavedTriathlonDiscipline(name: String?): TriathlonTrendDiscipline =
+    name?.let { n -> TriathlonTrendDiscipline.entries.firstOrNull { it.name == n || it.key == n } }
+        ?: TriathlonTrendDiscipline.TOTAL
+
 @Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun RaceHistoryEvaluationList(
@@ -229,6 +253,7 @@ private fun RaceHistoryEvaluationList(
     standaloneResultsById: Map<Long, RaceResult>,
     placementMode: RacePlacementMode,
     selectedEntryKey: String?,
+    locale: Locale,
     listState: LazyListState,
     topContentPadding: Dp,
     bottomContentPadding: Dp,
@@ -237,6 +262,7 @@ private fun RaceHistoryEvaluationList(
     onSelectBucket: (RaceDistanceBucket) -> Unit,
     onSelectCustomDistance: (String?) -> Unit,
     onPlacementModeChange: (RacePlacementMode) -> Unit,
+    onSelectTriathlonDiscipline: (TriathlonTrendDiscipline) -> Unit,
     onSelectEntry: (String) -> Unit,
     onOpenWorkout: (Long) -> Unit,
     onEditStandaloneRace: ((RaceResult) -> Unit)?,
@@ -286,7 +312,8 @@ private fun RaceHistoryEvaluationList(
         item(key = "career_summary") {
             RaceCareerSummaryCard(
                 summary = evaluation.careerSummary,
-                onPrClick = onOpenWorkout
+                onPrClick = onOpenWorkout,
+                showSportScope = evaluation.availableSports.size > 1
             )
         }
 
@@ -324,7 +351,11 @@ private fun RaceHistoryEvaluationList(
                 series = evaluation.performanceSeries,
                 selectedEntryKey = selectedEntryKey,
                 onSelectEntry = { entry -> onSelectEntry(entry.entryKey) },
-                onOpenWorkout = onOpenWorkout
+                onOpenWorkout = onOpenWorkout,
+                supportsTriathlonSplitTrends = evaluation.supportsTriathlonSplitTrends,
+                selectedTriathlonDiscipline = evaluation.selectedTriathlonDiscipline,
+                onSelectTriathlonDiscipline = onSelectTriathlonDiscipline,
+                locale = locale
             )
         }
 
@@ -335,7 +366,8 @@ private fun RaceHistoryEvaluationList(
                 onPlacementModeChange = onPlacementModeChange,
                 selectedEntryKey = selectedEntryKey,
                 onSelectEntry = { entry -> onSelectEntry(entry.entryKey) },
-                onOpenWorkout = onOpenWorkout
+                onOpenWorkout = onOpenWorkout,
+                locale = locale
             )
         }
 
@@ -378,30 +410,34 @@ private fun RaceHistoryEvaluationList(
 }
 
 /**
- * Career Race Summary header displaying total races, overall & age-group podium counts,
- * and Personal Bests per standard distance (`REQ-REV-020.1`).
+ * Sport-scoped Career Race Summary header displaying active-sport race total, non-zero podium
+ * counts (or best finishes / season span when `podiums == 0`), and Personal Bests per standard
+ * distance (`REQ-REV-020.1.2`, `ATT-10737`).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RaceCareerSummaryCard(
     summary: RaceCareerSummary,
     onPrClick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSportScope: Boolean = false
 ) {
-    val containerColor = MaterialTheme.colorScheme.tertiaryContainer
-    val contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-    val accentColor = MaterialTheme.colorScheme.tertiary
-    val epicColors = TTColor.epicBadgeColors()
+    val journeyPalette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
+    val baseTitle = stringResource(R.string.race_history_career_title)
+    val headerTitle = if (showSportScope && summary.selectedSport != null) {
+        "$baseTitle · ${stringResource(sportTypeLabelRes(summary.selectedSport))}"
+    } else {
+        baseTitle
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag(RaceHistoryTestTags.CAREER_SUMMARY),
         shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-        tonalElevation = 2.dp
+        color = journeyPalette.accentContainer,
+        contentColor = journeyPalette.onAccentContainer,
+        border = BorderStroke(1.dp, journeyPalette.accent.copy(alpha = 0.35f)),
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -409,108 +445,202 @@ fun RaceCareerSummaryCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.EmojiEvents,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = stringResource(R.string.race_history_career_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            HorizontalDivider(color = accentColor.copy(alpha = 0.25f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CareerStatCell(
-                    label = stringResource(R.string.race_history_total_races),
-                    value = summary.totalRaces.toString(),
-                    contentColor = contentColor,
-                    modifier = Modifier.weight(1f)
-                )
-                CareerStatCell(
-                    label = stringResource(R.string.race_history_overall_podiums),
-                    value = summary.overallPodiums.toString(),
-                    contentColor = contentColor,
-                    modifier = Modifier.weight(1f)
-                )
-                CareerStatCell(
-                    label = stringResource(R.string.race_history_ag_podiums),
-                    value = summary.ageGroupPodiums.toString(),
-                    contentColor = contentColor,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
+            RaceCareerSummaryHeaderRow(
+                title = headerTitle,
+                accentColor = journeyPalette.accent,
+                contentColor = journeyPalette.onAccentContainer
+            )
+            HorizontalDivider(color = journeyPalette.accent.copy(alpha = 0.22f))
+            RaceCareerSummaryMetricsRow(
+                summary = summary,
+                contentColor = journeyPalette.onAccentContainer
+            )
             if (summary.standardPrs.isNotEmpty()) {
-                HorizontalDivider(color = accentColor.copy(alpha = 0.2f))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.race_history_prs_title),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor.copy(alpha = TTAlpha.Medium),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                HorizontalDivider(color = journeyPalette.accent.copy(alpha = 0.2f))
+                RaceCareerStandardPrsSection(
+                    standardPrs = summary.standardPrs,
+                    contentColor = journeyPalette.onAccentContainer,
+                    onPrClick = onPrClick
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RaceCareerSummaryHeaderRow(
+    title: String,
+    accentColor: Color,
+    contentColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.EmojiEvents,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RaceCareerStandardPrsSection(
+    standardPrs: List<StandardDistancePr>,
+    contentColor: Color,
+    onPrClick: (Long) -> Unit
+) {
+    val epicColors = TTColor.epicBadgeColors()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(R.string.race_history_prs_title),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor.copy(alpha = TTAlpha.Medium),
+            maxLines = 1,
+            softWrap = false
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            standardPrs.forEach { pr ->
+                val linkedId = pr.workoutId
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = epicColors.container,
+                    border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.55f)),
+                    modifier = if (linkedId != null) {
+                        Modifier.clickable { onPrClick(linkedId) }
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        summary.standardPrs.forEach { pr ->
-                            val linkedId = pr.workoutId
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = epicColors.container,
-                                border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.55f)),
-                                modifier = if (linkedId != null) {
-                                    Modifier.clickable { onPrClick(linkedId) }
-                                } else {
-                                    Modifier
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(distanceBucketLabelRes(pr.bucket)),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = epicColors.onContainer,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Text(
-                                        text = pr.formattedTime,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = epicColors.onContainer,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = stringResource(distanceBucketLabelRes(pr.bucket)),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = epicColors.onContainer,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = pr.formattedTime,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = epicColors.onContainer,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+private const val MAX_CAREER_SUMMARY_METRICS = 3
+
+private data class CareerSummaryMetricSpec(
+    val label: String,
+    val value: String,
+    val tag: String? = null
+)
+
+@Composable
+private fun buildCareerSummaryMetrics(summary: RaceCareerSummary): List<CareerSummaryMetricSpec> {
+    val racesLabel = stringResource(R.string.race_history_total_races)
+    val overallPodiumsLabel = stringResource(R.string.race_history_overall_podiums)
+    val agPodiumsLabel = stringResource(R.string.race_history_ag_podiums)
+    val bestFinishLabel = stringResource(R.string.race_history_best_finish)
+    val bestAgLabel = stringResource(R.string.race_history_best_ag_finish)
+    val seasonsLabel = stringResource(R.string.race_history_seasons)
+    val bestFinishValue = summary.bestOverallPercentilePct?.let {
+        stringResource(R.string.race_history_top_percent_format, it)
+    } ?: summary.bestOverallPlace?.let {
+        stringResource(R.string.race_history_rank_format, it)
+    }
+    val bestAgValue = summary.bestAgeGroupPlace?.let {
+        stringResource(R.string.race_history_rank_format, it)
+    }
+
+    return buildList {
+        add(CareerSummaryMetricSpec(label = racesLabel, value = summary.totalRaces.toString()))
+        if (summary.overallPodiums > 0) {
+            add(
+                CareerSummaryMetricSpec(
+                    label = overallPodiumsLabel,
+                    value = summary.overallPodiums.toString(),
+                    tag = RaceHistoryTestTags.CAREER_OVERALL_PODIUMS
+                )
+            )
+        }
+        if (summary.ageGroupPodiums > 0) {
+            add(
+                CareerSummaryMetricSpec(
+                    label = agPodiumsLabel,
+                    value = summary.ageGroupPodiums.toString(),
+                    tag = RaceHistoryTestTags.CAREER_AG_PODIUMS
+                )
+            )
+        }
+        if (size == 1) {
+            bestFinishValue?.let {
+                add(CareerSummaryMetricSpec(bestFinishLabel, it, RaceHistoryTestTags.CAREER_BEST_FINISH))
+            }
+            bestAgValue?.let {
+                add(CareerSummaryMetricSpec(bestAgLabel, it, RaceHistoryTestTags.CAREER_BEST_AG))
+            }
+        }
+        if (size < MAX_CAREER_SUMMARY_METRICS && summary.seasonCount > 0) {
+            add(
+                CareerSummaryMetricSpec(
+                    label = seasonsLabel,
+                    value = summary.seasonCount.toString(),
+                    tag = RaceHistoryTestTags.CAREER_SEASONS
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceCareerSummaryMetricsRow(
+    summary: RaceCareerSummary,
+    contentColor: Color
+) {
+    val cells = buildCareerSummaryMetrics(summary)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        cells.forEach { cell ->
+            CareerStatCell(
+                label = cell.label,
+                value = cell.value,
+                contentColor = contentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (cell.tag != null) Modifier.testTag(cell.tag) else Modifier)
+            )
         }
     }
 }
@@ -536,11 +666,12 @@ private fun CareerStatCell(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = contentColor,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -578,11 +709,18 @@ private fun RaceHistoryFilterControls(
 }
 
 @Composable
+private fun harmonizedRaceFilterChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+@Composable
 private fun RaceHistorySportFilterRow(
     availableSports: List<RaceSportType>,
     selectedSport: RaceSportType,
     onSelectSport: (RaceSportType) -> Unit
 ) {
+    val chipColors = harmonizedRaceFilterChipColors()
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
@@ -599,6 +737,7 @@ private fun RaceHistorySportFilterRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 },
+                colors = chipColors,
                 modifier = Modifier.testTag(RaceHistoryTestTags.sportChip(sport.storageKey))
             )
         }
@@ -611,6 +750,7 @@ private fun RaceHistoryBucketFilterRow(
     selectedBucket: RaceDistanceBucket,
     onSelectBucket: (RaceDistanceBucket) -> Unit
 ) {
+    val chipColors = harmonizedRaceFilterChipColors()
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
@@ -627,6 +767,7 @@ private fun RaceHistoryBucketFilterRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 },
+                colors = chipColors,
                 modifier = Modifier.testTag(RaceHistoryTestTags.distanceChip(bucket.categoryKey))
             )
         }
@@ -639,6 +780,7 @@ private fun RaceHistoryCustomDistanceFilterRow(
     selectedCustomDistanceKey: String?,
     onSelectCustomDistance: (String?) -> Unit
 ) {
+    val chipColors = harmonizedRaceFilterChipColors()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -667,6 +809,7 @@ private fun RaceHistoryCustomDistanceFilterRow(
                             softWrap = false
                         )
                     },
+                    colors = chipColors,
                     modifier = Modifier.testTag(RaceHistoryTestTags.CUSTOM_DISTANCE_ALL_CHIP)
                 )
             }
@@ -681,6 +824,7 @@ private fun RaceHistoryCustomDistanceFilterRow(
                             softWrap = false
                         )
                     },
+                    colors = chipColors,
                     modifier = Modifier.testTag(RaceHistoryTestTags.customDistanceChip(option.key))
                 )
             }

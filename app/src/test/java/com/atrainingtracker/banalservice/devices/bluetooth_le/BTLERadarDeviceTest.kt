@@ -47,6 +47,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.RadarV2BondingPromptMode
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator
 import com.atrainingtracker.banalservice.devices.radar.SmartBrakeLightDetector
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
@@ -4154,5 +4155,83 @@ class BTLERadarDeviceTest {
         assertTrue("Raw sidecar must record tid=207 0x10 frames verbatim as ThreatLevel.NONE", rows.any { it.targetId == 207 && it.threatLevel == ThreatLevel.NONE })
         assertTrue("Raw sidecar must record tid=113 masked 0.0 m payload verbatim", rows.any { it.targetId == 113 && it.lateralOffsetMeters == 0.0f })
         tempDir.deleteRecursively()
+    }
+
+    /**
+     * TST-CON-061.5 / REQ-CON-061.1.3, REQ-CON-061.1.4 (ATT-10687):
+     * Verifies BTLERadarDevice detects matching-MAC `BOND_BONDING -> BOND_NONE` asynchronous
+     * bonding failures, ignores foreign MAC / manual unpair (`BOND_BONDED -> BOND_NONE`) /
+     * `BOND_NONE -> BOND_NONE` / `ERROR` / post-shutDown transitions, and clears failure + session
+     * suppression via `BOND_BONDED`, V2 packet receipt, bonded `configureServices()`, and watchdog
+     * recovery when bonded.
+     */
+    @Test
+    @Tst("TST-CON-061.5")
+    fun testBondStateChanged_bondingToNoneReportsFailure_spuriousIgnored_andBondedOrV2Recovers_tstCon061_5() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockService = mockk<BluetoothGattService>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.device } returns mockDevice
+        every { mockService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns mockV2Char
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        radarDevice.configureServices(mockGatt)
+        assertEquals(RadarV2BondingPromptMode.PAIR_REQUIRED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 1. Spurious transitions must be strictly ignored
+        radarDevice.handleBondStateChanged("11:22:33:44:55:66", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        radarDevice.handleBondStateChanged(null, BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_BONDED, BluetoothDevice.BOND_NONE)
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_NONE, BluetoothDevice.BOND_NONE)
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.ERROR, BluetoothDevice.BOND_NONE)
+        assertFalse("Spurious bond transitions must not report bonding failure", RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.PAIR_REQUIRED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 2. Matching trimmed/case-insensitive BOND_BONDING -> BOND_NONE reports failure
+        radarDevice.handleBondStateChanged(" dc:2c:26:01:02:03 ", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 3. Recovery path A: BOND_BONDED clears failure + suppression
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_BONDED)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 4. Recovery path B: Bonded configureServices() clears failure + suppression from prior disconnect
+        radarDevice.configureServices(mockGatt)
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        radarDevice.disconnectFromGatt()
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_BONDED
+        radarDevice.configureServices(mockGatt)
+        assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 5. Recovery path C: V2 notification receipt clears failure + bonding required cleanly
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        radarDevice.configureServices(mockGatt)
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        assertTrue(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        radarDevice.mBluetoothGatt = mockGatt
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        every { mockV2Char.value } returns byteArrayOf(0x04, 0x00, 0x01, 0x00, 0x00)
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 6. Post-shutDown BOND_BONDING -> BOND_NONE must be ignored
+        radarDevice.shutDown()
+        radarDevice.handleBondStateChanged("DC:2C:26:01:02:03", BluetoothDevice.BOND_BONDING, BluetoothDevice.BOND_NONE)
+        assertFalse("Post-shutDown bond failure must be ignored", RadarStateRepository.getV2BondingStatus().hasBondingFailed)
     }
 }

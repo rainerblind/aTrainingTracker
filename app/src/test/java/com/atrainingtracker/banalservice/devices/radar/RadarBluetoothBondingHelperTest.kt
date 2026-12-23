@@ -274,4 +274,62 @@ class RadarBluetoothBondingHelperTest {
             mockDevice.createBond()
         }
     }
+
+    @Test
+    @Tst("TST-CON-061.5")
+    fun testOpenBluetoothSettings_andAlreadyBondedClearsFailureAndSuppression_tstCon061_5() {
+        var capturedAppIntent: Intent? = null
+        assertEquals(
+            RadarBondActionResult.OPENED_BLUETOOTH_SETTINGS,
+            RadarBluetoothBondingHelper.openBluetoothSettings(appContext) { _, intent ->
+                capturedAppIntent = intent
+                true
+            }
+        )
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, capturedAppIntent?.action)
+        assertTrue((capturedAppIntent!!.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+        var capturedActivityIntent: Intent? = null
+        assertEquals(
+            RadarBondActionResult.OPENED_BLUETOOTH_SETTINGS,
+            RadarBluetoothBondingHelper.openBluetoothSettings(activity) { _, intent ->
+                capturedActivityIntent = intent
+                true
+            }
+        )
+        assertEquals(0, capturedActivityIntent!!.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+        assertEquals(
+            RadarBondActionResult.FAILED,
+            RadarBluetoothBondingHelper.openBluetoothSettings(appContext) { _, _ -> false }
+        )
+
+        // ALREADY_BONDED clears prior failure feedback and session suppression via markV2DeviceBonded
+        val mac = "C6:CC:E3:F5:F0:37"
+        RadarStateRepository.updateBleDeviceThreatState(
+            mac,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, mac)
+        RadarStateRepository.reportV2BondingFailed(mac)
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        val mockAdapter = mockk<BluetoothAdapter>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        every { mockAdapter.isEnabled } returns true
+        every { mockAdapter.getRemoteLeDevice(mac, BluetoothDevice.ADDRESS_TYPE_RANDOM) } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_BONDED
+
+        val result = RadarBluetoothBondingHelper.requestBondOrOpenSettings(
+            context = appContext,
+            macAddress = mac,
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            hasBluetoothConnectPermission = { true },
+            bluetoothAdapterProvider = { mockAdapter },
+            settingsLauncher = { _, _ -> throw AssertionError("Should not open settings when already bonded") }
+        )
+        assertEquals(RadarBondActionResult.ALREADY_BONDED, result)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+        assertFalse(RadarStateRepository.getV2BondingStatus().hasBondingFailed)
+    }
 }

@@ -150,7 +150,7 @@ data class WorkoutThresholds(
 )
 
 /**
- * Single calendar-day state in the Performance Management Chart (`REQ-UI-401.1`).
+ * Single calendar-day state in the Performance Management Chart (`REQ-UI-401.1`, `REQ-WKO-039.1`).
  */
 data class PmcDailyPoint(
     val dayEpochIndex: Long,
@@ -163,11 +163,14 @@ data class PmcDailyPoint(
     val rampRate7d: Double,
     val tsbZone: TsbReadinessZone,
     val acwrZone: AcwrZone?,
-    val isAggressiveRampUp: Boolean
+    val isAggressiveRampUp: Boolean,
+    val chronicLoad28d: Double = 0.0,
+    val rawAcwr: Double? = acwr
 )
 
 /**
- * Longitudinal Performance Management Chart (PMC) summary and daily time series (`REQ-UI-401.1`, `ATT-3859`).
+ * Longitudinal Performance Management Chart (PMC) summary and daily time series
+ * (`REQ-UI-401.1`, `REQ-WKO-039.1`, `ATT-3859`, `ATT-10870`).
  */
 data class PmcSummaryResult(
     val dailyPoints: List<PmcDailyPoint> = emptyList(),
@@ -178,7 +181,8 @@ data class PmcSummaryResult(
     val currentRampRate7d: Double = 0.0,
     val currentTsbZone: TsbReadinessZone = TsbReadinessZone.NEUTRAL,
     val currentAcwrZone: AcwrZone? = null,
-    val isAggressiveRampUp: Boolean = false
+    val isAggressiveRampUp: Boolean = false,
+    val currentChronicLoad28d: Double = 0.0
 )
 
 /**
@@ -255,11 +259,26 @@ object PowerPhysiologyCalculator {
     /** Acute Training Load (Fatigue) EWMA time constant $\tau_{\text{ATL}} = 7.0$ days (`REQ-UI-401.1`). */
     const val ATL_TAU_DAYS: Double = 7.0
 
+    /**
+     * Standard Gabbett/Williams chronic EWMA time constant $\tau_{\text{C28}} = 28.0$ days
+     * for ACWR (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val CHRONIC_ACWR_TAU_DAYS: Double = 28.0
+
     /** Weekly CTL ramp rate threshold ($+8.0\text{ CTL/week}$) above which aggressive build is flagged (`REQ-UI-401.1`). */
     const val AGGRESSIVE_RAMP_RATE_THRESHOLD: Double = 8.0
 
-    /** Minimum Chronic Training Load ($\text{CTL} \ge 15.0$) required before evaluating ACWR (`REQ-WKO-039.1`, `ATT-9360`). */
-    const val MIN_CTL_FOR_ACWR: Double = 15.0
+    /**
+     * Minimum 28-day Chronic Load ($C_{28} \ge 20.0$) required before evaluating active ACWR
+     * (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val MIN_CHRONIC_LOAD_FOR_ACWR: Double = 20.0
+
+    /**
+     * Minimum 28-day Chronic Load ($C_{28} > 0.5$) required to compute un-gated
+     * [PmcDailyPoint.rawAcwr] for building-base trend plotting (`REQ-WKO-039.1`, `ATT-10870`).
+     */
+    const val MIN_CHRONIC_LOAD_FOR_RAW_ACWR: Double = 0.5
 
     /** Default Resting Heart Rate ($60\text{ bpm}$) used for $\text{hrTSS}$ fallback when unconfigured. */
     const val DEFAULT_HR_REST_BPM: Double = 60.0
@@ -1263,8 +1282,10 @@ object PowerPhysiologyCalculator {
      * with $TSS_t = 0.0$ on rest days) through [nowMs] and evaluates:
      * - $\text{CTL}_t = \text{CTL}_{t-1} + \frac{TSS_t - \text{CTL}_{t-1}}{42.0}$
      * - $\text{ATL}_t = \text{ATL}_{t-1} + \frac{TSS_t - \text{ATL}_{t-1}}{7.0}$
+     * - $C_{28,t} = C_{28,t-1} + \frac{TSS_t - C_{28,t-1}}{28.0}$
      * - $\text{TSB}_t = \text{CTL}_{t-1} - \text{ATL}_{t-1}$
-     * - $\text{ACWR}_t = \text{ATL}_t / \text{CTL}_t$ (when $\text{CTL}_t > 0$)
+     * - $\text{rawACWR}_t = \text{ATL}_t / C_{28,t}$ (when $C_{28,t} > 0.5$)
+     * - $\text{ACWR}_t = \text{ATL}_t / C_{28,t}$ (when $C_{28,t} \ge 20.0$)
      * - $\text{RampRate}_t = \text{CTL}_t - \text{CTL}_{t-7}$
      */
     @JvmStatic
@@ -1314,6 +1335,7 @@ object PowerPhysiologyCalculator {
         val points = ArrayList<PmcDailyPoint>(totalDays)
         var prevCtl = 0.0
         var prevAtl = 0.0
+        var prevChronic28d = 0.0
 
         for (i in 0 until totalDays) {
             val dayIdx = startDayIndex + i.toLong()
@@ -1321,7 +1343,9 @@ object PowerPhysiologyCalculator {
             val tsb = prevCtl - prevAtl
             val ctl = prevCtl + (tss - prevCtl) / CTL_TAU_DAYS
             val atl = prevAtl + (tss - prevAtl) / ATL_TAU_DAYS
-            val acwr = if (ctl >= MIN_CTL_FOR_ACWR) atl / ctl else null
+            val chronicLoad28d = prevChronic28d + (tss - prevChronic28d) / CHRONIC_ACWR_TAU_DAYS
+            val rawAcwr = if (chronicLoad28d > MIN_CHRONIC_LOAD_FOR_RAW_ACWR) atl / chronicLoad28d else null
+            val acwr = if (chronicLoad28d >= MIN_CHRONIC_LOAD_FOR_ACWR) atl / chronicLoad28d else null
             val ctl7DaysAgo = if (i >= 7) points[i - 7].ctl else 0.0
             val rampRate7d = ctl - ctl7DaysAgo
             val tsbZone = classifyTsbZone(tsb)
@@ -1340,12 +1364,15 @@ object PowerPhysiologyCalculator {
                     rampRate7d = rampRate7d,
                     tsbZone = tsbZone,
                     acwrZone = acwrZone,
-                    isAggressiveRampUp = aggressiveRamp
+                    isAggressiveRampUp = aggressiveRamp,
+                    chronicLoad28d = chronicLoad28d,
+                    rawAcwr = rawAcwr
                 )
             )
 
             prevCtl = ctl
             prevAtl = atl
+            prevChronic28d = chronicLoad28d
         }
 
         val latest = points.last()
@@ -1358,7 +1385,8 @@ object PowerPhysiologyCalculator {
             currentRampRate7d = latest.rampRate7d,
             currentTsbZone = latest.tsbZone,
             currentAcwrZone = latest.acwrZone,
-            isAggressiveRampUp = latest.isAggressiveRampUp
+            isAggressiveRampUp = latest.isAggressiveRampUp,
+            currentChronicLoad28d = latest.chronicLoad28d
         )
     }
 }

@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.86  
+**Version**: 1.0.88  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 109
+**Total Tests**: 110
 
 ---
 
@@ -2129,6 +2129,18 @@
 
 ---
 
+### TST-UI-2814: **Dedicated ACWR Trend Chart, 28d Chronic Overlay Toggle & PMC/ACWR Info Dialog Verification Suite (`ATT-10870`)** [Verified]
+- **Verifies**: `REQ-UI-2814` (`REQ-UI-2814.1`–`.5`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: Verified (`ATT-10870`, Tier 1 Targeted: `80/80` PASS across `6` suites, `0` fail/err/skip; `:app:detekt` `0` issues; 2 Robolectric Light/Dark AMOLED `360 dp` `de` PNGs + 4 live `emulator-5554` Light/Dark `de` PNGs [`<= 720px`, `59–238 KB <= 250 KB`] visually verified via `read_file`, `crash_buffer_len=0 fatal_hits=0`): `PerformanceManagementChartCardTest#testAcwrTrendChartAnd28dToggle_defaultOffAndToggleOverlaysCurveWithoutCrowdingPmcLegend_tstUi2814_1_2`, `PerformanceManagementChartCardTest#testAcwrTrendChart_hiddenWhenPmcPlotPointsEmpty_tstUi2814_1`, `PerformanceManagementChartCardTest#testAcwrTrendChart_90DayBuildingBaseRendersVisibleDashedGaps_tstUi2814_1`, `PerformanceManagementChartCardTest#testPmcInfoButton_opensLocalizedInfoSheetAndDismissesCleanly_tstUi2814_3`, `PerformanceManagementChartCardTest#testPmcStatBadge_germanWettkampfbereitHasNoSingleCharOrphanWrap_tstUi2814_4`, `PerformanceManagementChartCardTest#testStringsPmc_9LocaleTrademarkFreeParity_tstUi2814_4`, `PerformanceManagementChartCardTest#testCaptureAtt10870VisualVerificationPngs_lightDark28dOnOffAndInfoDialog_tstUi2814_4`, `PerformanceManagementChartCardTest#testCaptureAtt10870InfoSheetVisualVerificationPng_lightAndDarkAmoled_tstUi2814_4` (`19/19`), `AthleteMetricsDtoAndMathTest#computeAcwrPlotY and computePmcYAxisScale with chronicLoad28d obey bounds and ticks (TST-UI-2814_1)` (`12/12`), `PowerPhysiologyCalculatorTest` (`22/22`), `AthleteProfileContractAndLocalizationTest` (`8/8`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`7/7`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10870/`.
+- **Test Cases**:
+  1. *ACWR Trend Chart Rendering, Zone Bands & Time-Range Sync (`TST-UI-2814.1` — `PerformanceManagementChartCardTest`, `AthleteMetricsDtoAndMathTest`)*: Render `PerformanceManagementChartCard` via Robolectric `createComposeRule()` with mixed *Aufbauphase* (`chronicLoad28d < 20.0`) and active (`chronicLoad28d >= 20.0`) PMC points; verify ACWR chart title row and Canvas render below the PMC chart, hide cleanly when `pmcPlotPoints` is empty, respond to `1M / 3M / 6M / 1J / Alle` selection, and verify pure ACWR Y-coordinate / zone-band math helper bounds.
+  2. *Right-Aligned `28d` Overlay Toggle & 3-Item PMC Legend Preservation (`TST-UI-2814.2` — `PerformanceManagementChartCardTest`)*: Verify on a `360 dp` German (`de`) viewport that the PMC legend retains strictly 3 single-row items, the `28d` chip in the ACWR title row defaults to unselected (OFF) with zero text truncation/wrapping, and clicking it toggles selected state ON/OFF and visibly renders the dashed `28d` curve on `PerformanceManagementChartCanvas`.
+  3. *On-Demand `(i)` Info Sheet Open & Dismiss (`TST-UI-2814.3` — `PerformanceManagementChartCardTest`)*: Verify tapping the header `(i)` button opens `PmcAcwrInfoDialog` displaying localized explanations for Fitness (`42d`), Fatigue (`7d`), Form, ACWR (`7d/28d`) with all 4 zones, *Building base*, and 7d Ramp Rate, and tapping Close dismisses cleanly.
+  4. *9-Locale Trademark-Free Parity, Color Centralization, `Rule 8.5` PNGs & Live Emulator Check (`TST-UI-2814.4` — `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `PerformanceManagementChartCardTest`, Live `emulator-5554`)*: Verify 9/9 locale parity with zero Peaksware trademarks or emojis, zero raw hex colors outside `Color.kt`, Light/Dark AMOLED + `28d` ON/OFF + `(i)` dialog PNGs (`<= 720px`, `<= 250 KB`) visually inspected via `read_file`, and live `emulator-5554` verification with `0` crashes in `logcat -b crash -d`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2213,3 +2225,5 @@
 | `1.0.84` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Gate 3 (`ATT-10825`) Rev 1 alignment on `[Planned]` `TST-UI-2813.1` (symmetric with `REQ-UI-2813` `v1.0.62`): added live-hardware-then-DB crank-length seeding and Apply-then-Save non-clobber (`REQ-UI-2799.2`) assertions. |
 | `1.0.85` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Promoted `TST-UI-2813` (`.1`–`.3`, symmetric with `REQ-UI-2813` `v1.0.63`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`EditDevicePowerMeterCalibrationUiTest 5/5`, `SensorSourceDialogPowerCalibrationUiTest 4/4`, `TranslationParityTest 12/12` within `68/68` Tier-1 PASS), 3 Compose + 1 live `emulator-5554` `Rule 8.5` PNGs inspected via `read_file` (`0` crashes), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-6077/`. |
 | `1.0.86` | 2026-12-21 | Lane 2 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Updated & promoted `TST-UI-2798` (`[Verified]`, symmetric with `REQ-UI-2798` `v1.0.49`) with verbatim passing `TestClass#testMethod` citations (`TelemetryMetricGraphZoneColorUiTest 9/9`, `ThemeColorCentralizationAuditTest 7/7`, `MapDetailLayoutOffscreenHeaderUiTest 6/6` within `77/77` Tier-1 PASS across 11 suites), Light/Dark & AMOLED `Rule 8.5` Z1+Z2 + marginal histogram + Power Z1..Z7 + cockpit sparkline PNGs audited via `read_file`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10831/`. |
+| `1.0.87` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Added `[Planned]` `TST-UI-2814` (`.1`–`.4`, symmetric with `REQ-UI-2814` `v1.0.64`) covering ACWR trend chart rendering/bands/time-range sync, `28d` overlay toggle & 3-item PMC legend preservation on `360 dp` `de`, `(i)` info dialog open/dismiss, 9-locale trademark-free parity, `ThemeColorCentralizationAuditTest`, `Rule 8.5` PNGs, and live `emulator-5554` verification. |
+| `1.0.88` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `TST-UI-2814` (`.1`–`.4`, symmetric with `REQ-UI-2814` `v1.0.65`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`78/78` targeted PASS across 6 suites, `:app:detekt` `0` issues, 6 `Rule 8.5` PNGs audited via `read_file`, live `emulator-5554` `crash_buffer_len=0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10870/`). |

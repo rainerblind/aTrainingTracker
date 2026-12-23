@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">Koppelen</string>
     <string name="radar_v2_bonding_initiated_hint">Bluetooth-koppeling gestart. V2-telemetrie wordt na koppeling bij de volgende verbinding geactiveerd.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar werkt in V1-modus. Koppel via Bluetooth om 2D V2-telemetrie te ontgrendelen.</string>
+    <string name="radar_v2_bonding_failed_title">Bluetooth-koppeling mislukt</string>
+    <string name="radar_v2_bonding_failed_message">Zet de radar in de koppelmodus en probeer het opnieuw in de sensorinstellingen, of koppel via de Android-Bluetooth-instellingen. De radar blijft actief in V1-modus.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Laatste koppelpoging mislukt. Zet de radar in de koppelmodus en probeer het opnieuw, of koppel via de Android-Bluetooth-instellingen.</string>
+    <string name="radar_v2_bonding_open_settings_action">Bluetooth-instellingen</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

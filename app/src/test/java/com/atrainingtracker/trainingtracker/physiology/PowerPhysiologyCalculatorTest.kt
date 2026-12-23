@@ -1,5 +1,6 @@
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -359,6 +360,7 @@ class PowerPhysiologyCalculatorTest {
     }
 
     @Test
+    @Tst("TST-WKO-039")
     fun calculateRpeTss_mapsAllTenBorgCr10LevelsScalesLinearlyAndGuardsInvalidInputs_tstWko039_2() {
         val expectedTssPerHour = mapOf(
             1 to 20.0,
@@ -411,6 +413,7 @@ class PowerPhysiologyCalculatorTest {
     }
 
     @Test
+    @Tst("TST-WKO-039")
     fun computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones() {
         // TST-UI-364 (REQ-UI-401.1) & TST-WKO-039.1 (REQ-WKO-039.1)
         val dayMs = 86_400_000L
@@ -434,22 +437,30 @@ class PowerPhysiologyCalculatorTest {
 
         assertEquals(21, pmc.dailyPoints.size)
 
-        // Day 0: TSB_0 = 0.0, CTL_0 = 100/42 = 2.38 (< MIN_CTL_FOR_ACWR = 15.0) -> ACWR gated to null
+        // Day 0: TSB_0 = 0.0, CTL_0 = 100/42 = 2.38, ATL_0 = 100/7 = 14.29, C28_0 = 100/28 = 3.57 (< MIN_CHRONIC_LOAD_FOR_ACWR = 20.0)
+        // -> active ACWR gated to null, rawAcwr populated (ATL / C28 = 4.0) for dashed Aufbauphase plotting
         val day0 = pmc.dailyPoints[0]
         assertEquals(0.0, day0.tsb, 1e-6)
         assertEquals(100.0 / 42.0, day0.ctl, 1e-6)
         assertEquals(100.0 / 7.0, day0.atl, 1e-6)
-        assertNull("ACWR must be gated to null while CTL < 15.0", day0.acwr)
-        assertNull("ACWR zone must be null while CTL < 15.0", day0.acwrZone)
+        assertEquals(100.0 / 28.0, day0.chronicLoad28d, 1e-6)
+        assertEquals(day0.atl / day0.chronicLoad28d, day0.rawAcwr!!, 1e-6)
+        assertNull("ACWR must be gated to null while chronicLoad28d < 20.0", day0.acwr)
+        assertNull("ACWR zone must be null while chronicLoad28d < 20.0", day0.acwrZone)
 
-        // Day 7: CTL >= 15.0 -> ACWR active and ramp > 8 CTL/wk -> aggressive ramp warning
+        // Day 7: C28 >= 20.0 -> ACWR active (ATL / C28) and ramp > 8 CTL/wk -> aggressive ramp warning
         val day7 = pmc.dailyPoints[7]
-        assertTrue("Expected day 7 CTL >= 15.0, got ${day7.ctl}", day7.ctl >= PowerPhysiologyCalculator.MIN_CTL_FOR_ACWR)
-        assertEquals(day7.atl / day7.ctl, day7.acwr!!, 1e-4)
+        assertTrue(
+            "Expected day 7 chronicLoad28d >= 20.0, got ${day7.chronicLoad28d}",
+            day7.chronicLoad28d >= PowerPhysiologyCalculator.MIN_CHRONIC_LOAD_FOR_ACWR
+        )
+        assertEquals(day7.atl / day7.chronicLoad28d, day7.acwr!!, 1e-4)
+        assertEquals(day7.acwr, day7.rawAcwr!!, 1e-6)
         assertEquals(AcwrZone.DANGER_ZONE, day7.acwrZone)
         assertTrue(day7.rampRate7d > 8.0)
         assertTrue(day7.isAggressiveRampUp)
         assertEquals(TsbReadinessZone.HIGH_FATIGUE_RISK, day7.tsbZone)
+        assertEquals(pmc.dailyPoints.last().chronicLoad28d, pmc.currentChronicLoad28d, 1e-6)
 
         // Verify zone classification helpers across all boundaries
         assertEquals(TsbReadinessZone.FRESH_RACE_READY, PowerPhysiologyCalculator.classifyTsbZone(12.0))
@@ -458,43 +469,89 @@ class PowerPhysiologyCalculatorTest {
         assertEquals(TsbReadinessZone.HIGH_FATIGUE_RISK, PowerPhysiologyCalculator.classifyTsbZone(-35.0))
 
         assertEquals(AcwrZone.UNDER_TRAINING, PowerPhysiologyCalculator.classifyAcwrZone(0.65))
+        assertEquals(AcwrZone.UNDER_TRAINING, PowerPhysiologyCalculator.classifyAcwrZone(0.799))
+        assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(0.80))
         assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(1.05))
-        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.40))
-        assertEquals(AcwrZone.DANGER_ZONE, PowerPhysiologyCalculator.classifyAcwrZone(1.65))
+        assertEquals(AcwrZone.SWEET_SPOT, PowerPhysiologyCalculator.classifyAcwrZone(1.30))
+        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.301))
+        assertEquals(AcwrZone.HIGH_LOAD_CAUTION, PowerPhysiologyCalculator.classifyAcwrZone(1.50))
+        assertEquals(AcwrZone.DANGER_ZONE, PowerPhysiologyCalculator.classifyAcwrZone(1.501))
     }
 
     @Test
-    fun computePerformanceManagementChart_gatesAcwrStrictlyAtMinCtl15_tstWko039_1() {
+    @Tst("TST-WKO-039")
+    fun computePerformanceManagementChart_gatesAcwrStrictlyAtMinChronicLoad20AndExposesRawAcwr_tstWko039_1() {
         val dayMs = 86_400_000L
         val baseMs = 20_000L * dayMs + 3600_000L
 
-        // Exact below-threshold boundary: CTL = 14.99 (< 15.0) -> acwr == null, acwrZone == null
+        // 1. Exact rawAcwr floor boundary: C28 = 0.50 (<= 0.5) -> rawAcwr == null, acwr == null
+        val tinyPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(
+                WorkoutTrainingLoadSample(
+                    timestampMs = baseMs,
+                    activeTimeSeconds = 1800,
+                    powerTss = 0.50 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+                )
+            ),
+            nowMs = baseMs
+        )
+        assertEquals(0.50, tinyPmc.currentChronicLoad28d, 1e-6)
+        assertNull("rawAcwr must be null when chronicLoad28d <= 0.5", tinyPmc.dailyPoints.last().rawAcwr)
+        assertNull("currentAcwr must be null when chronicLoad28d <= 0.5", tinyPmc.currentAcwr)
+
+        // 2. Just above rawAcwr floor: C28 = 0.51 (> 0.5, < 20.0) -> rawAcwr populated, active acwr null
+        val aboveRawFloorPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = listOf(
+                WorkoutTrainingLoadSample(
+                    timestampMs = baseMs,
+                    activeTimeSeconds = 1800,
+                    powerTss = 0.51 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
+                )
+            ),
+            nowMs = baseMs
+        )
+        assertEquals(0.51, aboveRawFloorPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(
+            aboveRawFloorPmc.currentAtl / aboveRawFloorPmc.currentChronicLoad28d,
+            aboveRawFloorPmc.dailyPoints.last().rawAcwr!!,
+            1e-4
+        )
+        assertNull("currentAcwr must be null while chronicLoad28d < 20.0", aboveRawFloorPmc.currentAcwr)
+        assertNull("currentAcwrZone must be null while chronicLoad28d < 20.0", aboveRawFloorPmc.currentAcwrZone)
+
+        // 3. Exact below-threshold boundary: C28 = 19.99 (< 20.0) -> rawAcwr populated, active acwr == null
         val belowSample = WorkoutTrainingLoadSample(
             timestampMs = baseMs,
             activeTimeSeconds = 3600,
-            powerTss = 14.99 * PowerPhysiologyCalculator.CTL_TAU_DAYS
+            powerTss = 19.99 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
         )
         val belowPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
             workoutSamples = listOf(belowSample),
             nowMs = baseMs
         )
-        assertEquals(14.99, belowPmc.currentCtl, 1e-4)
-        assertNull("currentAcwr must be null at CTL=14.99", belowPmc.currentAcwr)
-        assertNull("currentAcwrZone must be null at CTL=14.99", belowPmc.currentAcwrZone)
-        assertNull("daily acwr must be null at CTL=14.99", belowPmc.dailyPoints.last().acwr)
+        assertEquals(19.99, belowPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(belowPmc.currentAtl / belowPmc.currentChronicLoad28d, belowPmc.dailyPoints.last().rawAcwr!!, 1e-4)
+        assertNull("currentAcwr must be null at C28=19.99", belowPmc.currentAcwr)
+        assertNull("currentAcwrZone must be null at C28=19.99", belowPmc.currentAcwrZone)
+        assertNull("daily acwr must be null at C28=19.99", belowPmc.dailyPoints.last().acwr)
 
-        // Exact threshold boundary: CTL = 15.0 (>= 15.0) -> acwr == atl / ctl and zone classified
+        // 4. Exact threshold boundary: C28 = 20.0 (>= 20.0) -> acwr == atl / chronicLoad28d and zone classified
         val atThresholdSample = WorkoutTrainingLoadSample(
             timestampMs = baseMs,
             activeTimeSeconds = 3600,
-            powerTss = 15.0 * PowerPhysiologyCalculator.CTL_TAU_DAYS
+            powerTss = 20.0 * PowerPhysiologyCalculator.CHRONIC_ACWR_TAU_DAYS
         )
         val atThresholdPmc = PowerPhysiologyCalculator.computePerformanceManagementChart(
             workoutSamples = listOf(atThresholdSample),
             nowMs = baseMs
         )
-        assertEquals(15.0, atThresholdPmc.currentCtl, 1e-4)
-        assertEquals(atThresholdPmc.currentAtl / atThresholdPmc.currentCtl, atThresholdPmc.currentAcwr!!, 1e-4)
+        assertEquals(20.0, atThresholdPmc.currentChronicLoad28d, 1e-4)
+        assertEquals(
+            atThresholdPmc.currentAtl / atThresholdPmc.currentChronicLoad28d,
+            atThresholdPmc.currentAcwr!!,
+            1e-4
+        )
+        assertEquals(atThresholdPmc.currentAcwr, atThresholdPmc.dailyPoints.last().rawAcwr!!, 1e-6)
         assertEquals(AcwrZone.DANGER_ZONE, atThresholdPmc.currentAcwrZone)
     }
 

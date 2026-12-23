@@ -26,6 +26,7 @@ import android.util.Xml
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -519,8 +520,42 @@ class GpxWorkoutParserTest {
         assertEquals(300.0, workout.parsedLaps[0].activeTimeSeconds!!, 0.001)
         // Elapsed wall span of retained lap = 3h 05m = 11,100s
         assertEquals(11_100.0, workout.parsedLaps[0].totalTimeSeconds, 0.001)
-        // Distance includes step from opening segment into segment 1 (5 steps * 500m = 2500m)
-        assertEquals(2500.0, workout.parsedLaps[0].distanceMeters, 0.001)
+        // Zero-based distance of retained segment 1 excludes the dropped 2011 cold-start jump (4 steps * 500m = 2000m, REQ-MIG-073.1)
+        assertEquals(2000.0, workout.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(0.0, workout.distances.first(), 0.001)
+        assertEquals(2000.0, workout.distances.last(), 0.001)
         assertEquals(5, workout.bufferedSamples.size)
+    }
+
+    @Test
+    @Tst("TST-MIG-073.2")
+    fun testParseGpx_zeroBasesExplicitDistanceExtensionAndColdStartJump_TST_MIG_073_2() {
+        val gpxWithDistanceOffset = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="Test" xmlns="http://www.topografix.com/GPX/1/1"
+                 xmlns:gpxdata="http://www.cluetrust.com/XML/GPXDATA/1/0">
+              <trk>
+                <name>Offset GPX Run</name>
+                <type>Running</type>
+                <trkseg>
+                  <trkpt lat="48.100" lon="11.500">
+                    <time>2016-09-24T13:38:24Z</time>
+                    <extensions><gpxdata:distance>203467.2</gpxdata:distance></extensions>
+                  </trkpt>
+                  <trkpt lat="48.105" lon="11.505">
+                    <time>2016-09-24T14:26:48Z</time>
+                    <extensions><gpxdata:distance>210809.5</gpxdata:distance></extensions>
+                  </trkpt>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+
+        val workout = GpxWorkoutParser.parse(gpxWithDistanceOffset.byteInputStream(), mockContext).getOrThrow()
+        assertEquals(0.0, workout.distances.first(), 0.001)
+        assertEquals(7_342.3, workout.distances.last(), 0.001)
+        assertEquals(7_342.3, workout.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(0.0, contentValueStores[workout.bufferedSamples[0]]!![SensorType.DISTANCE_m.name] as Double, 0.001)
+        assertEquals(7_342.3, contentValueStores[workout.bufferedSamples[1]]!![SensorType.DISTANCE_m.name] as Double, 0.001)
     }
 }

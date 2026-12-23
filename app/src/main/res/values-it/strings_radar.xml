@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">Associa</string>
     <string name="radar_v2_bonding_initiated_hint">Associazione Bluetooth avviata. La telemetria V2 si attiverà dopo l\'associazione alla prossima connessione.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar in modalità V1. Associa via Bluetooth per sbloccare la telemetria 2D V2.</string>
+    <string name="radar_v2_bonding_failed_title">Associazione Bluetooth non riuscita</string>
+    <string name="radar_v2_bonding_failed_message">Metti il radar in modalità di associazione e riprova nelle impostazioni del sensore, oppure associalo dalle impostazioni Bluetooth di Android. Il radar resta attivo in modalità V1.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Ultimo tentativo di associazione non riuscito. Metti il radar in modalità di associazione e riprova, oppure associalo dalle impostazioni Bluetooth di Android.</string>
+    <string name="radar_v2_bonding_open_settings_action">Impostazioni Bluetooth</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

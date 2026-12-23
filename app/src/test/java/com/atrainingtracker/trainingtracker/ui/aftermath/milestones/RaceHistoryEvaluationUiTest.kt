@@ -860,4 +860,496 @@ class RaceHistoryEvaluationUiTest {
         )
         assertTrue(out.exists() && out.length() > 0)
     }
+
+    @Test
+    @Tst("TST-REV-021.2")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1300dp-xhdpi")
+    fun careerSummary_hidesZeroPodiumColumns_alignsTotalsWithSport_andCapturesStressPreview() {
+        val mixedResults = listOf(
+            RaceResult(
+                id = 951L,
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2012-09-23",
+                eventName = "Herbst-Halbmarathon 2012",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_820_000L,
+                placeOverall = 48,
+                totalFinishers = 1_200,
+                ageGroup = "M35",
+                placeAgeGroup = 9
+            ),
+            RaceResult(
+                id = 952L,
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2013-09-22",
+                eventName = "Herbst-Halbmarathon 2013",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_520_000L,
+                placeOverall = 24,
+                totalFinishers = 1_200,
+                ageGroup = "M35",
+                placeAgeGroup = 5
+            ),
+            RaceResult(
+                id = 953L,
+                workoutId = null,
+                bSport = "TRIATHLON",
+                raceDate = "2014-07-06",
+                eventName = "CityTriathlon Heilbronn",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = 51_500.0,
+                officialTimeMs = 8_700_000L,
+                placeOverall = 28,
+                totalFinishers = 600,
+                ageGroup = "M35",
+                placeAgeGroup = 2
+            )
+        )
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .height(1200.dp)
+                            .testTag("att10737_trends_de_360")
+                    ) {
+                        RaceHistoryEvaluationContent(
+                            raceResults = mixedResults,
+                            workouts = emptyList(),
+                            onOpenWorkout = {},
+                            headerExtensionSlot = {
+                                RacesSubViewSwitcher(selected = RacesSubView.HISTORY, onSelect = {})
+                            },
+                            unit = MyUnits.METRIC,
+                            locale = Locale.GERMANY
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default sport is RUN (2 races, 0 podiums): hide both 0 Podium columns, surface Best Finish & Best AG
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_OVERALL_PODIUMS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_AG_PODIUMS).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_BEST_FINISH).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_BEST_AG).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("att10737_trends_de_360").captureToImage().asAndroidBitmap()
+        val out = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10737/screenshots/03_trends_de_360_130_stress.png"
+        )
+        assertTrue(out.exists() && out.length() > 0)
+
+        // Switch to Triathlon (1 race, 1 AG podium, 0 Overall podiums): AG Podium appears, Overall Podium stays hidden
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.sportChip("TRIATHLON")).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_AG_PODIUMS).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_OVERALL_PODIUMS).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-REV-027.3")
+    fun triathlonSplitTrendSelector_switchesDisciplinesUpdatesCalloutAndHidesWhenInsufficientSplits() {
+        val triResults = listOf(
+            RaceResult(
+                id = 601L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2007-06-24",
+                eventName = "Ironman Zürich (2007)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 37_800_000L, // 10:30:00
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_420_000L, // 57:00 Swim PB
+                    bikeTimeMs = 19_800_000L, // 5:30:00
+                    runTimeMs = 13_800_000L // 3:50:00
+                )
+            ),
+            RaceResult(
+                id = 602L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2010-07-18",
+                eventName = "Challenge Roth (2010)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 36_000_000L, // 10:00:00
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_800_000L, // 1:03:20
+                    bikeTimeMs = 18_000_000L, // 5:00:00 Bike PB
+                    runTimeMs = null // missing run split
+                )
+            ),
+            RaceResult(
+                id = 603L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2013-07-14",
+                eventName = "Challenge Roth (2013)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 35_400_000L, // 9:50:00 Total PB
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_720_000L, // 1:02:00
+                    bikeTimeMs = 18_360_000L, // 5:06:00
+                    runTimeMs = 12_660_000L // 3:31:00 Run PB
+                )
+            ),
+            // Only 1 Olympic race -> selector must NOT show for Olympic bucket
+            RaceResult(
+                id = 604L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2012-06-17",
+                eventName = "CityTriathlon Heilbronn (2012)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+                officialTimeMs = 8_700_000L,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 1_560_000L,
+                    bikeTimeMs = 4_200_000L,
+                    runTimeMs = 2_760_000L
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RaceHistoryEvaluationContent(
+                    raceResults = triResults,
+                    workouts = emptyList(),
+                    onOpenWorkout = {},
+                    unit = MyUnits.METRIC,
+                    locale = Locale.US
+                )
+            }
+        }
+
+        // Select Full bucket (3 races with splits >= 2)
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_TRI_FULL))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.TRIATHLON_DISCIPLINE_ROW).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("total")).assertIsSelected()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.SELECTED_POINT_SPLITS).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Challenge Roth (2013)").assertIsDisplayed()
+
+        // Switch to Swim -> Ironman Zürich (2007) becomes PB with 57:00 and 1:30 min/100m
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("swim")).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("swim")).assertIsSelected()
+        composeTestRule.onNodeWithText("Swim 57:00 · 1:30 min/100m").assertIsDisplayed()
+
+        // Switch to Bike -> Challenge Roth (2010) becomes PB with 5:00:00 and 36.0 km/h
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("bike")).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("bike")).assertIsSelected()
+        composeTestRule.onNodeWithText("Bike 5:00:00 · 36.0 km/h").assertIsDisplayed()
+
+        // Switch to Run -> Challenge Roth (2013) becomes PB with 3:31:00 and 5:00 min/km (skips null 2010 cleanly)
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("run")).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("run")).assertIsSelected()
+        composeTestRule.onNodeWithText("Run 3:31:00 · 5:00 min/km").assertIsDisplayed()
+
+        // Switch bucket to Olympic (only 1 split race < 2) -> discipline selector hides cleanly
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_TRI_OLYMPIC))
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.TRIATHLON_DISCIPLINE_ROW).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-REV-021.2", "TST-REV-027.4")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1400dp-xhdpi")
+    fun captureVisualPreview_att10738_de_360dp_130Percent_multiYearTicksAndTriathlonSplits() {
+        val triResults = listOf(
+            RaceResult(
+                id = 701L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2007-06-24",
+                eventName = "Ironman Zürich (2007)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 37_800_000L,
+                placeOverall = 420,
+                totalFinishers = 1_800,
+                ageGroup = "M30",
+                placeAgeGroup = 65,
+                totalAgeGroupFinishers = 260,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_960_000L,
+                    bikeTimeMs = 19_200_000L,
+                    runTimeMs = 13_800_000L
+                )
+            ),
+            RaceResult(
+                id = 702L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2009-07-12",
+                eventName = "Challenge Roth (2009)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 36_120_000L,
+                placeOverall = 310,
+                totalFinishers = 2_200,
+                ageGroup = "M35",
+                placeAgeGroup = 48,
+                totalAgeGroupFinishers = 320,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_780_000L,
+                    bikeTimeMs = 18_420_000L,
+                    runTimeMs = 13_200_000L
+                )
+            ),
+            RaceResult(
+                id = 703L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2011-07-10",
+                eventName = "Challenge Roth (2011)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 35_400_000L,
+                placeOverall = 240,
+                totalFinishers = 2_400,
+                ageGroup = "M35",
+                placeAgeGroup = 34,
+                totalAgeGroupFinishers = 340,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_660_000L,
+                    bikeTimeMs = 18_000_000L,
+                    runTimeMs = 12_960_000L
+                )
+            ),
+            RaceResult(
+                id = 704L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2013-07-14",
+                eventName = "Challenge Roth (2013)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 34_620_000L,
+                placeOverall = 195,
+                totalFinishers = 2_600,
+                ageGroup = "M35",
+                placeAgeGroup = 24,
+                totalAgeGroupFinishers = 360,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_540_000L,
+                    bikeTimeMs = 17_820_000L,
+                    runTimeMs = 12_600_000L
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .height(1320.dp)
+                            .testTag("att10738_de_tri_360")
+                    ) {
+                        RaceHistoryEvaluationContent(
+                            raceResults = triResults,
+                            workouts = emptyList(),
+                            onOpenWorkout = {},
+                            headerExtensionSlot = {
+                                RacesSubViewSwitcher(selected = RacesSubView.HISTORY, onSelect = {})
+                            },
+                            unit = MyUnits.METRIC,
+                            locale = Locale.GERMANY
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Switch to Rad (Bike) so leg pace/speed + active leg highlight + multi-year ticks are all visible
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.triathlonDisciplineChip("bike")).performClick()
+        composeTestRule.waitForIdle()
+
+        val triBmp = composeTestRule.onNodeWithTag("att10738_de_tri_360").captureToImage().asAndroidBitmap()
+        val triOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = triBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10738/screenshots/01_triathlon_splits_de_360_130_light.png"
+        )
+        assertTrue(triOut.exists() && triOut.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-REV-021.2", "TST-REV-027.4")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1200dp-xhdpi")
+    fun captureVisualPreview_att10738_de_360dp_130Percent_multiYearHalfMarathonCharts() {
+        val hmResults = listOf(
+            RaceResult(id = 711L, bSport = "RUN", raceDate = "2004-06-13", eventName = "Schönbuch-HM (2004)", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_900_000L, placeOverall = 520, totalFinishers = 1_500, ageGroup = "M30", placeAgeGroup = 82, totalAgeGroupFinishers = 240),
+            RaceResult(id = 712L, bSport = "RUN", raceDate = "2007-06-10", eventName = "Schönbuch-HM (2007)", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_420_000L, placeOverall = 380, totalFinishers = 1_600, ageGroup = "M30", placeAgeGroup = 54, totalAgeGroupFinishers = 250),
+            RaceResult(id = 713L, bSport = "RUN", raceDate = "2010-09-26", eventName = "Schönbuch-HM (2010)", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_180_000L, placeOverall = 240, totalFinishers = 1_700, ageGroup = "M35", placeAgeGroup = 36, totalAgeGroupFinishers = 260),
+            RaceResult(id = 714L, bSport = "RUN", raceDate = "2013-09-29", eventName = "Schönbuch-HM (2013)", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 5_940_000L, placeOverall = 180, totalFinishers = 1_800, ageGroup = "M35", placeAgeGroup = 21, totalAgeGroupFinishers = 270)
+        )
+        val eval = RaceHistoryEvaluator.evaluate(
+            raceResults = hmResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            unit = MyUnits.METRIC,
+            locale = Locale.GERMANY
+        )
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .testTag("att10738_de_hm_360")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RacePerformanceTrendChartCard(
+                                series = eval.performanceSeries,
+                                selectedEntryKey = eval.performanceSeries.prEntryKey,
+                                onSelectEntry = {},
+                                onOpenWorkout = {},
+                                locale = Locale.GERMANY
+                            )
+                            RacePlacementTrendChartCard(
+                                series = eval.placementSeries,
+                                placementMode = eval.placementSeries.mode,
+                                onPlacementModeChange = {},
+                                selectedEntryKey = eval.performanceSeries.prEntryKey,
+                                onSelectEntry = {},
+                                onOpenWorkout = {},
+                                locale = Locale.GERMANY
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val hmBmp = composeTestRule.onNodeWithTag("att10738_de_hm_360").captureToImage().asAndroidBitmap()
+        val hmOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = hmBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10738/screenshots/02_multiyear_hm_de_360_130_light.png"
+        )
+        assertTrue(hmOut.exists() && hmOut.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-REV-027.4")
+    @Config(sdk = [34], qualifiers = "en-rUS-w1120dp-h720dp-xhdpi")
+    fun captureVisualPreview_att10738_en_lightDarkAmoled_triathlonChartsAndCallout() {
+        val triResults = listOf(
+            RaceResult(
+                id = 721L,
+                workoutId = 801L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2007-06-24",
+                eventName = "Ironman Switzerland (2007)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 37_800_000L,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_960_000L,
+                    bikeTimeMs = 19_200_000L,
+                    runTimeMs = 13_800_000L
+                )
+            ),
+            RaceResult(
+                id = 722L,
+                workoutId = 802L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2010-07-18",
+                eventName = "Challenge Roth (2010)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 35_400_000L,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_660_000L,
+                    bikeTimeMs = 18_120_000L,
+                    runTimeMs = 12_960_000L
+                )
+            ),
+            RaceResult(
+                id = 723L,
+                workoutId = 803L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2013-07-14",
+                eventName = "Challenge Roth (2013)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 34_620_000L,
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_420_000L,
+                    bikeTimeMs = 17_820_000L,
+                    runTimeMs = 12_600_000L
+                )
+            )
+        )
+        val swimEval = RaceHistoryEvaluator.evaluate(
+            raceResults = triResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.SWIM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .padding(8.dp)
+                    .testTag("att10738_themes_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(false to false, true to false, true to true).forEach { (dark, amoled) ->
+                    ATrainingTrackerTheme(darkTheme = dark, amoled = amoled, setWindowColors = false) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                RacePerformanceTrendChartCard(
+                                    series = swimEval.performanceSeries,
+                                    selectedEntryKey = swimEval.performanceSeries.prEntryKey,
+                                    onSelectEntry = {},
+                                    onOpenWorkout = {},
+                                    supportsTriathlonSplitTrends = swimEval.supportsTriathlonSplitTrends,
+                                    selectedTriathlonDiscipline = swimEval.selectedTriathlonDiscipline,
+                                    onSelectTriathlonDiscipline = {},
+                                    locale = Locale.US
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val themesBmp = composeTestRule.onNodeWithTag("att10738_themes_row").captureToImage().asAndroidBitmap()
+        val themesOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = themesBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10738/screenshots/03_triathlon_callout_light_dark_amoled.png"
+        )
+        assertTrue(themesOut.exists() && themesOut.length() > 0)
+    }
 }

@@ -73,4 +73,12 @@
     <string name="race_history_dist_tri_middle">Mittel (70.3)</string>
     <string name="race_history_dist_tri_full">Langdistanz</string>
     <string name="race_history_more_actions">Weitere Aktionen</string>
+    <string name="race_list_filter_all">Alle</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">Bester Rang</string>
+    <string name="race_history_best_ag_finish">Beste AK</string>
+    <string name="race_history_seasons">Saisons</string>
+    <string name="race_history_tri_discipline_total">Gesamt</string>
+    <string name="race_history_tri_callout_total_format">Gesamt %1$s</string>
+    <string name="race_history_tri_split_empty_hint">Für diese Disziplin sind noch keine Split-Zeiten hinterlegt.</string>
 </resources>

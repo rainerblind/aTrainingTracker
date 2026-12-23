@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">Emparejar</string>
     <string name="radar_v2_bonding_initiated_hint">Emparejamiento Bluetooth iniciado. La telemetría V2 se activará tras emparejar y en la próxima conexión.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar en modo V1. Empareja por Bluetooth para activar la telemetría 2D V2.</string>
+    <string name="radar_v2_bonding_failed_title">Error al emparejar por Bluetooth</string>
+    <string name="radar_v2_bonding_failed_message">Pon el radar en modo de emparejamiento y reintenta en los ajustes del sensor, o emparéjalo desde los ajustes Bluetooth de Android. El radar sigue activo en modo V1.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Falló el último intento de emparejamiento. Pon el radar en modo de emparejamiento y reintenta, o emparéjalo en los ajustes Bluetooth de Android.</string>
+    <string name="radar_v2_bonding_open_settings_action">Ajustes de Bluetooth</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

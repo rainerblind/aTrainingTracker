@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.128  
+**Version**: 1.0.132  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 92
+**Total Requirements**: 93
 
 ---
 
@@ -728,7 +728,7 @@
 
 ---
 
-### REQ-WKO-039: Performance Management Chart (PMC) Low-CTL ACWR Gate & Tier-4 TSS-Normalized Session-RPE Fallback [Verified]
+### REQ-WKO-039: Standard 7d/28d EWMA ACWR (Floor 20), Raw Aufbauphase Ratio & Tier-4 TSS-Normalized Session-RPE Fallback (`ATT-9360`, `ATT-10870`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-WKO-039`
 - **System Requirement(s)**: Derived (SW-only — pure physiology training-load & ACWR math in `PowerPhysiologyCalculator.kt`)
@@ -736,12 +736,17 @@
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `PowerPhysiologyCalculator.kt`, `FitFileWriter.kt`
-- **Localization Parity**: `N/A - domain math only (UI badge localization covered in REQ-UI-2792)`
-- **Rationale**: Prevents low-denominator ACWR injury-risk spikes during cold starts (`CTL < 15.0`) and eliminates `4–5x` PMC inflation from feeding raw `sRPE` directly into the TSS-scaled PMC (`ATT-9360`).
+- **Localization Parity**: `N/A - domain math only (UI localization covered in REQ-UI-2792 and REQ-UI-2814)`
+- **Rationale**: Aligns ACWR with the sports-science Gabbett (2016) / Williams et al. (2017) `7d` acute / `28d` chronic EWMA formulation (`tau = 28.0` days) with a `C28 >= 20.0` chronic floor so ramp-ups no longer stall in false *Danger Zone* alarms, exposes `chronicLoad28d` and un-gated `rawAcwr` (`C28 > 0.5`) for Aufbauphase trend visualization, and preserves `4–5x`-inflation-free Tier-4 TSS-normalized RPE fallback (`ATT-9360`, `ATT-10870`).
 - **Description**:
-  1. *Minimum Chronic Fitness Gate for ACWR (`REQ-WKO-039.1`)*: `PowerPhysiologyCalculator.computePerformanceManagementChart()` SHALL define `MIN_CTL_FOR_ACWR = 15.0` and emit `acwr = atl / ctl` strictly when `ctl >= 15.0`, emitting `null` for `acwr`, `acwrZone`, `currentAcwr`, and `currentAcwrZone` whenever `ctl < 15.0`.
+  1. *Standard 7d/28d EWMA ACWR & Minimum Chronic Load Floor (`REQ-WKO-039.1`, refined by `ATT-10870`)*: `PowerPhysiologyCalculator.computePerformanceManagementChart()` SHALL compute a 28-day chronic EWMA (`CHRONIC_ACWR_TAU_DAYS = 28.0`) alongside Banister `CTL` (`42.0d`), `ATL` (`7.0d`), and `TSB` (`prevCtl - prevAtl`), expose `chronicLoad28d: Double` and `rawAcwr: Double?` (`atl / chronicLoad28d` when `chronicLoad28d > 0.5`, else `null`) on `PmcDailyPoint` plus `currentChronicLoad28d: Double` on `PmcSummaryResult`, define `MIN_CHRONIC_LOAD_FOR_ACWR = 20.0`, emit active `acwr = atl / chronicLoad28d` and Gabbett `acwrZone` (`< 0.80` `UNDER_TRAINING`, `0.80..1.30` `SWEET_SPOT`, `1.30..1.50` `HIGH_LOAD_CAUTION`, `> 1.50` `DANGER_ZONE`) strictly when `chronicLoad28d >= 20.0`, and emit `null` for `acwr`, `acwrZone`, `currentAcwr`, and `currentAcwrZone` whenever `chronicLoad28d < 20.0`.
   2. *Tier-4 RPE-to-TSS Normalization (`REQ-WKO-039.2`)*: `PowerPhysiologyCalculator.calculateRpeTss(rpe, activeTimeSeconds)` SHALL map Borg CR10 `rpe 1..10` to `20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 140.0` TSS/hour scaled by `activeTimeSeconds / 3600.0`, returning `0.0` on invalid RPE or non-finite/non-positive duration.
   3. *Tier-4 Resolution & Foster sRPE Isolation (`REQ-WKO-039.3`)*: `resolveWorkoutTrainingLoad()` SHALL delegate Tier 4 (no power or HR) to `calculateRpeTss(rpe, activeSec)` while preserving Tier 1–3 precedence, `FitFileWriter` RPE/feel serialization, and unmodified authentic Foster sRPE in `calculateSessionRpe()` (`REQ-WKO-038`).
+- **Requirement Archaeology & Chesterton's Fence Audit (`ATT-10870`)**:
+  1. *Original Requirement ID & Target*: Refines `REQ-WKO-039.1` (`ATT-9360`) in `PowerPhysiologyCalculator.kt`.
+  2. *Historical Origin & Commit Trace*: `ATT-3859` introduced Banister PMC with `ATL(7d)/CTL(42d)` ACWR; `ATT-9360` added `MIN_CTL_FOR_ACWR = 15.0` to suppress cold-start spikes.
+  3. *Root Reason for Existing Formulation*: `CTL(42d)` was initially reused as the ACWR denominator to avoid a third EWMA accumulator, and `15.0` was the first empirical floor before longitudinal real-athlete data showed `42d` lag keeping ACWR elevated `> 1.8` during mild `+3/wk` builds.
+  4. *Preservation of Core Invariants*: Preserves Banister `CTL (42d)`, `ATL (7d)`, `TSB = prevCtl - prevAtl`, `AGGRESSIVE_RAMP_RATE_THRESHOLD (+8.0/wk)`, Gabbett zone cutoffs (`0.80 / 1.30 / 1.50`), local-timezone bucketing, `REQ-WKO-039.2`/`.3` Tier-4 RPE-to-TSS normalization, and `REQ-WKO-038` `calculateSessionRpe()`.
 
 ---
 
@@ -800,6 +805,23 @@
   3. *Independent Stage 6 Fault Isolation & HR Extrema Position Preservation (`REQ-WKO-044.3`)*: `PostWorkoutFinalizer` SHALL isolate milestone evaluation into an independent top-level failure guard outside Stage 5, route aerobic/dynamics recomputation through one shared `PostWorkoutPhysiologyRecomputer` helper, and preserve existing valid extrema coordinates when post-backfill updates omit positions.
   4. *Pre-Mutation Empty-Split Guard & Repository Encapsulation in `MultisportLapCoordinator` (`REQ-WKO-044.4`)*: `MultisportLapCoordinator` SHALL evaluate empty-split guards prior to mutating lap/leg anchors, capture an immutable pre-mutation start timestamp per lap task, and delegate multisport `LAP_NR` backfill exclusively through `MultisportLapSamplesRepositoryHelper` with zero direct database-manager imports.
   5. *`VehicleDrivingAlertManager` Lifecycle Hardening & RR Trim Logging (`REQ-WKO-044.5`)*: `VehicleDrivingAlertManager` SHALL retain application-scoped context only, cancel/release TTS and tone generators deterministically across stops, isolate Binder IPC outside locks with monotonic utterance/TTS-generation guards, propagate cancellation cleanly, and log non-fatal RR trim deletion errors.
+
+---
+
+### REQ-WKO-046: Workout List Top-Anchored Prepend Retention & Post-Tracking Edit Scroll-to-Top (`ATT-10871`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-WKO-046`
+- **System Requirement(s)**: Derived (SW-only) refining `REQ-UI-159` under `SYSREQ-TRK-006` (Compose Workout List scroll-state retention and post-tracking edit dismissal positioning without external hardware, RF, or SQLite schema changes)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: When tracking stops, `TrainingApplication.trackingStopped()` emits `WorkoutNavigationEvents.triggerEdit(mWorkoutID)` while `WorkoutRepository.reloadWorkoutData()` asynchronously prepends the newly finished workout at index `0` of `WorkoutList` (`key = { it.id }`), causing Jetpack Compose key-anchored scroll preservation to shift `LazyListState.firstVisibleItemIndex` from `0` to `1` and hiding the newly finished workout above the viewport after `EditWorkoutScreen` closes (`ATT-10871`).
+- **Description**:
+  1. *Top-Anchored Prepend Retention (`REQ-WKO-046.1`)*: When `sortOrder == WorkoutSortOrder.DATE` and a new top workout (`newFirstId != prevTopId` with `prevTopId` shifted to `prevTopNewIndex > 0`) is prepended onto any Workout List tab (`All`, `Bike`, `Run`, `Other`) whose `LazyListState` is anchored on `prevTopId` at scroll offset `0` (`(firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0)` pre-layout or `(firstVisibleItemIndex == prevTopNewIndex && firstVisibleItemScrollOffset == 0)` with `prevTopId` at `prevTopNewIndex` in `visibleItemsInfo` post-layout), `WorkoutTabsScreen` SHALL scroll that tab's `LazyListState` to index `0` so the newly prepended workout stays visible at the top of the viewport.
+  2. *Post-Tracking Edit Dismissal Scroll-to-Top (`REQ-WKO-046.2`)*: When `EditWorkoutScreen` was launched via post-tracking `WorkoutNavigationEvents.navigateToEdit` (`isPostTrackingEdit == true`) and closes while `sortOrder == WorkoutSortOrder.DATE`, `WorkoutSummariesTabbedScreen` SHALL scroll the active tab's `LazyListState` and `allListState` to index `0` (re-expanding a collapsed header if needed) while clearing the sticky navigation event.
+  3. *Manual Mid-List Edit Scroll Preservation (`REQ-WKO-046.3`)*: When `EditWorkoutScreen` is opened manually from a workout card or detail view (`isPostTrackingEdit == false`), or when a user is scrolled past the top (`firstVisibleItemScrollOffset > 0` or `index > 0` below `prevTopId`), `WorkoutSummariesTabbedScreen` and `WorkoutTabsScreen` SHALL preserve the existing `LazyListState` scroll position upon prepend or `EditWorkoutScreen` dismissal.
 
 ---
 
@@ -1640,3 +1662,7 @@
 | `1.0.126` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Promoted `REQ-PER-034` (`REQ-PER-034.3`) and `REQ-PER-044` (`REQ-PER-044.2`/`.6`) to `[Verified]` (`79/79` targeted unit/UI/contract PASS across 6 suites, `:app:detekt` `0` issues, `0` production compiler warnings, `Rule 8.5` PNG audited via `read_file`). |
 | `1.0.127` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Refined `REQ-WKO-040.2` (`[Planned]`, with Chesterton's Fence audit): adopt shared numeric segmented `HH:MM:SS` `DurationInput` in `OfficialRaceResultFormCard` with auto-advance, backspace segment navigation, blank `< 1h` hours, smart paste, `MM/SS < 60` & non-zero validation, untouched sub-second preservation, tracked/clear hydration sync, and `360dp @ 1.3x` responsive layout (`N/A - 0 string changes`). |
 | `1.0.128` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Promoted `REQ-WKO-040` (`REQ-WKO-040.2`) to `[Verified]` following `53/53` targeted tests PASS across 7 suites (`DurationInputTest` `6/6`, `OfficialRaceResultUiTest` `7/7`, `RaceResultFormStateTest` `9/9`, `EditWorkoutRaceResultViewModelTest` `7/7`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntryUiTest` `9/9`, `TriathlonRaceUiTest` `7/7`), `:app:detekt` `0` issues, `0` touched warnings, `Rule 8.5` `read_file` visual verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10733/`). |
+| `1.0.129` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Added `[Planned]` `REQ-WKO-046` (`.1`–`.3`, Derived SW-only refining `REQ-UI-159` under `SYSREQ-TRK-006`) for Workout List top-anchored `DATE` prepend retention (`WorkoutTabsScreen.kt`), post-tracking `EditWorkoutScreen` close scroll-to-top (`WorkoutSummariesTabbedScreen.kt`), and manual mid-list edit scroll preservation (`N/A - 0 string changes`). |
+| `1.0.130` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Promoted `REQ-WKO-046` (`.1`–`.3`) to `[Verified]` following implementation in `WorkoutTabsScreen.kt` (`405` LoC) & `WorkoutSummariesTabbedScreen.kt` (`540` LoC), `19/19` targeted Robolectric Compose UI tests PASS across 4 suites (`0` warnings on touched files), `Rule 8.5` PNG & live `emulator-5554` (`PID=16995`, `CRASH_LOG=0`) verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10871/`). |
+| `1.0.131` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Refined `REQ-WKO-039` (`REQ-WKO-039.1`, `[Planned]`, with 4-field Chesterton's Fence Audit): switched ACWR to standard `7d/28d` EWMA (`CHRONIC_ACWR_TAU_DAYS = 28.0`), raised chronic gate to `MIN_CHRONIC_LOAD_FOR_ACWR = 20.0`, and exposed `chronicLoad28d`, `rawAcwr` (`C28 > 0.5`), and `currentChronicLoad28d` while keeping Banister `CTL(42d)`/`ATL(7d)`/`TSB`, Gabbett zone cutoffs, and Tier-4 RPE-to-TSS untouched. |
+| `1.0.132` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `REQ-WKO-039` (`REQ-WKO-039.1`, symmetric with `TST-WKO-039` `v1.0.144`) to `[Verified]` following `PowerPhysiologyCalculatorTest` (`22/22` PASS within `78/78` targeted Tier-1 PASS across 6 suites), `:app:detekt` `0` issues, `0` touched compiler warnings, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10870/`). |

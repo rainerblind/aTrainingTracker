@@ -34,20 +34,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -55,6 +65,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -63,16 +74,21 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.physiology.AcwrZone
 import com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint
 import com.atrainingtracker.trainingtracker.physiology.PmcSummaryResult
+import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone
+import com.atrainingtracker.trainingtracker.ui.dialogs.PmcAcwrInfoDialog
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Performance Management Chart (PMC) card displaying current Fitness (CTL), Fatigue (ATL),
  * Form / Race-Readiness (TSB), Workload Ratio (ACWR), 7d Ramp Rate, a responsive 3-curve
- * legend, and the interactive multi-curve time-series Canvas chart (`REQ-UI-401.3`, `REQ-UI-2791`).
+ * legend, the interactive multi-curve time-series Canvas chart, a synced zone-banded ACWR
+ * trend chart with optional `28d` overlay toggle, and an on-demand `(i)` explanation sheet
+ * (`REQ-UI-401.3`, `REQ-UI-2791`, `REQ-UI-2814`).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,13 +97,18 @@ fun PerformanceManagementChartCard(
     pmcPlotPoints: List<PmcDailyPoint>,
     selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     onSelectPmcTimeRange: (MetricsTimeRange) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialShowChronic28dOverlay: Boolean = false
 ) {
     val currentLocale = LocalConfiguration.current.locales[0]
     val neutralBorderColor = MaterialTheme.colorScheme.outlineVariant
     val ctlLabel = stringResource(R.string.athlete_profile_pmc_ctl_label)
     val atlLabel = stringResource(R.string.athlete_profile_pmc_atl_label)
     val tsbLabel = stringResource(R.string.athlete_profile_pmc_tsb_label)
+    var showChronic28dOverlay by rememberSaveable(initialShowChronic28dOverlay) {
+        mutableStateOf(initialShowChronic28dOverlay)
+    }
+    var showPmcInfoDialog by rememberSaveable { mutableStateOf(false) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -98,19 +119,56 @@ fun PerformanceManagementChartCard(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = stringResource(R.string.athlete_profile_pmc_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            PmcCardHeaderRow(onInfoClick = { showPmcInfoDialog = true })
             PmcPlottedKpiRow(pmcSummary, currentLocale, ctlLabel, atlLabel, tsbLabel)
             PmcDerivedKpiRow(pmcSummary, pmcPlotPoints.isNotEmpty(), currentLocale, neutralBorderColor)
             PmcTimeRangeSelectorRow(selectedPmcTimeRange, onSelectPmcTimeRange)
             PmcChartLegendRow(ctlLabel, atlLabel, tsbLabel)
             PerformanceManagementChartCanvas(
                 points = pmcPlotPoints,
+                showChronic28dOverlay = showChronic28dOverlay,
                 modifier = Modifier.fillMaxWidth().height(190.dp).testTag("pmc_chart_canvas")
+            )
+            if (pmcPlotPoints.isNotEmpty()) {
+                AcwrTrendChartSection(
+                    points = pmcPlotPoints,
+                    showChronic28dOverlay = showChronic28dOverlay,
+                    onToggleChronic28dOverlay = { showChronic28dOverlay = !showChronic28dOverlay }
+                )
+            }
+        }
+    }
+
+    if (showPmcInfoDialog) {
+        PmcAcwrInfoDialog(onDismissRequest = { showPmcInfoDialog = false })
+    }
+}
+
+@Composable
+private fun PmcCardHeaderRow(onInfoClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.athlete_profile_pmc_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onInfoClick,
+            modifier = Modifier
+                .size(36.dp)
+                .testTag("pmc_info_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = stringResource(R.string.pmc_info_dialog_title),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -121,7 +179,7 @@ fun PerformanceManagementChartCard(
 private fun PmcChartLegendRow(ctlLabel: String, atlLabel: String, tsbLabel: String) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().testTag("pmc_chart_legend"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         PmcLegendItem(color = TTColor.PmcCtlBlue, label = ctlLabel, testTag = "pmc_legend_ctl")
@@ -361,7 +419,12 @@ private fun PmcStatBadge(
             if (!badgeText.isNullOrEmpty()) {
                 Text(
                     text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        letterSpacing = 0.sp,
+                        hyphens = Hyphens.Auto
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = statusColor,
                     maxLines = 2,
@@ -374,21 +437,37 @@ private fun PmcStatBadge(
     }
 }
 
+private data class PmcCanvasGeometry(
+    val leftPad: Float,
+    val topPad: Float,
+    val plotW: Float,
+    val plotH: Float,
+    val yAxisScale: PmcYAxisScale
+)
+
+private data class PmcCanvasColors(
+    val ctl: Color,
+    val atl: Color,
+    val tsb: Color,
+    val chronic28d: Color,
+    val grid: Color,
+    val zeroLine: Color,
+    val label: Color
+)
+
 /**
  * Multi-curve Canvas chart plotting Fitness (CTL — blue area/line), Fatigue (ATL — magenta line),
- * and Form / Race-Readiness (TSB — amber line) over time with clean rounded Y-axis ticks and
- * a zero-baseline-clamped CTL fill (`REQ-UI-401.3`, `REQ-UI-2791.3`, `REQ-UI-2791.4`).
+ * Form / Race-Readiness (TSB — amber line), and optional dashed 28-day chronic load (`REQ-UI-401.3`,
+ * `REQ-UI-2791.3`, `REQ-UI-2791.4`, `REQ-UI-2814.2`).
  */
 @Composable
 fun PerformanceManagementChartCanvas(
     points: List<PmcDailyPoint>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showChronic28dOverlay: Boolean = false
 ) {
     if (points.isEmpty()) {
-        Box(
-            modifier = modifier,
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
                 text = stringResource(R.string.athlete_profile_pmc_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -399,142 +478,205 @@ fun PerformanceManagementChartCanvas(
     }
 
     val currentLocale = LocalConfiguration.current.locales[0]
-    val ctlColor = TTColor.PmcCtlBlue
-    val atlColor = TTColor.PmcAtlMagenta
-    val tsbColor = TTColor.PmcTsbAmber
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    val zeroLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+    val colors = PmcCanvasColors(
+        ctl = TTColor.PmcCtlBlue,
+        atl = TTColor.PmcAtlMagenta,
+        tsb = TTColor.PmcTsbAmber,
+        chronic28d = if (isDarkSurface) TTColor.PmcChronic28dTealDark else TTColor.PmcChronic28dTeal,
+        grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        zeroLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+        label = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 
     Canvas(modifier = modifier) {
         val leftPad = 40.dp.toPx()
         val rightPad = 14.dp.toPx()
         val topPad = 12.dp.toPx()
         val bottomPad = 24.dp.toPx()
-
-        val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-        val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-
-        val yAxisScale = AthleteMetricsPlotMath.computePmcYAxisScale(points)
-        val yMin = yAxisScale.yMin.toDouble()
-        val yMax = yAxisScale.yMax.toDouble()
-        val yRange = (yMax - yMin).coerceAtLeast(1.0)
-
-        val minTs = points.first().dayStartTimestampMs
-        val maxTs = points.last().dayStartTimestampMs
-        val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
-
+        val geom = PmcCanvasGeometry(
+            leftPad = leftPad,
+            topPad = topPad,
+            plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f),
+            plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f),
+            yAxisScale = AthleteMetricsPlotMath.computePmcYAxisScale(
+                points = points,
+                includeChronic28d = showChronic28dOverlay
+            )
+        )
         val textPaint = android.graphics.Paint().apply {
             isAntiAlias = true
-            color = labelColor.toArgb()
+            color = colors.label.toArgb()
             textSize = 10.sp.toPx()
         }
 
-        // Draw clean rounded horizontal grid lines + Y-axis labels (0 emphasized once, no duplicate zero line)
-        for (tick in yAxisScale.ticks) {
-            val frac = ((tick.toDouble() - yMin) / yRange).toFloat().coerceIn(0f, 1f)
-            val y = topPad + plotH * (1f - frac)
-            val isZero = abs(tick) < 1e-4f
-            drawLine(
-                color = if (isZero) zeroLineColor else gridColor,
-                start = Offset(leftPad, y),
-                end = Offset(leftPad + plotW, y),
-                strokeWidth = if (isZero) 1.4.dp.toPx() else 1.dp.toPx()
-            )
-            drawContext.canvas.nativeCanvas.drawText(
-                tick.roundToInt().toString(),
-                4.dp.toPx(),
-                y + 3.5.dp.toPx(),
-                textPaint
-            )
-        }
+        drawPmcGridAndLabels(geom, colors, textPaint)
+        drawPmcSeriesCurves(points, geom, colors, showChronic28dOverlay)
+        drawPmcDateLabels(points, geom, textPaint, currentLocale)
+    }
+}
 
-        fun mapSeries(selector: (PmcDailyPoint) -> Double): List<Offset> =
-            points.map { pt ->
-                val x = if (points.size == 1 || maxTs == minTs) {
-                    leftPad + plotW * 0.5f
-                } else {
-                    leftPad + ((pt.dayStartTimestampMs - minTs).toDouble() / tsSpan.toDouble()).toFloat() * plotW
-                }
-                val normY = ((selector(pt) - yMin) / yRange).toFloat().coerceIn(0f, 1f)
-                val y = topPad + plotH * (1f - normY)
-                Offset(x, y)
-            }
-
-        val ctlOffsets = mapSeries { it.ctl }
-        val atlOffsets = mapSeries { it.atl }
-        val tsbOffsets = mapSeries { it.tsb }
-
-        if (ctlOffsets.size >= 2) {
-            val zeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(
-                yMin = yAxisScale.yMin,
-                yMax = yAxisScale.yMax,
-                topPad = topPad,
-                plotH = plotH
-            )
-            // Anchor CTL area fill strictly to clamped zeroY (REQ-UI-2791.3) and guard LinearGradient endY > startY
-            if (zeroY > topPad + 1f && points.any { it.ctl > 0.0 }) {
-                val fillPath = Path().apply {
-                    moveTo(ctlOffsets.first().x, zeroY)
-                    ctlOffsets.forEach { lineTo(it.x, it.y.coerceAtMost(zeroY)) }
-                    lineTo(ctlOffsets.last().x, zeroY)
-                    close()
-                }
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(ctlColor.copy(alpha = 0.22f), Color.Transparent),
-                        startY = topPad,
-                        endY = zeroY
-                    )
-                )
-            }
-
-            fun drawCurve(offsets: List<Offset>, color: Color, strokeDp: Float) {
-                val path = Path().apply {
-                    moveTo(offsets.first().x, offsets.first().y)
-                    for (i in 1 until offsets.size) {
-                        lineTo(offsets[i].x, offsets[i].y)
-                    }
-                }
-                drawPath(
-                    path = path,
-                    color = color,
-                    style = Stroke(
-                        width = strokeDp.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-            }
-
-            drawCurve(tsbOffsets, tsbColor, 1.8f)
-            drawCurve(atlOffsets, atlColor, 2.0f)
-            drawCurve(ctlOffsets, ctlColor, 2.5f)
-        } else {
-            drawCircle(color = tsbColor, radius = 3.5.dp.toPx(), center = tsbOffsets.first())
-            drawCircle(color = atlColor, radius = 3.5.dp.toPx(), center = atlOffsets.first())
-            drawCircle(color = ctlColor, radius = 4.dp.toPx(), center = ctlOffsets.first())
-        }
-
-        // X-axis date ticks (start and end)
-        val startStr = AthleteMetricsPlotMath.formatShortDate(minTs, currentLocale)
+private fun DrawScope.drawPmcGridAndLabels(
+    geom: PmcCanvasGeometry,
+    colors: PmcCanvasColors,
+    textPaint: android.graphics.Paint
+) {
+    val yMin = geom.yAxisScale.yMin.toDouble()
+    val yRange = (geom.yAxisScale.yMax.toDouble() - yMin).coerceAtLeast(1.0)
+    for (tick in geom.yAxisScale.ticks) {
+        val frac = ((tick.toDouble() - yMin) / yRange).toFloat().coerceIn(0f, 1f)
+        val y = geom.topPad + geom.plotH * (1f - frac)
+        val isZero = abs(tick) < 1e-4f
+        drawLine(
+            color = if (isZero) colors.zeroLine else colors.grid,
+            start = Offset(geom.leftPad, y),
+            end = Offset(geom.leftPad + geom.plotW, y),
+            strokeWidth = if (isZero) 1.4.dp.toPx() else 1.dp.toPx()
+        )
         drawContext.canvas.nativeCanvas.drawText(
-            startStr,
-            leftPad,
+            tick.roundToInt().toString(),
+            4.dp.toPx(),
+            y + 3.5.dp.toPx(),
+            textPaint
+        )
+    }
+}
+
+private fun DrawScope.drawPmcSeriesCurves(
+    points: List<PmcDailyPoint>,
+    geom: PmcCanvasGeometry,
+    colors: PmcCanvasColors,
+    showChronic28dOverlay: Boolean
+) {
+    val ctlOffsets = mapPmcSeries(points, geom) { it.ctl }
+    val atlOffsets = mapPmcSeries(points, geom) { it.atl }
+    val tsbOffsets = mapPmcSeries(points, geom) { it.tsb }
+    val chronic28dOffsets = if (showChronic28dOverlay) mapPmcSeries(points, geom) { it.chronicLoad28d } else emptyList()
+
+    if (ctlOffsets.size >= 2) {
+        drawPmcCtlAreaFill(points, ctlOffsets, geom, colors.ctl)
+        drawPmcLinePath(tsbOffsets, colors.tsb, 1.8f)
+        if (showChronic28dOverlay && chronic28dOffsets.size >= 2) {
+            drawPmcLinePath(
+                offsets = chronic28dOffsets,
+                color = colors.chronic28d,
+                strokeDp = 2.0f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
+            )
+        }
+        drawPmcLinePath(atlOffsets, colors.atl, 2.0f)
+        drawPmcLinePath(ctlOffsets, colors.ctl, 2.5f)
+    } else {
+        drawCircle(color = colors.tsb, radius = 3.5.dp.toPx(), center = tsbOffsets.first())
+        if (showChronic28dOverlay && chronic28dOffsets.isNotEmpty()) {
+            drawCircle(color = colors.chronic28d, radius = 3.5.dp.toPx(), center = chronic28dOffsets.first())
+        }
+        drawCircle(color = colors.atl, radius = 3.5.dp.toPx(), center = atlOffsets.first())
+        drawCircle(color = colors.ctl, radius = 4.dp.toPx(), center = ctlOffsets.first())
+    }
+}
+
+private fun mapPmcSeries(
+    points: List<PmcDailyPoint>,
+    geom: PmcCanvasGeometry,
+    selector: (PmcDailyPoint) -> Double
+): List<Offset> {
+    val yMin = geom.yAxisScale.yMin.toDouble()
+    val yRange = (geom.yAxisScale.yMax.toDouble() - yMin).coerceAtLeast(1.0)
+    val minTs = points.first().dayStartTimestampMs
+    val maxTs = points.last().dayStartTimestampMs
+    val tsSpan = (maxTs - minTs).coerceAtLeast(1L)
+    return points.map { pt ->
+        val x = if (points.size == 1 || maxTs == minTs) {
+            geom.leftPad + geom.plotW / 2f
+        } else {
+            geom.leftPad + ((pt.dayStartTimestampMs - minTs).toDouble() / tsSpan.toDouble()).toFloat() * geom.plotW
+        }
+        val normY = ((selector(pt) - yMin) / yRange).toFloat().coerceIn(0f, 1f)
+        val y = geom.topPad + geom.plotH * (1f - normY)
+        Offset(x, y)
+    }
+}
+
+private fun DrawScope.drawPmcCtlAreaFill(
+    points: List<PmcDailyPoint>,
+    ctlOffsets: List<Offset>,
+    geom: PmcCanvasGeometry,
+    ctlColor: Color
+) {
+    val zeroY = AthleteMetricsPlotMath.computePmcZeroBaselineY(
+        yMin = geom.yAxisScale.yMin,
+        yMax = geom.yAxisScale.yMax,
+        topPad = geom.topPad,
+        plotH = geom.plotH
+    )
+    // Anchor CTL area fill strictly to clamped zeroY (REQ-UI-2791.3) and guard LinearGradient endY > startY
+    if (zeroY > geom.topPad + 1f && points.any { it.ctl > 0.0 }) {
+        val fillPath = Path().apply {
+            moveTo(ctlOffsets.first().x, zeroY)
+            ctlOffsets.forEach { lineTo(it.x, it.y.coerceAtMost(zeroY)) }
+            lineTo(ctlOffsets.last().x, zeroY)
+            close()
+        }
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(ctlColor.copy(alpha = 0.22f), Color.Transparent),
+                startY = geom.topPad,
+                endY = zeroY
+            )
+        )
+    }
+}
+
+private fun DrawScope.drawPmcLinePath(
+    offsets: List<Offset>,
+    color: Color,
+    strokeDp: Float,
+    pathEffect: PathEffect? = null
+) {
+    val path = Path().apply {
+        moveTo(offsets.first().x, offsets.first().y)
+        for (i in 1 until offsets.size) {
+            lineTo(offsets[i].x, offsets[i].y)
+        }
+    }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(
+            width = strokeDp.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            pathEffect = pathEffect
+        )
+    )
+}
+
+private fun DrawScope.drawPmcDateLabels(
+    points: List<PmcDailyPoint>,
+    geom: PmcCanvasGeometry,
+    textPaint: android.graphics.Paint,
+    locale: java.util.Locale
+) {
+    val minTs = points.first().dayStartTimestampMs
+    val maxTs = points.last().dayStartTimestampMs
+    val startStr = AthleteMetricsPlotMath.formatShortDate(minTs, locale)
+    drawContext.canvas.nativeCanvas.drawText(
+        startStr,
+        geom.leftPad,
+        size.height - 4.dp.toPx(),
+        textPaint
+    )
+    if (points.size > 1 && maxTs > minTs) {
+        val endStr = AthleteMetricsPlotMath.formatShortDate(maxTs, locale)
+        val endW = textPaint.measureText(endStr)
+        drawContext.canvas.nativeCanvas.drawText(
+            endStr,
+            (geom.leftPad + geom.plotW - endW).coerceAtLeast(geom.leftPad),
             size.height - 4.dp.toPx(),
             textPaint
         )
-        if (points.size > 1 && maxTs > minTs) {
-            val endStr = AthleteMetricsPlotMath.formatShortDate(maxTs, currentLocale)
-            val endW = textPaint.measureText(endStr)
-            drawContext.canvas.nativeCanvas.drawText(
-                endStr,
-                (leftPad + plotW - endW).coerceAtLeast(leftPad),
-                size.height - 4.dp.toPx(),
-                textPaint
-            )
-        }
     }
 }
 
@@ -593,7 +735,17 @@ private fun previewSamplePmcPoints(): List<PmcDailyPoint> {
             }
         }
         val tsb = ctl - atl
-        val acwr = if (ctl > 0.0) atl / ctl else null
+        val chronic28d = if (day < 50) 0.0 else (ctl + atl) / 2.0
+        val rawAcwr = if (chronic28d > PowerPhysiologyCalculator.MIN_CHRONIC_LOAD_FOR_RAW_ACWR) {
+            atl / chronic28d
+        } else {
+            null
+        }
+        val acwr = if (chronic28d >= PowerPhysiologyCalculator.MIN_CHRONIC_LOAD_FOR_ACWR) {
+            atl / chronic28d
+        } else {
+            null
+        }
         PmcDailyPoint(
             dayEpochIndex = startEpochDay + day,
             dayStartTimestampMs = ts,
@@ -604,8 +756,10 @@ private fun previewSamplePmcPoints(): List<PmcDailyPoint> {
             acwr = acwr,
             rampRate7d = 0.0,
             tsbZone = TsbReadinessZone.OPTIMAL_OVERLOAD,
-            acwrZone = if (acwr != null && acwr > 1.5) AcwrZone.DANGER_ZONE else null,
-            isAggressiveRampUp = false
+            acwrZone = PowerPhysiologyCalculator.classifyAcwrZone(acwr),
+            isAggressiveRampUp = false,
+            chronicLoad28d = chronic28d,
+            rawAcwr = rawAcwr
         )
     }
 }

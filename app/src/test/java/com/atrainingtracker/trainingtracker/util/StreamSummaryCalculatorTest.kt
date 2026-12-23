@@ -168,6 +168,12 @@ class StreamSummaryCalculatorTest {
         val shortList = listOf(10.0, 20.0, 30.0, 40.0, 50.0)
         assertEquals(shortList, StreamSummaryCalculator.subsampleLegacyStride(shortList, 5))
 
+        // 2b. Anchor-preserving 5-sample stride retains index 0 and lastIndex when size > 5, verbatim when <= 5 (REQ-MIG-073.2)
+        val anchorSubsampled = StreamSummaryCalculator.subsampleAnchorPreserving(values, 5)
+        assertEquals(values.first(), anchorSubsampled.first(), 0.0001)
+        assertEquals(values.last(), anchorSubsampled.last(), 0.0001)
+        assertEquals(shortList, StreamSummaryCalculator.subsampleAnchorPreserving(shortList, 5))
+
         // 3. CropWorkout distance-weighted missing-altitude interpolation & distance origin shift
         val altitudes = MutableList<Double?>(45) { idx ->
             when (idx) {

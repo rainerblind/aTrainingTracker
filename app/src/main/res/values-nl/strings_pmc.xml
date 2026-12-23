@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ACWR Trend Chart, 28d Toggle & Training Load / ACWR Info Dialog (ATT-10870 / REQ-UI-2814) -->
+    <string name="athlete_profile_acwr_trend_title">Belastingsratio (7d/28d)</string>
+    <string name="athlete_profile_acwr_28d_toggle">28d</string>
+    <string name="athlete_profile_acwr_28d_toggle_cd">28-daagse chronische belastingscurve op hoofdgrafiek in- of uitschakelen</string>
+    <string name="pmc_info_dialog_title">Trainingsbelasting &amp; ACWR-uitleg</string>
+    <string name="pmc_info_core_title">Conditie, vermoeidheid &amp; vorm</string>
+    <string name="pmc_info_fitness_desc">Conditie (42d): Langetermijn exponentieel gewogen 42-daags gemiddelde van je trainingsbelasting.</string>
+    <string name="pmc_info_fatigue_desc">Vermoeidheid (7d): Kortetermijn 7-daags gemiddelde van je recente acute inspanning.</string>
+    <string name="pmc_info_form_desc">Vorm (Balans): Conditie minus vermoeidheid. Positieve waarden duiden op frisheid; negatieve waarden op productieve opbouw of vermoeidheid.</string>
+    <string name="pmc_info_acwr_title">Belastingsratio (ACWR = 7d / 28d)</string>
+    <string name="pmc_info_acwr_desc">Vergelijkt je 7-daagse acute belasting met je 28-daagse chronische basis. Schakel 28d in om de gestippelde 28-daagse lijn bovenin weer te geven.</string>
+    <string name="pmc_info_acwr_zone_under_desc">&lt; 0,80 · Afbouwen — lagere recente belasting of herstelfase.</string>
+    <string name="pmc_info_acwr_zone_sweet_desc">0,80 – 1,30 · Sweet Spot — optimale, duurzame trainingsopbouw.</string>
+    <string name="pmc_info_acwr_zone_caution_desc">1,30 – 1,50 · Hoge belasting — verhoogde belasting; let op herstel.</string>
+    <string name="pmc_info_acwr_zone_danger_desc">&gt; 1,50 · Risicozone — snelle piek met hoger risico op overbelasting.</string>
+    <string name="pmc_info_building_base_title">Basis opbouwen (28d &lt; 20)</string>
+    <string name="pmc_info_building_base_desc">Zolang de 28-daagse basis onder 20 ligt, pauzeren ACWR-waarschuwingen (\u2014) en wordt de trend als zachte stippellijn getekend om valse pieken te voorkomen.</string>
+    <string name="pmc_info_ramp_title">7d Opbouwsnelheid</string>
+    <string name="pmc_info_ramp_desc">Wekelijkse verandering van Conditie (42d) in de laatste 7 dagen. Stijgingen boven +8,0/wk geven een waarschuwing voor snelle opbouw.</string>
+</resources>

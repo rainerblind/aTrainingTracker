@@ -18,8 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +47,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,9 +57,14 @@ import androidx.compose.ui.unit.height
 import com.atrainingtracker.trainingtracker.physiology.AcwrZone
 import com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint
 import com.atrainingtracker.trainingtracker.physiology.PmcSummaryResult
+import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone
+import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.dialogs.PmcAcwrInfoSheetBody
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,7 +84,7 @@ import kotlin.math.exp
  * Behavioral Compose UI & Rule 8.5 Light/Dark visual verification tests for
  * [PerformanceManagementChartCard] and [PerformanceManagementChartCanvas] (`REQ-UI-2791`, `TST-UI-2791`).
  */
-// Linked test specs: TST-UI-2791, TST-UI-2791.2, TST-UI-2791.3, TST-UI-2792, TST-UI-2792.1, TST-UI-2792.3
+// Linked test specs: TST-UI-2791, TST-UI-2791.2, TST-UI-2791.3, TST-UI-2792, TST-UI-2792.1, TST-UI-2792.3, TST-UI-2814, TST-UI-2814.1, TST-UI-2814.2, TST-UI-2814.3, TST-UI-2814.4
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "de-rDE-w800dp-h1200dp-xhdpi")
@@ -615,5 +624,434 @@ class PerformanceManagementChartCardTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").assertIsSelected()
         composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").assertIsNotSelected()
+    }
+
+    private fun realisticRampAndTaperPmcSummary(): PmcSummaryResult {
+        val dayMs = 86_400_000L
+        val startMs = 1_787_443_200_000L
+        val samples = mutableListOf<WorkoutTrainingLoadSample>()
+        // Days 0..14: early build-up (Aufbauphase, C28 < 20)
+        for (d in 0 until 15 step 2) {
+            samples.add(WorkoutTrainingLoadSample(timestampMs = startMs + d * dayMs + 3600_000L, activeTimeSeconds = 3600, powerTss = 55.0))
+        }
+        // Days 15..35: steep block pushing C28 >= 20 through Danger -> High Load -> Sweet Spot
+        for (d in 15 until 36) {
+            val tss = when {
+                d < 22 -> 95.0
+                d < 30 -> 70.0
+                else -> 55.0
+            }
+            samples.add(WorkoutTrainingLoadSample(timestampMs = startMs + d * dayMs + 3600_000L, activeTimeSeconds = 3600, powerTss = tss))
+        }
+        // Days 36..49: moderate steady training -> Sweet Spot
+        for (d in 36 until 50 step 2) {
+            samples.add(WorkoutTrainingLoadSample(timestampMs = startMs + d * dayMs + 3600_000L, activeTimeSeconds = 3600, powerTss = 65.0))
+        }
+        // Days 50..59: taper toward < 0.80
+        for (d in 50 until 60 step 3) {
+            samples.add(WorkoutTrainingLoadSample(timestampMs = startMs + d * dayMs + 3600_000L, activeTimeSeconds = 1800, powerTss = 25.0))
+        }
+        return PowerPhysiologyCalculator.computePerformanceManagementChart(
+            workoutSamples = samples,
+            nowMs = startMs + 59 * dayMs + 3600_000L,
+            zoneId = ZoneOffset.UTC
+        )
+    }
+
+    @Test
+    fun testAcwrTrendChartAnd28dToggle_defaultOffAndToggleOverlaysCurveWithoutCrowdingPmcLegend_tstUi2814_1_2() {
+        val summary = realisticRampAndTaperPmcSummary()
+        assertTrue("Fixture must include both Aufbauphase and active ACWR days", summary.dailyPoints.any { it.acwr == null && it.rawAcwr != null } && summary.dailyPoints.any { it.acwr != null })
+
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(360.dp).padding(16.dp)) {
+                        PerformanceManagementChartCard(
+                            pmcSummary = summary,
+                            pmcPlotPoints = summary.dailyPoints,
+                            selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. PMC legend remains strictly 3 items on a single horizontal row
+        val ctlBounds = composeTestRule.onNodeWithTag("pmc_legend_ctl", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val atlBounds = composeTestRule.onNodeWithTag("pmc_legend_atl", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val tsbBounds = composeTestRule.onNodeWithTag("pmc_legend_tsb", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "PMC legend items must remain on one single horizontal row (ctl=$ctlBounds, atl=$atlBounds, tsb=$tsbBounds)",
+            abs(ctlBounds.top.value - atlBounds.top.value) < 4f && abs(ctlBounds.top.value - tsbBounds.top.value) < 4f
+        )
+
+        // 2. ACWR section, title, Canvas, and right-aligned 28d toggle chip render cleanly below PMC
+        val pmcCanvasBounds = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val acwrSectionBounds = composeTestRule.onNodeWithTag("acwr_trend_section", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("ACWR section must render below PMC chart", acwrSectionBounds.top >= pmcCanvasBounds.bottom)
+        composeTestRule.onNodeWithTag("acwr_trend_canvas", useUnmergedTree = true).assertIsDisplayed()
+
+        // 3. ACWR title and 28d toggle label must not ellipsize or wrap on 360dp DE
+        for (tag in listOf("acwr_trend_title", "acwr_toggle_28d_label")) {
+            val layoutResults = mutableListOf<TextLayoutResult>()
+            composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
+                .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layoutResults)
+            assertTrue("Expected TextLayoutResult for $tag", layoutResults.isNotEmpty())
+            val lr = layoutResults.first()
+            assertEquals("Text '$tag' must stay single-line on 360dp DE", 1, lr.lineCount)
+            assertFalse("Text '$tag' must not ellipsize on 360dp DE", lr.isLineEllipsized(0))
+        }
+
+        // 4. 28d toggle defaults OFF, toggling ON mutates PMC Canvas pixels (dashed teal 28d curve), toggling OFF restores
+        val toggleNode = composeTestRule.onNodeWithTag("acwr_toggle_28d_chip", useUnmergedTree = true)
+        toggleNode.assertIsDisplayed().assertIsNotSelected()
+        val pmcBmpOff = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+
+        toggleNode.performClick()
+        composeTestRule.waitForIdle()
+        toggleNode.assertIsSelected()
+        val pmcBmpOn = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+
+        var diffPixels = 0
+        for (y in 0 until minOf(pmcBmpOff.height, pmcBmpOn.height)) {
+            for (x in 0 until minOf(pmcBmpOff.width, pmcBmpOn.width)) {
+                if (pmcBmpOff.getPixel(x, y) != pmcBmpOn.getPixel(x, y)) diffPixels++
+            }
+        }
+        assertTrue("Toggling 28d chip ON must draw dashed 28d curve onto PMC canvas (diffPixels=$diffPixels)", diffPixels > 40)
+
+        toggleNode.performClick()
+        composeTestRule.waitForIdle()
+        toggleNode.assertIsNotSelected()
+    }
+
+    @Test
+    fun testAcwrTrendChart_hiddenWhenPmcPlotPointsEmpty_tstUi2814_1() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).padding(16.dp)) {
+                    PerformanceManagementChartCard(
+                        pmcSummary = PmcSummaryResult(),
+                        pmcPlotPoints = emptyList(),
+                        selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("acwr_trend_section", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("pmc_info_button", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun testPmcInfoButton_opensLocalizedInfoSheetAndDismissesCleanly_tstUi2814_3() {
+        val summary = realisticRampAndTaperPmcSummary()
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(360.dp).padding(16.dp)) {
+                        PerformanceManagementChartCard(
+                            pmcSummary = summary,
+                            pmcPlotPoints = summary.dailyPoints,
+                            selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Hidden by default
+        composeTestRule.onNodeWithTag("pmc_acwr_info_body", useUnmergedTree = true).assertDoesNotExist()
+
+        // Tap (i) -> opens sheet with core metrics, ACWR 7d/28d, 4 zones, Aufbauphase, and 7T-Steigerung
+        composeTestRule.onNodeWithTag("pmc_info_button", useUnmergedTree = true).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pmc_acwr_info_body", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Belastungssteuerung & ACWR").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Fitness, Ermüdung & Form").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Belastungsquote (ACWR = 7d / 28d)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Aufbauphase (28d < 20)").assertIsDisplayed()
+        assertEquals(2, composeTestRule.onAllNodesWithText("7T-Steigerung").fetchSemanticsNodes().size)
+
+        // Dismiss via close button
+        composeTestRule.onNodeWithTag("pmc_info_close_button", useUnmergedTree = true).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pmc_acwr_info_body", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun testStringsPmc_9LocaleTrademarkFreeParity_tstUi2814_4() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val localeTags = listOf("en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+        val requiredResources = listOf(
+            "athlete_profile_acwr_trend_title" to R.string.athlete_profile_acwr_trend_title,
+            "athlete_profile_acwr_28d_toggle" to R.string.athlete_profile_acwr_28d_toggle,
+            "athlete_profile_acwr_28d_toggle_cd" to R.string.athlete_profile_acwr_28d_toggle_cd,
+            "pmc_info_dialog_title" to R.string.pmc_info_dialog_title,
+            "pmc_info_core_title" to R.string.pmc_info_core_title,
+            "pmc_info_fitness_desc" to R.string.pmc_info_fitness_desc,
+            "pmc_info_fatigue_desc" to R.string.pmc_info_fatigue_desc,
+            "pmc_info_form_desc" to R.string.pmc_info_form_desc,
+            "pmc_info_acwr_title" to R.string.pmc_info_acwr_title,
+            "pmc_info_acwr_desc" to R.string.pmc_info_acwr_desc,
+            "pmc_info_acwr_zone_under_desc" to R.string.pmc_info_acwr_zone_under_desc,
+            "pmc_info_acwr_zone_sweet_desc" to R.string.pmc_info_acwr_zone_sweet_desc,
+            "pmc_info_acwr_zone_caution_desc" to R.string.pmc_info_acwr_zone_caution_desc,
+            "pmc_info_acwr_zone_danger_desc" to R.string.pmc_info_acwr_zone_danger_desc,
+            "pmc_info_building_base_title" to R.string.pmc_info_building_base_title,
+            "pmc_info_building_base_desc" to R.string.pmc_info_building_base_desc,
+            "pmc_info_ramp_title" to R.string.pmc_info_ramp_title,
+            "pmc_info_ramp_desc" to R.string.pmc_info_ramp_desc
+        )
+        val forbiddenTrademarks = listOf(
+            Regex("""\bCTL\b"""),
+            Regex("""\bATL\b"""),
+            Regex("""\bTSB\b"""),
+            Regex("""\bTSS\b"""),
+            Regex("""\bPMC\b"""),
+            Regex("""Performance Management Chart""", RegexOption.IGNORE_CASE),
+            Regex("""Training Stress Score""", RegexOption.IGNORE_CASE)
+        )
+        for (tag in localeTags) {
+            val localizedConfig = Configuration(baseContext.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(tag))
+            }
+            val localizedResources = baseContext.createConfigurationContext(localizedConfig).resources
+            for ((key, resId) in requiredResources) {
+                val value = localizedResources.getString(resId)
+                assertTrue("Missing or blank key '$key' in locale '$tag'", value.isNotBlank())
+                for (pattern in forbiddenTrademarks) {
+                    assertFalse(
+                        "Peaksware trademark '${pattern.pattern}' forbidden in locale '$tag' key '$key': $value",
+                        pattern.containsMatchIn(value)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testCaptureAtt10870VisualVerificationPngs_lightDark28dOnOffAndInfoDialog_tstUi2814_4() {
+        val summary = realisticRampAndTaperPmcSummary()
+        val outDir = File("/tmp/att10870_verify")
+        outDir.mkdirs()
+
+        // 1. Light (28d OFF) vs Dark AMOLED (28d ON) on 360dp German viewport
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                Row(
+                    modifier = Modifier
+                        .testTag("att10870_pmc_acwr_light_dark")
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Light (360dp DE, 28d OFF)")
+                                PerformanceManagementChartCard(
+                                    pmcSummary = summary,
+                                    pmcPlotPoints = summary.dailyPoints,
+                                    selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS,
+                                    initialShowChronic28dOverlay = false
+                                )
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Dark AMOLED (360dp DE, 28d ON)")
+                                PerformanceManagementChartCard(
+                                    pmcSummary = summary,
+                                    pmcPlotPoints = summary.dailyPoints,
+                                    selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS,
+                                    initialShowChronic28dOverlay = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val chartBmp = composeTestRule.onNodeWithTag("att10870_pmc_acwr_light_dark").captureToImage().asAndroidBitmap()
+        val chartFile = File(outDir, "ATT-10870_pmc_acwr_light_dark.png")
+        FileOutputStream(chartFile).use { chartBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("Chart PNG must be written", chartFile.exists() && chartFile.length() > 1024L)
+    }
+
+    @Test
+    fun testCaptureAtt10870InfoSheetVisualVerificationPng_lightAndDarkAmoled_tstUi2814_4() {
+        val outDir = File("/tmp/att10870_verify")
+        outDir.mkdirs()
+
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                Row(
+                    modifier = Modifier
+                        .testTag("att10870_info_sheet_light_dark")
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Info Sheet Light (360dp DE)")
+                                PmcAcwrInfoSheetBody()
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Info Sheet Dark AMOLED (360dp DE)")
+                                PmcAcwrInfoSheetBody()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val infoBmp = composeTestRule.onNodeWithTag("att10870_info_sheet_light_dark").captureToImage().asAndroidBitmap()
+        val infoFile = File(outDir, "ATT-10870_pmc_info_sheet_light_dark.png")
+        FileOutputStream(infoFile).use { infoBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("Info sheet PNG must be written", infoFile.exists() && infoFile.length() > 1024L)
+    }
+
+    @Test
+    @Tst("TST-UI-2814")
+    fun testAcwrTrendChart_90DayBuildingBaseRendersVisibleDashedGaps_tstUi2814_1() {
+        // 90-day dense Aufbauphase (dx ~ 3dp < 5dp dash): batched Path must preserve visible ON/OFF gaps
+        val startDay = 20_000L
+        val dayMs = 86_400_000L
+        val rawConstantAcwr = 1.15
+        val points = (0 until 90).map { i ->
+            PmcDailyPoint(
+                dayEpochIndex = startDay + i,
+                dayStartTimestampMs = (startDay + i) * dayMs,
+                dailyTss = 18.0,
+                ctl = 10.0,
+                atl = 13.8,
+                tsb = -3.8,
+                acwr = null,
+                rampRate7d = 1.0,
+                tsbZone = TsbReadinessZone.OPTIMAL_OVERLOAD,
+                acwrZone = null,
+                isAggressiveRampUp = false,
+                chronicLoad28d = 12.0,
+                rawAcwr = rawConstantAcwr
+            )
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp)) {
+                    AcwrTrendChartSection(
+                        points = points,
+                        showChronic28dOverlay = false,
+                        onToggleChronic28dOverlay = {},
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("acwr_trend_canvas", useUnmergedTree = true)
+            .captureToImage()
+            .asAndroidBitmap()
+
+        // Measure pixel brightness along the horizontal band at rawAcwr = 1.15 inside the plot area
+        // Matches AcwrTrendChartCanvas geometry: leftPad=40dp, rightPad=14dp, topPad=10dp, bottomPad=22dp
+        val density = bmp.width / 336f
+        val leftX = (44f * density).toInt().coerceIn(0, bmp.width - 1)
+        val rightX = (bmp.width - 18f * density).toInt().coerceIn(leftX + 1, bmp.width - 1)
+        val topPadPx = 10f * density
+        val plotHPx = (bmp.height - 32f * density).coerceAtLeast(1f)
+        val centerY = AthleteMetricsPlotMath.computeAcwrPlotY(rawConstantAcwr, topPadPx, plotHPx)
+            .toInt().coerceIn(4, bmp.height - 5)
+
+        // Compare column min-luminance in +/-4px vertical band around centerY against reference zone background
+        val bgPixel = bmp.getPixel((leftX + rightX) / 2, (centerY + (12f * density).toInt()).coerceAtMost(bmp.height - 1))
+        val bgLum = (android.graphics.Color.red(bgPixel) + android.graphics.Color.green(bgPixel) + android.graphics.Color.blue(bgPixel)) / 3
+        var transitions = 0
+        var prevIsStroke: Boolean? = null
+        var strokeCols = 0
+        var gapCols = 0
+        for (x in leftX..rightX) {
+            var minLum = 255
+            for (dy in -4..4) {
+                val p = bmp.getPixel(x, (centerY + dy).coerceIn(0, bmp.height - 1))
+                val lum = (android.graphics.Color.red(p) + android.graphics.Color.green(p) + android.graphics.Color.blue(p)) / 3
+                if (lum < minLum) minLum = lum
+            }
+            val isStroke = (bgLum - minLum) > 18
+            if (isStroke) strokeCols++ else gapCols++
+            if (prevIsStroke != null && prevIsStroke != isStroke) {
+                transitions++
+            }
+            prevIsStroke = isStroke
+        }
+
+        assertTrue(
+            "90-day Aufbauphase curve must render both visible dashes and gaps (strokeCols=$strokeCols, gapCols=$gapCols, transitions=$transitions)",
+            strokeCols > 20 && gapCols > 20 && transitions >= 10
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2814")
+    fun testPmcStatBadge_germanWettkampfbereitHasNoSingleCharOrphanWrap_tstUi2814_4() {
+        val summary = realisticRampAndTaperPmcSummary()
+        assertEquals(TsbReadinessZone.FRESH_RACE_READY, summary.currentTsbZone)
+
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(360.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            PerformanceManagementChartCard(
+                                pmcSummary = summary,
+                                pmcPlotPoints = summary.dailyPoints,
+                                selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val readinessNode = composeTestRule.onNodeWithTag("pmc_tsb_readiness_text", useUnmergedTree = true)
+        readinessNode.assertIsDisplayed()
+        readinessNode.assertTextEquals("Wettkampfbereit")
+
+        val layoutResults = mutableListOf<TextLayoutResult>()
+        readinessNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layoutResults)
+        assertTrue("Expected TextLayoutResult for pmc_tsb_readiness_text", layoutResults.isNotEmpty())
+        val lr = layoutResults.first()
+        assertFalse("Wettkampfbereit must not ellipsize", lr.isLineEllipsized(lr.lineCount - 1))
+        assertFalse("Wettkampfbereit must not overflow vertically", lr.didOverflowHeight)
+        assertEquals(
+            "Wettkampfbereit must render cleanly on 1 line with zero single-char orphan wrap on 360dp DE (lines=${lr.lineCount})",
+            1,
+            lr.lineCount
+        )
     }
 }

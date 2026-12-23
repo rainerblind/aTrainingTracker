@@ -23,6 +23,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattService
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
@@ -70,11 +74,13 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState
+import com.atrainingtracker.banalservice.devices.radar.RadarV2BondingPromptMode
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptBanner
 import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningAction
@@ -333,9 +339,15 @@ class EditDeviceDialogRadarBondingTest {
         composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
 
-        // 4. Disconnect + reconnect -> prompt re-arms; explicit Close button dismisses it
+        // 4. Transient disconnect + reconnect keeps prompt suppressed in session (REQ-CON-061.3.3);
+        //    markV2DeviceBonded clears suppression so fresh session re-arms and explicit Close dismisses
         disconnectRadar()
         composeTestRule.waitForIdle()
+        connectUnbondedRadar()
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+        RadarStateRepository.markV2DeviceBonded("C6:CC:E3:F5:F0:37")
         connectUnbondedRadar()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
@@ -345,9 +357,8 @@ class EditDeviceDialogRadarBondingTest {
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
         assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
 
-        // 5. Disconnect + reconnect -> BOND_BONDED clear auto-dismisses prompt
-        disconnectRadar()
-        composeTestRule.waitForIdle()
+        // 5. After bond recovery + new unbonded session -> BOND_BONDED clear auto-dismisses prompt
+        RadarStateRepository.markV2DeviceBonded("C6:CC:E3:F5:F0:37")
         connectUnbondedRadar()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
@@ -365,7 +376,7 @@ class EditDeviceDialogRadarBondingTest {
         composeTestRule.waitForIdle()
         assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
 
-        // 7. Reconnect unbonded -> Pair action invokes callback with MAC and dismisses prompt
+        // 7. Reconnect unbonded (never dismissed yet) -> Pair action invokes callback with MAC and dismisses prompt
         connectUnbondedRadar()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").performClick()
@@ -749,6 +760,338 @@ class EditDeviceDialogRadarBondingTest {
             RadarLightController.reset()
             unmockkStatic(SettingsDataStoreJavaHelper::class)
         }
+    }
+
+    /**
+     * TST-CON-061.5 / Coding Standards §5.1a (`ATT-10687`):
+     * Real Robolectric platform state-machine broadcast test delivering authentic
+     * `Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED)` payloads to `BTLERadarDevice.mBondStateReceiver`:
+     * verifies `BOND_BONDING -> BOND_NONE` surfaces failure feedback in BOTH
+     * [RadarV2BondingPromptOverlay] and [RadarV2BondingHintCard] (suppressing `BONDING_INITIATED`),
+     * survives peripheral ACL drop (`unregisterSensors` + `disconnectFromGatt`) and unbonded
+     * auto-reconnect without looping the initial Pair banner, ignores foreign/unpair broadcasts,
+     * and clears completely on `BOND_BONDED`.
+     */
+    @Test
+    @Tst("TST-CON-061.5")
+    fun testEndToEndBondStateReceiverBroadcast_bondingFailureSurvivesAclDropAndRecoversOnBonded_tstCon061_5() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockV1Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val radarMac = "C6:CC:E3:F5:F0:37"
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.device } returns mockDevice
+        every { mockDevice.address } returns radarMac
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns mockV2Char
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns mockV1Char
+
+        val radar = object : BTLERadarDevice(appContext, mockSensorManager, 401L, radarMac) {
+            fun invokeConfigureServices(gatt: BluetoothGatt) = configureServices(gatt)
+            fun invokeUnregisterSensors() = unregisterSensors()
+            fun invokeDisconnectFromGatt() = disconnectFromGatt()
+        }
+
+        val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val realRadarBtDevice = btManager.adapter.getRemoteDevice(radarMac)
+        val realOtherBtDevice = btManager.adapter.getRemoteDevice("11:22:33:44:55:66")
+
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        try {
+            every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+            radar.invokeConfigureServices(mockGatt)
+
+            var settingsClicks = 0
+            var cardSettingsClicks = 0
+            var cardActionResult by mutableStateOf<RadarBondActionResult?>(RadarBondActionResult.BONDING_INITIATED)
+            composeTestRule.setContent {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    val bondingStatus by remember { RadarStateRepository.observeV2BondingStatus() }
+                        .collectAsState(initial = RadarStateRepository.getV2BondingStatus())
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        RadarV2BondingPromptOverlay(
+                            isAllowedToShow = true,
+                            onPairAction = { _, _ -> },
+                            onOpenSettingsAction = { settingsClicks++ }
+                        )
+                        if (shouldShowRadarV2BondingHint(
+                                deviceType = DeviceType.BIKE_RADAR,
+                                protocol = Protocol.BLUETOOTH_LE,
+                                isV2BondingRequired = bondingStatus.isRequired,
+                                bondingDeviceAddress = bondingStatus.deviceAddress,
+                                deviceMacAddress = radarMac,
+                                hasBondingFailed = bondingStatus.hasBondingFailed
+                            )
+                        ) {
+                            RadarV2BondingHintCard(
+                                actionResult = cardActionResult,
+                                hasBondingFailed = bondingStatus.hasBondingFailed,
+                                onPairClick = {
+                                    RadarStateRepository.clearV2BondingFailureForRetry(radarMac)
+                                    cardActionResult = RadarBondActionResult.BONDING_INITIATED
+                                },
+                                onOpenSettingsClick = { cardSettingsClicks++ }
+                            )
+                        }
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptPairButton").performClick()
+            composeTestRule.waitForIdle()
+
+            // Foreign-MAC and manual-unpair broadcasts ignored
+            radar.bondStateReceiverForTesting.onReceive(
+                appContext,
+                Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED).apply {
+                    putExtra(BluetoothDevice.EXTRA_DEVICE, realOtherBtDevice)
+                    putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+                    putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                }
+            )
+            radar.bondStateReceiverForTesting.onReceive(
+                appContext,
+                Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED).apply {
+                    putExtra(BluetoothDevice.EXTRA_DEVICE, realRadarBtDevice)
+                    putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDED)
+                    putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                }
+            )
+            composeTestRule.waitForIdle()
+            assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptSettingsButton")).fetchSemanticsNodes().size)
+
+            // Authentic BOND_BONDING -> BOND_NONE broadcast surfaces error banner + card failure (suppressing INITIATED)
+            radar.bondStateReceiverForTesting.onReceive(
+                appContext,
+                Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED).apply {
+                    putExtra(BluetoothDevice.EXTRA_DEVICE, realRadarBtDevice)
+                    putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+                    putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                }
+            )
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("RadarV2BondingFailedHint").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("RadarV2BondingOpenSettingsButton").assertIsDisplayed()
+            assertEquals(
+                "BONDING_INITIATED hint must be suppressed once bonding fails (Guardrail 2)",
+                0,
+                composeTestRule.onAllNodes(hasTestTag("RadarV2BondingInitiatedHint")).fetchSemanticsNodes().size
+            )
+
+            // Peripheral ACL drop (~2 s later): BOTH overlay error banner AND EditDeviceDialog card survive!
+            radar.invokeUnregisterSensors()
+            radar.invokeDisconnectFromGatt()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("RadarV2BondingHintCard").assertIsDisplayed()
+
+            // Auto-reconnect unbonded + dismiss error banner -> NO Pair banner loop on next reconnect!
+            radar.invokeConfigureServices(mockGatt)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptDismissButton").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+
+            radar.invokeUnregisterSensors()
+            radar.invokeDisconnectFromGatt()
+            radar.invokeConfigureServices(mockGatt)
+            composeTestRule.waitForIdle()
+            assertEquals(
+                "Initial Pair banner must NOT loop on auto-reconnect after failure/dismiss",
+                0,
+                composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size
+            )
+            composeTestRule.onNodeWithTag("RadarV2BondingHintCard").assertIsDisplayed()
+
+            // Tap Settings on card, then BOND_BONDED clears everything cleanly
+            composeTestRule.onNodeWithTag("RadarV2BondingOpenSettingsButton").performClick()
+            assertEquals(1, cardSettingsClicks)
+            assertEquals(0, settingsClicks)
+
+            radar.bondStateReceiverForTesting.onReceive(
+                appContext,
+                Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED).apply {
+                    putExtra(BluetoothDevice.EXTRA_DEVICE, realRadarBtDevice)
+                    putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+                    putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_BONDED)
+                }
+            )
+            composeTestRule.waitForIdle()
+            assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingHintCard")).fetchSemanticsNodes().size)
+            assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        } finally {
+            radar.shutDown()
+            RadarLightController.reset()
+            unmockkStatic(SettingsDataStoreJavaHelper::class)
+        }
+    }
+
+    /**
+     * TST-CON-061.5 / Gate 3 Guardrail 4 (`ATT-10687`):
+     * Verifies `BONDING_FAILED` overlay respects `READY`/`IDLE`-only gating (never burns if
+     * suppressed during `TRACKING`, dismisses on `READY -> TRACKING`) and rapid double-tap on
+     * `RadarV2BondingPromptSettingsButton` during exit animation invokes Settings strictly once.
+     */
+    @Test
+    @Tst("TST-CON-061.5")
+    fun testRadarV2BondingPromptOverlay_failureTrackingGatingAndSettingsDoubleTapGuard_tstCon061_5() {
+        var isAllowedToShow by mutableStateOf(false)
+        var settingsOpens = 0
+        val mac = "C6:CC:E3:F5:F0:37"
+
+        RadarStateRepository.reportV2BondingFailed(mac)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    RadarV2BondingPromptOverlay(
+                        isAllowedToShow = isAllowedToShow,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        onOpenSettingsAction = { settingsOpens++ }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // 1. TRACKING/PAUSED: hidden without burning failure banner
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        assertEquals(RadarV2BondingPromptMode.BONDING_FAILED, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 2. READY: error banner appears; READY -> TRACKING dismisses it cleanly
+        composeTestRule.runOnUiThread { isAllowedToShow = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { isAllowedToShow = false }
+        composeTestRule.waitForIdle()
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+        assertEquals(RadarV2BondingPromptMode.NONE, RadarStateRepository.getPendingV2BondingPrompt().promptMode)
+
+        // 3. Re-trigger failure in READY: rapid double-tap on Settings button fires strictly once
+        RadarStateRepository.reportV2BondingFailed(mac)
+        composeTestRule.runOnUiThread { isAllowedToShow = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").assertIsDisplayed()
+
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").performClick()
+            composeTestRule.mainClock.advanceTimeBy(32L)
+            if (composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptSettingsButton")).fetchSemanticsNodes().isNotEmpty()) {
+                composeTestRule.onNodeWithTag("RadarV2BondingPromptSettingsButton").performClick()
+            }
+            composeTestRule.mainClock.advanceTimeBy(1_000L)
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+        composeTestRule.waitForIdle()
+        assertEquals("Rapid double-tap on Settings CTA must fire strictly once", 1, settingsOpens)
+    }
+
+    /**
+     * TST-CON-061.5 / Rule 8.5 (`ATT-10687`):
+     * Captures Light, Dark, and AMOLED previews of the `BONDING_FAILED` floating banner and
+     * Sensor Settings card, verifying WCAG AAA error contrast and German `360dp @ 1.3x` font-scale
+     * single-line `"Bluetooth-Einstellungen"` CTA fit (`<= 56.dp`).
+     */
+    @Test
+    @Tst("TST-CON-061.5")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1200dp-xxhdpi")
+    fun testRadarV2BondingFailed_lightDarkAmoledAndGerman360dp130pct_capturesRule85Pngs_tstCon061_5() {
+        composeTestRule.setContent {
+            Column(
+                modifier = Modifier
+                    .width(360.dp)
+                    .testTag("RadarBondingFailedThemesComposite")
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Hell (360dp @ 130%)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
+                                RadarV2BondingPromptBanner(
+                                    promptMode = RadarV2BondingPromptMode.BONDING_FAILED,
+                                    onPairClick = {},
+                                    onOpenSettingsClick = {},
+                                    onDismissClick = {}
+                                )
+                            }
+                            Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                                RadarV2BondingHintCard(
+                                    actionResult = RadarBondActionResult.BONDING_INITIATED,
+                                    hasBondingFailed = true,
+                                    onPairClick = {},
+                                    onOpenSettingsClick = {}
+                                )
+                            }
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Dunkel (360dp)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                            RadarV2BondingPromptBanner(
+                                promptMode = RadarV2BondingPromptMode.BONDING_FAILED,
+                                onPairClick = {},
+                                onOpenSettingsClick = {},
+                                onDismissClick = {}
+                            )
+                        }
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("AMOLED (360dp)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                            RadarV2BondingPromptBanner(
+                                promptMode = RadarV2BondingPromptMode.BONDING_FAILED,
+                                onPairClick = {},
+                                onOpenSettingsClick = {},
+                                onDismissClick = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val settingsBtnBounds = composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptSettingsButton"))[0].getBoundsInRoot()
+        assertTrue(
+            "German 130% Settings CTA height (${settingsBtnBounds.bottom - settingsBtnBounds.top}) must stay single-line compact (<= 56.dp)",
+            (settingsBtnBounds.bottom - settingsBtnBounds.top) <= 56.dp
+        )
+        val cardSettingsBounds = composeTestRule.onNodeWithTag("RadarV2BondingOpenSettingsButton").getBoundsInRoot()
+        assertTrue(
+            "German HintCard Settings CTA height (${cardSettingsBounds.bottom - cardSettingsBounds.top}) must stay single-line compact (<= 56.dp)",
+            (cardSettingsBounds.bottom - cardSettingsBounds.top) <= 56.dp
+        )
+        assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingInitiatedHint")).fetchSemanticsNodes().size)
+
+        val bitmap = composeTestRule.onNodeWithTag("RadarBondingFailedThemesComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        writeTestScreenshot("ATT-10687_bonding_failed_de_360dp_themes.png", bitmap)
     }
 
     private fun writeTestScreenshot(fileName: String, bitmap: Bitmap) {

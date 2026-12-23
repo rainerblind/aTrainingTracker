@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 1 of 3)
 
 **Document ID**: `DOC-TST-UI-P1`  
-**Version**: 1.0.6  
-**Status**: Approved  
+**Version**: 1.0.8  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `ui_design_system_part1`  
 **Prefixes**: `UI`, `UNT`  
@@ -3176,16 +3176,11 @@
 
 ### TST-UI-209: **Aftermath/Layout: Collapsing Upper Metadata Architecture & Map Squashing Prevention via NestedScroll Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-250`
-- **Component**: **Aftermath/Layout: Collapsing Upper Metadata Architecture & Map Squashing Prevention via NestedScroll Verification**
-- **Jira**: ``ATT-2150``
+- **Component**: `MapDetailLayout.kt`, `CollapsingTabHeaderScaffold.kt`, `CollapsingTabHeaderScaffoldTest.kt`
+- **Jira**: `ATT-2150`, `ATT-10737`
 - **Test Description**:
-  1. *Structural & Architecture Contract Test (`MapDetailLayoutCollapsingHeaderContractTest.kt`)*:
-  • Verify `MapDetailLayout.kt` integrates `CollapsingAppBarNestedScrollConnection`.
-  • Verify root container attaches `Modifier.nestedScroll(connection)`.
-  • Verify upper metadata container applies `Modifier.offset { IntOffset(0, connection.appBarOffset) }`.
-  • Verify viewport container dynamically adjusts top padding based on `connection.appBarOffset`.
-  2. *Clean-Room Full Suite Regression Execution*:
-  • Run `./gradlew testDebugUnitTest` verifying 100% pass rate.
+  1. *Structural & Architecture Contract Test (`MapDetailLayoutCollapsingHeaderContractTest.kt`)*: Verify `MapDetailLayout.kt` integrates `CollapsingAppBarNestedScrollConnection`, root `Modifier.nestedScroll`, `Modifier.offset`, and dynamic viewport padding.
+  2. *Scrolled Status-Bar Fade Scrim (`CollapsingTabHeaderScaffoldTest.kt`, `ATT-10737`)*: Verify `CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM` is absent at `appBarOffsetPx == 0`, renders a `surface`-to-transparent gradient over `statusBarHeight + 16.dp` feather when `appBarOffsetPx < 0` across Light/Dark/AMOLED without pinning `primaryContainer`, keeps scrolled dark card pixels strongly veiled across the Android status-bar clock/icon band (`50%` & `75%` of `statusBarHeight`, `red >= 235` on Light `surface`) while feathering smoothly to transparent over the bottom `16.dp`, and preserves Quick Return.
 
 ### TST-UI-210: **Aftermath/UI: Integrated Minimalist Marginal Zone Bars & Histogram Right of Telemetry Graph in Portrait Mode Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-251`
@@ -3946,3 +3941,5 @@
 | `1.0.3` | 2026-11-22 | Lane 2 Author (`ATT-9355`, `--as agent1`) | `ATT-9355` | Updated `TST-UI-168` (`[Verified]`) for swapped `CADENCE`/`HEART_RATE` canonical order in `TelemetryChartStackVisibilityTest.kt` and `MapDetailLayoutTest.kt` (`SPEED_PACE → SLOPE → CADENCE → POWER → HEART_RATE → W_PRIME_BAL → HRV_DFA_A1 → HRV_RMSSD`). |
 | `1.0.5` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-232` (`[Verified]`) with `ElevationProfilePathSanitizerTest.resolveReadableDistanceStep_preservesFullWidthStepAndScalesNarrowPlotsEvenly` and `LiveElevationProfileRegressionUiTest` (`411.dp` Light/Dark `2 4 6 8 9.65 km` even spacing & `10.dp` boundary clearance, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.6` | 2026-12-14 | Lane 3 Author (`ATT-10485`, `--as agent1`) | `ATT-10485` | Extended `TST-UI-011` (`[Verified]`) covering 9-locale `GROUND_CONTACT_BALANCE` `[% <L>]` unit badges, single-line 1-decimal numeric extrema values, and zero-wrap/zero-overlap rendering at `360.dp` / `130%` font scale (`32/32` PASS across 6 suites, `:app:detekt` `0` findings, `docs/engineering/test_evidence/tickets/ATT-10485/`). |
+| `1.0.7` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Refined `TST-UI-209` (`[Planned]`, symmetric with `REQ-UI-250` `v1.0.9`): added `CollapsingTabHeaderScaffoldTest` scrolled status-bar translucent fade scrim verification (`appBarOffsetPx < 0` gating, `surface`-to-transparent blend over scrolled cards, zero pinned `primaryContainer`, Quick Return preserved). |
+| `1.0.8` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `TST-UI-209` to `[Verified]` (symmetric with `REQ-UI-250` `v1.0.10`): `CollapsingTabHeaderScaffoldTest` `3/3` PASS, `:app:detekt` `0` findings, live `emulator-5554` scrolled status-bar scrim & Quick Return visual verification (`read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |

@@ -118,8 +118,9 @@ import java.util.Locale
  * Hosted [TrackingTabsScreen] Compose UI regression suite for ATT-10549 (`TST-TRK-089`, `TST-TRK-098`):
  * verifies Smart Overlay vehicle markers travel above `TabRow` & `SensorStatus` until exiting past
  * `y = 0`, emerge from the literal bottom edge without `.navigationBarsPadding()` clipping, preserve
- * 100% header touch pass-through, keep `RadarStatusBadgePill`, 2D `RadarFullScreenLaneGuides`, and
+ * 100% header touch pass-through, keep `RadarStatusBadgePill` and
  * `Compact Strip` (`RadarVerticalRail`) bounded below the header across Portrait & Landscape modes,
+ * keep vertical lane guides (`RadarFullScreenLaneGuides`) permanently absent,
  * and render modals & `SnackbarHost` strictly above radar vehicle markers.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -385,16 +386,12 @@ class TrackingTabsRadarSmartOverlayUiTest {
             topDownFarBounds.top.value < rootBounds.bottom.value && topDownFarBounds.bottom.value > rootBounds.bottom.value
         )
 
-        // Criterion 3: RadarStatusBadgePill and 2D lane guides stay cleanly below header
+        // Criterion 3: RadarStatusBadgePill stays cleanly below header and vertical lane guides are never rendered
         val badgeBounds = composeTestRule.onNodeWithTag("RadarStatusBadge", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val guidesBounds = composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
         assertTrue(
             "RadarStatusBadgePill must stay cleanly below header (badgeTop=${badgeBounds.top} >= pagerTop=${pagerBounds.top})",
             badgeBounds.top.value >= pagerBounds.top.value - 0.5f
-        )
-        assertTrue(
-            "2D RadarFullScreenLaneGuides must stay bounded below header (guidesTop=${guidesBounds.top} >= pagerTop=${pagerBounds.top})",
-            guidesBounds.top.value >= pagerBounds.top.value - 0.5f
         )
 
         // Criterion 3: Header click targets remain clickable while threat vehicle overlaps header
@@ -626,7 +623,7 @@ class TrackingTabsRadarSmartOverlayUiTest {
         val outputDir = resolveScreenshotOutputDir()
         outputDir.mkdirs()
 
-        // 1) Portrait Light EN — 2D V2 top-down car overlapping header, mid truck, bottom-entry car, badge & guides below header
+        // 1) Portrait Light EN — 2D V2 top-down car overlapping header, mid truck, bottom-entry car, badge below header, zero lane guides
         val vmLight = setupHostedViewModel(cockpitThemeMode = CockpitThemeMode.SYSTEM)
         radarStateFlow.value = RadarState(
             connectionState = RadarConnectionState.CONNECTED,

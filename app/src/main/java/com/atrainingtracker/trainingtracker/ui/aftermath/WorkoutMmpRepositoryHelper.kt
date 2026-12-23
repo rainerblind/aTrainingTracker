@@ -63,6 +63,12 @@ internal object WorkoutMmpRepositoryHelper {
                 syncAutoExcludedHardOutliersInMemory(allWorkoutsFlow, excludedIds)
                 onBenchmarksUpdated()
             }
+            // REQ-MIG-073.3 (ATT-10735): One-time / post-restore idempotent distance-offset backfill off Main thread.
+            val repairedDistanceIds = DatabaseBackfillManager.backfillHistoricalDistanceOffsetsIfPending(context)
+            if (repairedDistanceIds.isNotEmpty()) {
+                val repo = WorkoutRepository.getInstance(context)
+                repairedDistanceIds.forEach { workoutId -> repo.reloadWorkoutData(workoutId) }
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: android.database.sqlite.SQLiteException) {

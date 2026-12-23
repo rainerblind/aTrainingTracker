@@ -90,7 +90,7 @@ object RadarBluetoothBondingHelper {
             }
 
             if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                RadarStateRepository.setV2BondingRequired(false, normalizedMac)
+                RadarStateRepository.markV2DeviceBonded(normalizedMac)
                 return RadarBondActionResult.ALREADY_BONDED
             }
             if (device.bondState == BluetoothDevice.BOND_BONDING) {
@@ -110,9 +110,13 @@ object RadarBluetoothBondingHelper {
         return openBluetoothSettings(context, settingsLauncher)
     }
 
-    private fun openBluetoothSettings(
+    /**
+     * Opens Android system Bluetooth settings directly (`REQ-CON-061.2`, `REQ-CON-061.3.4`),
+     * adding [Intent.FLAG_ACTIVITY_NEW_TASK] strictly for non-[Activity] contexts.
+     */
+    fun openBluetoothSettings(
         context: Context,
-        settingsLauncher: (Context, Intent) -> Boolean
+        settingsLauncher: (Context, Intent) -> Boolean = ::defaultLaunchBluetoothSettings
     ): RadarBondActionResult {
         val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
             if (context !is Activity) {

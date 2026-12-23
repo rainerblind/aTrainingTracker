@@ -833,4 +833,341 @@ class RaceHistoryEvaluatorTest {
         )
         assertEquals(RacePlacementMode.PERCENTILE, singleRankEval.placementSeries.mode)
     }
+
+    @Tst("TST-REV-021.1")
+    @Test
+    fun careerSummary_scopesTotalsToSelectedSport_andComputesBestFinishesAndSeasons() {
+        val mixedResults = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2012-09-23",
+                eventName = "HM 2012",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_820_000L,
+                placeOverall = 45,
+                totalFinishers = 1_000,
+                placeAgeGroup = 11
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2013-09-22",
+                eventName = "HM 2013",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_520_000L,
+                placeOverall = 14,
+                totalFinishers = 1_000,
+                placeAgeGroup = 5
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = "RUN",
+                raceDate = "2014-09-21",
+                eventName = "Marathon 2014",
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialDistanceM = 42_195.0,
+                officialTimeMs = 11_700_000L,
+                placeOverall = 210,
+                totalFinishers = 4_000,
+                placeAgeGroup = 24
+            ),
+            RaceResult(
+                id = 4L,
+                bSport = "TRIATHLON",
+                raceDate = "2013-07-07",
+                eventName = "Tri 2013",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = 51_500.0,
+                officialTimeMs = 8_700_000L,
+                placeOverall = 32,
+                totalFinishers = 600,
+                placeAgeGroup = 2
+            ),
+            RaceResult(
+                id = 5L,
+                bSport = "TRIATHLON",
+                raceDate = "2014-07-06",
+                eventName = "Tri 2014",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_MIDDLE_70_3,
+                officialDistanceM = 113_000.0,
+                officialTimeMs = 17_400_000L,
+                placeOverall = 80,
+                totalFinishers = 900,
+                placeAgeGroup = 9
+            )
+        )
+
+        val runEval = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            locale = Locale.US
+        )
+        assertEquals(RaceSportType.RUN, runEval.careerSummary.selectedSport)
+        assertEquals(3, runEval.careerSummary.totalRaces)
+        assertEquals(0, runEval.careerSummary.overallPodiums)
+        assertEquals(0, runEval.careerSummary.ageGroupPodiums)
+        assertEquals(14, runEval.careerSummary.bestOverallPlace)
+        assertEquals(1.4, runEval.careerSummary.bestOverallPercentilePct ?: 0.0, 0.01)
+        assertEquals(5, runEval.careerSummary.bestAgeGroupPlace)
+        assertEquals(3, runEval.careerSummary.seasonCount)
+
+        val triEval = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            locale = Locale.US
+        )
+        assertEquals(RaceSportType.TRIATHLON, triEval.careerSummary.selectedSport)
+        assertEquals(2, triEval.careerSummary.totalRaces)
+        assertEquals(0, triEval.careerSummary.overallPodiums)
+        assertEquals(1, triEval.careerSummary.ageGroupPodiums)
+        assertEquals(32, triEval.careerSummary.bestOverallPlace)
+        assertEquals(2, triEval.careerSummary.bestAgeGroupPlace)
+        assertEquals(2, triEval.careerSummary.seasonCount)
+    }
+
+    @Test
+    @Tst("TST-REV-021.1")
+    fun adaptiveXAxisTicks_multiYearAndSingleSeasonSpans_produceDistinctIntermediateTicks() {
+        val multiYearHms = listOf(
+            RaceResult(id = 1L, bSport = "RUN", raceDate = "2004-06-13", eventName = "HM 2004", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_900_000L, placeOverall = 520, totalFinishers = 1_500),
+            RaceResult(id = 2L, bSport = "RUN", raceDate = "2007-06-10", eventName = "HM 2007", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_420_000L, placeOverall = 380, totalFinishers = 1_600),
+            RaceResult(id = 3L, bSport = "RUN", raceDate = "2010-09-26", eventName = "HM 2010", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 6_180_000L, placeOverall = 240, totalFinishers = 1_700),
+            RaceResult(id = 4L, bSport = "RUN", raceDate = "2013-09-29", eventName = "HM 2013", distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON, officialDistanceM = 21_097.5, officialTimeMs = 5_940_000L, placeOverall = 180, totalFinishers = 1_800)
+        )
+        val multiYearEval = RaceHistoryEvaluator.evaluate(
+            raceResults = multiYearHms,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            locale = Locale.GERMANY
+        )
+
+        val perfTicks = multiYearEval.performanceSeries.xAxisTicks
+        val placeTicks = multiYearEval.placementSeries.xAxisTicks
+        assertTrue("Expected 3..5 X-axis ticks, got ${perfTicks.size}", perfTicks.size in 3..5)
+        assertEquals(perfTicks.size, perfTicks.map { it.label }.distinct().size)
+        assertEquals("2004", perfTicks.first().label)
+        assertEquals("2013", perfTicks.last().label)
+        assertTrue(perfTicks.zipWithNext().all { (a, b) -> b.normalizedX > a.normalizedX })
+        assertTrue("Placement chart must also carry 3..5 multi-year ticks", placeTicks.size in 3..5)
+        assertEquals("2004", placeTicks.first().label)
+        assertEquals("2013", placeTicks.last().label)
+
+        // 4-tick multi-year Ironman span 2007..2013 -> 2007, 2009, 2011, 2013
+        val start2007 = java.time.LocalDate.of(2007, 7, 1).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val end2013 = java.time.LocalDate.of(2013, 7, 1).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val ironmanTicks = RaceHistoryChartMath.computeTimeAxisTicks(
+            minEpochSec = start2007,
+            maxEpochSec = end2013,
+            pointCount = 7,
+            locale = Locale.GERMANY,
+            desiredTickCount = 4
+        )
+        assertEquals(listOf("2007", "2009", "2011", "2013"), ironmanTicks.map { it.label })
+
+        // Single-season span (Mar..Oct 2026) -> 3..5 distinct MMM yy ticks
+        val startMar = java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val endOct = java.time.LocalDate.of(2026, 10, 18).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val seasonTicks = RaceHistoryChartMath.computeTimeAxisTicks(startMar, endOct, 4, Locale.US, desiredTickCount = 4)
+        assertTrue(seasonTicks.size in 3..4)
+        assertEquals(seasonTicks.size, seasonTicks.map { it.label }.distinct().size)
+        assertTrue(seasonTicks.first().label.contains("26"))
+
+        // Short < 60-day span -> distinct day-month ticks
+        val startMay = java.time.LocalDate.of(2026, 5, 1).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val endJun = java.time.LocalDate.of(2026, 6, 15).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond()
+        val shortTicks = RaceHistoryChartMath.computeTimeAxisTicks(startMay, endJun, 3, Locale.US, desiredTickCount = 3)
+        assertEquals(3, shortTicks.size)
+        assertEquals(3, shortTicks.map { it.label }.distinct().size)
+
+        // Single point -> 1 centered tick at 0.5f
+        val singleTick = RaceHistoryChartMath.computeTimeAxisTicks(startMay, startMay, 1, Locale.US)
+        assertEquals(1, singleTick.size)
+        assertEquals(0.5f, singleTick.single().normalizedX, 0.001f)
+    }
+
+    @Test
+    @Tst("TST-REV-027.3")
+    fun triathlonSplitTrendModes_gateSelectorPlotLegsHighlightLegPbSkipMissingAndFormatUnits() {
+        val triRaces = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2007-06-24",
+                eventName = "Ironman Zürich (2007)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 37_800_000L, // 10:30:00
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_420_000L, // 57:00 -> fastest SWIM PB! (3.8km -> 1:30 min/100m)
+                    bikeTimeMs = 19_800_000L, // 5:30:00
+                    runTimeMs = 13_800_000L // 3:50:00
+                )
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2009-07-12",
+                eventName = "Challenge Roth (2009)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 36_000_000L, // 10:00:00
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_800_000L, // 1:03:20
+                    bikeTimeMs = 18_000_000L, // 5:00:00 -> fastest BIKE PB! (180km -> 36.0 km/h)
+                    runTimeMs = null // missing run split -> cleanly skipped in RUN mode
+                )
+            ),
+            RaceResult(
+                id = 3L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2011-07-10",
+                eventName = "Challenge Roth (2011)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 35_400_000L, // 9:50:00 -> fastest TOTAL PB!
+                triathlonSplits = TriathlonSplits(
+                    swimTimeMs = 3_720_000L, // 1:02:00
+                    bikeTimeMs = 18_360_000L, // 5:06:00
+                    runTimeMs = 12_660_000L // 3:31:00 -> fastest RUN PB! (42.2km -> 5:00 min/km)
+                )
+            ),
+            RaceResult(
+                id = 4L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2013-07-14",
+                eventName = "Ironman Frankfurt (2013)",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 36_600_000L, // 10:10:00
+                triathlonSplits = null // no splits at all -> skipped in leg modes
+            )
+        )
+
+        // Total mode: 4 points, rr_3 is Total PB, selector supported (>= 2 split races)
+        val totalEval = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.TOTAL,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertTrue(totalEval.supportsTriathlonSplitTrends)
+        assertEquals(TriathlonTrendDiscipline.TOTAL, totalEval.selectedTriathlonDiscipline)
+        assertEquals(4, totalEval.performanceSeries.points.size)
+        assertEquals("rr_3", totalEval.performanceSeries.prEntryKey)
+        assertEquals("", totalEval.performanceSeries.points.first().formattedLegPaceOrSpeed)
+
+        // Swim mode: skips rr_4 (no splits), 3 points, rr_1 is Swim PB (normalizedY == 1f), formats min/100m
+        val swimEval = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.SWIM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(TriathlonTrendDiscipline.SWIM, swimEval.performanceSeries.triathlonDiscipline)
+        assertEquals(3, swimEval.performanceSeries.points.size)
+        assertEquals("rr_1", swimEval.performanceSeries.prEntryKey)
+        assertTrue(swimEval.performanceSeries.points.first().isPr)
+        assertEquals(1f, swimEval.performanceSeries.points.first().normalizedY, 0.001f)
+        assertEquals("57:00", swimEval.performanceSeries.points.first().formattedMetricTime)
+        assertEquals("1:30 min/100m", swimEval.performanceSeries.points.first().formattedLegPaceOrSpeed)
+
+        // Imperial Swim pace -> min/100yd
+        val swimImperial = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.SWIM,
+            unit = MyUnits.IMPERIAL,
+            locale = Locale.US
+        )
+        assertTrue(swimImperial.performanceSeries.points.first().formattedLegPaceOrSpeed.endsWith("min/100yd"))
+
+        // Bike mode: skips rr_4, 3 points, rr_2 is Bike PB (36.0 km/h / 22.4 mile/h)
+        val bikeEval = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.BIKE,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(3, bikeEval.performanceSeries.points.size)
+        assertEquals("rr_2", bikeEval.performanceSeries.prEntryKey)
+        val bikePbPoint = bikeEval.performanceSeries.points.single { it.isPr }
+        assertEquals("5:00:00", bikePbPoint.formattedMetricTime)
+        assertEquals("36.0 km/h", bikePbPoint.formattedLegPaceOrSpeed)
+
+        val bikeImperial = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.BIKE,
+            unit = MyUnits.IMPERIAL,
+            locale = Locale.US
+        )
+        assertEquals("22.4 mile/h", bikeImperial.performanceSeries.points.single { it.isPr }.formattedLegPaceOrSpeed)
+
+        // Run mode: skips both rr_2 (null runTimeMs) and rr_4 (null splits) -> 2 points, rr_3 is Run PB (5:00 min/km)
+        val runEval = RaceHistoryEvaluator.evaluate(
+            raceResults = triRaces,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.RUN,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(2, runEval.performanceSeries.points.size)
+        assertEquals("rr_3", runEval.performanceSeries.prEntryKey)
+        val runPbPoint = runEval.performanceSeries.points.single { it.isPr }
+        assertEquals("3:31:00", runPbPoint.formattedMetricTime)
+        assertEquals("5:00 min/km", runPbPoint.formattedLegPaceOrSpeed)
+
+        // Fewer than 2 races with splits -> selector disabled and discipline safely coerced to TOTAL
+        val singleSplitEval = RaceHistoryEvaluator.evaluate(
+            raceResults = listOf(triRaces.first(), triRaces.last()),
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_FULL,
+            triathlonDiscipline = TriathlonTrendDiscipline.SWIM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertFalse(singleSplitEval.supportsTriathlonSplitTrends)
+        assertEquals(TriathlonTrendDiscipline.TOTAL, singleSplitEval.selectedTriathlonDiscipline)
+        assertEquals(2, singleSplitEval.performanceSeries.points.size)
+
+        // Custom Triathlon without leg distances -> omits leg pace/speed cleanly without crashing
+        val customTriNoLegDist = listOf(
+            RaceResult(id = 21L, bSport = "TRIATHLON", raceDate = "2024-06-01", distanceCategory = RaceDistanceCategory.CAT_CUSTOM, officialDistanceM = 60_000.0, officialTimeMs = 9_600_000L, triathlonSplits = TriathlonSplits(swimTimeMs = 1_500_000L)),
+            RaceResult(id = 22L, bSport = "TRIATHLON", raceDate = "2025-06-01", distanceCategory = RaceDistanceCategory.CAT_CUSTOM, officialDistanceM = 60_000.0, officialTimeMs = 9_300_000L, triathlonSplits = TriathlonSplits(swimTimeMs = 1_440_000L))
+        )
+        val customSwim = RaceHistoryEvaluator.evaluate(
+            raceResults = customTriNoLegDist,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            triathlonDiscipline = TriathlonTrendDiscipline.SWIM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertTrue(customSwim.supportsTriathlonSplitTrends)
+        assertEquals(2, customSwim.performanceSeries.points.size)
+        assertEquals("", customSwim.performanceSeries.points.last().formattedLegPaceOrSpeed)
+    }
 }

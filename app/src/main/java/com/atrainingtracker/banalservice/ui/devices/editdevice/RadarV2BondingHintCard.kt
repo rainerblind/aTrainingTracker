@@ -30,11 +30,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,154 +78,188 @@ internal fun shouldShowRadarV2BondingHint(
     protocol: Protocol,
     isV2BondingRequired: Boolean,
     bondingDeviceAddress: String?,
-    deviceMacAddress: String?
+    deviceMacAddress: String?,
+    hasBondingFailed: Boolean = false
 ): Boolean {
-    if (deviceType != DeviceType.BIKE_RADAR || protocol != Protocol.BLUETOOTH_LE) {
-        return false
-    }
-    if (!isV2BondingRequired) {
-        return false
-    }
+    val isEligible =
+        deviceType == DeviceType.BIKE_RADAR &&
+            protocol == Protocol.BLUETOOTH_LE &&
+            (isV2BondingRequired || hasBondingFailed)
     val normBonding = bondingDeviceAddress?.trim().orEmpty()
     val normDevice = deviceMacAddress?.trim().orEmpty()
-    if (normBonding.isNotEmpty() && normDevice.isNotEmpty()) {
-        return normBonding.equals(normDevice, ignoreCase = true)
+    val macMatches = normBonding.isEmpty() || normDevice.isEmpty() || normBonding.equals(normDevice, ignoreCase = true)
+    return isEligible && macMatches
+}
+
+private data class HintCardPalette(
+    val container: androidx.compose.ui.graphics.Color,
+    val content: androidx.compose.ui.graphics.Color,
+    val border: androidx.compose.ui.graphics.Color,
+    val icon: androidx.compose.ui.graphics.Color,
+    val buttonContainer: androidx.compose.ui.graphics.Color,
+    val buttonContent: androidx.compose.ui.graphics.Color
+)
+
+@Composable
+private fun resolveHintCardPalette(hasBondingFailed: Boolean): HintCardPalette {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when {
+        hasBondingFailed -> HintCardPalette(
+            MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
+            MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error,
+            MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError
+        )
+        isDark -> HintCardPalette(
+            DarkWarningContainer, DarkOnWarningContainer, DarkWarning,
+            DarkWarning, DarkWarningAction, DarkWarningContainer
+        )
+        else -> HintCardPalette(
+            LightWarningContainer, LightOnWarningContainer, LightWarningBorder,
+            LightWarning, LightWarningAction, LightWarningContainer
+        )
     }
-    return true
 }
 
 /**
- * Inline Material 3 warning/action card rendered inside [EditDeviceDialog] when a V2-capable BLE
- * cycling radar fell back to legacy V1 due to missing Android Bluetooth bonding (`REQ-CON-061.3`).
+ * Inline Material 3 warning/error action card rendered inside [EditDeviceDialog] when a V2-capable
+ * BLE cycling radar fell back to legacy V1 or failed asynchronous bonding (`REQ-CON-061.3`).
  */
 @Composable
 internal fun RadarV2BondingHintCard(
     actionResult: RadarBondActionResult?,
     onPairClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasBondingFailed: Boolean = false,
+    onOpenSettingsClick: () -> Unit = {}
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val containerColor = if (isDark) DarkWarningContainer else LightWarningContainer
-    val contentColor = if (isDark) DarkOnWarningContainer else LightOnWarningContainer
-    val borderColor = if (isDark) DarkWarning else LightWarningBorder
-    val iconColor = if (isDark) DarkWarning else LightWarning
-    val buttonContainerColor = if (isDark) DarkWarningAction else LightWarningAction
-    val buttonContentColor = if (isDark) DarkWarningContainer else LightWarningContainer
-
+    val palette = resolveHintCardPalette(hasBondingFailed)
     OutlinedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("RadarV2BondingHintCard"),
+        modifier = modifier.fillMaxWidth().testTag("RadarV2BondingHintCard"),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = containerColor,
-            contentColor = contentColor
-        ),
-        border = BorderStroke(1.dp, borderColor)
+        colors = CardDefaults.outlinedCardColors(containerColor = palette.container, contentColor = palette.content),
+        border = BorderStroke(1.dp, palette.border)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                    imageVector = Icons.Default.Bluetooth,
+                    imageVector = if (hasBondingFailed) Icons.Default.WarningAmber else Icons.Default.Bluetooth,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
-                    tint = iconColor
+                    tint = palette.icon
                 )
                 Text(
-                    text = stringResource(R.string.radar_v2_bonding_hint_title),
+                    text = stringResource(
+                        if (hasBondingFailed) R.string.radar_v2_bonding_failed_title
+                        else R.string.radar_v2_bonding_hint_title
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = contentColor,
+                    color = palette.content,
                     modifier = Modifier.weight(1f)
                 )
             }
-
             Text(
-                text = stringResource(R.string.radar_v2_bonding_hint_desc),
+                text = stringResource(
+                    if (hasBondingFailed) R.string.radar_v2_bonding_failed_card_hint
+                    else R.string.radar_v2_bonding_hint_desc
+                ),
                 style = MaterialTheme.typography.bodySmall,
-                color = contentColor
+                color = palette.content,
+                modifier = if (hasBondingFailed) Modifier.testTag("RadarV2BondingFailedHint") else Modifier
             )
-
-            Button(
-                onClick = onPairClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("RadarV2BondingPairButton"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = buttonContainerColor,
-                    contentColor = buttonContentColor
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Bluetooth,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.radar_v2_bonding_pair_action),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (actionResult == RadarBondActionResult.BONDING_INITIATED) {
-                Text(
-                    text = stringResource(R.string.radar_v2_bonding_initiated_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                    modifier = Modifier.testTag("RadarV2BondingInitiatedHint")
-                )
-            }
+            RadarV2BondingHintActions(actionResult, hasBondingFailed, palette, onPairClick, onOpenSettingsClick)
         }
+    }
+}
+
+@Composable
+private fun RadarV2BondingHintActions(
+    actionResult: RadarBondActionResult?,
+    hasBondingFailed: Boolean,
+    palette: HintCardPalette,
+    onPairClick: () -> Unit,
+    onOpenSettingsClick: () -> Unit
+) {
+    Button(
+        onClick = onPairClick,
+        modifier = Modifier.fillMaxWidth().testTag("RadarV2BondingPairButton"),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = palette.buttonContainer,
+            contentColor = palette.buttonContent
+        )
+    ) {
+        Icon(imageVector = Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.radar_v2_bonding_pair_action),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+    if (hasBondingFailed) {
+        OutlinedButton(
+            onClick = onOpenSettingsClick,
+            modifier = Modifier.fillMaxWidth().testTag("RadarV2BondingOpenSettingsButton"),
+            border = BorderStroke(1.dp, palette.border),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.content)
+        ) {
+            Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.radar_v2_bonding_open_settings_action),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else if (actionResult == RadarBondActionResult.BONDING_INITIATED) {
+        Text(
+            text = stringResource(R.string.radar_v2_bonding_initiated_hint),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.content,
+            modifier = Modifier.testTag("RadarV2BondingInitiatedHint")
+        )
     }
 }
 
 @Preview(showBackground = true, name = "Radar V2 Bonding Card Light")
 @Composable
-private fun RadarV2BondingHintCardLightPreview() {
-    ATrainingTrackerTheme(darkTheme = false) {
-        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
-            RadarV2BondingHintCard(
-                actionResult = null,
-                onPairClick = {}
-            )
-        }
+private fun RadarV2BondingHintCardLightPreview() = ATrainingTrackerTheme(darkTheme = false) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+        RadarV2BondingHintCard(actionResult = null, onPairClick = {})
     }
 }
 
 @Preview(showBackground = true, name = "Radar V2 Bonding Card Dark (Initiated)")
 @Composable
-private fun RadarV2BondingHintCardDarkPreview() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
-            RadarV2BondingHintCard(
-                actionResult = RadarBondActionResult.BONDING_INITIATED,
-                onPairClick = {}
-            )
-        }
+private fun RadarV2BondingHintCardDarkPreview() = ATrainingTrackerTheme(darkTheme = true) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+        RadarV2BondingHintCard(actionResult = RadarBondActionResult.BONDING_INITIATED, onPairClick = {})
     }
 }
 
 @Preview(showBackground = true, name = "Radar V2 Bonding Card AMOLED")
 @Composable
-private fun RadarV2BondingHintCardAmoledPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
-            RadarV2BondingHintCard(
-                actionResult = null,
-                onPairClick = {}
-            )
-        }
+private fun RadarV2BondingHintCardAmoledPreview() = ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+        RadarV2BondingHintCard(actionResult = null, onPairClick = {})
+    }
+}
+
+@Preview(showBackground = true, name = "Radar V2 Bonding Card Failed Light")
+@Composable
+private fun RadarV2BondingHintCardFailedPreview() = ATrainingTrackerTheme(darkTheme = false) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
+        RadarV2BondingHintCard(
+            actionResult = RadarBondActionResult.BONDING_INITIATED,
+            hasBondingFailed = true,
+            onPairClick = {},
+            onOpenSettingsClick = {}
+        )
     }
 }

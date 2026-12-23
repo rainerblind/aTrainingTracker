@@ -186,6 +186,10 @@
     <string name="radar_v2_bonding_pair_action_short">Sparuj</string>
     <string name="radar_v2_bonding_initiated_hint">Rozpoczęto parowanie Bluetooth. Telemetria V2 włączy się po sparowaniu przy następnym połączeniu.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar działa w trybie V1. Sparuj przez Bluetooth, aby odblokować telemetrię 2D V2.</string>
+    <string name="radar_v2_bonding_failed_title">Parowanie Bluetooth nie powiodło się</string>
+    <string name="radar_v2_bonding_failed_message">Przełącz radar w tryb parowania i spróbuj ponownie w ustawieniach czujnika lub sparuj w ustawieniach Bluetooth Androida. Radar pozostaje aktywny w trybie V1.</string>
+    <string name="radar_v2_bonding_failed_card_hint">Ostatnia próba parowania nie powiodła się. Przełącz radar w tryb parowania i spróbuj ponownie lub sparuj w ustawieniach Bluetooth Androida.</string>
+    <string name="radar_v2_bonding_open_settings_action">Ustawienia Bluetooth</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
     <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->

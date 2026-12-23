@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.63  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 57
+**Total Requirements**: 58
 
 ---
 
@@ -1864,6 +1864,28 @@
 
 ---
 
+### REQ-UI-2814: Dedicated ACWR Trend Chart, Optional 28d Chronic Overlay Toggle & On-Demand PMC/ACWR Info Dialog (`ATT-10870`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2814`
+- **System Requirement(s)**: Derived (SW-only — Compose UI & 9-locale string refinement of `REQ-UI-401.3`, `REQ-UI-2791`, and `REQ-UI-2792`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `PerformanceManagementChartCard.kt`, `AcwrTrendChartSection.kt`, `PmcAcwrInfoDialog.kt`, `AthleteMetricsPlotMath.kt`, `Color.kt`, `values*/strings_pmc.xml`
+- **Localization Parity**: `9-language parity (EN, DE, ES, FR, IT, JA, NL, PL, PT) — trademark-free per REQ-UI-459`
+- **Rationale**: A single point-in-time ACWR number hides trajectory across workload zones, while a `28d` overlay toggle and hidden-by-default `(i)` explanation dialog help athletes understand Fitness (`42d`), Fatigue (`7d`), Form, ACWR (`7d/28d`), and *Building base* without cluttering the PMC header or crowding the 3-item PMC legend (`ATT-10870`).
+- **Description**:
+  1. *Zone-Banded ACWR Trend Chart Synced to PMC Time Range (`REQ-UI-2814.1`)*: `PerformanceManagementChartCard` SHALL render a compact ACWR trend chart directly beneath `PerformanceManagementChartCanvas` whenever PMC plot points are non-empty, horizontally aligned to identical left/right plot bounds (`Rule 64`) and synced to `selectedPmcTimeRange` (`1M / 3M / 6M / 1J / Alle`), drawing 4 subtle horizontal semantic zone bands (`< 0.80` Tapering, `0.80–1.30` Sweet Spot green, `1.30–1.50` High Load orange, `> 1.50` Danger Zone red), locale-formatted Y-axis ticks (`0.8`, `1.3`, `1.5`, `2.0`), solid zone-colored line segments for active days (`chronicLoad28d >= 20.0`), and muted dashed line segments (`rawAcwr`) for *Building base* days (`chronicLoad28d < 20.0`).
+  2. *Right-Aligned `28d` Chronic Overlay Toggle Placement (`REQ-UI-2814.2`)*: The ACWR trend chart title row SHALL place a compact right-aligned `28d` toggle chip (OFF by default) while keeping the PMC legend at 3 single-row items (`Fitness (42d)`, `Fatigue (7d)`, `Form (Balance)`).
+  3. *Dashed `28d` Chronic Curve Overlay (`REQ-UI-2814.3`)*: Toggling the `28d` chip ON SHALL overlay the dashed `chronicLoad28d` curve in a centralized `TTColor` teal token on `PerformanceManagementChartCanvas` and include `chronicLoad28d` in PMC Y-axis bounds.
+  4. *On-Demand `(i)` Explanation Sheet (`REQ-UI-2814.4`)*: `PerformanceManagementChartCard` SHALL place an `Icons.Default.Info` `IconButton` in its card header (modeled on `CardioPowerTrendsCard` -> `PowerHrDynamicsInfoDialog`) that opens a dismissible `AppModalBottomSheet` explaining Fitness (`42d`), Fatigue (`7d`), Form (`Balance`), Workload Ratio (`ACWR = 7d / 28d`) with its 4 semantic zones, *Building base* (`28d < 20`), and 7d Ramp Rate (`> +8.0/wk`).
+  5. *9-Language Trademark-Free Localization & Color-Token Hygiene (`REQ-UI-2814.5`)*: All new UI strings SHALL be localized across all 9 supported locales (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) without Peaksware trademarks (`REQ-UI-459`) or decorative emojis (`ATT-5400`), using centralized `TTColor` / `MaterialTheme.colorScheme` tokens (`ThemeColorCentralizationAuditTest`) with zero mid-word wrapping or clipping on `360 dp` `de` viewports.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* populated PMC history on the Fitness & Fatigue tab, *When* rendered or switched across `1M / 3M / 6M / 1J / Alle`, *Then* the ACWR trend chart appears below the PMC chart with 4 semantic zone bands, Y-axis ticks `0.8 / 1.3 / 1.5 / 2.0`, muted dashed curve during `chronicLoad28d < 20.0`, and solid zone-colored curve during `chronicLoad28d >= 20.0`.
+  - *Given* a `360 dp` phone viewport in German (`de`), *When* the PMC card opens, *Then* the PMC legend stays 3 items, the `28d` chip in the ACWR title row defaults OFF, toggling it ON overlays the dashed `28d` curve on the PMC chart, and tapping `(i)` opens and cleanly dismisses the localized explanation sheet.
+
+---
+
 ## 4. Legacy UI Decommissioning, Modular Architecture & System Hygiene
 *Legacy Fragment/Activity/Dialog decommissioning, modular UI refactoring, and design-system architecture contracts.*
 
@@ -1960,3 +1982,5 @@
 | `1.0.61` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Added `[Planned]` `REQ-UI-2813` (`.1`–`.3`, linked to `TST-UI-2813` `v1.0.83`) for `EditDeviceDialog` Bike Power zero-offset calibration & gracefully hidden unsupported crank-length control, Cockpit `SensorSourceDialog` inline quick-calibration card preserving `REQ-UI-2800.12` zero header recomposition, and 9-locale `strings_devices.xml` parity (`Rule 8.7`: net-new UI component filenames deferred until Stage 4). |
 | `1.0.62` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Gate 3 (`ATT-10825`) Rev 1 alignment on `[Planned]` `REQ-UI-2813.1` (symmetric with `TST-UI-2813` `v1.0.84`): codified live-hardware-then-DB crank-length seeding and hardware-`SUCCESS`-only persistence protected against `EditDeviceDialog` **Save** clobbering (`REQ-UI-2799.2`). |
 | `1.0.63` | 2026-12-21 | Lane 3 Author (`ATT-6077`, `--as agent1`) | `ATT-6077` | Promoted `REQ-UI-2813` (`.1`–`.3`, symmetric with `TST-UI-2813` `v1.0.85`) to `[Verified]` with grounded `PowerMeterCalibrationSection.kt` & `PowerMeterQuickCalibrationCard.kt` after `68/68` Android Tier-1 PASS (`EditDevicePowerMeterCalibrationUiTest 5/5`, `SensorSourceDialogPowerCalibrationUiTest 4/4`, `TranslationParityTest 12/12`), 3 Compose + 1 live `emulator-5554` `Rule 8.5` PNGs visually verified via `read_file` (`0` crashes), and `docs/engineering/walkthroughs/ATT-6077_walkthrough.md`. |
+| `1.0.64` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Added `[Planned]` `REQ-UI-2814` (`.1`–`.4`, linked to `TST-UI-2814` `v1.0.87`) for dedicated zone-banded ACWR trend chart, right-aligned `28d` overlay toggle chip, on-demand `(i)` PMC/ACWR explanation sheet, and 9-locale trademark-free parity (`Rule 8.7`: net-new UI `.kt` / `strings_pmc.xml` filenames deferred until Stage 4). |
+| `1.0.65` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `REQ-UI-2814` (`.1`–`.4`, symmetric with `TST-UI-2814` `v1.0.88`) to `[Verified]` and grounded `AcwrTrendChartSection.kt`, `PmcAcwrInfoDialog.kt`, and 9-locale `values*/strings_pmc.xml` (`78/78` targeted tests PASS across 6 suites incl. `PerformanceManagementChartCardTest 17/17`, `AthleteMetricsDtoAndMathTest 12/12`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 7/7`; `:app:detekt` `0` issues; 6 compressed `Rule 8.5` PNGs incl. live `emulator-5554` Light/Dark `de` `28d` OFF/ON + `(i)` sheet audited via `read_file`, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10870/`). |

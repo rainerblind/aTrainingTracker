@@ -23,8 +23,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import java.util.Locale
@@ -44,7 +42,10 @@ object RadarStateRepository {
     private val threatLock = Any()
     private val sourceStates = ConcurrentHashMap<RadarSource, RadarThreatState>()
     private var activeBleOwnerKey: String? = null
-    private var consumedBondingPromptKey: String? = null
+    private val suppressedBondingPromptKeys = mutableSetOf<String>()
+    private val failedBondingKeys = mutableSetOf<String>()
+    private var activeFailureBannerKey: String? = null
+    private var activeFailureBannerAddress: String? = null
 
     @Volatile
     private var activeSource: RadarSource = RadarSource.NONE
@@ -52,6 +53,7 @@ object RadarStateRepository {
     private val _threatState = MutableStateFlow(RadarThreatState())
     val threatState: StateFlow<RadarThreatState> = _threatState.asStateFlow()
 
+    private val _v2BondingStatus = MutableStateFlow(RadarV2BondingStatus())
     private val _pendingV2BondingPrompt = MutableStateFlow(RadarV2BondingStatus())
 
     private val _lightState = MutableStateFlow(RadarLightState())
@@ -72,33 +74,27 @@ object RadarStateRepository {
     }
 
     /**
-     * Zero-churn [distinctUntilChanged] stream projecting V2 Bluetooth bonding-required status
-     * for UI hints without triggering 4–8 Hz recompositions during active radar streaming (`REQ-CON-061.1`).
+     * Zero-churn atomic [StateFlow] projecting V2 Bluetooth bonding-required and failure status
+     * for Sensor Settings UI hints without triggering 4–8 Hz recompositions during active radar
+     * streaming (`REQ-CON-061.1`, `REQ-CON-061.3`).
      */
-    fun observeV2BondingStatus(): Flow<RadarV2BondingStatus> = threatState
-        .map { RadarV2BondingStatus(isRequired = it.isV2BondingRequired, deviceAddress = it.v2BondingDeviceAddress) }
-        .distinctUntilChanged()
+    fun observeV2BondingStatus(): Flow<RadarV2BondingStatus> = _v2BondingStatus.asStateFlow()
 
     /**
-     * Zero-churn atomic [StateFlow] emitting an active V2 bonding prompt strictly while
-     * bonding is required AND the current connection session's prompt has not yet been dismissed or
-     * consumed (`REQ-CON-061.3`, `ATT-9813`). Updated atomically under [threatLock] after
+     * Zero-churn atomic [StateFlow] emitting an active V2 bonding prompt (`PAIR_REQUIRED`) or
+     * pairing-failure feedback notice (`BONDING_FAILED`) strictly while un-dismissed
+     * (`REQ-CON-061.3`, `ATT-9813`, `ATT-10687`). Updated atomically under [threatLock] after
      * [_threatState] so clearing/disconnecting/resetting never emits a torn phantom re-show.
      */
     fun observePendingV2BondingPrompt(): Flow<RadarV2BondingStatus> =
         _pendingV2BondingPrompt.asStateFlow()
 
     /**
-     * Returns the current snapshot of V2 Bluetooth bonding-required status (`REQ-CON-061.1`).
+     * Returns the current snapshot of V2 Bluetooth bonding-required and failure status
+     * (`REQ-CON-061.1`, `REQ-CON-061.3`).
      */
     @JvmStatic
-    fun getV2BondingStatus(): RadarV2BondingStatus {
-        val threat = _threatState.value
-        return RadarV2BondingStatus(
-            isRequired = threat.isV2BondingRequired,
-            deviceAddress = threat.v2BondingDeviceAddress
-        )
-    }
+    fun getV2BondingStatus(): RadarV2BondingStatus = _v2BondingStatus.value
 
     /**
      * Returns the current atomic snapshot of pending (un-dismissed) V2 Bluetooth bonding prompt
@@ -141,7 +137,6 @@ object RadarStateRepository {
             sourceStates[RadarSource.BLE] = updatedBle
             recomputeActiveThreatLocked(updatedBle)
         }
-        consumedBondingPromptKey = null
         refreshPendingV2BondingPromptLocked()
     }
 
@@ -163,45 +158,117 @@ object RadarStateRepository {
     }
 
     /**
-     * Atomically consumes the one-shot bonding prompt latch for [deviceAddress] within the
-     * current unbonded BLE connection session (`REQ-CON-061.1`, `REQ-CON-061.3`).
-     *
-     * Returns `true` strictly once per unbonded connection session; resets when bonding clears or
-     * BLE transitions out of [RadarConnectionState.CONNECTED] or [reset] is invoked.
+     * Atomically suppresses the floating `PAIR_REQUIRED` prompt for [deviceAddress] across
+     * transient reconnects within this app session until [markV2DeviceBonded] or [reset] (`REQ-CON-061.3.3`).
      */
     @JvmStatic
-    fun consumeV2BondingPromptIfPending(deviceAddress: String?): Boolean {
+    fun consumeV2BondingPromptIfPending(deviceAddress: String?): Boolean = synchronized(threatLock) {
+        val current = _threatState.value
+        val key = normalizeBondingPromptKey(deviceAddress ?: current.v2BondingDeviceAddress)
+        val consumed = current.isV2BondingRequired && suppressedBondingPromptKeys.add(key)
+        if (consumed) refreshPendingV2BondingPromptLocked()
+        consumed
+    }
+
+    /**
+     * Records an asynchronous `BOND_BONDING -> BOND_NONE` failure (`REQ-CON-061.1.3`, `.3.3`, `.3.4`),
+     * suppressing floating `PAIR_REQUIRED` loops and surfacing an ACL-drop-resilient failure banner.
+     */
+    @JvmStatic
+    fun reportV2BondingFailed(deviceAddress: String?) {
         synchronized(threatLock) {
-            val current = _threatState.value
-            if (!current.isV2BondingRequired) {
-                return false
-            }
-            val key = normalizeBondingPromptKey(deviceAddress ?: current.v2BondingDeviceAddress)
-            if (consumedBondingPromptKey == key) {
-                return false
-            }
-            consumedBondingPromptKey = key
+            val normalizedAddress = deviceAddress?.trim()?.takeIf { it.isNotEmpty() }
+                ?: _threatState.value.v2BondingDeviceAddress
+            val key = normalizeBondingPromptKey(normalizedAddress)
+            suppressedBondingPromptKeys.add(key)
+            failedBondingKeys.add(key)
+            activeFailureBannerKey = key
+            activeFailureBannerAddress = normalizedAddress
             refreshPendingV2BondingPromptLocked()
-            return true
+        }
+    }
+
+    /** Atomically dismisses the floating `BONDING_FAILED` banner strictly once (`REQ-CON-061.3.4`). */
+    @JvmStatic
+    fun dismissV2BondingFailure(deviceAddress: String?): Boolean = synchronized(threatLock) {
+        val activeKey = activeFailureBannerKey
+        val callerKey = normalizeOptionalAddress(deviceAddress)
+        val shouldClear = activeKey != null && (callerKey == null || callerKey == activeKey)
+        if (shouldClear) {
+            activeFailureBannerKey = null
+            activeFailureBannerAddress = null
+            refreshPendingV2BondingPromptLocked()
+        }
+        shouldClear
+    }
+
+    /** Clears failure state for manual Sensor Settings retry while keeping loop suppression (`REQ-CON-061.3`). */
+    @JvmStatic
+    fun clearV2BondingFailureForRetry(deviceAddress: String?) {
+        synchronized(threatLock) {
+            clearFailureStateLocked(normalizeOptionalAddress(deviceAddress))
+            refreshPendingV2BondingPromptLocked()
+        }
+    }
+
+    /** Authoritative recovery hook clearing bonding-required, failure, and session suppression (`REQ-CON-061.1.4`). */
+    @JvmStatic
+    fun markV2DeviceBonded(deviceAddress: String?) {
+        synchronized(threatLock) {
+            val callerKey = normalizeOptionalAddress(deviceAddress)
+            if (callerKey == null) suppressedBondingPromptKeys.clear()
+            else suppressedBondingPromptKeys.remove(callerKey)
+            clearFailureStateLocked(callerKey)
+            clearV2BondingRequiredLocked(callerKey)
+        }
+    }
+
+    private fun clearFailureStateLocked(callerKey: String?) {
+        if (callerKey == null) {
+            failedBondingKeys.clear()
+            activeFailureBannerKey = null
+            activeFailureBannerAddress = null
+        } else {
+            failedBondingKeys.remove(callerKey)
+            if (activeFailureBannerKey == callerKey) {
+                activeFailureBannerKey = null
+                activeFailureBannerAddress = null
+            }
         }
     }
 
     private fun refreshPendingV2BondingPromptLocked() {
         val threat = _threatState.value
-        val next = if (!threat.isV2BondingRequired) {
-            RadarV2BondingStatus(isRequired = false, deviceAddress = null)
+        val activeFailureStatus = if (activeFailureBannerKey != null) {
+            RadarV2BondingStatus(
+                isRequired = false,
+                deviceAddress = activeFailureBannerAddress,
+                promptMode = RadarV2BondingPromptMode.BONDING_FAILED,
+                hasBondingFailed = true
+            )
         } else {
-            val key = normalizeBondingPromptKey(threat.v2BondingDeviceAddress)
-            if (consumedBondingPromptKey == key) {
-                RadarV2BondingStatus(isRequired = false, deviceAddress = null)
-            } else {
-                RadarV2BondingStatus(
-                    isRequired = true,
-                    deviceAddress = threat.v2BondingDeviceAddress
-                )
-            }
+            null
         }
-        _pendingV2BondingPrompt.value = next
+        _v2BondingStatus.value = when {
+            threat.isV2BondingRequired -> {
+                val failed = failedBondingKeys.contains(normalizeBondingPromptKey(threat.v2BondingDeviceAddress))
+                val mode = if (failed) {
+                    RadarV2BondingPromptMode.BONDING_FAILED
+                } else {
+                    RadarV2BondingPromptMode.PAIR_REQUIRED
+                }
+                RadarV2BondingStatus(true, threat.v2BondingDeviceAddress, mode, failed)
+            }
+            activeFailureStatus != null -> activeFailureStatus
+            else -> RadarV2BondingStatus()
+        }
+        _pendingV2BondingPrompt.value = when {
+            activeFailureStatus != null -> activeFailureStatus
+            !threat.isV2BondingRequired -> RadarV2BondingStatus()
+            suppressedBondingPromptKeys.contains(normalizeBondingPromptKey(threat.v2BondingDeviceAddress)) ->
+                RadarV2BondingStatus()
+            else -> RadarV2BondingStatus(true, threat.v2BondingDeviceAddress)
+        }
     }
 
     private fun normalizeOptionalAddress(deviceAddress: String?): String? =
@@ -258,6 +325,10 @@ object RadarStateRepository {
             previousOwner != null && callerKey != null && previousOwner != callerKey
         if (callerKey != null) {
             activeBleOwnerKey = callerKey
+            if (activeFailureBannerKey != null && activeFailureBannerKey != callerKey) {
+                activeFailureBannerKey = null
+                activeFailureBannerAddress = null
+            }
         }
         if (isDistinctOwnerHandoff && currentBle != null) {
             val hasPriorBonding = currentBle.isV2BondingRequired || currentBle.v2BondingDeviceAddress != null
@@ -268,12 +339,7 @@ object RadarStateRepository {
                 )
             }
         }
-        val resolved = updateThreatLocked(bleState)
-        if (isDistinctOwnerHandoff) {
-            consumedBondingPromptKey = null
-            refreshPendingV2BondingPromptLocked()
-        }
-        return resolved
+        return updateThreatLocked(bleState)
     }
 
     private fun applyBleDisconnectedLocked(
@@ -444,8 +510,6 @@ object RadarStateRepository {
 
     private fun updateThreatLocked(newState: RadarThreatState): RadarThreatState {
         val previousSourceState = sourceStates[newState.source]
-        val shouldResetBondingPromptLatch =
-            newState.connectionState != RadarConnectionState.CONNECTED && newState.source == RadarSource.BLE
         if (newState.source == RadarSource.BLE && newState.connectionState == RadarConnectionState.DISCONNECTED) {
             activeBleOwnerKey = null
         }
@@ -477,12 +541,7 @@ object RadarStateRepository {
             }
         }
         sourceStates[normalizedState.source] = normalizedState
-        val resolved = recomputeActiveThreatLocked(normalizedState)
-        if (shouldResetBondingPromptLatch) {
-            consumedBondingPromptKey = null
-            refreshPendingV2BondingPromptLocked()
-        }
-        return resolved
+        return recomputeActiveThreatLocked(normalizedState)
     }
 
     private fun recomputeActiveThreatLocked(updatedState: RadarThreatState): RadarThreatState {
@@ -536,8 +595,11 @@ object RadarStateRepository {
             sourceStates.clear()
             activeSource = RadarSource.NONE
             activeBleOwnerKey = null
+            suppressedBondingPromptKeys.clear()
+            failedBondingKeys.clear()
+            activeFailureBannerKey = null
+            activeFailureBannerAddress = null
             _threatState.update { RadarThreatState() }
-            consumedBondingPromptKey = null
             refreshPendingV2BondingPromptLocked()
         }
         _lightState.update { RadarLightState() }

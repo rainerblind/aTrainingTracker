@@ -809,7 +809,11 @@ object LegacyImportEngine {
                         lap.totalTimeSeconds > 0 -> lap.totalTimeSeconds.roundToInt()
                         else -> activeTime
                     }
-                    val lapDistance = if (lap.distanceMeters > 0) lap.distanceMeters else totalDistance
+                    val lapDistance = if (lap.distanceMeters > 0.0 || parsedLaps.size > 1) {
+                        lap.distanceMeters
+                    } else {
+                        totalDistance
+                    }
                     val lapAvgSpeed = if (lapDuration > 0) lapDistance / lapDuration else 0.0
                     val rd = lap.runningDynamics
                     if (rd != null) {
@@ -880,10 +884,10 @@ object LegacyImportEngine {
         ) ?: ""
 
         val altitudeStream = StreamSummaryCalculator.encodeDoubleStream(
-            StreamSummaryCalculator.subsampleLegacyStride(altitudes, StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE)
+            StreamSummaryCalculator.subsampleAnchorPreserving(altitudes, StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE)
         )
         val distanceStream = StreamSummaryCalculator.encodeDoubleStream(
-            StreamSummaryCalculator.subsampleLegacyStride(distances, StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE)
+            StreamSummaryCalculator.subsampleAnchorPreserving(distances, StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE)
         )
 
         val bounds = StreamSummaryCalculator.computeBounds(points)

@@ -190,6 +190,7 @@ object FitWorkoutParser : WorkoutParser {
             val distances = mutableListOf<Double>()
             val bufferedSamples = mutableListOf<ContentValues>()
             val timestampSamples = mutableListOf<TimestampSample>()
+            val distanceSamples = mutableListOf<DistanceSample>()
             val parsedLaps = mutableListOf<ParsedLap>()
             val foundSensors = mutableSetOf<SensorType>()
 
@@ -275,7 +276,8 @@ object FitWorkoutParser : WorkoutParser {
                     altitudes.add(alt)
                 }
 
-                record.distance?.toDouble()?.let { dist ->
+                val finiteDist = record.distance?.toDouble()?.takeIf { it.isFinite() }
+                finiteDist?.let { dist ->
                     values.put(SensorType.DISTANCE_m.name, dist)
                     foundSensors.add(SensorType.DISTANCE_m)
                     distances.add(dist)
@@ -411,10 +413,18 @@ object FitWorkoutParser : WorkoutParser {
                         dbTime = formattedTime
                     )
                 )
+                distanceSamples.add(
+                    DistanceSample(
+                        lapNr = sampleLapNr,
+                        sampleIndex = bufferedSamples.lastIndex,
+                        distanceMeters = finiteDist
+                    )
+                )
             }
 
             // Sanitize cold-start outliers and compute active time when explicit totalTimerTime is absent (REQ-MIG-064)
             val hasExplicitActiveTime = rawLaps.any { (it.totalTimerTime ?: 0f) > 0f }
+            var droppedSampleCount = 0
             val sanitizedActiveTimeSeconds = if (!hasExplicitActiveTime) {
                 val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
                     timestampSamples = timestampSamples,
@@ -426,10 +436,21 @@ object FitWorkoutParser : WorkoutParser {
                 )
                 firstTime = appliedTimeline.firstTime
                 lastTime = appliedTimeline.lastTime
+                droppedSampleCount = appliedTimeline.droppedSampleCount
                 appliedTimeline.activeTimeSeconds
             } else {
                 null
             }
+
+            // Zero-base non-zero initial distance offsets before fallback-lap creation & sport inference (REQ-MIG-073)
+            WorkoutDistanceNormalizer.trimDroppedPrefix(distanceSamples, distances, droppedSampleCount)
+            WorkoutDistanceNormalizer.applyToParsedWorkout(
+                distanceSamples = distanceSamples,
+                distances = distances,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                hadDroppedPrefix = droppedSampleCount > 0
+            )
 
             if (firstTime == null && parsedLaps.isNotEmpty() && parsedLaps.first().startTime != null) {
                 firstTime = parsedLaps.first().startTime

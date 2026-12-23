@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.components.core
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -76,6 +78,7 @@ val LocalCollapsingHeaderStatusBarInsets = compositionLocalOf<WindowInsets?> { n
  */
 object CollapsingTabHeaderTestTags {
     const val HEADER = "collapsing_tab_header_surface"
+    const val STATUS_BAR_SCRIM = "collapsing_tab_header_status_bar_scrim"
 }
 
 /**
@@ -164,6 +167,12 @@ fun CollapsingTabHeaderScaffold(
         ) {
             content(headerState)
 
+            CollapsingStatusBarFadeScrim(
+                headerState = headerState,
+                statusBarHeight = statusBarHeight,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,6 +193,56 @@ fun CollapsingTabHeaderScaffold(
             overlay()
         }
     }
+}
+
+internal val STATUS_BAR_SCRIM_FEATHER_DP = 16.dp
+private const val STATUS_BAR_SCRIM_TOP_ALPHA = 0.99f
+private const val STATUS_BAR_SCRIM_BAR_BOTTOM_ALPHA = 0.95f
+
+/**
+ * Lightweight translucent top gradient fade rendered over [statusBarHeight] plus a smooth
+ * [STATUS_BAR_SCRIM_FEATHER_DP] bottom feather strictly when
+ * [CollapsingTabHeaderState.appBarOffsetPx] is negative (`< 0`) (`REQ-UI-250.7`, `REQ-REV-026.4.1`,
+ * `ATT-10737`).
+ *
+ * Scoped in its own composable so reading [CollapsingTabHeaderState.appBarOffsetPx] during scroll
+ * never invalidates the parent scaffold or header `Surface`. Maintains high `surface` opacity
+ * (`0.99f -> 0.95f`) across the full Android status-bar clock/icon band before feathering smoothly
+ * to `0f` over `16.dp`, so empty background pixels remain identical while scrolled card text never
+ * collides into system clock/status-bar icons without pinning an opaque `primaryContainer` bar
+ * (`ATT-10029`).
+ */
+@Composable
+private fun CollapsingStatusBarFadeScrim(
+    headerState: CollapsingTabHeaderState,
+    statusBarHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    val offsetPx = headerState.appBarOffsetPx
+    if (offsetPx >= 0 || statusBarHeight <= 0.dp) return
+    val density = LocalDensity.current
+    val totalHeight = statusBarHeight + STATUS_BAR_SCRIM_FEATHER_DP
+    val statusBarPx = with(density) { statusBarHeight.toPx() }
+    val totalHeightPx = with(density) { totalHeight.toPx() }
+    if (statusBarPx <= 0f || totalHeightPx <= 0f) return
+    val fadeProgress = (-offsetPx.toFloat() / statusBarPx).coerceIn(0f, 1f)
+    val statusBarStop = (statusBarPx / totalHeightPx).coerceIn(0f, 1f)
+    val surfaceBase = MaterialTheme.colorScheme.surface
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to surfaceBase.copy(alpha = STATUS_BAR_SCRIM_TOP_ALPHA * fadeProgress),
+                        statusBarStop to surfaceBase.copy(alpha = STATUS_BAR_SCRIM_BAR_BOTTOM_ALPHA * fadeProgress),
+                        1f to surfaceBase.copy(alpha = 0f)
+                    )
+                )
+            )
+            .testTag(CollapsingTabHeaderTestTags.STATUS_BAR_SCRIM)
+    )
 }
 
 private const val PREVIEW_SAMPLE_ITEM_COUNT = 3

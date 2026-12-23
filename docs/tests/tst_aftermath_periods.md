@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.140  
+**Version**: 1.0.144  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 101
+**Total Tests**: 102
 
 ---
 
@@ -1180,14 +1180,14 @@
 
 ---
 
-### TST-WKO-039: PMC Low-CTL ACWR Gate & Tier-4 TSS-Normalized Session-RPE Fallback Verification (`ATT-9360`) [Verified]
+### TST-WKO-039: Standard 7d/28d EWMA ACWR (Floor 20), Raw Aufbauphase Ratio & Tier-4 TSS-Normalized Session-RPE Fallback Verification (`ATT-9360`, `ATT-10870`) [Verified]
 - **Requirement(s)**: `REQ-WKO-039` (`REQ-WKO-039.1`–`REQ-WKO-039.3`)
 - **Component**: `PowerPhysiologyCalculator.kt`, `PowerPhysiologyCalculatorTest.kt`, `WorkoutRpeFeelTest.kt`
-- **Jira**: `ATT-6879`, `ATT-9360` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit
+- **Jira**: `ATT-6879`, `ATT-9360`, `ATT-10870` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit
 - **Test Description**:
-  1. *Low-CTL ACWR Gate Test (`TST-WKO-039.1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_gatesAcwrStrictlyAtMinCtl15_tstWko039_1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones`)*: Verify `computePerformanceManagementChart()` returns `acwr == null` and `acwrZone == null` for every day with `ctl < 15.0` (cold-start Day 0 `ctl = 2.38` and exact boundary `ctl = 14.99`), and returns exact `atl / ctl` with classified `AcwrZone` as soon as `ctl >= 15.0` (`MIN_CTL_FOR_ACWR`).
+  1. *Standard 7d/28d EWMA ACWR, Floor 20 Gate & Raw Aufbauphase Ratio Test (`TST-WKO-039.1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_gatesAcwrStrictlyAtMinChronicLoad20AndExposesRawAcwr_tstWko039_1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones`)*: Verify `computePerformanceManagementChart()` computes `chronicLoad28d` with `CHRONIC_ACWR_TAU_DAYS = 28.0` alongside unchanged `CTL (42d)`, `ATL (7d)`, and `TSB`, populates `currentChronicLoad28d`, emits `rawAcwr == null` when `chronicLoad28d <= 0.5` and `rawAcwr == atl / chronicLoad28d` when `chronicLoad28d > 0.5`, emits `acwr == null` and `acwrZone == null` for `chronicLoad28d < 20.0` (including exact boundary `19.99`), and emits active `acwr == atl / chronicLoad28d` with exact Gabbett `AcwrZone` (`< 0.80 / <= 1.30 / <= 1.50 / > 1.50`) at and above `chronicLoad28d >= 20.0` (`MIN_CHRONIC_LOAD_FOR_ACWR`).
   2. *Tier-4 RPE-to-TSS Scale & Foster sRPE Preservation Test (`TST-WKO-039.2`, `PowerPhysiologyCalculatorTest#calculateRpeTss_mapsAllTenBorgCr10LevelsScalesLinearlyAndGuardsInvalidInputs_tstWko039_2`, `PowerPhysiologyCalculatorTest#calculateHrTss_andResolveWorkoutTrainingLoad_followThreeTierHierarchy`, `WorkoutRpeFeelTest#testTier4TrainingLoadFallback`, `WorkoutRpeFeelTest#testSessionRpeCalculation`)*: Verify `calculateRpeTss()` maps all 10 Borg CR10 levels (`1..10`) to `20, 30, 40, 50, 60, 70, 80, 100, 120, 140` TSS/h scaled proportionally by duration (`1800 s` = `0.5x`), returns `0.0` for invalid RPE (`0, -2, 11`) or non-positive/non-finite durations (`0.0, -60.0, NaN, Infinity`), `resolveWorkoutTrainingLoad()` resolves Tier-4 to TSS scale (`1h @ RPE 8 == 100.0`, `RPE 7 == 80.0`, `RPE 6 == 70.0`) while preserving Tier 1–3 precedence, and `calculateSessionRpe(7, 3600.0)` still returns `420.0` (`REQ-WKO-038`).
-- **Verified Evidence (`51ce6830`, `ATT-9534` PASS, `67/67` Tier-1 PASS)**: `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_gatesAcwrStrictlyAtMinCtl15_tstWko039_1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones`, `PowerPhysiologyCalculatorTest#calculateRpeTss_mapsAllTenBorgCr10LevelsScalesLinearlyAndGuardsInvalidInputs_tstWko039_2`, `PowerPhysiologyCalculatorTest#calculateHrTss_andResolveWorkoutTrainingLoad_followThreeTierHierarchy`, `WorkoutRpeFeelTest#testTier4TrainingLoadFallback`, `WorkoutRpeFeelTest#testSessionRpeCalculation`.
+- **Verified Evidence (`ATT-10870`, `78/78` Tier-1 PASS, `docs/engineering/test_evidence/tickets/ATT-10870/`)**: `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_gatesAcwrStrictlyAtMinChronicLoad20AndExposesRawAcwr_tstWko039_1`, `PowerPhysiologyCalculatorTest#computePerformanceManagementChart_computesCtlAtlTsbAcwrRampRateAndZones`, `PowerPhysiologyCalculatorTest#calculateRpeTss_mapsAllTenBorgCr10LevelsScalesLinearlyAndGuardsInvalidInputs_tstWko039_2`, `PowerPhysiologyCalculatorTest#calculateHrTss_andResolveWorkoutTrainingLoad_followThreeTierHierarchy`.
 
 ---
 
@@ -1864,6 +1864,29 @@
 
 ---
 
+### TST-WKO-046: **Workout List Prepend Scroll Retention & Post-Tracking Edit Dismissal Verification Suite** (`ATT-10871`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-WKO-046` (`REQ-WKO-046.1`–`REQ-WKO-046.3`)
+- **Component**: `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutListScrollBehaviorUiTest.kt`
+- **Jira**: `ATT-10871`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Localization Parity**: `N/A - 0 string changes`
+- **Verification Evidence**:
+  - `WorkoutListScrollBehaviorUiTest` (`4/4` PASS: `prependAtTop_underDateSort_keepsFirstVisibleItemIndexZeroAcrossTabs`, `postTrackingEditDismissal_afterAsyncPrepend_scrollsToTopAndCapturesScreenshot`, `postTrackingEditDismissal_whenStartedAtTop_doesNotShiftToSecondWorkout`, `manualMidListEdit_preservesScrollPositionOnClose_andScrolledPrependStaysAnchored`)
+  - `WorkoutSummariesLowBatteryAlertUiTest` (`8/8` PASS), `WorkoutSummariesTabbedScreenTest` (`5/5` PASS), `CollapsingTabHeaderScaffoldTest` (`2/2` PASS) — `19/19` PASS (`0` fail, `0` skipped, `0` warnings on touched production files)
+  - Live `emulator-5554` (`com.atrainingtracker.debug`, `PID=16995`, `CRASH_LOG=0`) + `Rule 8.5` PNGs audited via `read_file`
+- **Test Description**:
+  1. *Prepend While at Top Stays at Index 0 (`TST-WKO-046.1` — `WorkoutListScrollBehaviorUiTest`)*:
+     • Given `WorkoutTabsScreen` under `WorkoutSortOrder.DATE` positioned at `firstVisibleItemIndex == 0` (`offset == 0`) with initial workouts `[W2, W1]`, when `[W3, W2, W1]` is emitted (prepending `W3` at index `0`), verify `LazyListState.firstVisibleItemIndex == 0` and `W3` is displayed at the top of the viewport across active and sibling tabs instead of shifting to index `1`.
+  2. *Post-Tracking Edit Dismissal Scrolls to Index 0 (`TST-WKO-046.2` — `WorkoutListScrollBehaviorUiTest`)*:
+     • Given `WorkoutSummariesTabbedScreen` launched with `WorkoutNavigationEvents.triggerEdit(W3.id)` (including when the list was scrolled down to `index > 0` before `EditWorkoutScreen` opened and `W3` was prepended asynchronously), when `EditWorkoutScreen` is dismissed/saved under `WorkoutSortOrder.DATE`, verify `LazyListState.firstVisibleItemIndex == 0` (and `allListState.firstVisibleItemIndex == 0`), displaying `W3` at the top, and `WorkoutNavigationEvents.navigateToEdit` is reset.
+  3. *Manual Mid-List Edit & Scrolled Prepend Preserve Scroll Position (`TST-WKO-046.3` — `WorkoutListScrollBehaviorUiTest`)*:
+     • Given the user scrolls down to `index > 0` and opens `EditWorkoutScreen` manually via card `onEditWorkout` (or receives a prepend while scrolled past `prevTopId`), when `EditWorkoutScreen` closes, verify the `LazyListState` preserves the user's scrolled position (`firstVisibleItemIndex > 0`) without jumping to `0`.
+
+---
+
 ### TST-HRV-055: **Morning Check Bedtime & Wake-up Sleep Input, Smart Defaults, Health Connect Prefill & SQLite v4 Migration Suite** (`ATT-9971`, `ATT-10003`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-HRV-055` (`REQ-HRV-055.1`–`REQ-HRV-055.5`)
@@ -2107,3 +2130,7 @@
 | `1.0.138` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Refined `TST-WKO-040` (`.1`, `.3`, `.4`, `[Planned]`, symmetric with `REQ-WKO-040` `v1.0.127`): added `DurationInputTest.kt` covering segmented `HH:MM:SS` input, smart paste, blank `< 1h` hours, `MM/SS >= 60` & `00:00:00` validation, tracked/clear/sub-second hydration sync in `OfficialRaceResultFormCard`, and `360dp @ 1.3x` visual checks (`N/A - 0 string changes`). |
 | `1.0.139` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Promoted `TST-WKO-040` (`.1`, `.3`, `.4`, symmetric with `REQ-WKO-040` `v1.0.128`) to `[Verified]` following `53/53` targeted tests PASS across 7 suites (`DurationInputTest` `6/6`, `OfficialRaceResultUiTest` `7/7`, `RaceResultFormStateTest` `9/9`, `EditWorkoutRaceResultViewModelTest` `7/7`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntryUiTest` `9/9`, `TriathlonRaceUiTest` `7/7`), `:app:detekt` `0` issues, `Rule 8.5` PNGs inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10733/`). |
 | `1.0.140` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Stage 6 Bounce 1/5 heal re-verified (`TST-WKO-040` `[Verified]`): managed `TextFieldValue` cursor-at-end hydration/Backspace focus + `28.dp` `DurationTrailingFocusSpacer` + selection-aware non-empty smart paste in `DurationInput.kt` (`997` LoC); `DurationInputTest` expanded `6/6 -> 8/8` (`55/55` targeted PASS across 7 suites, `:app:detekt` `0` issues), live `emulator-5554` verified (EN + DE stress locale, `LOGCAT crash_len=0`, `4` PNGs `read_file`-inspected), and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10733/`). |
+| `1.0.141` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Added `[Planned]` `TST-WKO-046` (`.1`–`.3`, symmetric with `REQ-WKO-046`) specifying behavioral Robolectric Compose UI verification (`WorkoutListScrollBehaviorUiTest.kt`) for top-anchored `DATE` prepend retention, post-tracking `EditWorkoutScreen` dismissal scroll-to-top, and manual mid-list edit scroll preservation (`N/A - 0 string changes`). |
+| `1.0.142` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Promoted `TST-WKO-046` (`.1`–`.3`) to `[Verified]` with verbatim `WorkoutListScrollBehaviorUiTest` (`4/4`) + `WorkoutSummariesLowBatteryAlertUiTest` (`8/8`) + `WorkoutSummariesTabbedScreenTest` (`5/5`) + `CollapsingTabHeaderScaffoldTest` (`2/2`) citations (`19/19` PASS, `0` warnings on touched production files), `Rule 8.5` PNG & live `emulator-5554` (`PID=16995`, `CRASH_LOG=0`) verification, and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10871/`). |
+| `1.0.143` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Refined `TST-WKO-039` (`TST-WKO-039.1`, `[Planned]`, symmetric with `REQ-WKO-039` `v1.0.131`): updated verification spec for `7d/28d` EWMA ACWR, `MIN_CHRONIC_LOAD_FOR_ACWR = 20.0` gate (`19.99` vs `20.0`), `rawAcwr` (`C28 > 0.5`), and `currentChronicLoad28d`. |
+| `1.0.144` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `TST-WKO-039` (`TST-WKO-039.1`, symmetric with `REQ-WKO-039` `v1.0.132`) to `[Verified]` with verbatim passing `PowerPhysiologyCalculatorTest` citations (`22/22` PASS within `78/78` targeted Tier-1 PASS), `:app:detekt` `0` issues, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10870/`). |

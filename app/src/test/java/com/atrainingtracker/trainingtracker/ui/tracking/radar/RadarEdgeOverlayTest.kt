@@ -1073,7 +1073,7 @@ class RadarEdgeOverlayTest {
             ),
             source = RadarSource.BLE
         )
-        assertFalse("BLE V1 range-only state must not enable 2D lane guides", RadarOverlayMath.hasFullScreen2DLateralData(v1State))
+        assertFalse("BLE V1 range-only state must not enable 2D lateral positioning", RadarOverlayMath.hasFullScreen2DLateralData(v1State))
 
         val ant1DState = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
@@ -1090,12 +1090,12 @@ class RadarEdgeOverlayTest {
             ),
             source = RadarSource.ANT_PLUS
         )
-        assertFalse("ANT+ 1D default IN_RIDER_LANE/0.0m must not enable 2D lane guides", RadarOverlayMath.hasFullScreen2DLateralData(ant1DState))
+        assertFalse("ANT+ 1D default IN_RIDER_LANE/0.0m must not enable 2D lateral positioning", RadarOverlayMath.hasFullScreen2DLateralData(ant1DState))
 
         val antPassingState = ant1DState.copy(
             targets = listOf(ant1DState.targets.first().copy(lateralOffsetMeters = -1.5f, laneState = LaneState.PASSING_LANE))
         )
-        assertTrue("ANT+ with explicit passing-lane lateral separation enables 2D lane guides", RadarOverlayMath.hasFullScreen2DLateralData(antPassingState))
+        assertTrue("ANT+ with explicit passing-lane lateral separation enables 2D lateral positioning", RadarOverlayMath.hasFullScreen2DLateralData(antPassingState))
 
         val v2State = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
@@ -1113,15 +1113,16 @@ class RadarEdgeOverlayTest {
             ),
             source = RadarSource.BLE
         )
-        assertTrue("BLE V2 lateral offset state must enable 2D lane guides", RadarOverlayMath.hasFullScreen2DLateralData(v2State))
+        assertTrue("BLE V2 lateral offset state must enable 2D lateral positioning", RadarOverlayMath.hasFullScreen2DLateralData(v2State))
     }
 
     /**
-     * TST-TRK-089.1 / REQ-TRK-089.1 (ATT-8958): Compose UI verification confirming 3 vertical
-     * dashed lane guides are completely suppressed in V1 (!has2DData) mode and rendered in V2 2D mode.
+     * TST-TRK-089.1 / REQ-TRK-089.1 (ATT-8958, ATT-10689): Compose UI verification confirming vertical
+     * dashed lane guides are never rendered in either V1 (!has2DData) or V2 2D mode while vehicle
+     * markers and status badges continue rendering cleanly.
      */
     @Test
-    fun fullScreenLaneGuides_hiddenInV1Mode_andShownInV2Mode() {
+    fun fullScreenLaneGuides_neverRenderedInV1OrV2Mode() {
         val v1State = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
             overallThreatLevel = ThreatLevel.APPROACHING,
@@ -1168,7 +1169,9 @@ class RadarEdgeOverlayTest {
         composeTestRule.runOnIdle { activeState = v2State }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge", useUnmergedTree = true).assertIsDisplayed()
     }
 
     /**
@@ -1725,8 +1728,8 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-089.3 / Rule 8.5 (ATT-8958): Captures V1 (1D, zero lane guides, neutral car icon,
-     * enlarged badges, solid opaque amber/red) & V2 (2D, lane guides, Car + Truck) Light/Dark composite
+     * TST-TRK-089.3 / Rule 8.5 (ATT-8958, ATT-10689): Captures V1 (1D, zero lane guides, neutral car icon,
+     * enlarged badges, solid opaque amber/red) & V2 (2D, zero lane guides, Car + Truck) Light/Dark composite
      * at docs/engineering/walkthroughs/img/ATT-8958_radar_fullscreen_preview.png.
      */
     @Test
@@ -1798,7 +1801,7 @@ class RadarEdgeOverlayTest {
                 ATrainingTrackerTheme(darkTheme = false) {
                     Surface(modifier = Modifier.width(224.dp).height(360.dp)) {
                         Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                            Text("V2 2D (With Guides)", fontSize = 11.sp)
+                            Text("V2 2D (No Guides)", fontSize = 11.sp)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                 RadarEdgeOverlay(radarState = v2State, edgeSide = RadarEdgeSide.FULL_SCREEN)
                             }
@@ -2609,9 +2612,9 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-089.1 / ATT-9815: Behavioral Compose UI test verifying Smart Overlay 1D (BLE V1 & ANT+)
+     * TST-TRK-089.1 / ATT-9815 / ATT-10689: Behavioral Compose UI test verifying Smart Overlay 1D (BLE V1 & ANT+)
      * aligns vehicles along LEFT vs. RIGHT screen edge without obstructing center cockpit, while
-     * 2D BLE V2 preserves full-width lane positioning and lane guides, and longitudinal motion travels
+     * 2D BLE V2 preserves full-width lane positioning with zero vertical lane guides, and longitudinal motion travels
      * smoothly from bottom-edge entry (140m) through mid-screen (70m) to top-edge exit (0m).
      */
     @Test
@@ -2702,7 +2705,7 @@ class RadarEdgeOverlayTest {
             .getUnclippedBoundsInRoot()
         assertTrue("ANT+ 1D marker must hug configured LEFT edge", antLeftBounds.left.value <= overlayBounds.left.value + 12f)
 
-        // 4. BLE V2 (2D lateral data): renders lane guides and full-width centered passing lane (~50% = 200dp)
+        // 4. BLE V2 (2D lateral data): renders zero lane guides and full-width centered passing lane (~50% = 200dp)
         composeTestRule.runOnIdle {
             activeState = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
@@ -2712,7 +2715,7 @@ class RadarEdgeOverlayTest {
             )
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
         val v2CenterBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
         val v2CenterX = (v2CenterBounds.left.value + v2CenterBounds.right.value) / 2f
@@ -2785,7 +2788,7 @@ class RadarEdgeOverlayTest {
      * TST-TRK-089 / Rule 8.5 (ATT-9815): Captures composite visual verification PNG into
      * docs/engineering/test_evidence/tickets/ATT-9815/screenshots/att9815_smart_overlay_1d_2d_entry_exit.png
      * covering: (1) 1D V1 Right-Edge Light (with cockpit metrics unobstructed + bottom-entry car at 140m + mid car at 70m + top-exit car at 8m),
-     * (2) 1D V1 Left-Edge Dark AMOLED, and (3) 2D V2 Full-Width Light with lane guides.
+     * (2) 1D V1 Left-Edge Dark AMOLED, and (3) 2D V2 Full-Width Light without vertical lane guides.
      */
     @Test
     fun captureAtt9815SmartOverlayEvidenceCompositePng() {
@@ -2891,7 +2894,7 @@ class RadarEdgeOverlayTest {
                         }
                     }
                 }
-                // Panel 3: 2D V2 Full-Width Light (lane guides + entry/mid/passing)
+                // Panel 3: 2D V2 Full-Width Light (zero lane guides + entry/mid/passing)
                 ATrainingTrackerTheme(darkTheme = false) {
                     Surface(modifier = Modifier.width(244.dp).height(460.dp)) {
                         Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
@@ -3046,7 +3049,7 @@ class RadarEdgeOverlayTest {
             source = RadarSource.BLE
         )
 
-        // Gate 3 Note #1: Non-finite lateralOffsetMeters must NOT activate 2D lane guides or V2 rail range
+        // Gate 3 Note #1: Non-finite lateralOffsetMeters must NOT activate 2D lateral positioning or V2 rail range
         assertFalse(RadarOverlayMath.hasFullScreen2DLateralData(nonFiniteState))
         assertEquals(RadarOverlayMath.MAX_RADAR_RANGE_METERS, RadarOverlayMath.resolveRailMaxRange(nonFiniteState), 0.001f)
         assertEquals(
@@ -3596,7 +3599,7 @@ class RadarEdgeOverlayTest {
         // - Once the 500 ms hold expires (+520 ms):
         //   * Target 2 (60m > 18m) clears immediately without ghost zip-up
         //   * Target 1 (14m <= 18m) glides upward over ~250ms past y=0 and then unmounts
-        //   * RadarStatusBadge & RadarFullScreenLaneGuides vanish cleanly on clear road
+        //   * RadarStatusBadge vanishes cleanly on clear road & RadarFullScreenLaneGuides never renders
         composeTestRule.runOnIdle {
             activeState = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
@@ -3769,7 +3772,7 @@ class RadarEdgeOverlayTest {
     /**
      * TST-TRK-107.1 / TST-TRK-107.2 / TST-TRK-107.3 (ATT-10608): Behavioral Compose UI verification
      * across BOTH Smart Overlay and Compact Strip confirming:
-     * - 250 ms empty reflection blip holds vehicle id=227 (12 m), badge pill, and 2D lane guides cleanly
+     * - 250 ms empty reflection blip holds vehicle id=227 (12 m) and badge pill cleanly without lane guides
      *   without flickering or triggering a spurious pass-out glide.
      * - Distant vehicle (45 m) stopping completely without further frames expires automatically at
      *   DISPLAY_DROPOUT_HOLD_MS (500 ms) via LaunchedEffect timer (zero stuck ghost car).
@@ -3825,7 +3828,7 @@ class RadarEdgeOverlayTest {
         val beforeBlipTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true)
             .getUnclippedBoundsInRoot().top.value
 
-        // 1. Two consecutive empty idle frames spanning 250 ms: car, badge, and lane guides stay steadily visible
+        // 1. Two consecutive empty idle frames spanning 250 ms: car and badge stay steadily visible, zero lane guides
         composeTestRule.runOnIdle {
             currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 10_120L)
         }
@@ -3840,7 +3843,7 @@ class RadarEdgeOverlayTest {
 
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
         val duringBlipTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true)
             .getUnclippedBoundsInRoot().top.value
         assertTrue(
@@ -4267,7 +4270,7 @@ class RadarEdgeOverlayTest {
      * TST-TRK-108.1 / Rule 8.5 (ATT-10631): Captures 3-panel composite PNG evidence showing:
      * (1) Light EN Smart Overlay (`COMPACT_BADGE`): vehicle coasted smoothly across a `350 ms` BLE
      *     jitter gap while keeping its crisp measured integer distance badge (`"30 m"`),
-     * (2) Dark DE Smart Overlay (`TOP_DOWN_VEHICLES`): coasted overhead sedan + 2D lane guides,
+     * (2) Dark DE Smart Overlay (`TOP_DOWN_VEHICLES`): coasted overhead sedan without vertical lane guides,
      * (3) AMOLED DE Compact Strip: coasted rail vehicle dot + badge with zero idle clipping.
      */
     @Test

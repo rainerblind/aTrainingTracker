@@ -239,17 +239,27 @@ fun EditDeviceDialog(
                         val bondingContext = LocalContext.current
                         val bondingStatus by remember { RadarStateRepository.observeV2BondingStatus() }
                             .collectAsStateWithLifecycle(initialValue = RadarStateRepository.getV2BondingStatus())
-                        var bondActionResult by remember(radarIdentity.id, bondingStatus.isRequired) {
+                        val showHint = shouldShowRadarV2BondingHint(
+                            data.deviceType, data.protocol, bondingStatus.isRequired,
+                            bondingStatus.deviceAddress, radarMac, bondingStatus.hasBondingFailed
+                        )
+                        var bondActionResult by remember(radarIdentity.id, showHint) {
                             mutableStateOf<RadarBondActionResult?>(null)
                         }
-                        if (shouldShowRadarV2BondingHint(data.deviceType, data.protocol, bondingStatus.isRequired, bondingStatus.deviceAddress, radarMac)) {
+                        if (showHint) {
+                            val targetMac = bondingStatus.deviceAddress ?: radarMac
                             RadarV2BondingHintCard(
                                 actionResult = bondActionResult,
+                                hasBondingFailed = bondingStatus.hasBondingFailed,
                                 onPairClick = {
+                                    RadarStateRepository.clearV2BondingFailureForRetry(targetMac)
                                     bondActionResult = RadarBluetoothBondingHelper.requestBondOrOpenSettings(
-                                        context = bondingContext,
-                                        macAddress = bondingStatus.deviceAddress ?: radarMac
+                                        bondingContext, targetMac
                                     )
+                                },
+                                onOpenSettingsClick = {
+                                    RadarStateRepository.dismissV2BondingFailure(targetMac)
+                                    RadarBluetoothBondingHelper.openBluetoothSettings(bondingContext)
                                 }
                             )
                         }

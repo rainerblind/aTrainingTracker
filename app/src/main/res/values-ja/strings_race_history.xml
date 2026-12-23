@@ -73,4 +73,12 @@
     <string name="race_history_dist_tri_middle">ミドル (70.3)</string>
     <string name="race_history_dist_tri_full">ロング</string>
     <string name="race_history_more_actions">その他の操作</string>
+    <string name="race_list_filter_all">すべて</string>
+    <string name="race_hof_discipline_count_format">%1$d× %2$s</string>
+    <string name="race_history_best_finish">最高順位</string>
+    <string name="race_history_best_ag_finish">年代別最高</string>
+    <string name="race_history_seasons">シーズン</string>
+    <string name="race_history_tri_discipline_total">合計</string>
+    <string name="race_history_tri_callout_total_format">合計 %1$s</string>
+    <string name="race_history_tri_split_empty_hint">この種目のスプリットタイムはまだ記録されていません。</string>
 </resources>

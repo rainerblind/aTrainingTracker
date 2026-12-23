@@ -66,7 +66,7 @@ data class RadarPassingExitTarget(
 
 /**
  * Stabilized overlay session snapshot shared between below-header Smart Overlay chrome
- * (badge pill + 2D lane guides) and the root-level vehicle travel layer so monotonic
+ * (`RadarStatusBadgePill`) and the root-level vehicle travel layer so monotonic
  * 140m/175m range latching, threat-level hysteresis, longitudinal coasting, and pass-out exit
  * animations stay synchronized (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`).
  */
@@ -310,8 +310,8 @@ internal fun resolvePreferredRadarEdgeSide(tuningConfig: TuningConfig): RadarEdg
 
 /**
  * Below-header radar overlay host mounted inside [TrackingTabsScreen]'s pager `Box`:
- * renders `RadarStatusBadgePill` + 2D `RadarFullScreenLaneGuides` in Smart Overlay mode
- * (with vehicles hoisted to the screen root) or `RadarVerticalRail` in Compact Strip mode (`ATT-10549`).
+ * renders `RadarStatusBadgePill` in Smart Overlay mode
+ * (with vehicles hoisted to the screen root) or `RadarVerticalRail` in Compact Strip mode (`ATT-10549`, `ATT-10689`).
  */
 @Composable
 internal fun BoxScope.RadarBelowHeaderOverlayHost(

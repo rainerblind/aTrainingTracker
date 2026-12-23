@@ -488,6 +488,17 @@ object ImportEngine {
                             Log.w(TAG, "Failed to notify WorkoutRepository after incremental power outlier backfill", e)
                         }
                     }
+                // REQ-MIG-073.3 (ATT-10735): Normalize legacy non-zero initial distance offsets in-session
+                com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+                    .backfillHistoricalDistanceOffsetsAfterIncrementalImport(context) { repairedIds ->
+                        try {
+                            val repo = com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+                                .getInstance(context)
+                            repairedIds.forEach { workoutId -> repo.refreshWorkout(workoutId) }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed notifying WorkoutRepository after distance backfill", e)
+                        }
+                    }
             }
 
             Log.i(TAG, "Import finished. Imported $importedCount new workouts.")
