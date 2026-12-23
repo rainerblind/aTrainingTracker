@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -289,5 +290,42 @@ class HrvReadinessRepositoryTest {
 
         assertTrue(repository.deleteEntry(ecgId))
         assertFalse("Deleting ECG entry must return false", repository.hasEcgMorningHrvHistory())
+    }
+
+    @Tst("TST-SET-153.4")
+    @Test
+    fun insertAndUpdateEntry_invokeOnEntryPersistedWithAssignedRowIdAndSleepExportFlag_tstSet153_4() = runTest(testDispatcher) {
+        val persistedEvents = mutableListOf<Pair<HrvReadinessEntry, Boolean>>()
+        val hookedRepo = HrvReadinessRepository(
+            databaseManager = dbManager,
+            ioDispatcher = testDispatcher,
+            onEntryPersisted = { entry, skipSleep -> persistedEvents.add(entry to skipSleep) }
+        )
+
+        val unsaved = HrvReadinessEntry(
+            timestampMs = 1766385000000L,
+            dateIso = "2026-12-22",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 50,
+            rmssdMs = 64.0,
+            lnRmssd = kotlin.math.ln(64.0),
+            hrvScore100 = 83.2,
+            durationSec = 60,
+            posture = HrvPosture.SUPINE,
+            sleepDurationMin = 450
+        )
+
+        val rowId = hookedRepo.insertEntry(unsaved, skipHealthConnectSleepExport = true)
+        assertTrue(rowId > 0L)
+        assertEquals(1, persistedEvents.size)
+        assertEquals("insertEntry MUST pass entry.copy(id = rowId) to onEntryPersisted", rowId, persistedEvents[0].first.id)
+        assertTrue(persistedEvents[0].second)
+
+        val edited = persistedEvents[0].first.copy(restingHrBpm = 48, sleepDurationMin = 480)
+        assertTrue(hookedRepo.updateEntry(edited))
+        assertEquals(2, persistedEvents.size)
+        assertEquals(rowId, persistedEvents[1].first.id)
+        assertEquals(48, persistedEvents[1].first.restingHrBpm)
+        assertFalse(persistedEvents[1].second)
     }
 }

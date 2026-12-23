@@ -521,4 +521,91 @@ class WorkoutSamplesHrBackfillTest {
         assertEquals(2, swimRes.hrCellsPatched)
         assertEquals(2, swimRes.rrCellsPatched)
     }
+
+    @Tst("TST-SET-154.4")
+    @Test
+    @Suppress("LongMethod")
+    fun testHasMissingHeartRateSamples_initialBleStartupGraceVsGenuineDropouts_TST_SET_154_4() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(context)
+        val db = samplesDb.database
+        val timeCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val t0Sec = java.time.Instant.parse("2026-12-22T16:52:33Z").epochSecond
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(java.time.ZoneOffset.UTC)
+
+        fun createRows(baseName: String, specs: List<kotlin.Pair<Long, Int?>>): String {
+            samplesDb.createNewTable(baseName, listOf(SensorType.HR))
+            val table = WorkoutSamplesDatabaseManager.getTableName(baseName)
+            for ((offsetSec, hr) in specs) {
+                db.insertOrThrow(
+                    table,
+                    null,
+                    ContentValues().apply {
+                        put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec + offsetSec)))
+                        if (hr != null) put(SensorType.HR.name, hr) else putNull(SensorType.HR.name)
+                    }
+                )
+            }
+            return table
+        }
+
+        // 1. Pixel 10 2026-12-22_175232 repro: row #1 HR NULL, rows #2..#30 populated -> false (grace)
+        val reproBase = "2026-12-22_175232_row1_null"
+        val reproTable = createRows(reproBase, listOf(0L to null) + (1L..29L).map { it to (120 + it.toInt()) })
+        assertFalse("Single row-1 BLE startup NULL must not trigger backfill", samplesDb.hasMissingHeartRateSamples(reproBase))
+        assertTrue(
+            "Explicit 0-second grace must still report leading missing row",
+            WorkoutSamplesHrRrBackfillHelper.hasMissingHeartRateSamples(db, reproTable, maxStartupGraceSeconds = 0L)
+        )
+
+        // 2. Exact 5-row / 5-second boundary (rows #1..#5 NULL/0 at t+0..t+4, first valid HR at t+5) -> false
+        val grace5Base = "2026-12-22_175300_grace5"
+        createRows(
+            grace5Base,
+            listOf(0L to null, 1L to 0, 2L to null, 3L to null, 4L to null) + (5L..20L).map { it to 135 }
+        )
+        assertFalse("5 leading null/zero rows spanning 5s must stay within startup grace", samplesDb.hasMissingHeartRateSamples(grace5Base))
+
+        // 3. 6 leading null rows (exceeds 5-row / 5s grace) -> true
+        val overRowsBase = "2026-12-22_175400_over6"
+        createRows(overRowsBase, (0L..5L).map { it to null } + (6L..20L).map { it to 135 })
+        assertTrue("6 leading null rows must trigger backfill", samplesDb.hasMissingHeartRateSamples(overRowsBase))
+
+        // 4. Sparse table: only 1 leading null row at t+0, first valid HR at t+6 (> 5s elapsed) -> true
+        val sparseBase = "2026-12-22_175500_sparse6s"
+        createRows(sparseBase, listOf(0L to null, 6L to 140, 7L to 142))
+        assertTrue("1 leading null row spanning > 5s elapsed must trigger backfill", samplesDb.hasMissingHeartRateSamples(sparseBase))
+
+        // 5. Mid-workout single NULL dropout after warm-up -> true
+        val midDropBase = "2026-12-22_175600_mid_null"
+        createRows(midDropBase, listOf(0L to null, 1L to 130, 2L to 132, 3L to null, 4L to 135))
+        assertTrue("Single mid-workout NULL HR after first valid HR must trigger backfill", samplesDb.hasMissingHeartRateSamples(midDropBase))
+
+        // 6. Mid-workout single 0-bpm dropout -> true
+        val midZeroBase = "2026-12-22_175700_mid_zero"
+        createRows(midZeroBase, listOf(0L to 130, 1L to 132, 2L to 0, 3L to 135))
+        assertTrue("Single mid-workout HR=0 after first valid HR must trigger backfill", samplesDb.hasMissingHeartRateSamples(midZeroBase))
+
+        // 7. Trailing dropout at workout end -> true
+        val trailingBase = "2026-12-22_175800_trailing"
+        createRows(trailingBase, listOf(0L to 130, 1L to 132, 2L to null))
+        assertTrue("Trailing missing HR at end of workout must trigger backfill", samplesDb.hasMissingHeartRateSamples(trailingBase))
+
+        // 8. Zero valid HR rows (all-null within 5s, empty table, missing column, null/absent table) -> true
+        val allNullBase = "2026-12-22_175900_all_null"
+        createRows(allNullBase, listOf(0L to null, 1L to null, 2L to 0))
+        assertTrue("All-null table must trigger backfill", samplesDb.hasMissingHeartRateSamples(allNullBase))
+
+        val emptyBase = "2026-12-22_180000_empty"
+        samplesDb.createNewTable(emptyBase, listOf(SensorType.HR))
+        assertTrue("Empty table must trigger backfill", samplesDb.hasMissingHeartRateSamples(emptyBase))
+
+        val noHrColBase = "2026-12-22_180100_no_hr_col"
+        samplesDb.createNewTable(noHrColBase, listOf(SensorType.POWER))
+        assertTrue("Table without HR column must trigger backfill", samplesDb.hasMissingHeartRateSamples(noHrColBase))
+        assertTrue("Null baseFileName must return true", samplesDb.hasMissingHeartRateSamples(null))
+        assertTrue("Non-existent table must return true", samplesDb.hasMissingHeartRateSamples("2026-12-22_missing_tbl"))
+    }
 }

@@ -27,7 +27,10 @@ import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.PowerRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.SpeedRecord
 import androidx.health.connect.client.records.StepsCadenceRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
@@ -103,6 +106,12 @@ class HealthConnectAvailabilityTest {
         assertTrue(permissions.contains(HealthPermission.getWritePermission(StepsCadenceRecord::class)))
         // 9 unique permissions (CyclingPedalingCadenceRecord shares WRITE_EXERCISE with ExerciseSessionRecord)
         assertEquals(9, permissions.size)
+
+        val morningCheckPerms = HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS
+        assertTrue(morningCheckPerms.contains(HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class)))
+        assertTrue(morningCheckPerms.contains(HealthPermission.getWritePermission(RestingHeartRateRecord::class)))
+        assertTrue(morningCheckPerms.contains(HealthPermission.getWritePermission(SleepSessionRecord::class)))
+        assertEquals(3, morningCheckPerms.size)
     }
 
     @Tst("TST-SET-100.2")
@@ -136,7 +145,10 @@ class HealthConnectAvailabilityTest {
             "android.permission.health.WRITE_STEPS",
             "android.permission.health.READ_HEART_RATE_VARIABILITY",
             "android.permission.health.READ_RESTING_HEART_RATE",
-            "android.permission.health.READ_SLEEP"
+            "android.permission.health.READ_SLEEP",
+            "android.permission.health.WRITE_HEART_RATE_VARIABILITY",
+            "android.permission.health.WRITE_RESTING_HEART_RATE",
+            "android.permission.health.WRITE_SLEEP"
         )
         assertEquals(
             expectedHealthPermissions,
@@ -192,5 +204,18 @@ class HealthConnectAvailabilityTest {
         // When all granted
         coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.REQUIRED_PERMISSIONS
         assertTrue(HealthConnectManager.hasAllPermissions(context))
+
+        // Partial Morning Check write permissions
+        coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class),
+            HealthPermission.getWritePermission(RestingHeartRateRecord::class)
+        )
+        assertEquals(2, HealthConnectManager.getGrantedMorningCheckWritePermissions(context).size)
+        assertTrue(HealthConnectManager.hasAnyMorningCheckWritePermission(context))
+        assertFalse(HealthConnectManager.hasAllMorningCheckWritePermissions(context))
+
+        coEvery { mockPermissionController.getGrantedPermissions() } returns
+            HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS
+        assertTrue(HealthConnectManager.hasAllMorningCheckWritePermissions(context))
     }
 }

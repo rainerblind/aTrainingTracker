@@ -465,4 +465,55 @@ class MorningHrvSleepViewModelTest {
                 vm.uiState.value.hasUserEditedWellness
             )
         }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-153.6")
+    @Test
+    fun testExternalHealthConnectSleepPrefill_suppressesSleepExportUntilManualEdit_tstSet153_6() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns
+                com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectSleepSession(
+                    durationMinutes = 460,
+                    bedtimeMin = 23 * 60 + 10,
+                    wakeTimeMin = 6 * 60 + 50,
+                    sourcePackageName = "com.samsung.android.shealth"
+                )
+
+            val persistedEvents = mutableListOf<Pair<com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry, Boolean>>()
+            val hookedRepo = com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository(
+                databaseManager = com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager.getInstance(
+                    androidx.test.core.app.ApplicationProvider.getApplicationContext()
+                ),
+                ioDispatcher = testDispatcher,
+                onEntryPersisted = { entry, skipSleep -> persistedEvents.add(entry to skipSleep) }
+            )
+            hrvRepository = hookedRepo
+
+            val vm = createViewModel(LocalTime.of(6, 55))
+            advanceUntilIdle()
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            assertTrue(
+                "External HC sleep prefill must flag isSleepPrefilledFromExternalHealthConnect",
+                vm.uiState.value.isSleepPrefilledFromExternalHealthConnect
+            )
+
+            // Saving without editing sleep suppresses SleepSessionRecord export (skipSleep == true)
+            val savedId = vm.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertTrue(savedId > 0L)
+            assertEquals(1, persistedEvents.size)
+            assertTrue("Unedited external HC sleep must skip sleep export", persistedEvents[0].second)
+
+            // Once user explicitly edits sleep, flag clears and re-save exports sleep (skipSleep == false)
+            vm.setSleepWakeMinutes(7 * 60)
+            assertFalse(vm.uiState.value.isSleepPrefilledFromExternalHealthConnect)
+            vm.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertEquals(2, persistedEvents.size)
+            assertFalse("Manually edited sleep must allow sleep export", persistedEvents[1].second)
+        }
 }

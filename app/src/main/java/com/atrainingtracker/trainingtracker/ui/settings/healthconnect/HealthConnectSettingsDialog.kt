@@ -68,6 +68,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMorningCheckExporter
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -91,6 +92,7 @@ fun HealthConnectSettingsDialog(
     onDismiss: () -> Unit,
     onShowRationale: () -> Unit
 ) {
+    val context = LocalContext.current
     val state = rememberHealthConnectDialogState()
     val lastSyncText = rememberLastSyncLabel(TrainingApplication.getHealthConnectLastSyncTimestamp())
 
@@ -102,7 +104,7 @@ fun HealthConnectSettingsDialog(
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
-                    state.savePreferences()
+                    state.savePreferences(context)
                     onDismiss()
                 },
                 onCancel = onDismiss,
@@ -118,10 +120,14 @@ fun HealthConnectSettingsDialog(
             lastSyncText = lastSyncText,
             hrvImportEnabled = state.hrvImportEnabled,
             hasHrvPermissions = state.hasHrvPermissions,
+            morningCheckExportEnabled = state.morningCheckExportEnabled,
+            hasAllMorningCheckPermissions = state.hasAllMorningCheckPermissions,
             onSyncCheckedChange = state::onSyncCheckedChange,
             onRequestSyncPermissions = state::requestSyncPermissions,
             onHrvCheckedChange = state::onHrvCheckedChange,
             onRequestHrvPermissions = state::requestHrvPermissions,
+            onMorningCheckExportCheckedChange = state::onMorningCheckExportCheckedChange,
+            onRequestMorningCheckPermissions = state::requestMorningCheckPermissions,
             onShowRationale = onShowRationale
         )
     }
@@ -129,15 +135,20 @@ fun HealthConnectSettingsDialog(
 
 private class HealthConnectDialogState(
     val isAvailable: Boolean,
-    val sdkStatus: Int
+    val sdkStatus: Int,
+    initialMorningCheckExportEnabled: Boolean
 ) {
     var syncEnabled by mutableStateOf(TrainingApplication.syncToHealthConnect())
     var hasPermissions by mutableStateOf(false)
     var hrvImportEnabled by mutableStateOf(TrainingApplication.isHealthConnectHrvImportEnabled())
     var hasHrvPermissions by mutableStateOf(false)
+    var morningCheckExportEnabled by mutableStateOf(initialMorningCheckExportEnabled)
+    var hasAnyMorningCheckPermissions by mutableStateOf(false)
+    var hasAllMorningCheckPermissions by mutableStateOf(false)
 
     var launchSyncPermissions: () -> Unit = {}
     var launchHrvPermissions: () -> Unit = {}
+    var launchMorningCheckPermissions: () -> Unit = {}
     var triggerHrvBackfill: () -> Unit = {}
 
     fun onSyncCheckedChange(checked: Boolean) {
@@ -169,9 +180,34 @@ private class HealthConnectDialogState(
         launchHrvPermissions()
     }
 
-    fun savePreferences() {
+    fun onMorningCheckExportCheckedChange(checked: Boolean) {
+        morningCheckExportEnabled = checked
+        if (checked && !hasAllMorningCheckPermissions) {
+            launchMorningCheckPermissions()
+        }
+    }
+
+    fun requestMorningCheckPermissions() {
+        launchMorningCheckPermissions()
+    }
+
+    fun applyMorningCheckPermissionResult(granted: Set<String>) {
+        val grantedSubset = granted.intersect(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
+        hasAnyMorningCheckPermissions = grantedSubset.isNotEmpty()
+        hasAllMorningCheckPermissions =
+            grantedSubset.containsAll(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
+        if (!hasAnyMorningCheckPermissions) {
+            morningCheckExportEnabled = false
+        }
+    }
+
+    fun savePreferences(context: android.content.Context) {
         TrainingApplication.setSyncToHealthConnect(syncEnabled && isAvailable)
         TrainingApplication.setHealthConnectHrvImportEnabled(hrvImportEnabled && isAvailable)
+        HealthConnectMorningCheckExporter.setEnabled(
+            context,
+            morningCheckExportEnabled && isAvailable
+        )
     }
 }
 
@@ -181,7 +217,10 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     val coroutineScope = rememberCoroutineScope()
     val isAvailable = remember { HealthConnectManager.isAvailable(context) }
     val sdkStatus = remember { HealthConnectManager.getSdkStatus(context) }
-    val state = remember(isAvailable, sdkStatus) { HealthConnectDialogState(isAvailable, sdkStatus) }
+    val initialMorningExport = remember { HealthConnectMorningCheckExporter.isEnabled(context) }
+    val state = remember(isAvailable, sdkStatus) {
+        HealthConnectDialogState(isAvailable, sdkStatus, initialMorningExport)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
@@ -203,9 +242,17 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
             }
         }
     }
+    val morningCheckPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        state.applyMorningCheckPermissionResult(granted)
+    }
 
     state.launchSyncPermissions = { permissionLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS) }
     state.launchHrvPermissions = { hrvPermissionLauncher.launch(HealthConnectManager.HRV_READ_PERMISSIONS) }
+    state.launchMorningCheckPermissions = {
+        morningCheckPermissionLauncher.launch(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
+    }
     state.triggerHrvBackfill = {
         coroutineScope.launch(Dispatchers.IO) {
             HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = HRV_BACKFILL_DAYS)
@@ -216,6 +263,10 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
         if (isAvailable) {
             state.hasPermissions = HealthConnectManager.hasAllPermissions(context)
             state.hasHrvPermissions = HealthConnectManager.hasHrvReadPermissions(context)
+            val grantedMorning = HealthConnectManager.getGrantedMorningCheckWritePermissions(context)
+            state.hasAnyMorningCheckPermissions = grantedMorning.isNotEmpty()
+            state.hasAllMorningCheckPermissions =
+                grantedMorning.containsAll(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
         }
     }
     return state
@@ -243,10 +294,14 @@ internal fun HealthConnectSettingsBody(
     lastSyncText: String,
     hrvImportEnabled: Boolean,
     hasHrvPermissions: Boolean,
+    morningCheckExportEnabled: Boolean,
+    hasAllMorningCheckPermissions: Boolean,
     onSyncCheckedChange: (Boolean) -> Unit,
     onRequestSyncPermissions: () -> Unit,
     onHrvCheckedChange: (Boolean) -> Unit,
     onRequestHrvPermissions: () -> Unit,
+    onMorningCheckExportCheckedChange: (Boolean) -> Unit,
+    onRequestMorningCheckPermissions: () -> Unit,
     onShowRationale: () -> Unit
 ) {
     Column(
@@ -271,6 +326,13 @@ internal fun HealthConnectSettingsBody(
                 hasHrvPermissions = hasHrvPermissions,
                 onCheckedChange = onHrvCheckedChange,
                 onRequestPermissions = onRequestHrvPermissions
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
+            HealthConnectMorningCheckExportSection(
+                exportEnabled = morningCheckExportEnabled,
+                hasAllPermissions = hasAllMorningCheckPermissions,
+                onCheckedChange = onMorningCheckExportCheckedChange,
+                onRequestPermissions = onRequestMorningCheckPermissions
             )
         }
 
@@ -393,6 +455,57 @@ private fun HealthConnectHrvImportSection(
 }
 
 @Composable
+private fun HealthConnectMorningCheckExportSection(
+    exportEnabled: Boolean,
+    hasAllPermissions: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.health_connect_morning_check_export_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.health_connect_morning_check_export_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = exportEnabled,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { testTag = "health_connect_morning_check_export_switch" }
+        )
+    }
+
+    if (exportEnabled && !hasAllPermissions) {
+        Text(
+            text = stringResource(R.string.health_connect_morning_check_permissions_needed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Button(
+            onClick = onRequestPermissions,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { testTag = "health_connect_morning_check_permissions_button" }
+        ) {
+            Text(
+                text = stringResource(R.string.health_connect_grant_permissions_cta),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun HealthConnectPrivacyRationaleButton(onShowRationale: () -> Unit) {
     OutlinedButton(
         onClick = onShowRationale,
@@ -429,10 +542,14 @@ private fun HealthConnectSettingsBodyLightPreview() {
             lastSyncText = "Last synced: Today 10:00",
             hrvImportEnabled = false,
             hasHrvPermissions = false,
+            morningCheckExportEnabled = true,
+            hasAllMorningCheckPermissions = false,
             onSyncCheckedChange = {},
             onRequestSyncPermissions = {},
             onHrvCheckedChange = {},
             onRequestHrvPermissions = {},
+            onMorningCheckExportCheckedChange = {},
+            onRequestMorningCheckPermissions = {},
             onShowRationale = {}
         )
     }
@@ -450,10 +567,39 @@ private fun HealthConnectSettingsBodyDarkPreview() {
             lastSyncText = "Never synced",
             hrvImportEnabled = false,
             hasHrvPermissions = false,
+            morningCheckExportEnabled = false,
+            hasAllMorningCheckPermissions = false,
             onSyncCheckedChange = {},
             onRequestSyncPermissions = {},
             onHrvCheckedChange = {},
             onRequestHrvPermissions = {},
+            onMorningCheckExportCheckedChange = {},
+            onRequestMorningCheckPermissions = {},
+            onShowRationale = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HealthConnectSettingsBodyAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        HealthConnectSettingsBody(
+            isAvailable = true,
+            sdkStatus = HealthConnectClient.SDK_AVAILABLE,
+            syncEnabled = true,
+            hasPermissions = true,
+            lastSyncText = "Last synced: Today 10:00",
+            hrvImportEnabled = true,
+            hasHrvPermissions = true,
+            morningCheckExportEnabled = true,
+            hasAllMorningCheckPermissions = true,
+            onSyncCheckedChange = {},
+            onRequestSyncPermissions = {},
+            onHrvCheckedChange = {},
+            onRequestHrvPermissions = {},
+            onMorningCheckExportCheckedChange = {},
+            onRequestMorningCheckPermissions = {},
             onShowRationale = {}
         )
     }

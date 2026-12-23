@@ -35,16 +35,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
@@ -54,8 +59,15 @@ import com.atrainingtracker.R
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMorningCheckExporter
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.coEvery
+import io.mockk.mockk
+import android.graphics.Bitmap
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -104,6 +116,9 @@ class HealthConnectSettingsDialogTest {
         setStaticField(TrainingApplication::class.java, "cAppContext", context)
         setStaticField(TrainingApplication::class.java, "cSharedPreferences", prefs)
         HealthConnectManager.sdkStatusOverride = null
+        HealthConnectManager.clientProvider = null
+        HealthConnectMorningCheckExporter.resetForTesting()
+        HealthConnectMorningCheckExporter.setEnabled(context, false)
         TrainingApplication.setHealthConnectHrvImportEnabled(false)
         TrainingApplication.setSyncToHealthConnect(false)
     }
@@ -111,6 +126,9 @@ class HealthConnectSettingsDialogTest {
     @After
     fun tearDown() {
         HealthConnectManager.sdkStatusOverride = null
+        HealthConnectManager.clientProvider = null
+        HealthConnectMorningCheckExporter.resetForTesting()
+        HealthConnectMorningCheckExporter.setEnabled(context, false)
         Dispatchers.resetMain()
         TrainingApplication.setHealthConnectHrvImportEnabled(false)
         TrainingApplication.setSyncToHealthConnect(false)
@@ -293,6 +311,194 @@ class HealthConnectSettingsDialogTest {
                     containerBounds = composeTestRule.onNodeWithTag("health_connect_show_rationale_button")
                         .getUnclippedBoundsInRoot()
                 )
+            }
+        )
+    }
+
+    @Tst("TST-SET-153.1")
+    @Test
+    fun morningCheckExportSwitch_requestsPermissionsHandlesPartialGrantDenialAndSaveCancelConsistency_tstSet153_1() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns emptySet()
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var requestedPerms: Any? = null
+        var nextGrantResponse: Set<String> = emptySet()
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    requestedPerms = input
+                    dispatchResult(requestCode, nextGrantResponse)
+                }
+            }
+        }
+
+        var dismissCount = 0
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    HealthConnectSettingsDialog(
+                        onDismiss = { dismissCount++ },
+                        onShowRationale = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default OFF
+        val switchNode = composeTestRule.onNodeWithTag("health_connect_morning_check_export_switch")
+        switchNode.performScrollTo().assertIsDisplayed().assertIsOff()
+        assertFalse(HealthConnectMorningCheckExporter.isEnabled(context))
+
+        // 1. All 3 write permissions denied -> reverts to OFF
+        nextGrantResponse = emptySet()
+        switchNode.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS, requestedPerms)
+        switchNode.assertIsOff()
+
+        // 2. Partial grant (HRV + RHR granted, Sleep denied) -> stays ON and shows concise Grant Permissions button
+        nextGrantResponse = setOf(
+            HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class),
+            HealthPermission.getWritePermission(RestingHeartRateRecord::class)
+        )
+        switchNode.performClick()
+        composeTestRule.waitForIdle()
+        switchNode.assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_morning_check_permissions_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // 3. Tapping Cancel discards unsaved toggle change
+        composeTestRule.onNodeWithText(context.getString(R.string.Cancel)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissCount)
+        assertFalse("Cancel must NOT persist unsaved Morning Check export toggle", HealthConnectMorningCheckExporter.isEnabled(context))
+
+        // 4. Tapping Save persists toggle ON
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, dismissCount)
+        assertTrue("Save must persist Morning Check export toggle ON", HealthConnectMorningCheckExporter.isEnabled(context))
+    }
+
+    @Tst("TST-SET-153.1")
+    @Test
+    fun morningCheckPermissionsButton_allNineLocalesAt360dpAnd130PercentFontScale_singleLineZeroOverflow_tstSet153_1() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        HealthConnectMorningCheckExporter.setEnabled(context, true)
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class)
+        )
+        HealthConnectManager.clientProvider = { mockClient }
+
+        val allNineLocales = listOf("en", "de", "pl", "es", "fr", "it", "ja", "nl", "pt")
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            locales = allNineLocales,
+            widthDp = StressLocaleComposeTestHelper.COMPACT_WIDTH_DP,
+            fontScale = StressLocaleComposeTestHelper.STRESS_FONT_SCALE,
+            content = { _, _ ->
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                    ATrainingTrackerTheme {
+                        HealthConnectSettingsDialog(
+                            onDismiss = {},
+                            onShowRationale = {}
+                        )
+                    }
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val expectedGrant = localizedContext.getString(R.string.health_connect_grant_permissions_cta)
+                val grantBtn = composeTestRule.onNodeWithTag("health_connect_morning_check_permissions_button")
+                grantBtn.performScrollTo().assertIsDisplayed()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = grantBtn,
+                    label = "health_connect_grant_permissions_cta[$localeTag]",
+                    expectedText = expectedGrant,
+                    containerBounds = grantBtn.getUnclippedBoundsInRoot()
+                )
+            }
+        )
+    }
+
+    @Tst("TST-SET-153.1")
+    @Test
+    fun healthConnectSettingsDialog_optionalVisualSnapshotCapture_enAndDe_tstSet153_1() {
+        if (System.getProperty("updateGoldenScreenshots") != "true") return
+        val repoRoot = listOf(File("."), File("..")).first { File(it, "docs/engineering").exists() }
+        val outDir = File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() }
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class)
+        )
+        HealthConnectManager.clientProvider = { mockClient }
+        HealthConnectMorningCheckExporter.setEnabled(context, true)
+
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            locales = listOf("en", "de"),
+            widthDp = StressLocaleComposeTestHelper.COMPACT_WIDTH_DP,
+            fontScale = 1.0f,
+            content = { localeTag, _ ->
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                    ATrainingTrackerTheme(darkTheme = localeTag == "en") {
+                        HealthConnectSettingsDialog(
+                            onDismiss = {},
+                            onShowRationale = {}
+                        )
+                    }
+                }
+            },
+            verify = { localeTag, _ ->
+                composeTestRule.onNodeWithTag("health_connect_morning_check_permissions_button")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+                val file = File(outDir, "ATT-10860_health_connect_settings_${localeTag}.png")
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+                }
+                assertTrue(file.exists() && file.length() > 0L)
             }
         )
     }

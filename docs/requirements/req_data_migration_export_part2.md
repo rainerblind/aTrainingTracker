@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.118  
+**Version**: 1.0.120  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 62
+**Total Requirements**: 63
 
 ---
 
@@ -663,6 +663,30 @@
   - **REQ-MIG-068.4** (*Current `TCXFileWriter` Lap-0 Export Invariant*): `TCXFileWriter` SHALL emit explicit opening `<Lap>` and `<Track>` tags prior to `<Trackpoint>` elements for 0-based initial laps (`lap_nr = 0`).
 - **Invariants**: Valid TCX activity files, `<Course>` route files (`TcxCourseParser`), UTF-8 multi-byte character boundaries, BOM/leading-whitespace tolerance (`REQ-MIG-048.2`), and zero intermediate trackpoint DTO allocations (`REQ-MIG-061.1`) remain unchanged; zero `strings*.xml` edits.
 
+### REQ-MIG-070: Truly Incremental, Newest-First & Foreground-Triggered Cloud Auto-Import (Live Sync) (`ATT-10859`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-070`
+- **System Requirement(s)**: `SYSREQ-DEX-004`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `AutoImportManager.kt`, `AutoImportSyncStateStore.kt`, `AutoImportForegroundObserver.kt`, `CloudWorkoutSourceScanner.kt`, `GoogleDriveClient.kt`, `GoogleDriveQueryBuilder.kt`, `TrainingApplication.java` (`ProcessLifecycleOwner` `ON_START`, `Mutex` single-flight guard, `Dispatchers.IO`, atomic `noBackupFilesDir` JSON store, zero periodic `WorkManager`, `TrainingApplication.java <= 2,050` LoC)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminate multi-minute full cloud re-listings and repeated cross-format/ZIP re-downloads in Live Sync Auto-Import, deliver newly exported workouts first, and trigger cooldown-throttled sync automatically when returning to the foreground (`ATT-10859`, refining `REQ-MIG-052`, `REQ-DAT-030`, `REQ-MIG-061`, and `REQ-MIG-063`).
+- **Description**:
+  - **REQ-MIG-070.1** (*Incremental Google Drive Watermark Listing*): During steady-state cloud Auto-Import, the Google Drive listing query SHALL filter non-folder children by `modifiedTime` greater than the persisted server-clock watermark minus a `10 min` safety overlap while preserving subfolder traversal and ordering by `modifiedTime` descending, falling back to a full listing only when no watermark exists or after invalidation and advancing the watermark solely after a complete zero-failure source scan.
+  - **REQ-MIG-070.2** (*Incremental Dropbox Cursor Listing & Reset Recovery*): During steady-state cloud Auto-Import, Dropbox discovery SHALL persist per-path folder cursors, query deltas via `listFolderContinue` ignoring non-file entries such as folders and deletions, commit updated cursors solely after a complete zero-failure source scan, and reset the path cursor to fall back to a full `listFolder` listing upon a Dropbox cursor-reset error.
+  - **REQ-MIG-070.3** (*Persisted Processed Remote-File Ledger & Cache Invalidation*): Cloud Auto-Import SHALL persist a bounded device-local processed ledger keyed by `(source, remoteFileId)` with remote `modifiedTime` or `rev` version metadata, skipping unchanged previously evaluated files (including cross-format `TRACKED` vs `.fit`/`.tcx`/`.gpx` and `.zip` archives) prior to download, re-evaluating entries whose remote version changes, omitting transiently failed entries, and clearing the corresponding source ledger and sync watermark or cursor upon cloud account disconnect, account switch, or Auto-Import format change.
+  - **REQ-MIG-070.4** (*Newest-First Live Sync Ordering & Bulk Import Preservation*): Cloud Auto-Import SHALL process candidate remote entries newest-first ordered by remote modification timestamp descending with case-insensitive filename descending tie-breaking while preserving oldest-first ascending ordering and cross-format sensor merging for full Bulk Import.
+  - **REQ-MIG-070.5** (*Foreground-Resume Auto-Import Trigger & Cooldown Throttling*): When Auto-Import is enabled with at least one connected cloud source, transitioning the application to the foreground SHALL invoke `AutoImportManager.triggerSyncIfNeeded` honoring the `15 min` cooldown interval and single-flight synchronization guard without scheduling periodic background timers.
+- **Invariants**: `LegacyImportEngine` Bulk Import oldest-first ordering (`CloudWorkoutSourceScanner.deduplicateAndSort`) and cross-format merge (`ExistingWorkoutsSnapshot.canFastSkip`, `REQ-MIG-063`) remain strictly unchanged; Zip-Slip/traversal protections (`REQ-MIG-061.3`) remain intact; device-local sync state is excluded from `.attbackup` and Android Auto Backup; zero `strings*.xml` edits.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Extends `[Verified]` `REQ-MIG-052`, `REQ-DAT-030`, `REQ-MIG-061`, and `REQ-MIG-063` across `AutoImportManager.kt`, `CloudWorkoutSourceScanner.kt`, `GoogleDriveClient.kt`, and `GoogleDriveQueryBuilder.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-7748` (`REQ-MIG-052`), `ATT-8135` (`43b95a58`, `REQ-MIG-061.3`), `ATT-9778` (`REQ-MIG-063.1`), and `ATT-10445` (`8e7c5866`).
+3. *Root Reason for Existing Formulation*: Same-source `canFastSkip()` ensured Bulk Import evaluates cross-format `.fit` sensor merges over `TRACKED`/`TCX`/`GPX`, while ascending sort preserved chronological training-load history during full migrations.
+4. *Preservation of Core Invariants*: Full Bulk Import retains ascending sort and cross-format `canFastSkip()` untouched; Auto-Import evaluates unseen or modified cross-format files once and skips unchanged remote versions in $O(1)$ via its own persisted ledger.
+
 ---
 
 ## 4. Multi-Format Export, Strava Upload & Health Connect Sync
@@ -989,6 +1013,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.120` | 2026-12-23 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Promoted `REQ-MIG-070` (`REQ-MIG-070.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10864`) PASS implementation across `AutoImportSyncStateStore.kt` (`340` LoC), `AutoImportForegroundObserver.kt` (`108` LoC), `GoogleDriveQueryBuilder.kt` (`70` LoC), `GoogleDriveClient.kt` (`705` LoC), `CloudWorkoutSourceScanner.kt` (`603` LoC), `AutoImportManager.kt` (`553` LoC), and `TrainingApplication.java` (`2,041 / 2,042` LoC), `95/95` Tier-1 targeted & contract tests PASS across `15` suites (`0` fail/err/skip), `:app:compileOpensourceDebugKotlin` PASS, PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10859/`). |
+| `1.0.119` | 2026-12-22 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Added `[Planned]` `REQ-MIG-070` (`REQ-MIG-070.1`–`.5`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for incremental Google Drive `modifiedTime` watermark + folder-preserving query, Dropbox per-path `listFolderContinue` cursor + `reset` fallback, bounded persisted `(source, remoteFileId)` processed ledger + disconnect/format invalidation, newest-first Live Sync ordering preserving oldest-first Bulk Import, and foreground-resume `15 min` cooldown trigger (`N/A - 0 string changes`). |
 | `1.0.118` | 2026-12-22 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Stage 6 Bounce 1/5 heal on `REQ-EXP-059` (`[Verified]`): extended `RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata` (`285 / 295` LoC) with `.polar_raw.csv.gz` parity and non-clobbering `bSportType` preservation when `null`/`BSportType.UNKNOWN` (`PostTrimMetadataRecomputer.kt`), switched `RawSidecarAtomicFileMover.rewriteHeaderIfChanged` staging suffix to `.recovered.tmp`, synchronized `RadarRawTelemetryRecorder` metadata updates under `sessionLock` + `metadataLock` with salvaged-header preservation and `> 1L -> <= 1L` anti-downgrade, and verified `224/224` targeted tests across `15` suites (`TrackerService.java` `3,219 / 3,220` LoC). |
 | `1.0.117` | 2026-12-21 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Extended `REQ-EXP-059.2`–`.5` (`[Verified]`, `Q1`–`Q5` compliant) across `RadarRawTelemetryRecorder.kt`, `RawSensorSidecarFiles.kt` (`246` LoC), `RawSidecarAtomicFileMover.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PostTrimMetadataRecomputer.kt`, and `TrackerService.java` (`3,219/3,220` LoC) for `.radar_raw.csv.gz` live/post-trim `sportId` header synchronization and stop-teardown non-reversion (`194/194` targeted unit & contract tests PASS across `13` suites; `N/A - 0 string changes`). |
 | `1.0.116` | 2026-12-21 | Lane 2 Author (`ATT-10678`, `--as agent1`) | `ATT-10678` | Promoted `REQ-MIG-069` (`.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10822`) PASS implementation across `DatabaseSchemaRegistry.kt` (`150/160` LoC), `BackupManager.kt` (`482/500` LoC), `MigrationEngine.kt` (`530/540` LoC), SWE.3 `persistence_managers.md`, `98/98` Tier-1 targeted & contract tests PASS across `23` suites (`BackupAndRestoreSdkDbFilteringTest` `4/4`, `BackupManagerWalAndIntegrityTest` `4/4`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `0` fail/err/skip, `0` compiler warnings on modified files), PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10678/`). |

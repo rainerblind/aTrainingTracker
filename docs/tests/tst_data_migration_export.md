@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.124  
+**Version**: 1.0.126  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 163
+**Total Tests**: 164
 
 ---
 
@@ -3058,10 +3058,30 @@
 
 ---
 
+### TST-MIG-070: **Incremental, Newest-First & Foreground-Triggered Cloud Auto-Import (Live Sync) Verification Suite (`ATT-10859`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MIG-070` (`REQ-MIG-070.1`–`REQ-MIG-070.5`)
+- **Component**: `AutoImportManager.kt`, `AutoImportSyncStateStore.kt`, `AutoImportForegroundObserver.kt`, `CloudWorkoutSourceScanner.kt`, `GoogleDriveClient.kt`, `GoogleDriveQueryBuilder.kt`, `TrainingApplication.java`
+- **Test Code**: `GoogleDriveClientRecursiveListingTest.kt`, `AutoImportSyncStateStoreTest.kt`, `AutoImportIncrementalSyncTest.kt`, `AutoImportForegroundObserverTest.kt`, `AutoImportManagerTest.kt`, `AutoImportContractTest.kt`, `LegacyImportEngineCloudRecoveryTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-10859`
+- **Test Description**:
+  1. *Google Drive Incremental `modifiedTime` Watermark & Folder-Preserving Query (`TST-MIG-070.1`, `GoogleDriveClientRecursiveListingTest.kt`, `AutoImportIncrementalSyncTest.kt`)*: Verify `GoogleDriveQueryBuilder.buildChildrenQuery(folderId, modifiedAfterIso)` emits `(mimeType = 'application/vnd.google-apps.folder' or modifiedTime > '<iso>')`, requests `fields=nextPageToken,files(id,name,size,mimeType,modifiedTime)` and `orderBy=modifiedTime desc`, traverses nested subfolders whose own `modifiedTime` predates the watermark, falls back to full scan when no watermark exists, applies `10 min` safety overlap on steady-state scans, and withholds watermark advancement whenever any folder scan is incomplete or a download/import fails. Tag `@Tst("TST-MIG-070.1")`.
+  2. *Dropbox Per-Path `listFolderContinue` Cursor, `DeletedMetadata` Filtering & `reset` Fallback (`TST-MIG-070.2`, `AutoImportIncrementalSyncTest.kt`)*: Verify initial sync calls `listFolderBuilder(path).withRecursive(true).start()` and persists per-path cursors only after zero-failure processing; steady-state sync calls `listFolderContinue(savedCursor)`, ignores `DeletedMetadata`/`FolderMetadata`, handles `ListFolderContinueErrorException` (`reset`) by clearing the cursor and falling back cleanly to full `listFolder`, and withholds cursor commit when a download/import fails. Tag `@Tst("TST-MIG-070.2")`.
+  3. *Persisted Processed Ledger, Cross-Format/ZIP Zero-Re-Download, Remote Update Re-Evaluation & Invalidation (`TST-MIG-070.3`, `AutoImportSyncStateStoreTest.kt`, `AutoImportIncrementalSyncTest.kt`)*: Verify `(source, remoteFileId) -> versionToken` skips unchanged cross-format `TRACKED`-vs-`.fit` files and `.zip` archives on subsequent syncs with `0` downloads (AC-1), re-downloads and re-evaluates entries whose `modifiedTime` (Drive) or `rev` (Dropbox) changes (AC-4), does not record failed downloads/imports, enforces bounded `5,000`-entry retention and atomic persistence across restarts, and clears source ledger + watermark/cursor on Google Drive disconnect, Dropbox disconnect, account switch, or `setAutoImportFormat` change. Tag `@Tst("TST-MIG-070.3")`.
+  4. *Newest-First Live Sync Ordering vs Oldest-First Bulk Import Preservation (`TST-MIG-070.4`, `AutoImportIncrementalSyncTest.kt`, `LegacyImportEngineCloudRecoveryTest.kt`)*: Verify `CloudWorkoutSourceScanner.deduplicateAndSortNewestFirst()` and `AutoImportManager.syncIncremental()` download and import newest entries first (`modifiedTimeMillis` desc, tie-breaking filename desc) across both Google Drive and Dropbox, while `CloudWorkoutSourceScanner.deduplicateAndSort()` and `LegacyImportEngine` Bulk Import strictly preserve ascending oldest-first ordering and cross-format merge (AC-2). Tag `@Tst("TST-MIG-070.4")`.
+  5. *Foreground-Resume `ON_START` Trigger, 15-Minute Cooldown & Single-Flight Serialization (`TST-MIG-070.5`, `AutoImportForegroundObserverTest.kt`, `AutoImportManagerTest.kt`)*: Verify `AutoImportForegroundObserver` fires `triggerSyncIfNeeded` on `Lifecycle.Event.ON_START` when enabled/connected and `> 15 min` elapsed, suppresses repeat triggers within `COOLDOWN_MILLIS` (AC-5), does not schedule periodic `WorkManager` jobs, stays safe when `Build.VERSION.SDK_INT == 0`, and serializes overlapping manual + foreground `syncIncremental` invocations without `auto_import_temp` races. Tag `@Tst("TST-MIG-070.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.126` | 2026-12-23 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Promoted `TST-MIG-070` (`TST-MIG-070.1`–`.5`, `@Tst`-tagged across `GoogleDriveClientRecursiveListingTest.kt`, `AutoImportSyncStateStoreTest.kt`, `AutoImportIncrementalSyncTest.kt`, `AutoImportForegroundObserverTest.kt`) to `[Verified]` (`95/95` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `15` suites, `0` fail/err/skip; `:app:compileOpensourceDebugKotlin` PASS; `docs/engineering/test_evidence/tickets/ATT-10859/`). |
+| `1.0.125` | 2026-12-22 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Added `[Planned]` `TST-MIG-070` (`TST-MIG-070.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-MIG-070`) covering Google Drive incremental `modifiedTime` watermark + folder-preserving queries, Dropbox `listFolderContinue` cursors + `DeletedMetadata` ignore + `reset` fallback, bounded persisted `(source, remoteFileId)` processed ledger + disconnect/format invalidation, newest-first Live Sync vs oldest-first Bulk Import ordering, and foreground-resume `ON_START` `15 min` cooldown & single-flight sync serialization. |
 | `1.0.124` | 2026-12-22 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Stage 6 Bounce 1/5 heal alignment on `TST-EXP-059` (`[Verified]`): added 3-sidecar post-trim + `.recovered.tmp` suffix + `bSportType` preservation test (`SmartphoneRawTelemetryRecorderTest`), radar cold-resume crash-salvage metadata & anti-downgrade test (`RadarRawTelemetryRecorderTest`), and `enqueueSportMetadataSync` `mIsStopping == true` guard test (`TrackerServiceFinalizationTest`) (`224/224` targeted `:app:testPlayDebugUnitTest --rerun` PASS across `15` suites, `0` fail/error/skip). |
 | `1.0.123` | 2026-12-21 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Promoted `TST-EXP-059` (`TST-EXP-059.1`–`.5`, `@Tst`-tagged across `RadarRawTelemetryRecorderTest.kt`, `SmartphoneRawTelemetryRecorderTest.kt`, `TrackerServiceFinalizationTest.kt`) to `[Verified]` (`194/194` `:app:testPlayDebugUnitTest --rerun` PASS across `13` suites, `0` fail/err/skip; `docs/engineering/test_evidence/tickets/ATT-10753/`). |
 | `1.0.122` | 2026-12-21 | Lane 2 Author (`ATT-10797`, `--as agent1`) | `ATT-10797` | Documented `OfflineTelemetryCorpusSlowReplayTest.kt` alongside `OfflineTelemetryReplayHarnessTest.kt` for `TST-EXP-052.3` archived Pixel 10 corpus assertions after partitioning slow multi-hour gzip corpus replays into `OfflineTelemetryCorpusSlowReplayTest`. |

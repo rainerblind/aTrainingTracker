@@ -1251,6 +1251,12 @@ object PolarOfflineGattCoordinator {
         return api === currentShared || activeSessions.values.any { it === api }
     }
 
+    internal fun isAnyFeatureReadyAcrossAliases(
+        api: PolarBleApi,
+        polarId: String,
+        features: Set<PolarBleApi.PolarBleSdkFeature>
+    ): Boolean = features.any { isFeatureReadyAcrossAliases(api, polarId, it) }
+
     private fun isFeatureReadyAcrossAliases(
         api: PolarBleApi,
         polarId: String,
@@ -1283,19 +1289,23 @@ object PolarOfflineGattCoordinator {
         requiredFeatures.filterTo(readyFeatures) { isFeatureReadyAcrossAliases(api, polarId, it) }
 
         val deferred = CompletableDeferred<Boolean>()
+        fun onFeatureReady(identifier: String, feature: PolarBleApi.PolarBleSdkFeature) {
+            if (matchesDeviceIdentifier(polarId, identifier)) {
+                readyFeatures.add(feature)
+                for (req in requiredFeatures) {
+                    if (req !in readyFeatures && isFeatureReadyAcrossAliases(api, polarId, req)) {
+                        readyFeatures.add(req)
+                    }
+                }
+                if (readyFeatures.containsAll(requiredFeatures)) deferred.complete(true)
+            }
+        }
         if (isManagedApi(api)) {
             val transientListener = object : NoOpPolarCallback() {
                 override fun bleSdkFeatureReady(
                     identifier: String,
                     feature: PolarBleApi.PolarBleSdkFeature
-                ) {
-                    if (matchesDeviceIdentifier(polarId, identifier)) {
-                        readyFeatures.add(feature)
-                        if (readyFeatures.containsAll(requiredFeatures)) {
-                            deferred.complete(true)
-                        }
-                    }
-                }
+                ) = onFeatureReady(identifier, feature)
             }
             val targetIds = collectAliasClosure(polarId).ifEmpty { setOf(normalizeId(polarId)) }
             val registration = CallbackRegistration(targetIds, transientListener)
@@ -1333,12 +1343,7 @@ object PolarOfflineGattCoordinator {
                 feature: PolarBleApi.PolarBleSdkFeature
             ) {
                 existingCallback?.bleSdkFeatureReady(identifier, feature)
-                if (matchesDeviceIdentifier(polarId, identifier)) {
-                    readyFeatures.add(feature)
-                    if (readyFeatures.containsAll(requiredFeatures)) {
-                        deferred.complete(true)
-                    }
-                }
+                onFeatureReady(identifier, feature)
             }
 
             override fun batteryLevelReceived(identifier: String, level: Int) {

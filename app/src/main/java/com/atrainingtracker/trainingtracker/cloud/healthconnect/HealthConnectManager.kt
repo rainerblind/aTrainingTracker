@@ -64,7 +64,8 @@ import java.time.temporal.ChronoUnit
 data class HealthConnectSleepSession(
     val durationMinutes: Int,
     val bedtimeMin: Int,
-    val wakeTimeMin: Int
+    val wakeTimeMin: Int,
+    val sourcePackageName: String? = null
 )
 
 /**
@@ -95,6 +96,12 @@ object HealthConnectManager {
 
     val SLEEP_READ_PERMISSIONS: Set<String> = setOf(
         HealthPermission.getReadPermission(SleepSessionRecord::class)
+    )
+
+    val MORNING_CHECK_WRITE_PERMISSIONS: Set<String> = setOf(
+        HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class),
+        HealthPermission.getWritePermission(RestingHeartRateRecord::class),
+        HealthPermission.getWritePermission(SleepSessionRecord::class)
     )
 
     @VisibleForTesting
@@ -173,6 +180,33 @@ object HealthConnectManager {
             false
         }
     }
+
+    /**
+     * Returns the subset of [MORNING_CHECK_WRITE_PERMISSIONS] currently granted (`REQ-SET-153.1`).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun getGrantedMorningCheckWritePermissions(context: Context): Set<String> {
+        if (!isAvailable(context)) return emptySet()
+        return try {
+            val granted = getClient(context).permissionController.getGrantedPermissions()
+            granted.intersect(MORNING_CHECK_WRITE_PERMISSIONS)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error checking Morning Check write permissions: ${e.message}")
+            emptySet()
+        }
+    }
+
+    /**
+     * Checks whether at least one Morning Check write permission is currently granted (`REQ-SET-153.1`).
+     */
+    suspend fun hasAnyMorningCheckWritePermission(context: Context): Boolean =
+        getGrantedMorningCheckWritePermissions(context).isNotEmpty()
+
+    /**
+     * Checks whether all three Morning Check write permissions are currently granted (`REQ-SET-153.1`).
+     */
+    suspend fun hasAllMorningCheckWritePermissions(context: Context): Boolean =
+        getGrantedMorningCheckWritePermissions(context).containsAll(MORNING_CHECK_WRITE_PERMISSIONS)
 
     /**
      * Asynchronously synchronizes a completed workout on [Dispatchers.IO].
@@ -329,10 +363,12 @@ object HealthConnectManager {
 
             val startLocal = session.startTime.atZone(session.startZoneOffset ?: zoneId).toLocalTime()
             val endLocal = session.endTime.atZone(session.endZoneOffset ?: zoneId).toLocalTime()
+            val sourcePkg = session.metadata.dataOrigin.packageName.takeIf { it.isNotBlank() }
             HealthConnectSleepSession(
                 durationMinutes = durationMinutes,
                 bedtimeMin = startLocal.hour * MINUTES_PER_HOUR + startLocal.minute,
-                wakeTimeMin = endLocal.hour * MINUTES_PER_HOUR + endLocal.minute
+                wakeTimeMin = endLocal.hour * MINUTES_PER_HOUR + endLocal.minute,
+                sourcePackageName = sourcePkg
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read SleepSessionRecord from Health Connect: ${e.message}")

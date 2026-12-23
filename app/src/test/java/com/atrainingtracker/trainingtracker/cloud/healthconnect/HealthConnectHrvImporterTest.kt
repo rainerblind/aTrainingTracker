@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -598,5 +599,65 @@ class HealthConnectHrvImporterTest {
         assertNotNull(entry)
         assertEquals("UserManualNote", entry!!.notes)
         assertEquals(65.0, entry.rmssdMs!!, 1e-4)
+    }
+
+    /**
+     * TST-SET-153.6: Own-package exported Morning Check records are ignored during Health Connect import
+     * to prevent bidirectional read/write echo loops.
+     */
+    @Tst("TST-SET-153.6")
+    @Test
+    fun testImportHrvRange_ignoresOwnPackageOriginRecordsToPreventEchoLoop_tstSet153_6() = runBlocking {
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.HRV_READ_PERMISSIONS
+
+        val offset = ZoneOffset.UTC
+        val ownMeta = createTestMetadata("own-morning-check", context.packageName)
+        val externalMeta = createTestMetadata("oura-overnight", "com.ouraring.oura")
+        val tMorning = LocalDateTime.of(2026, 12, 22, 7, 0).toInstant(offset)
+        val tNight = LocalDateTime.of(2026, 12, 22, 4, 0).toInstant(offset)
+
+        val ownHrv = HeartRateVariabilityRmssdRecord(tMorning, offset, 95.0, ownMeta)
+        val externalHrv = HeartRateVariabilityRmssdRecord(tNight, offset, 52.0, externalMeta)
+        val ownRhr = RestingHeartRateRecord(tMorning, offset, 70L, ownMeta)
+        val externalRhr = RestingHeartRateRecord(tNight, offset, 48L, externalMeta)
+
+        val hrvResp = mockk<ReadRecordsResponse<HeartRateVariabilityRmssdRecord>>(relaxed = true)
+        coEvery { hrvResp.records } returns listOf(ownHrv, externalHrv)
+        coEvery { hrvResp.pageToken } returns null
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>> {
+                it.recordType == HeartRateVariabilityRmssdRecord::class
+            })
+        } returns hrvResp
+
+        val rhrResp = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+        coEvery { rhrResp.records } returns listOf(ownRhr, externalRhr)
+        coEvery { rhrResp.pageToken } returns null
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                it.recordType == RestingHeartRateRecord::class
+            })
+        } returns rhrResp
+
+        val start = LocalDateTime.of(2026, 12, 21, 18, 0).toInstant(offset)
+        val end = LocalDateTime.of(2026, 12, 22, 12, 0).toInstant(offset)
+
+        val result = HealthConnectHrvImporter.importHrvRange(
+            context,
+            start,
+            end,
+            repository = repository,
+            clientOverride = mockClient
+        )
+        assertTrue(result.isSuccess)
+        assertEquals(1, result.getOrNull())
+
+        val imported = repository.getPrimaryEntryForDate("2026-12-22", HrvPosture.OVERNIGHT_WEARABLE)
+        assertNotNull(imported)
+        assertEquals("Own-package HRV must be ignored so RMSSD reflects external wearable only", 52.0, imported!!.rmssdMs!!, 1e-3)
+        assertEquals("Own-package RHR must be ignored so RHR reflects external wearable only", 48, imported.restingHrBpm)
+        assertTrue(imported.notes?.contains("com.ouraring.oura") == true)
     }
 }

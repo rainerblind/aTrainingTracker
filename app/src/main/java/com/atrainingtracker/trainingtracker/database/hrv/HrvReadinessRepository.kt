@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMorningCheckExporter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -35,7 +36,8 @@ import java.time.LocalDate
  */
 class HrvReadinessRepository(
     private val databaseManager: HrvReadinessDatabaseManager,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onEntryPersisted: ((HrvReadinessEntry, Boolean) -> Unit)? = null
 ) {
 
     /**
@@ -45,15 +47,44 @@ class HrvReadinessRepository(
      */
     val readinessMutationEvents: SharedFlow<Unit> = sharedReadinessMutationEvents.asSharedFlow()
 
-    suspend fun insertEntry(entry: HrvReadinessEntry): Long = withContext(ioDispatcher) {
+    suspend fun insertEntry(entry: HrvReadinessEntry): Long =
+        insertEntry(entry, skipHealthConnectSleepExport = false)
+
+    /**
+     * Inserts [entry] and notifies the asynchronous Health Connect Morning Check exporter with
+     * the persisted row ID (`entry.copy(id = rowId)`), optionally suppressing `SleepSessionRecord`
+     * export when sleep came from an unedited external Health Connect prefill (`REQ-SET-153.4`,
+     * `REQ-SET-153.5`, `REQ-SET-153.6`).
+     */
+    suspend fun insertEntry(
+        entry: HrvReadinessEntry,
+        skipHealthConnectSleepExport: Boolean
+    ): Long = withContext(ioDispatcher) {
         databaseManager.insertEntry(entry).also { rowId ->
-            if (rowId > 0L) sharedReadinessMutationEvents.tryEmit(Unit)
+            if (rowId > 0L) {
+                sharedReadinessMutationEvents.tryEmit(Unit)
+                onEntryPersisted?.invoke(entry.copy(id = rowId), skipHealthConnectSleepExport)
+            }
         }
     }
 
-    suspend fun updateEntry(entry: HrvReadinessEntry): Boolean = withContext(ioDispatcher) {
+    suspend fun updateEntry(entry: HrvReadinessEntry): Boolean =
+        updateEntry(entry, skipHealthConnectSleepExport = false)
+
+    /**
+     * Updates [entry] in-place and notifies the asynchronous Health Connect Morning Check exporter,
+     * optionally suppressing `SleepSessionRecord` export for unedited external Health Connect sleep
+     * prefills (`REQ-SET-153.4`, `REQ-SET-153.5`, `REQ-SET-153.6`).
+     */
+    suspend fun updateEntry(
+        entry: HrvReadinessEntry,
+        skipHealthConnectSleepExport: Boolean
+    ): Boolean = withContext(ioDispatcher) {
         databaseManager.updateEntry(entry).also { updated ->
-            if (updated) sharedReadinessMutationEvents.tryEmit(Unit)
+            if (updated) {
+                sharedReadinessMutationEvents.tryEmit(Unit)
+                onEntryPersisted?.invoke(entry, skipHealthConnectSleepExport)
+            }
         }
     }
 
@@ -136,9 +167,17 @@ class HrvReadinessRepository(
 
         @JvmStatic
         fun getInstance(context: Context): HrvReadinessRepository {
+            val appContext = context.applicationContext
             return instance ?: synchronized(this) {
                 instance ?: HrvReadinessRepository(
-                    HrvReadinessDatabaseManager.getInstance(context.applicationContext)
+                    databaseManager = HrvReadinessDatabaseManager.getInstance(appContext),
+                    onEntryPersisted = { persistedEntry, skipSleepExport ->
+                        HealthConnectMorningCheckExporter.exportEntryAsync(
+                            context = appContext,
+                            entry = persistedEntry,
+                            skipSleepExport = skipSleepExport
+                        )
+                    }
                 ).also { instance = it }
             }
         }

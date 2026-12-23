@@ -11,6 +11,7 @@
 package com.atrainingtracker.trainingtracker.cloud.googledrive
 
 import android.util.Log
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
@@ -307,5 +308,67 @@ class GoogleDriveClientRecursiveListingTest {
         assertTrue("Scan must be complete", scanResult.isComplete)
         assertNull("Error must be null on success", scanResult.error)
         assertEquals(2, scanResult.entries.size)
+    }
+
+    @Test
+    @Tst("TST-MIG-070.1")
+    fun testListFilesRecursivelyResult_incrementalModifiedTimePreservesSubfoldersAndOrdersDesc() {
+        val capturedUrls = mutableListOf<String>()
+        val okHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                capturedUrls.add(url)
+                val body = when {
+                    url.contains("root_inc") -> """
+                        {
+                          "files": [
+                            {"id":"sub_old_folder","name":"2026","mimeType":"application/vnd.google-apps.folder","modifiedTime":"2026-01-01T00:00:00Z"},
+                            {"id":"f_root_new","name":"root_new.fit","mimeType":"application/octet-stream","modifiedTime":"2026-12-22T18:00:00Z"}
+                          ]
+                        }
+                    """.trimIndent()
+                    url.contains("sub_old_folder") -> """
+                        {
+                          "files": [
+                            {"id":"f_sub_new","name":"sub_new.fit","mimeType":"application/octet-stream","modifiedTime":"2026-12-22T19:30:00Z"}
+                          ]
+                        }
+                    """.trimIndent()
+                    else -> """{"files":[]}"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaTypeOrNull()))
+                    .build()
+            }
+            .build()
+
+        val legacyQuery = GoogleDriveQueryBuilder.buildChildrenQuery("root_inc")
+        assertEquals("'root_inc' in parents and trashed = false", legacyQuery)
+        val incrementalQuery = GoogleDriveQueryBuilder.buildChildrenQuery("root_inc", "2026-12-22T17:00:00Z")
+        assertEquals(
+            "'root_inc' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or modifiedTime > '2026-12-22T17:00:00Z')",
+            incrementalQuery
+        )
+
+        val client = GoogleDriveClient(tokenProvider = { "token" }, client = okHttpClient)
+        val result = client.listFilesRecursivelyResult(
+            folderId = "root_inc",
+            extensions = listOf(".fit"),
+            modifiedAfterIso = "2026-12-22T17:00:00Z",
+            orderByModifiedDesc = true
+        )
+
+        assertTrue(result.isComplete)
+        assertEquals(2, result.entries.size)
+        assertEquals("2026-12-22T18:00:00Z", result.entries[0].modifiedTime)
+        assertEquals(java.time.Instant.parse("2026-12-22T18:00:00Z").toEpochMilli(), result.entries[0].modifiedTimeMillis)
+        assertEquals("sub_new.fit", result.entries[1].name)
+        assertEquals(2, capturedUrls.size)
+        assertTrue(capturedUrls[0].contains("modifiedTime"))
+        assertTrue(capturedUrls[0].contains("orderBy=modifiedTime%20desc"))
     }
 }

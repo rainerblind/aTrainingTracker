@@ -178,7 +178,7 @@ internal class MorningHrvWellnessPersistenceHelper(
                 } else {
                     withHrv
                 }
-                if (hrvReadinessRepository.updateEntry(merged)) {
+                if (updateEntryRespectingSleepOrigin(merged, state.isSleepPrefilledFromExternalHealthConnect)) {
                     return HrvPersistOutcome(
                         entry = merged,
                         mergedUserWellness = shouldMergeCurrentWellness
@@ -192,7 +192,7 @@ internal class MorningHrvWellnessPersistenceHelper(
         } else {
             baseEntry
         }
-        val rowId = hrvReadinessRepository.insertEntry(entryToInsert)
+        val rowId = insertEntryRespectingSleepOrigin(entryToInsert, state.isSleepPrefilledFromExternalHealthConnect)
         return if (rowId > 0) {
             HrvPersistOutcome(
                 entry = entryToInsert.copy(id = rowId),
@@ -212,17 +212,35 @@ internal class MorningHrvWellnessPersistenceHelper(
             val existing = hrvReadinessRepository.getEntryById(existingRowId)
             if (existing != null) {
                 val merged = applyEnabledWellnessFields(existing, state)
-                if (hrvReadinessRepository.updateEntry(merged)) {
+                if (updateEntryRespectingSleepOrigin(merged, state.isSleepPrefilledFromExternalHealthConnect)) {
                     return WellnessPersistOutcome(rowId = existingRowId, mergedEntry = merged)
                 }
             }
         }
         val entry = buildStandaloneWellnessEntry(state, isPrimaryForDay)
-        val rowId = hrvReadinessRepository.insertEntry(entry)
+        val rowId = insertEntryRespectingSleepOrigin(entry, state.isSleepPrefilledFromExternalHealthConnect)
         return WellnessPersistOutcome(
             rowId = rowId,
             mergedEntry = if (rowId > 0) entry.copy(id = rowId) else null
         )
+    }
+
+    private suspend fun insertEntryRespectingSleepOrigin(
+        entry: HrvReadinessEntry,
+        skipSleepExport: Boolean
+    ): Long = if (skipSleepExport) {
+        hrvReadinessRepository.insertEntry(entry, skipHealthConnectSleepExport = true)
+    } else {
+        hrvReadinessRepository.insertEntry(entry)
+    }
+
+    private suspend fun updateEntryRespectingSleepOrigin(
+        entry: HrvReadinessEntry,
+        skipSleepExport: Boolean
+    ): Boolean = if (skipSleepExport) {
+        hrvReadinessRepository.updateEntry(entry, skipHealthConnectSleepExport = true)
+    } else {
+        hrvReadinessRepository.updateEntry(entry)
     }
 
     fun applyEnabledWellnessFields(

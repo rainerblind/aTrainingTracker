@@ -12,12 +12,16 @@
     <string name="health_connect_hrv_import_title">Ruhe-HRV aus Health Connect importieren</string>
     <string name="health_connect_hrv_import_summary">Nächtliche Ruhe-HRV- und Ruhepulsdaten von Wearables importieren</string>
     <string name="health_connect_hrv_permissions_needed">Health Connect-Leseberechtigungen sind erforderlich, um nächtliche HRV-Daten zu importieren</string>
+    <string name="health_connect_morning_check_export_title">Morgen-Check an Health Connect senden</string>
+    <string name="health_connect_morning_check_export_summary">Morgen-Check-Werte (HRV, Ruhepuls &amp; Schlaf) automatisch an Health Connect senden</string>
+    <string name="health_connect_morning_check_permissions_needed">Health Connect-Schreibberechtigungen für HRV, Ruhepuls und Schlaf sind erforderlich, um alle Morgen-Check-Werte zu exportieren</string>
+    <string name="health_connect_grant_permissions_cta">Berechtigungen erteilen</string>
 
     <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
     <string name="health_connect_rationale_title">Health Connect Datenschutz</string>
     <string name="health_connect_rationale_intro">aTrainingTracker speichert deine Trainings lokal auf deinem Gerät. Der Zugriff auf Health Connect ist optional und dient ausschließlich den von dir aktivierten Funktionen.</string>
     <string name="health_connect_rationale_write_heading">Workout- &amp; Telemetrie-Export (Schreiben)</string>
-    <string name="health_connect_rationale_write_body">Bei aktivierter Synchronisation schreibt aTrainingTracker abgeschlossene Trainings, GPS-Routen, Herzfrequenz, Leistung, Geschwindigkeit, Distanz, Höhenmeter, Kalorien und Tritt-/Schrittfrequenz in Health Connect.</string>
+    <string name="health_connect_rationale_write_body">Bei aktivierter Workout- oder Morgen-Check-Exportfunktion schreibt aTrainingTracker abgeschlossene Trainings, GPS-Routen, Herzfrequenz, Leistung, Geschwindigkeit, Distanz, Höhenmeter, Kalorien, Tritt-/Schrittfrequenz sowie Morgen-Check-HRV, Ruhepuls und Schlaf in Health Connect.</string>
     <string name="health_connect_rationale_read_heading">Erholungs- &amp; Bereitschafts-Import (Lesen)</string>
     <string name="health_connect_rationale_read_body">Bei aktiviertem Erholungs-Import liest aTrainingTracker Ruhe-HRV, Ruhepuls und Schlafdaten, um lokale Erholungs- und Bereitschaftstrends auf deinem Gerät zu berechnen.</string>
     <string name="health_connect_rationale_limited_use_heading">Lokal &amp; Eingeschränkte Nutzung</string>

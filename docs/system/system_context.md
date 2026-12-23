@@ -1,15 +1,15 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.10  
+**Version**: 1.3.11  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
 **Author**: Antigravity Autonomous Engineering Pair  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 ---
 
@@ -147,7 +147,7 @@ The application operates within the Android application sandboxing model:
 3. **Google Drive REST API v3**:
    - Cloud backup and automated database recovery (`GoogleDriveUploader.kt`, `GoogleDriveClient.kt`).
 4. **Android Health Connect**:
-   - Local on-device biometrics and exercise aggregation via `androidx.health.connect:connect-client:1.1.0`. Exports `ExerciseSessionRecord` and `HeartRateRecord` and imports biometric recovery indicators via `android.permission.health.READ_HEART_RATE_VARIABILITY` and `android.permission.health.READ_RESTING_HEART_RATE` (`HealthConnectHrvImporter.kt`).
+   - Local on-device biometrics and exercise aggregation via `androidx.health.connect:connect-client:1.1.0`. Exports `ExerciseSessionRecord`, `HeartRateRecord`, and opt-in Morning Check `HeartRateVariabilityRmssdRecord`, `RestingHeartRateRecord`, and `SleepSessionRecord` (`android.permission.health.WRITE_HEART_RATE_VARIABILITY`, `android.permission.health.WRITE_RESTING_HEART_RATE`, `android.permission.health.WRITE_SLEEP` via `HealthConnectMorningCheckExporter.kt` / `HealthConnectMorningCheckMapper.kt`), and imports biometric recovery indicators via `android.permission.health.READ_HEART_RATE_VARIABILITY`, `android.permission.health.READ_RESTING_HEART_RATE`, and `android.permission.health.READ_SLEEP` (`HealthConnectHrvImporter.kt`, `HealthConnectManager.kt`).
 5. **Open-Meteo Elevation API**:
    - Internet Digital Elevation Model (DEM) reference altitude retrieval and spatial cache healing via `https://api.open-meteo.com/v1/elevation` (`ElevationService.kt`, `ElevationCacheDatabaseManager.kt`).
 6. **Firebase Cloud Services**:
@@ -209,3 +209,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.8` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated Polar BLE PFTP/PMD service entry in §3.1 for decoupled `120 s` H10 `FETCH_EXERCISE_TIMEOUT_MS` (`5 s` stop connect + PMD quiescence via `PolarPmdStreamCoordinator.kt`, `REQ-SET-148`). |
 | `1.3.9` | 2026-12-11 | Sprint Coordinator (`ATT-10452`) | `ATT-10116` | Replaced removed legacy barometer and ATT-Fused driver references in §3.1 with `AttFusedDevice.kt` (`SystemContextContractTest` parity). |
 | `1.3.10` | 2026-12-22 | Lane 2 Author (`ATT-10823`, `--as agent1`) | `ATT-10823` | Updated Domain 4 §3.4 item 7 from prorated launch to same-subscription `WITHOUT_PRORATION` base-plan switching (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.9`). |
+| `1.3.11` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Grounded opt-in Morning Check Health Connect write permissions (`WRITE_HEART_RATE_VARIABILITY`, `WRITE_RESTING_HEART_RATE`, `WRITE_SLEEP`) and `HealthConnectMorningCheckExporter.kt` / `HealthConnectMorningCheckMapper.kt` under Domain 4 §3.4 item 4 (`REQ-SET-153`, `REQ-SET-100.5`). |

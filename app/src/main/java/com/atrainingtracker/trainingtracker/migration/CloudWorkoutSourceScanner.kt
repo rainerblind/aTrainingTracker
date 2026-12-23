@@ -28,10 +28,15 @@ import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser
 import com.dropbox.core.DbxRequestConfig
 import com.dropbox.core.RateLimitException
 import com.dropbox.core.v2.DbxClientV2
+import com.dropbox.core.v2.files.FileMetadata
+import com.dropbox.core.v2.files.ListFolderContinueErrorException
+import com.dropbox.core.v2.files.ListFolderErrorException
+import com.dropbox.core.v2.files.ListFolderResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
 import java.util.Locale
 
 /**
@@ -46,7 +51,21 @@ object CloudWorkoutSourceScanner {
     data class CloudRemoteEntry(
         val id: String,
         val name: String,
-        val pathLower: String? = null
+        val pathLower: String? = null,
+        val modifiedTimeMillis: Long? = null,
+        val versionToken: String? = null
+    )
+
+    /**
+     * Structured result of an incremental cloud scan carrying newest-first remote entries,
+     * completion status, updated Dropbox cursors / reset paths, and observed Drive watermark (`REQ-MIG-070`).
+     */
+    data class IncrementalScanBatch(
+        val entries: List<CloudRemoteEntry>,
+        val isComplete: Boolean,
+        val updatedDropboxCursors: Map<String, String> = emptyMap(),
+        val resetDropboxPaths: Set<String> = emptySet(),
+        val maxObservedModifiedTimeMillis: Long? = null
     )
 
     /**
@@ -126,7 +145,7 @@ object CloudWorkoutSourceScanner {
 
     /**
      * Deduplicates remote entries by normalized base filename and sorts ascending case-insensitively
-     * (`REQ-MIG-031`, `REQ-MIG-049.4`).
+     * (`REQ-MIG-031`, `REQ-MIG-049.4`). Strictly preserved for chronological Bulk Import.
      */
     fun deduplicateAndSort(entries: List<CloudRemoteEntry>): List<CloudRemoteEntry> {
         return entries.distinctBy {
@@ -134,6 +153,22 @@ object CloudWorkoutSourceScanner {
         }.sortedWith { a, b ->
             String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
         }
+    }
+
+    /**
+     * Sorts remote entries newest-first by [CloudRemoteEntry.modifiedTimeMillis] descending
+     * (tie-breaking by filename descending case-insensitively) and deduplicates identical remote files
+     * across overlapping watched folders (`REQ-MIG-070.4`).
+     */
+    fun deduplicateAndSortNewestFirst(entries: List<CloudRemoteEntry>): List<CloudRemoteEntry> {
+        return entries.sortedWith(NEWEST_FIRST_COMPARATOR).distinctBy { entry ->
+            entry.id.ifBlank { normalizeBaseFileName(entry.name).lowercase(Locale.ROOT) }
+        }
+    }
+
+    private val NEWEST_FIRST_COMPARATOR = Comparator<CloudRemoteEntry> { a, b ->
+        val timeCompare = (b.modifiedTimeMillis ?: Long.MIN_VALUE).compareTo(a.modifiedTimeMillis ?: Long.MIN_VALUE)
+        if (timeCompare != 0) timeCompare else String.CASE_INSENSITIVE_ORDER.compare(b.name, a.name)
     }
 
     /**
@@ -185,16 +220,9 @@ object CloudWorkoutSourceScanner {
                 var result = dbxClient.files().listFolderBuilder(path).withRecursive(true).start()
                 while (true) {
                     result.entries
+                        .filterIsInstance<FileMetadata>()
                         .filter { entry -> targetExtensions.any { entry.name.lowercase(Locale.ROOT).endsWith(it) } }
-                        .forEach { entry ->
-                            allEntries.add(
-                                CloudRemoteEntry(
-                                    id = entry.pathLower ?: entry.name,
-                                    name = entry.name,
-                                    pathLower = entry.pathLower
-                                )
-                            )
-                        }
+                        .forEach { entry -> allEntries.add(toDropboxRemoteEntry(entry)) }
                     if (!result.hasMore) break
                     try {
                         result = dbxClient.files().listFolderContinue(result.cursor)
@@ -209,6 +237,146 @@ object CloudWorkoutSourceScanner {
         }
 
         return deduplicateAndSort(allEntries)
+    }
+
+    /**
+     * Lists Dropbox entries incrementally across candidate paths using persisted `listFolder` cursors
+     * (`REQ-MIG-070.2`, `REQ-MIG-070.4`). Ignores non-file metadata (folders/deletions), recovers
+     * cleanly from `ListFolderContinueErrorException` (`reset`) by falling back to full `listFolder`,
+     * and treats missing optional candidate folders (`path/not_found`) as benign.
+     */
+    fun listDropboxEntriesIncremental(
+        dbxClient: DbxClientV2,
+        format: String,
+        savedCursors: Map<String, String>,
+        includeWorkoutsRoot: Boolean = true,
+        includeZip: Boolean = true,
+        onStatus: ((String) -> Unit)? = null
+    ): IncrementalScanBatch {
+        val possiblePaths = dropboxPathsFor(format, includeWorkoutsRoot)
+        val targetExtensions = targetExtensionsFor(format, includeZip)
+        val allEntries = mutableListOf<CloudRemoteEntry>()
+        val updatedCursors = LinkedHashMap<String, String>()
+        val resetPaths = LinkedHashSet<String>()
+        var allComplete = true
+        for (path in possiblePaths) {
+            onStatus?.invoke("Scanning $path...")
+            val ok = scanDropboxPathIncremental(
+                dbxClient, path, savedCursors[path], targetExtensions, allEntries, updatedCursors, resetPaths
+            )
+            if (!ok) allComplete = false
+        }
+        return IncrementalScanBatch(deduplicateAndSortNewestFirst(allEntries), allComplete, updatedCursors, resetPaths)
+    }
+
+    private enum class PathStartStatus { OK, NOT_FOUND, FAILED }
+    private data class PathStartOutcome(val status: PathStartStatus, val result: ListFolderResult? = null)
+
+    private fun scanDropboxPathIncremental(
+        dbxClient: DbxClientV2,
+        path: String,
+        savedCursor: String?,
+        targetExtensions: List<String>,
+        collector: MutableList<CloudRemoteEntry>,
+        updatedCursors: MutableMap<String, String>,
+        resetPaths: MutableSet<String>
+    ): Boolean {
+        val start = openDropboxPathStream(dbxClient, path, savedCursor, resetPaths)
+        return when (start.status) {
+            PathStartStatus.NOT_FOUND -> true
+            PathStartStatus.FAILED -> false
+            PathStartStatus.OK -> drainDropboxPages(
+                dbxClient, path, start.result, targetExtensions, collector, updatedCursors
+            )
+        }
+    }
+
+    private fun openDropboxPathStream(
+        dbxClient: DbxClientV2,
+        path: String,
+        savedCursor: String?,
+        resetPaths: MutableSet<String>
+    ): PathStartOutcome {
+        var fallback = savedCursor.isNullOrBlank()
+        var outcome: PathStartOutcome? = null
+        if (!savedCursor.isNullOrBlank()) {
+            try {
+                outcome = PathStartOutcome(PathStartStatus.OK, dbxClient.files().listFolderContinue(savedCursor))
+            } catch (e: ListFolderContinueErrorException) {
+                val err = e.errorValue
+                when {
+                    err?.isReset == true -> {
+                        Log.w(TAG, "Dropbox cursor reset for $path; falling back to full listFolder")
+                        resetPaths.add(path); fallback = true
+                    }
+                    err?.isPath == true && err.pathValue?.isNotFound == true -> {
+                        Log.w(TAG, "Dropbox watched folder $path missing on continue; clearing cursor")
+                        resetPaths.add(path); outcome = PathStartOutcome(PathStartStatus.NOT_FOUND)
+                    }
+                    else -> {
+                        Log.w(TAG, "Dropbox cursor continuation failed for $path: ${e.message}")
+                        outcome = PathStartOutcome(PathStartStatus.FAILED)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Dropbox cursor continuation error for $path: ${e.message}")
+                outcome = PathStartOutcome(PathStartStatus.FAILED)
+            }
+        }
+        return if (fallback) {
+            startFullDropboxListFolder(dbxClient, path)
+        } else outcome ?: PathStartOutcome(PathStartStatus.FAILED)
+    }
+
+    private fun startFullDropboxListFolder(dbxClient: DbxClientV2, path: String): PathStartOutcome = try {
+        PathStartOutcome(PathStartStatus.OK, dbxClient.files().listFolderBuilder(path).withRecursive(true).start())
+    } catch (e: ListFolderErrorException) {
+        if (e.errorValue?.isPath == true && e.errorValue?.pathValue?.isNotFound == true) {
+            PathStartOutcome(PathStartStatus.NOT_FOUND)
+        } else {
+            Log.w(TAG, "Dropbox listFolder failed for $path: ${e.message}")
+            PathStartOutcome(PathStartStatus.FAILED)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Dropbox folder scan failed for $path: ${e.message}")
+        PathStartOutcome(PathStartStatus.FAILED)
+    }
+
+    private fun drainDropboxPages(
+        dbxClient: DbxClientV2,
+        path: String,
+        initialPage: ListFolderResult?,
+        targetExtensions: List<String>,
+        collector: MutableList<CloudRemoteEntry>,
+        updatedCursors: MutableMap<String, String>
+    ): Boolean {
+        var page = initialPage ?: return false
+        var completed = true
+        while (true) {
+            page.entries.filterIsInstance<FileMetadata>()
+                .filter { e -> targetExtensions.any { e.name.lowercase(Locale.ROOT).endsWith(it) } }
+                .forEach { collector.add(toDropboxRemoteEntry(it)) }
+            if (!page.hasMore) {
+                page.cursor.takeIf { it.isNotBlank() }?.let { updatedCursors[path] = it }
+                break
+            }
+            try {
+                page = dbxClient.files().listFolderContinue(page.cursor)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error continuing Dropbox folder listing for $path", e)
+                completed = false
+                break
+            }
+        }
+        return completed
+    }
+
+    private fun toDropboxRemoteEntry(entry: FileMetadata): CloudRemoteEntry {
+        val modMs = runCatching { entry.serverModified.time }.getOrNull()?.takeIf { it > 0L }
+            ?: runCatching { entry.clientModified.time }.getOrNull()?.takeIf { it > 0L }
+        val remoteId = runCatching { entry.id }.getOrNull()?.takeIf { it.isNotBlank() } ?: entry.pathLower ?: entry.name
+        val version = runCatching { entry.rev }.getOrNull()?.takeIf { it.isNotBlank() } ?: modMs?.toString()
+        return CloudRemoteEntry(remoteId, entry.name, entry.pathLower, modMs, version)
     }
 
     /**
@@ -248,6 +416,101 @@ object CloudWorkoutSourceScanner {
         }
 
         return deduplicateAndSort(allEntries)
+    }
+
+    /**
+     * Lists Google Drive entries incrementally using a server-clock `modifiedTime` watermark
+     * minus [overlapMillis] safety overlap and `orderBy=modifiedTime desc` (`REQ-MIG-070.1`, `.4`).
+     */
+    fun listGoogleDriveEntriesIncremental(
+        driveClient: GoogleDriveClient,
+        format: String,
+        watermarkMillis: Long?,
+        overlapMillis: Long = AutoImportSyncStateStore.GOOGLE_DRIVE_WATERMARK_OVERLAP_MS,
+        includeAppRoot: Boolean = false,
+        includeZip: Boolean = true,
+        onStatus: ((String) -> Unit)? = null
+    ): IncrementalScanBatch {
+        val targetExtensions = targetExtensionsFor(format, includeZip)
+        val candidateHierarchies = googleDriveFolderHierarchiesFor(format, includeAppRoot)
+        val modifiedAfterIso = watermarkMillis?.takeIf { it > 0L }
+            ?.let { Instant.ofEpochMilli((it - overlapMillis).coerceAtLeast(0L)).toString() }
+        val allEntries = mutableListOf<CloudRemoteEntry>()
+        val searchedFolderIds = mutableSetOf<String>()
+        var allComplete = true
+        var maxObservedModified: Long? = null
+
+        for (hierarchy in candidateHierarchies) {
+            val outcome = scanDriveHierarchyIncremental(
+                driveClient, hierarchy, targetExtensions, modifiedAfterIso, searchedFolderIds, allEntries, onStatus
+            )
+            if (!outcome.isComplete) allComplete = false
+            val obs = outcome.maxObservedModifiedTimeMillis
+            if (obs != null && (maxObservedModified == null || obs > maxObservedModified)) {
+                maxObservedModified = obs
+            }
+        }
+        return IncrementalScanBatch(
+            entries = deduplicateAndSortNewestFirst(allEntries),
+            isComplete = allComplete,
+            maxObservedModifiedTimeMillis = maxObservedModified
+        )
+    }
+
+    private data class DriveHierarchyScanOutcome(
+        val isComplete: Boolean,
+        val maxObservedModifiedTimeMillis: Long? = null
+    )
+
+    private fun scanDriveHierarchyIncremental(
+        driveClient: GoogleDriveClient,
+        hierarchy: List<String>,
+        targetExtensions: List<String>,
+        modifiedAfterIso: String?,
+        searchedFolderIds: MutableSet<String>,
+        collector: MutableList<CloudRemoteEntry>,
+        onStatus: ((String) -> Unit)?
+    ): DriveHierarchyScanOutcome = try {
+        val folderDisplay = hierarchy.joinToString("/")
+        onStatus?.invoke("Scanning Google Drive: $folderDisplay...")
+        val folderId = driveClient.resolveFolderHierarchy(hierarchy)
+        when {
+            folderId == null -> DriveHierarchyScanOutcome(isComplete = !driveClient.hadLastCallFailure())
+            !searchedFolderIds.add(folderId) -> DriveHierarchyScanOutcome(isComplete = true)
+            else -> collectDriveFolderIncremental(
+                driveClient, folderId, folderDisplay, targetExtensions, modifiedAfterIso, collector
+            )
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Google Drive folder scan failed for ${hierarchy.joinToString("/")}: ${e.message}")
+        DriveHierarchyScanOutcome(isComplete = false)
+    }
+
+    private fun collectDriveFolderIncremental(
+        driveClient: GoogleDriveClient,
+        folderId: String,
+        folderDisplay: String,
+        targetExtensions: List<String>,
+        modifiedAfterIso: String?,
+        collector: MutableList<CloudRemoteEntry>
+    ): DriveHierarchyScanOutcome {
+        val scanResult = driveClient.listFilesRecursivelyResult(
+            folderId = folderId,
+            extensions = targetExtensions,
+            modifiedAfterIso = modifiedAfterIso,
+            orderByModifiedDesc = true
+        )
+        var maxObserved: Long? = null
+        scanResult.entries.forEach { file ->
+            val modMs = file.modifiedTimeMillis
+            if (modMs != null && (maxObserved == null || modMs > maxObserved)) maxObserved = modMs
+            val token = file.modifiedTime ?: modMs?.toString()
+            collector.add(CloudRemoteEntry(file.id, file.name, null, modMs, token))
+        }
+        if (!scanResult.isComplete) {
+            Log.w(TAG, "Google Drive scan incomplete for $folderDisplay: ${scanResult.error?.message}")
+        }
+        return DriveHierarchyScanOutcome(scanResult.isComplete, maxObserved)
     }
 
     /**

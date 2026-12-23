@@ -12,12 +12,16 @@
     <string name="health_connect_hrv_import_title">Health Connect から安静時 HRV をインポート</string>
     <string name="health_connect_hrv_import_summary">ウェアラブルデバイスから夜間の安静時 HRV および安静時心拍数データをインポート</string>
     <string name="health_connect_hrv_permissions_needed">夜間 HRV データをインポートするには Health Connect の読み取り権限が必要です</string>
+    <string name="health_connect_morning_check_export_title">モーニングチェックを Health Connect に出力</string>
+    <string name="health_connect_morning_check_export_summary">モーニングチェックの HRV・安静時心拍数・睡眠を Health Connect に自動送信</string>
+    <string name="health_connect_morning_check_permissions_needed">すべてのモーニングチェック値を出力するには HRV・安静時心拍数・睡眠の Health Connect 書き込み権限が必要です</string>
+    <string name="health_connect_grant_permissions_cta">権限を許可</string>
 
     <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
     <string name="health_connect_rationale_title">Health Connect プライバシー</string>
     <string name="health_connect_rationale_intro">aTrainingTracker はローカル優先のトレーニングアプリです。Health Connect へのアクセスは任意であり、有効化した機能にのみ使用されます。</string>
     <string name="health_connect_rationale_write_heading">ワークアウト・テレメトリ出力（書き込み）</string>
-    <string name="health_connect_rationale_write_body">同期を有効にすると、完了したエクササイズ、GPS ルート、心拍数、パワー、速度、距離、獲得標高、消費カロリー、ケイデンスを Health Connect に書き込みます。</string>
+    <string name="health_connect_rationale_write_body">ワークアウトまたはモーニングチェック出力を有効にすると、完了したエクササイズ、GPS ルート、心拍数、パワー、速度、距離、獲得標高、消費カロリー、ケイデンス、およびモーニングチェックの HRV・安静時心拍数・睡眠を Health Connect に書き込みます。</string>
     <string name="health_connect_rationale_read_heading">リカバリー・レディネス読込（読み取り）</string>
     <string name="health_connect_rationale_read_body">リカバリー読込を有効にすると、安静時 HRV、安静時心拍数、睡眠セッションを読み取り、端末内でローカルにレディネス傾向を算出します。</string>
     <string name="health_connect_rationale_limited_use_heading">ローカル保存と制限付き使用</string>

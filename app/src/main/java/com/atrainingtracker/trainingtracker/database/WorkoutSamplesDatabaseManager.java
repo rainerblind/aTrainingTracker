@@ -980,30 +980,17 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         return names;
     }
 
-    /**
-     * Checks whether the workout samples table has missing or unpopulated heart rate samples (ATT-7918, REQ-SET-105).
-     */
+    /** Max leading BLE startup latency (rows & seconds) tolerated before first valid HR (`REQ-SET-154.4`). */
+    public static final long MAX_INITIAL_HR_STARTUP_GRACE_SECONDS =
+            WorkoutSamplesHrRrBackfillHelper.DEFAULT_INITIAL_HR_STARTUP_GRACE_SECONDS;
+
+    /** Checks whether HR samples are missing beyond the bounded initial BLE startup grace (`REQ-SET-154.4`). */
     public boolean hasMissingHeartRateSamples(@Nullable String baseFileName) {
         if (baseFileName == null || !existsTable(baseFileName)) {
             return true;
         }
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(baseFileName);
-        if (!existsColumnInTable(db, table, SensorType.HR.name())) {
-            return true;
-        }
-        try (Cursor cursor = db.rawQuery(
-                "SELECT COUNT(*), COUNT(CASE WHEN " + SensorType.HR.name() + " IS NOT NULL AND " + SensorType.HR.name() + " > 0 THEN 1 END) FROM " + table, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int totalCount = cursor.getInt(0);
-                int validHrCount = cursor.getInt(1);
-                return totalCount == 0 || validHrCount < totalCount;
-            }
-        } catch (Exception e) {
-            if (DEBUG) Log.w(TAG, "Error checking missing HR samples: " + e.getMessage(), e);
-            return true;
-        }
-        return false;
+        return WorkoutSamplesHrRrBackfillHelper.hasMissingHeartRateSamples(
+                getDatabase(), getTableName(baseFileName), MAX_INITIAL_HR_STARTUP_GRACE_SECONDS);
     }
 
     /**
