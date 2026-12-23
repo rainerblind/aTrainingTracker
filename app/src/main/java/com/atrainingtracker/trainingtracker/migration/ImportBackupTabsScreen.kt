@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -203,6 +204,7 @@ fun ImportBackupTabsScreen(
     var pendingRestoreSource by remember { mutableStateOf<PendingRestoreSource?>(null) }
     var cloudInfoDialog by remember { mutableStateOf<CloudInfoDialog?>(null) }
     var showMappingDialog by remember { mutableStateOf<MappingData?>(null) }
+    var showStravaExportGuide by remember { mutableStateOf(false) }
 
     // ATT-315 / ATT-2623 / ATT-6040: Pre-import Tuning & SAF Pre-Picker Format state
     var pendingImportSource by remember { mutableStateOf<PendingImportSource?>(null) }
@@ -489,6 +491,9 @@ fun ImportBackupTabsScreen(
                         },
                         onStravaArchiveClick = {
                             pickStravaArchiveLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        },
+                        onStravaArchiveGuideClick = {
+                            showStravaExportGuide = true
                         }
                     )
                     ImportBackupTabIndex.AUTO_IMPORT -> AutoImportTabContent(
@@ -645,6 +650,15 @@ fun ImportBackupTabsScreen(
                 }
             },
             onDismiss = { pendingImportSource = null }
+        )
+    }
+
+    if (showStravaExportGuide) {
+        StravaBulkExportGuideBottomSheet(
+            onOpenBrowser = {
+                StravaBulkExportBrowserLauncher.openStravaAccountSettingsInBrowser(context)
+            },
+            onDismiss = { showStravaExportGuide = false }
         )
     }
 }
@@ -1254,6 +1268,8 @@ private fun StravaArchiveImportCard(
     description: String,
     buttonText: String,
     onClick: () -> Unit,
+    guideButtonText: String,
+    onGuideClick: () -> Unit,
     isBusy: Boolean
 ) {
     ElevatedCard(
@@ -1283,6 +1299,25 @@ private fun StravaArchiveImportCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(buttonText)
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                onClick = onGuideClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(STRAVA_ARCHIVE_GUIDE_BUTTON_TAG)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = guideButtonText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1294,7 +1329,8 @@ internal fun ImportTabContent(
     onLocalImportClick: (format: String) -> Unit,
     onFolderImportClick: (format: String) -> Unit,
     onDropboxScanClick: (format: String) -> Unit,
-    onStravaArchiveClick: () -> Unit
+    onStravaArchiveClick: () -> Unit,
+    onStravaArchiveGuideClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -1304,12 +1340,14 @@ internal fun ImportTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // --- Strava Bulk Export Card (REQ-MIG-048) ---
+        // --- Strava Bulk Export Card (REQ-MIG-048, REQ-MIG-071) ---
         StravaArchiveImportCard(
             title = stringResource(R.string.import_strava_archive_title),
             description = stringResource(R.string.import_strava_archive_description),
             buttonText = stringResource(R.string.import_strava_archive_button),
             onClick = onStravaArchiveClick,
+            guideButtonText = stringResource(R.string.import_strava_archive_guide_button),
+            onGuideClick = onStravaArchiveGuideClick,
             isBusy = isBusy
         )
 

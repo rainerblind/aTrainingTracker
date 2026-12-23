@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.120  
+**Version**: 1.0.122  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 63
+**Total Requirements**: 64
 
 ---
 
@@ -687,6 +687,24 @@
 3. *Root Reason for Existing Formulation*: Same-source `canFastSkip()` ensured Bulk Import evaluates cross-format `.fit` sensor merges over `TRACKED`/`TCX`/`GPX`, while ascending sort preserved chronological training-load history during full migrations.
 4. *Preservation of Core Invariants*: Full Bulk Import retains ascending sort and cross-format `canFastSkip()` untouched; Auto-Import evaluates unseen or modified cross-format files once and skips unchanged remote versions in $O(1)$ via its own persisted ledger.
 
+### REQ-MIG-071: Guided Strava Bulk Export Request Sheet & Browser-Only Account Settings Launcher (`ATT-10637`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-071`
+- **System Requirement(s)**: `SYSREQ-DEX-005`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ImportBackupTabsScreen.kt`, `StravaBulkExportGuideBottomSheet.kt`, `StravaBulkExportBrowserLauncher.kt`, `AndroidManifest.xml`, `strings_migration.xml` (`ImportBackupTabsScreen.kt <= 1,500` LoC, `AppModalBottomSheet`, `CustomTabsIntent` / `CATEGORY_APP_BROWSER` excluding `com.strava`)
+- **Localization Parity**: `9/9 locales` (`en, de, es, fr, it, ja, nl, pl, pt`) in `app/src/main/res/values*/strings_migration.xml` (zero inline Unicode emojis)
+- **Rationale**: Remove onboarding friction for athletes migrating history via *Import Strava Bulk Export (ZIP)* (`REQ-MIG-048`), since Strava does not offer bulk export in its mobile app and nests the web request under *Download or Delete Your Account* (`ATT-10637`).
+- **Description**:
+  - **REQ-MIG-071.1** (*Import Card Secondary Guidance Action*): `StravaArchiveImportCard` on the *Import* tab SHALL display a secondary guidance action alongside the *Select Strava Archive (ZIP)* button that opens the Strava bulk export guidance sheet without interfering with an active import job and without duplicating the entry point into `StravaSettingsDialog` or `TipsGuideScreen`.
+  - **REQ-MIG-071.2** (*Three-Step Guidance Bottom Sheet & Non-Deletion Reassurance*): Tapping the guidance action SHALL open a Material 3 `AppModalBottomSheet` displaying three numbered steps directing the athlete to `https://www.strava.com/settings/account` and *Download or Delete Your Account → Get Started → Request Your Archive*, an explicit reassuring note that requesting the archive does not delete the Strava account, instructions to save the emailed `.zip` archive and select it via *Select Strava Archive (ZIP)*, a primary *Open Strava in Browser* CTA, and a secondary *Close* CTA.
+  - **REQ-MIG-071.3** (*Browser-Only Launch Guard Excluding `com.strava`*): Tapping *Open Strava in Browser* SHALL launch `https://www.strava.com/settings/account` via a web browser or Custom Tab explicitly excluding `com.strava` (backed by Android 11+ `<queries>` browser intent visibility in `AndroidManifest.xml`) so Android App Links do not hijack the URL into the Strava mobile app.
+  - **REQ-MIG-071.4** (*Crash-Safe Fallback & Missing-Browser Toast*): Browser launch attempts SHALL catch `ActivityNotFoundException` and `SecurityException`, falling back cleanly to a generic `ACTION_VIEW` browser intent and displaying a localized error Toast when no web browser is available without crashing.
+  - **REQ-MIG-071.5** (*Nine-Language Localization Parity*): All user-facing button, bottom sheet, step, non-deletion note, and fallback Toast strings SHALL be localized across all 9 supported application locales (`en, de, es, fr, it, ja, nl, pl, pt`) with zero inline Unicode emojis and zero mid-word wrapping in compact/stress locales.
+- **Invariants**: `StravaArchiveImportCard` remains declared in `ImportBackupTabsScreenKt`; `ImportBackupTabsScreen.kt` stays `< 1,500` LoC with zero `*DatabaseManager` references; `REQ-MIG-048.1`–`.4` ZIP ingestion, `REQ-UI-458` action-verb card titles, `StravaSettingsDialog`, and `TipsGuideScreen` remain untouched.
+
 ---
 
 ## 4. Multi-Format Export, Strava Upload & Health Connect Sync
@@ -1013,6 +1031,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.122` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Promoted `REQ-MIG-071` (`REQ-MIG-071.1`–`.5`) to `[Verified]` across `ImportBackupTabsScreen.kt` (`1,397 / 1,500` LoC), `StravaBulkExportGuideBottomSheet.kt` (`287` LoC), `StravaBulkExportBrowserLauncher.kt` (`268` LoC), `AndroidManifest.xml`, and `9/9` `strings_migration.xml` locales (`en, de, es, fr, it, ja, nl, pl, pt`), `63/63` Tier-1 targeted & contract tests PASS across `7` suites (`0` fail/err/skip), `:app:detekt` `0` weighted issues, live `emulator-5554` verification (`CRASH_LOGCAT_CLEAN`) + `4` `Rule 8.5`-inspected screenshots (`en`/`de` `1.3x` + live emulator), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10637/`). |
+| `1.0.121` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Added `[Planned]` `REQ-MIG-071` (`REQ-MIG-071.1`–`.5`, `SYSREQ-DEX-005`, Q1–Q5 atomic single-`SHALL`) for the guided Strava Bulk Export request `AppModalBottomSheet`, browser-only `strava.com/settings/account` launcher excluding `com.strava`, crash-safe fallback Toast, and 9-locale parity (`en, de, es, fr, it, ja, nl, pl, pt`). |
 | `1.0.120` | 2026-12-23 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Promoted `REQ-MIG-070` (`REQ-MIG-070.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10864`) PASS implementation across `AutoImportSyncStateStore.kt` (`340` LoC), `AutoImportForegroundObserver.kt` (`108` LoC), `GoogleDriveQueryBuilder.kt` (`70` LoC), `GoogleDriveClient.kt` (`705` LoC), `CloudWorkoutSourceScanner.kt` (`603` LoC), `AutoImportManager.kt` (`553` LoC), and `TrainingApplication.java` (`2,041 / 2,042` LoC), `95/95` Tier-1 targeted & contract tests PASS across `15` suites (`0` fail/err/skip), `:app:compileOpensourceDebugKotlin` PASS, PMD/Detekt/Lint baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10859/`). |
 | `1.0.119` | 2026-12-22 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Added `[Planned]` `REQ-MIG-070` (`REQ-MIG-070.1`–`.5`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for incremental Google Drive `modifiedTime` watermark + folder-preserving query, Dropbox per-path `listFolderContinue` cursor + `reset` fallback, bounded persisted `(source, remoteFileId)` processed ledger + disconnect/format invalidation, newest-first Live Sync ordering preserving oldest-first Bulk Import, and foreground-resume `15 min` cooldown trigger (`N/A - 0 string changes`). |
 | `1.0.118` | 2026-12-22 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Stage 6 Bounce 1/5 heal on `REQ-EXP-059` (`[Verified]`): extended `RawSensorSidecarFiles.syncFinalizedSidecarsSportMetadata` (`285 / 295` LoC) with `.polar_raw.csv.gz` parity and non-clobbering `bSportType` preservation when `null`/`BSportType.UNKNOWN` (`PostTrimMetadataRecomputer.kt`), switched `RawSidecarAtomicFileMover.rewriteHeaderIfChanged` staging suffix to `.recovered.tmp`, synchronized `RadarRawTelemetryRecorder` metadata updates under `sessionLock` + `metadataLock` with salvaged-header preservation and `> 1L -> <= 1L` anti-downgrade, and verified `224/224` targeted tests across `15` suites (`TrackerService.java` `3,219 / 3,220` LoC). |

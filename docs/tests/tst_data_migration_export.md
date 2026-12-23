@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.126  
+**Version**: 1.0.128  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 164
+**Total Tests**: 165
 
 ---
 
@@ -3076,10 +3076,30 @@
 
 ---
 
+### TST-MIG-071: **Guided Strava Bulk Export Request Sheet & Browser-Only Launcher Verification Suite (`ATT-10637`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MIG-071` (`REQ-MIG-071.1`–`REQ-MIG-071.5`)
+- **Component**: `ImportBackupTabsScreen.kt`, `StravaBulkExportGuideBottomSheet.kt`, `StravaBulkExportBrowserLauncher.kt`, `AndroidManifest.xml`, `strings_migration.xml`
+- **Test Code**: `StravaBulkExportGuideUiAndLauncherTest.kt`, `ImportFormatCardsContractTest.kt`, `ImportBackupTabsUiContractTest.kt`, `ImportBackupTabsSealedStateComposeTest.kt`, `TranslationParityTest.kt`, `ManifestAndBuildConfigContractTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-10637`
+- **Test Description**:
+  1. *Import Card Secondary Action & Busy-State Availability (`TST-MIG-071.1`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Render `ImportTabContent` via Robolectric Compose UI test; assert `StravaArchiveImportCard` displays both *Select Strava Archive (ZIP)* and the secondary guidance button, tapping the guidance button opens `StravaBulkExportGuideBottomSheet`, and the guidance action remains enabled while `isBusy == true` without unmounting the underlying screen. Tag `@Tst("TST-MIG-071.1")`.
+  2. *Guidance Sheet Content, Non-Deletion Note & CTA Callbacks (`TST-MIG-071.2`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Assert the opened `AppModalBottomSheet` renders all 3 numbered steps referencing *Download or Delete Your Account → Get Started → Request Your Archive*, the explicit non-deletion reassurance notice, the *Open Strava in Browser* Primary CTA invoking the browser launch callback, and the *Close* Secondary CTA dismissing cleanly. Tag `@Tst("TST-MIG-071.2")`.
+  3. *Browser-Only Intent Construction Excluding `com.strava` (`TST-MIG-071.3`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: With a Robolectric `PackageManager` containing both `com.strava` and a web browser (`com.android.chrome` / Custom Tabs provider), verify `StravaBulkExportBrowserLauncher` resolves a non-Strava browser package, targets `https://www.strava.com/settings/account`, never sets package `com.strava`, and falls back to browser selector intent when no explicit browser package is returned. Tag `@Tst("TST-MIG-071.3")`.
+  4. *Crash-Safe `ActivityNotFoundException` & `SecurityException` Fallback Toast (`TST-MIG-071.4`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Simulate `ActivityNotFoundException` and `SecurityException` on all browser launch attempts; verify zero uncaught exceptions and verify `ShadowToast` shows the localized fallback Toast message (`import_strava_archive_guide_no_browser_toast`). Tag `@Tst("TST-MIG-071.4")`.
+  5. *9-Locale Parity, Rule 8.5 `en`/`de` Visual Inspection & Live Emulator Verification (`TST-MIG-071.5`, `StravaBulkExportGuideUiAndLauncherTest.kt`, `TranslationParityTest.kt`)*: Assert all new string keys exist and are non-blank without inline emojis across all 9 locales (`en, de, es, fr, it, ja, nl, pl, pt`), capture compressed `<= 720px` / `<= 250 KB` PNG screenshots in `en` and `de` stress locale inspecting the card and open sheet via `read_file`, and verify live on `emulator-5554` (`Import & Backup → Import → Strava guidance sheet`, clean `logcat`). Tag `@Tst("TST-MIG-071.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.128` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Promoted `TST-MIG-071` (`TST-MIG-071.1`–`.5`, `@Tst`-tagged in `StravaBulkExportGuideUiAndLauncherTest.kt` `9/9`) to `[Verified]` (`63/63` Tier-1 targeted & contract tests PASS across `7` suites, `0` fail/err/skip, `:app:detekt` `0` findings, `4` `Rule 8.5`-inspected PNGs incl. `de` `1.3x` stress locale and live `emulator-5554` `CRASH_LOGCAT_CLEAN`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10637/`). |
+| `1.0.127` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Added `[Planned]` `TST-MIG-071` (`TST-MIG-071.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-MIG-071`) covering `StravaArchiveImportCard` guidance button & busy-state availability, 3-step `AppModalBottomSheet` content + non-deletion copy, browser-only intent construction excluding `com.strava`, `ActivityNotFoundException`/`SecurityException` fallback Toast, 9-locale parity, `en`/`de` `Rule 8.5` PNG capture, and live `emulator-5554` verification. |
 | `1.0.126` | 2026-12-23 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Promoted `TST-MIG-070` (`TST-MIG-070.1`–`.5`, `@Tst`-tagged across `GoogleDriveClientRecursiveListingTest.kt`, `AutoImportSyncStateStoreTest.kt`, `AutoImportIncrementalSyncTest.kt`, `AutoImportForegroundObserverTest.kt`) to `[Verified]` (`95/95` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `15` suites, `0` fail/err/skip; `:app:compileOpensourceDebugKotlin` PASS; `docs/engineering/test_evidence/tickets/ATT-10859/`). |
 | `1.0.125` | 2026-12-22 | Lane 3 Author (`ATT-10859`, `--as agent1`) | `ATT-10859` | Added `[Planned]` `TST-MIG-070` (`TST-MIG-070.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-MIG-070`) covering Google Drive incremental `modifiedTime` watermark + folder-preserving queries, Dropbox `listFolderContinue` cursors + `DeletedMetadata` ignore + `reset` fallback, bounded persisted `(source, remoteFileId)` processed ledger + disconnect/format invalidation, newest-first Live Sync vs oldest-first Bulk Import ordering, and foreground-resume `ON_START` `15 min` cooldown & single-flight sync serialization. |
 | `1.0.124` | 2026-12-22 | Lane 3 Author (`ATT-10753`, `--as agent1`) | `ATT-10753` | Stage 6 Bounce 1/5 heal alignment on `TST-EXP-059` (`[Verified]`): added 3-sidecar post-trim + `.recovered.tmp` suffix + `bSportType` preservation test (`SmartphoneRawTelemetryRecorderTest`), radar cold-resume crash-salvage metadata & anti-downgrade test (`RadarRawTelemetryRecorderTest`), and `enqueueSportMetadataSync` `mIsStopping == true` guard test (`TrackerServiceFinalizationTest`) (`224/224` targeted `:app:testPlayDebugUnitTest --rerun` PASS across `15` suites, `0` fail/error/skip). |

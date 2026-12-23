@@ -86,6 +86,16 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="strava" />
         </intent>
+        <!-- Android 11+ web browser visibility for browser-only Strava bulk export guidance (REQ-MIG-071.3 / ATT-10637) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_BROWSER" />
+        </intent>
         <!-- Android Health Connect (ATT-3052, ATT-6711) -->
         <package android:name="com.google.android.apps.healthdata" />
         <intent>

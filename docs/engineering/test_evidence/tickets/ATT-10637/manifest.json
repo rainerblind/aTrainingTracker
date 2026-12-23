@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "be1186cc8e8ec7a6232c0e60295a2587b32b50dc",
+  "files": {
+    "evidence_summary.json": "dae369e4f2db9139e5658b0893f2d702d0e191ca0bbd8c819daf93863918a084",
+    "junit_summary.json": "1afff284b20b260a929d95bc231f943155a7ab084f4bff880442036a4ed703a1",
+    "python_junit_summary.json": "84d753692c4c214aa674d344cddf253986e56e1761501bfc9bf9414711cd0a79",
+    "screenshots/01_strava_guide_en_light_360dp.png": "ec0e3f1677d9f76a9f59cf76824eb4b10e68a13d604612fa51b4269e81b912d7",
+    "screenshots/02_strava_guide_de_stress_130_360dp.png": "908d2db9aee8123ccaada53f9e93f42f4d8fad47b9fb4e86454ce0f2bb4c5f40",
+    "screenshots/03_emulator_import_card.png": "1e3ba5a38b1ba7ac4935efa111996e78b4f9f99a6e15c28dc0d07fededefb432",
+    "screenshots/04_emulator_guide_sheet.png": "e9bfe9e4a207113b20187799380d91100f0e13e6d2b3c78c981c66804146093a"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "85250093862116d091f6f56f1c928d5d5977e3ef",
+  "integrated_source_tree_sha": "87cdc160ce9b216415a63f4d1f91fdc9d0e8b20f2d8626272f14e52bea71579e",
+  "integrated_sprint": "sprint/2026-12-23_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "be1186cc8e8ec7a6232c0e60295a2587b32b50dc",
+  "run_started_utc": "2026-12-23T08:00:55.067148+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10637"
+}

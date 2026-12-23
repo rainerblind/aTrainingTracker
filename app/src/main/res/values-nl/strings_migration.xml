@@ -34,4 +34,15 @@
     <string name="migration_error_import_failed">Importeren mislukt: %1$s</string>
     <string name="migration_error_strava_archive_failed">Kan Strava-archief niet importeren: %1$s</string>
     <string name="migration_error_single_workout_import_failed">Kan training niet importeren. Deze bestaat mogelijk al of het bestandsformaat is ongeldig.</string>
+
+    <!-- Strava Bulk Export Guidance Sheet (REQ-MIG-071 / ATT-10637) -->
+    <string name="import_strava_archive_guide_button">Hoe krijg ik mijn Strava-archief?</string>
+    <string name="import_strava_archive_guide_title">Strava-archief aanvragen</string>
+    <string name="import_strava_archive_guide_intro">Strava biedt bulkexport alleen via de website aan (niet in de Strava-app). Volg deze stappen:</string>
+    <string name="import_strava_archive_guide_step1">Open de Strava-accountinstellingen in je webbrowser (strava.com/settings/account) en log indien nodig in.</string>
+    <string name="import_strava_archive_guide_step2">Scrol naar \'Je account downloaden of verwijderen\', tik op \'Aan de slag\' en vervolgens op \'Je archief aanvragen\'.</string>
+    <string name="import_strava_archive_guide_reassurance">Let op: Het aanvragen van je archief verwijdert je Strava-account niet. Stop gewoon nadat je op \'Je archief aanvragen\' hebt getikt.</string>
+    <string name="import_strava_archive_guide_step3">Wacht op de e-mail van Strava met de downloadlink, sla het .zip-bestand op je apparaat op en selecteer het hier via \'Strava-archief selecteren (ZIP)\'.</string>
+    <string name="import_strava_archive_guide_open_browser">Strava openen in browser</string>
+    <string name="import_strava_archive_guide_no_browser_toast">Geen webbrowser gevonden. Open https://www.strava.com/settings/account handmatig.</string>
 </resources>
