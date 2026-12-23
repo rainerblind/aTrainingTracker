@@ -395,8 +395,11 @@ fun RacesAndEpicsContent(
             )
         },
         overlay = {
-            // Standard bottom-right Add Race FAB strictly on the Races tab (REQ-REV-026.1, ATT-10028)
-            if (pagerState.currentPage == MilestoneTab.RACES.ordinal && onAddManualRace != null) {
+            // Standard bottom-right Add Race FAB strictly on Races -> List (REQ-REV-026.1.1, ATT-10028, ATT-10736)
+            if (pagerState.currentPage == MilestoneTab.RACES.ordinal &&
+                racesSubView == RacesSubView.LIST &&
+                onAddManualRace != null
+            ) {
                 FloatingActionButton(
                     onClick = onAddManualRace,
                     modifier = Modifier
@@ -706,7 +709,7 @@ private fun RacesNonListSubView(
             onDeleteStandaloneRace = onDeleteStandaloneRace,
             listState = historyListState,
             topContentPadding = headerHeightDp + 12.dp,
-            bottomContentPadding = navBarBottom + RACES_FAB_BOTTOM_CLEARANCE,
+            bottomContentPadding = navBarBottom + 24.dp,
             headerExtensionSlot = effectiveHeaderSlot,
             modifier = modifier
         )

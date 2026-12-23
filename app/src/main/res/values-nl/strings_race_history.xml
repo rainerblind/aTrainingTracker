@@ -72,4 +72,5 @@
     <string name="race_history_dist_tri_olympic">Olympisch</string>
     <string name="race_history_dist_tri_middle">Halve (70.3)</string>
     <string name="race_history_dist_tri_full">Hele afstand</string>
+    <string name="race_history_more_actions">Meer acties</string>
 </resources>

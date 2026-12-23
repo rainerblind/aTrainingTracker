@@ -30,6 +30,7 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -37,7 +38,10 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -55,11 +59,15 @@ class SpeedAndLocationDeviceDisplacementTest {
 
     class TestSpeedAndLocationDevice(
         context: Context,
-        sensorManager: MySensorManager
-    ) : SpeedAndLocationDevice(context, sensorManager, DeviceType.SPEED_AND_LOCATION_GPS) {
+        sensorManager: MySensorManager,
+        deviceType: DeviceType = DeviceType.SPEED_AND_LOCATION_GPS,
+        private val trustFusedSpeed: Boolean = false
+    ) : SpeedAndLocationDevice(context, sensorManager, deviceType) {
+        override fun trustsFusedLocationSpeed(): Boolean = trustFusedSpeed
         fun getSpeedSensor(): MySensor<Double> = mSpeedSensor
         fun getDistanceSensor(): MyDoubleAccumulatorSensor = mDistanceSensor
         fun getLapDistanceSensor(): MyDoubleAccumulatorSensor = mLapDistanceSensor
+        fun resetForNewWorkout() = onAccumulatorsReset()
     }
 
     @Before
@@ -113,12 +121,14 @@ class SpeedAndLocationDeviceDisplacementTest {
         lon: Double,
         timeMs: Long,
         speed: Float = 0.0f,
-        accuracy: Float = 5.0f
+        accuracy: Float = 5.0f,
+        hasSpeedFlag: Boolean = false
     ): Location {
         val loc = mockk<Location>(relaxed = true)
         every { loc.latitude } returns lat
         every { loc.longitude } returns lon
         every { loc.time } returns timeMs
+        every { loc.hasSpeed() } returns hasSpeedFlag
         every { loc.speed } returns speed
         every { loc.accuracy } returns accuracy
         every { loc.bearing } returns 0.0f
@@ -193,5 +203,127 @@ class SpeedAndLocationDeviceDisplacementTest {
         device.onNewLocation(loc2)
 
         assertEquals(50.0, device.getDistanceSensor().value ?: 0.0, 0.001)
+    }
+
+    @Test
+    @Tst("TST-FIL-100.1")
+    fun testColdStartDegradedAccuracySpeedSpike_suppressedAcrossInitialUnpinAndColdMoveWhilePreservingSteadyState_tstFil100_1() {
+        // 1. Initial degraded-accuracy fix with > 6 m/s speed must immediately pin at 0.0 m/s & 0.0 m
+        val initDev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        initDev.setWatchdogHandler(mockHandler)
+        val initLoc = createLocation(48.65, 9.05, timeMs = 1_000L, speed = 8.755f, accuracy = 18.0f, hasSpeedFlag = true)
+        initDev.onNewLocation(initLoc)
+        assertTrue("Initial degraded spike must pin stationary", initDev.isStationaryPinned)
+        assertEquals(0.0, initDev.getSpeedSensor().value ?: -1.0, 1e-6)
+        assertEquals(0.0, initDev.getDistanceSensor().value ?: -1.0, 1e-6)
+        assertEquals(0.0, initDev.getLapDistanceSensor().value ?: -1.0, 1e-6)
+
+        // 2. Pinned cellar-exit jump (t=54s: 12.97 m in 1 s, acc=18.0 m, speed=8.755 m/s) stays pinned & re-anchors
+        //    AND 5 consecutive 1-Hz 2.5 m/s courtyard fixes (tested with & without Doppler) cleanly unpin on fix #5 (anti-livelock)
+        for (withDoppler in listOf(true, false)) {
+            val dev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+            dev.setWatchdogHandler(mockHandler)
+            val cellar53 = createLocation(48.65000, 9.05000, timeMs = 53_000L, speed = 0.0f, accuracy = 20.0f, hasSpeedFlag = true)
+            dev.onNewLocation(cellar53)
+            assertTrue(dev.isStationaryPinned)
+
+            val exit54 = createLocation(48.65012, 9.05000, timeMs = 54_000L, speed = 8.755f, accuracy = 18.0f, hasSpeedFlag = true)
+            every { cellar53.distanceTo(exit54) } returns 12.97f
+            dev.onNewLocation(exit54)
+            assertTrue("t=54s cellar-exit spike must remain pinned", dev.isStationaryPinned)
+            assertSame("Suppressed unpin spike must re-anchor to courtyard fix", exit54, dev.stationaryAnchor)
+            assertEquals(0.0, dev.getSpeedSensor().value ?: -1.0, 1e-6)
+            assertEquals(0.0, dev.getDistanceSensor().value ?: -1.0, 1e-6)
+
+            // 5 consecutive 1-Hz fixes moving 2.5 m/tick at acc=18.0 m (deadband=10.8 m -> distFromAnchor = 2.5..12.5 m)
+            var prev = exit54
+            for (step in 1..5) {
+                val loc = createLocation(
+                    lat = 48.65012 + step * 0.0000225,
+                    lon = 9.05000,
+                    timeMs = 54_000L + step * 1_000L,
+                    speed = if (withDoppler) 2.5f else 0.0f,
+                    accuracy = 18.0f,
+                    hasSpeedFlag = withDoppler
+                )
+                every { exit54.distanceTo(loc) } returns (step * 2.5f)
+                every { prev.distanceTo(loc) } returns 2.5f
+                dev.onNewLocation(loc)
+                if (step < 5) {
+                    assertTrue("Step $step (dist=${step * 2.5}m <= 10.8m) stays pinned", dev.isStationaryPinned)
+                } else {
+                    assertFalse("Step 5 must cleanly unpin (withDoppler=$withDoppler, no livelock)", dev.isStationaryPinned)
+                    val spd = dev.getSpeedSensor().value ?: -1.0
+                    assertTrue("Step 5 speed must be in (0, 6.0] m/s (withDoppler=$withDoppler, was $spd)", spd > 0.0 && spd <= 6.0)
+                    assertEquals(12.5, dev.getDistanceSensor().value ?: -1.0, 0.01)
+                }
+                prev = loc
+            }
+            // Step 6 continues moving smoothly unpinned without fallback spike
+            val step6 = createLocation(
+                lat = 48.65012 + 6 * 0.0000225,
+                lon = 9.05000,
+                timeMs = 60_000L,
+                speed = if (withDoppler) 2.5f else 0.0f,
+                accuracy = 18.0f,
+                hasSpeedFlag = withDoppler
+            )
+            every { prev.distanceTo(step6) } returns 2.5f
+            dev.onNewLocation(step6)
+            assertFalse(dev.isStationaryPinned)
+            assertTrue((dev.getSpeedSensor().value ?: 99.0) <= 6.0)
+            assertEquals(15.0, dev.getDistanceSensor().value ?: -1.0, 0.01)
+        }
+
+        // 3. Unpinned cold-start (< 3 established moving fixes) spike clamps delta_distance=0 and holds min(mSpeed, 6.0)
+        val coldMoveDev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        coldMoveDev.setWatchdogHandler(mockHandler)
+        val fast1 = createLocation(48.65000, 9.05000, timeMs = 1_000L, speed = 7.5f, accuracy = 5.0f, hasSpeedFlag = true)
+        coldMoveDev.onNewLocation(fast1) // established = 1, mSpeed = 7.5
+        val spike2 = createLocation(48.65010, 9.05000, timeMs = 2_000L, speed = 9.2f, accuracy = 18.0f, hasSpeedFlag = true)
+        every { fast1.distanceTo(spike2) } returns 11.0f
+        coldMoveDev.onNewLocation(spike2)
+        assertEquals("Unpinned cold-start spike must clamp delta_distance to 0", 0.0, coldMoveDev.getDistanceSensor().value ?: -1.0, 1e-6)
+        assertEquals("Held speed must be capped at 6.0 m/s", 6.0, coldMoveDev.getSpeedSensor().value ?: -1.0, 1e-6)
+
+        // 4. Boundary checks (acc=14.9m allowed; speed=6.0m/s @ 18m allowed) + >= 3 established outdoor canopy graduation
+        val boundaryDev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.SPEED_AND_LOCATION_GPS)
+        boundaryDev.setWatchdogHandler(mockHandler)
+        val b1 = createLocation(48.65000, 9.05000, timeMs = 1_000L, speed = 8.5f, accuracy = 14.9f, hasSpeedFlag = true)
+        boundaryDev.onNewLocation(b1)
+        assertFalse("acc=14.9m < 15.0m must not trigger degraded cold-start pin", boundaryDev.isStationaryPinned)
+        assertEquals(8.5, boundaryDev.getSpeedSensor().value ?: -1.0, 1e-3)
+
+        val steadyDev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        steadyDev.setWatchdogHandler(mockHandler)
+        var sPrev = createLocation(48.65000, 9.05000, timeMs = 1_000L, speed = 4.0f, accuracy = 5.0f, hasSpeedFlag = true)
+        steadyDev.onNewLocation(sPrev) // established = 1
+        for (i in 2..3) {
+            val next = createLocation(48.65000 + i * 0.00004, 9.05000, timeMs = i * 1_000L, speed = 4.0f, accuracy = 5.0f, hasSpeedFlag = true)
+            every { sPrev.distanceTo(next) } returns 4.0f
+            steadyDev.onNewLocation(next) // established = 2, 3
+            sPrev = next
+        }
+        val canopyFast = createLocation(48.65025, 9.05000, timeMs = 4_000L, speed = 8.5f, accuracy = 18.0f, hasSpeedFlag = true)
+        every { sPrev.distanceTo(canopyFast) } returns 8.5f
+        steadyDev.onNewLocation(canopyFast)
+        assertTrue("Graduated outdoor motion (>= 3 fixes) must allow 8.5 m/s under 18 m canopy", (steadyDev.getSpeedSensor().value ?: 0.0) > 6.0)
+        assertEquals(16.5, steadyDev.getDistanceSensor().value ?: 0.0, 0.01)
+
+        // 5. setIndoorMode(true) & onAccumulatorsReset() reset established counter, re-arming cold-start guard
+        steadyDev.setIndoorMode(true)
+        steadyDev.setIndoorMode(false)
+        steadyDev.resetForNewWorkout()
+        val postResetSpike = createLocation(48.66000, 9.06000, timeMs = 10_000L, speed = 8.8f, accuracy = 18.0f, hasSpeedFlag = true)
+        steadyDev.onNewLocation(postResetSpike)
+        assertTrue("Post-reset degraded spike must re-arm cold-start pin", steadyDev.isStationaryPinned)
+
+        // 6. EKF subclass (trustsFusedLocationSpeed == true) bypasses raw degraded spike guard
+        val ekfDev = TestSpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.ATT_FUSED, trustFusedSpeed = true)
+        ekfDev.setWatchdogHandler(mockHandler)
+        val ekfInit = createLocation(48.65000, 9.05000, timeMs = 1_000L, speed = 8.5f, accuracy = 18.0f, hasSpeedFlag = true)
+        ekfDev.onNewLocation(ekfInit)
+        assertFalse("EKF subclass must bypass raw degraded spike guard", ekfDev.isStationaryPinned)
+        assertEquals(8.5, ekfDev.getSpeedSensor().value ?: -1.0, 1e-3)
     }
 }

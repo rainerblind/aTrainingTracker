@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e023d7039395a9ca44b803140a6daca5c8dbc687",
+  "files": {
+    "evidence_summary.json": "bd9f1e550e38d9d348b26ccce660d1007f6a60144facd53a2944bc5ef82ff8d8",
+    "junit_summary.json": "9fb487a9acfc8b0d004ba5377acf76f3463bd1b07643faddb94c4fd54a56e20c",
+    "screenshots/01_linked_cards_de_360_130_light.png": "b61e3a299bc328216eb9cb2ff28b0469f2b71d71f73ecc5806a3a9058d2ed5b5",
+    "screenshots/02_trends_de_360_130_light.png": "468864332c8e084f18c2ba22825211c6e37b56007aa927dde216f3c4d5cdf6ad",
+    "screenshots/03_trends_en_light_dark.png": "3f9f0fa572196d1a73aa4ce5c3ed1716c905a52d72b6e5623915cfa4740b8da5",
+    "screenshots/04_emulator_races_list_fab_visible.png": "8de2567224175add60eac38a316226b15056b30fd91e3a255b7c215d2e10d62c",
+    "screenshots/05_emulator_races_trends_fab_hidden.png": "c7c52f83ae8f67c61a30fcba5e3615528c1d651ea3394926830f8ee6e1a5f042"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "f2f849c4a31b994f69177ca0b3abf86a2083240e",
+  "integrated_source_tree_sha": "4ddcf71fb3604f0c543ca1ce5d86626b8ca3f35c2eecdd83b9e4074fbe531465",
+  "integrated_sprint": "sprint/2026-12-23_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "e023d7039395a9ca44b803140a6daca5c8dbc687",
+  "run_started_utc": "2026-12-23T11:34:54.745193+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10736"
+}

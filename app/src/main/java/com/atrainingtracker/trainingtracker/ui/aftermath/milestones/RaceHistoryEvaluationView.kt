@@ -45,7 +45,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -165,47 +168,43 @@ fun RaceHistoryEvaluationContent(
     var selectedSportName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedBucketName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCustomDistanceKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var placementModeName by rememberSaveable { mutableStateOf(RacePlacementMode.PERCENTILE.name) }
+    var placementModeOverrideName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val requestedSport = selectedSportName?.let { n ->
-        RaceSportType.entries.firstOrNull { it.name == n || it.storageKey == n }
-    }
-    val requestedBucket = selectedBucketName?.let { n -> RaceDistanceBucket.entries.firstOrNull { it.name == n } }
-    val placementMode = RacePlacementMode.entries.firstOrNull { it.name == placementModeName }
-        ?: RacePlacementMode.PERCENTILE
+    val requestedSport = resolveSavedRaceSport(selectedSportName)
+    val requestedBucket = resolveSavedDistanceBucket(selectedBucketName)
+    val requestedPlacementMode = resolveSavedPlacementMode(placementModeOverrideName)
     val evaluation = remember(
         raceResults, workouts, requestedSport, requestedBucket,
-        selectedCustomDistanceKey, placementMode, unit, locale
+        selectedCustomDistanceKey, requestedPlacementMode, unit, locale
     ) {
         RaceHistoryEvaluator.evaluate(
             raceResults, workouts, requestedSport, requestedBucket,
-            selectedCustomDistanceKey, placementMode, unit, locale
+            selectedCustomDistanceKey, requestedPlacementMode, unit, locale
         )
     }
 
     RaceHistoryEvaluationList(
         evaluation = evaluation,
         standaloneResultsById = standaloneResultsById,
-        placementMode = placementMode,
+        placementMode = evaluation.placementSeries.mode,
         selectedEntryKey = selectedEntryKey,
         listState = listState,
         topContentPadding = topContentPadding,
         bottomContentPadding = bottomContentPadding,
         headerExtensionSlot = headerExtensionSlot,
         onSelectSport = { sport ->
-            selectedSportName = sport.storageKey
-            selectedBucketName = null
-            selectedCustomDistanceKey = null
-            selectedEntryKey = null
+            selectedSportName = sport.storageKey; selectedBucketName = null
+            selectedCustomDistanceKey = null; placementModeOverrideName = null; selectedEntryKey = null
         },
         onSelectBucket = { bucket ->
-            selectedBucketName = bucket.name
-            selectedCustomDistanceKey = null
-            selectedEntryKey = null
+            selectedBucketName = bucket.name; selectedCustomDistanceKey = null
+            placementModeOverrideName = null; selectedEntryKey = null
         },
-        onSelectCustomDistance = { key -> selectedCustomDistanceKey = key; selectedEntryKey = null },
-        onPlacementModeChange = { mode -> placementModeName = mode.name },
+        onSelectCustomDistance = { key ->
+            selectedCustomDistanceKey = key; placementModeOverrideName = null; selectedEntryKey = null
+        },
+        onPlacementModeChange = { mode -> placementModeOverrideName = mode.name },
         onSelectEntry = { key -> selectedEntryKey = key },
         onOpenWorkout = onOpenWorkout,
         onEditStandaloneRace = onEditStandaloneRace,
@@ -213,6 +212,15 @@ fun RaceHistoryEvaluationContent(
         modifier = modifier
     )
 }
+
+private fun resolveSavedRaceSport(name: String?): RaceSportType? =
+    name?.let { n -> RaceSportType.entries.firstOrNull { it.name == n || it.storageKey == n } }
+
+private fun resolveSavedDistanceBucket(name: String?): RaceDistanceBucket? =
+    name?.let { n -> RaceDistanceBucket.entries.firstOrNull { it.name == n } }
+
+private fun resolveSavedPlacementMode(name: String?): RacePlacementMode? =
+    name?.let { n -> RacePlacementMode.entries.firstOrNull { it.name == n } }
 
 @Suppress("LongParameterList", "LongMethod")
 @Composable
@@ -710,50 +718,43 @@ private fun EvaluatedRaceEntryCard(
             border = borderStroke,
             shape = RoundedCornerShape(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                EvaluatedRaceEntryTextColumn(
-                    entry = entry,
-                    modifier = Modifier.weight(1f)
-                )
-                EvaluatedRaceEntryTrailingAction(
-                    entry = entry,
-                    onEditStandalone = onEditStandalone,
-                    onDeleteStandalone = onDeleteStandalone
-                )
-            }
+            EvaluatedRaceEntryCardBody(
+                entry = entry,
+                onEditStandalone = onEditStandalone,
+                onDeleteStandalone = onDeleteStandalone
+            )
         }
     }
 }
 
 @Composable
-private fun EvaluatedRaceEntryTextColumn(
+private fun EvaluatedRaceEntryCardBody(
     entry: EvaluatedRaceEntry,
-    modifier: Modifier = Modifier
+    onEditStandalone: (() -> Unit)?,
+    onDeleteStandalone: (() -> Unit)?
 ) {
     Column(
-        modifier = modifier,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        EvaluatedRaceEntryTitleRow(entry = entry)
-        val summaryLine = listOf(
-            entry.displayDate,
-            entry.formattedDistance,
-            entry.formattedTime,
-            entry.formattedPaceOrSpeed
-        ).filter { it.isNotBlank() }.joinToString(" · ")
-        Text(
-            text = summaryLine,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EvaluatedRaceEntryTitleRow(
+                entry = entry,
+                modifier = Modifier.weight(1f)
+            )
+            EvaluatedRaceEntryTrailingAction(
+                entry = entry,
+                onEditStandalone = onEditStandalone,
+                onDeleteStandalone = onDeleteStandalone
+            )
+        }
+        EvaluatedRaceEntryMetadataRow(entry = entry)
         entry.triathlonSplits?.takeIf { it.hasAnySplit() }?.let { splits ->
             TriathlonSplitsDisplayStrip(splits = splits)
         }
@@ -770,22 +771,26 @@ private fun EvaluatedRaceEntryTextColumn(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EvaluatedRaceEntryTitleRow(entry: EvaluatedRaceEntry) {
+private fun EvaluatedRaceEntryMetadataRow(
+    entry: EvaluatedRaceEntry,
+    modifier: Modifier = Modifier
+) {
     val epicColors = TTColor.epicBadgeColors()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    val tokens = listOf(
+        entry.displayDate,
+        entry.formattedDistance,
+        entry.formattedTime,
+        entry.formattedPaceOrSpeed
+    ).filter { it.isNotBlank() }
+    if (tokens.isEmpty() && !entry.isPr) return
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = entry.eventName,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
         if (entry.isPr) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
@@ -803,7 +808,32 @@ private fun EvaluatedRaceEntryTitleRow(entry: EvaluatedRaceEntry) {
                 )
             }
         }
+        tokens.forEachIndexed { index, token ->
+            Text(
+                text = if (index < tokens.lastIndex) "$token ·" else token,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
+}
+
+@Composable
+private fun EvaluatedRaceEntryTitleRow(
+    entry: EvaluatedRaceEntry,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = entry.eventName,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -855,39 +885,89 @@ private fun EvaluatedRaceEntryTrailingAction(
             modifier = Modifier.size(20.dp)
         )
     } else if (onEditStandalone != null || onDeleteStandalone != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onEditStandalone != null) {
-                IconButton(
-                    onClick = onEditStandalone,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag(ManualRaceTestTags.historyEditButton(entry.raceResultId))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = stringResource(R.string.race_manual_edit_action),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+        StandaloneRaceOverflowMenu(
+            raceResultId = entry.raceResultId,
+            onEditStandalone = onEditStandalone,
+            onDeleteStandalone = onDeleteStandalone
+        )
+    }
+}
+
+@Composable
+private fun StandaloneRaceOverflowMenu(
+    raceResultId: Long,
+    onEditStandalone: (() -> Unit)?,
+    onDeleteStandalone: (() -> Unit)?
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { menuExpanded = true },
+            modifier = Modifier
+                .size(36.dp)
+                .testTag(ManualRaceTestTags.historyOverflowButton(raceResultId))
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.race_history_more_actions),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            onEditStandalone?.let { onEdit ->
+                StandaloneRaceOverflowItem(
+                    label = stringResource(R.string.race_manual_edit_action),
+                    icon = Icons.Default.Edit,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    testTag = ManualRaceTestTags.historyEditButton(raceResultId),
+                    onClick = { menuExpanded = false; onEdit() }
+                )
             }
-            if (onDeleteStandalone != null) {
-                IconButton(
-                    onClick = onDeleteStandalone,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag(ManualRaceTestTags.historyDeleteButton(entry.raceResultId))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = stringResource(R.string.race_manual_delete_action),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            onDeleteStandalone?.let { onDelete ->
+                StandaloneRaceOverflowItem(
+                    label = stringResource(R.string.race_manual_delete_action),
+                    icon = Icons.Default.DeleteOutline,
+                    tint = MaterialTheme.colorScheme.error,
+                    isDestructive = true,
+                    testTag = ManualRaceTestTags.historyDeleteButton(raceResultId),
+                    onClick = { menuExpanded = false; onDelete() }
+                )
             }
         }
     }
+}
+
+@Composable
+private fun StandaloneRaceOverflowItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    isDestructive: Boolean = false
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else Color.Unspecified
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag)
+    )
 }
 
 private fun sportTypeLabelRes(sport: RaceSportType): Int = sport.labelRes

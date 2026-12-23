@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,8 +87,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val CLUSTER_NAMING_PREVIEW_MAP_TAG = "cluster_naming_preview_map"
+internal const val IMPORT_PROGRESS_CARD_TAG = "import_progress_card"
+internal const val IMPORT_PROGRESS_LABEL_TAG = "import_progress_label"
+internal const val IMPORT_LOADING_CARD_TAG = "import_loading_card"
+internal const val IMPORT_LOADING_LABEL_TAG = "import_loading_label"
 private const val CLUSTER_NAMING_PREVIEW_BOUNDS_PADDING_PX = 50
 private const val CLUSTER_NAMING_PREVIEW_STROKE_WIDTH_PX = 5f
+private val OVERLAY_LINE_BREAK_REGEX = Regex("[ \\t]*[\\r\\n\\u2028\\u2029]+[ \\t]*")
+
+/**
+ * Normalizes embedded line breaks into single spaces so transient import/loading overlay cards
+ * never expand vertically when workout titles or status messages contain CR/LF characters (`ATT-10638`).
+ */
+internal fun normalizeSingleLineOverlayText(raw: String): String =
+    raw.replace(OVERLAY_LINE_BREAK_REGEX, " ").trim()
 
 data class MappingData(val uri: Uri, val analysis: ImportEngine.AnalysisResult)
 
@@ -191,6 +204,7 @@ fun ImportBackupTabsScreen(
     var pendingRestoreSource by remember { mutableStateOf<PendingRestoreSource?>(null) }
     var cloudInfoDialog by remember { mutableStateOf<CloudInfoDialog?>(null) }
     var showMappingDialog by remember { mutableStateOf<MappingData?>(null) }
+    var showStravaExportGuide by remember { mutableStateOf(false) }
 
     // ATT-315 / ATT-2623 / ATT-6040: Pre-import Tuning & SAF Pre-Picker Format state
     var pendingImportSource by remember { mutableStateOf<PendingImportSource?>(null) }
@@ -477,6 +491,9 @@ fun ImportBackupTabsScreen(
                         },
                         onStravaArchiveClick = {
                             pickStravaArchiveLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                        },
+                        onStravaArchiveGuideClick = {
+                            showStravaExportGuide = true
                         }
                     )
                     ImportBackupTabIndex.AUTO_IMPORT -> AutoImportTabContent(
@@ -633,6 +650,15 @@ fun ImportBackupTabsScreen(
                 }
             },
             onDismiss = { pendingImportSource = null }
+        )
+    }
+
+    if (showStravaExportGuide) {
+        StravaBulkExportGuideBottomSheet(
+            onOpenBrowser = {
+                StravaBulkExportBrowserLauncher.openStravaAccountSettingsInBrowser(context)
+            },
+            onDismiss = { showStravaExportGuide = false }
         )
     }
 }
@@ -1046,17 +1072,10 @@ internal fun StateOverlaySection(
     onClearState: () -> Unit,
     onNavigateToWorkout: ((Long) -> Unit)? = null
 ) {
-    val secondaryBg = MaterialTheme.colorScheme.secondaryContainer
     val bodyStyle = MaterialTheme.typography.bodyMedium
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         when (val state = uiState) {
-            is BackupRestoreViewModel.UiState.Loading -> StateOverlayCard(secondaryBg) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Text(state.message ?: stringResource(R.string.please_wait), style = bodyStyle)
-                }
-            }
+            is BackupRestoreViewModel.UiState.Loading -> StateLoadingCard(state)
             is BackupRestoreViewModel.UiState.Progress -> StateProgressCard(state)
             is BackupRestoreViewModel.UiState.Success -> StateSuccessCard(state, onClearState, onNavigateToWorkout)
             is BackupRestoreViewModel.UiState.Error -> StateOverlayCard(MaterialTheme.colorScheme.errorContainer) {
@@ -1071,23 +1090,70 @@ internal fun StateOverlaySection(
 }
 
 @Composable
-private fun StateOverlayCard(containerColor: Color, content: @Composable ColumnScope.() -> Unit) {
+private fun StateOverlayCard(
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
         content = content
     )
 }
 
 @Composable
+private fun StateLoadingCard(state: BackupRestoreViewModel.UiState.Loading) {
+    val rawMessage = state.message ?: stringResource(R.string.please_wait)
+    val sanitizedMessage = normalizeSingleLineOverlayText(rawMessage)
+    StateOverlayCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.testTag(IMPORT_LOADING_CARD_TAG)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = sanitizedMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(IMPORT_LOADING_LABEL_TAG)
+            )
+        }
+    }
+}
+
+@Composable
 private fun StateProgressCard(state: BackupRestoreViewModel.UiState.Progress) {
     val safeProgress = if (state.total <= 0) 0f else (state.current.toFloat() / state.total.toFloat()).coerceIn(0f, 1f)
-    val label = stringResource(R.string.import_processing_format, state.name)
-    StateOverlayCard(MaterialTheme.colorScheme.secondaryContainer) {
+    val sanitizedName = normalizeSingleLineOverlayText(state.name)
+    val label = stringResource(R.string.import_processing_format, sanitizedName)
+    StateOverlayCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.testTag(IMPORT_PROGRESS_CARD_TAG)
+    ) {
         Column(Modifier.padding(16.dp)) {
             LinearProgressIndicator(progress = { safeProgress }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(IMPORT_PROGRESS_LABEL_TAG)
+            )
         }
     }
 }
@@ -1202,6 +1268,8 @@ private fun StravaArchiveImportCard(
     description: String,
     buttonText: String,
     onClick: () -> Unit,
+    guideButtonText: String,
+    onGuideClick: () -> Unit,
     isBusy: Boolean
 ) {
     ElevatedCard(
@@ -1231,18 +1299,38 @@ private fun StravaArchiveImportCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(buttonText)
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                onClick = onGuideClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(STRAVA_ARCHIVE_GUIDE_BUTTON_TAG)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = guideButtonText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ImportTabContent(
+internal fun ImportTabContent(
     isBusy: Boolean,
     isDropboxConnected: Boolean,
     onLocalImportClick: (format: String) -> Unit,
     onFolderImportClick: (format: String) -> Unit,
     onDropboxScanClick: (format: String) -> Unit,
-    onStravaArchiveClick: () -> Unit
+    onStravaArchiveClick: () -> Unit,
+    onStravaArchiveGuideClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -1252,12 +1340,14 @@ private fun ImportTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // --- Strava Bulk Export Card (REQ-MIG-048) ---
+        // --- Strava Bulk Export Card (REQ-MIG-048, REQ-MIG-071) ---
         StravaArchiveImportCard(
             title = stringResource(R.string.import_strava_archive_title),
             description = stringResource(R.string.import_strava_archive_description),
             buttonText = stringResource(R.string.import_strava_archive_button),
             onClick = onStravaArchiveClick,
+            guideButtonText = stringResource(R.string.import_strava_archive_guide_button),
+            onGuideClick = onStravaArchiveGuideClick,
             isBusy = isBusy
         )
 

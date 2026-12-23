@@ -1120,8 +1120,8 @@ object OfflineTelemetryReplayHarness {
                                             }
                                         }
                                     }
-                                    val allowCatchUp = posAccepted && !cold.decouplePositionVelocity &&
-                                        !clusterSnapped && !coldRefined
+                                    val allowCatchUp = posAccepted && !fallback.isCanopyFallbackActive &&
+                                        !cold.decouplePositionVelocity && !clusterSnapped && !coldRefined
                                     kinematicDistanceIntegrator.recordLongitudinalInnovation(
                                         dE, dN, odometryEkf.headingRad, effAcc, isStatGnss,
                                         wheelSuppresses6B, baselineEst != null, allowCatchUp, isPaused = false

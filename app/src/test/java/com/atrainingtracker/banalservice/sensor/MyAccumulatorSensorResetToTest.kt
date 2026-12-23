@@ -19,12 +19,14 @@
 package com.atrainingtracker.banalservice.sensor
 
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -106,5 +108,60 @@ class MyAccumulatorSensorResetToTest {
         assertNull(sensor.value)
         sensor.activateSensor()
         assertEquals(42.0, sensor.value!!, 1e-6)
+    }
+
+    @Test
+    @Tst("TST-FIL-100.2")
+    fun ensureAtLeast_andGetCompositeValue_preserveMonotonicFloorAndLockDiscipline_tstFil100_2() {
+        val sensor = MyDoubleAccumulatorSensor(null, SensorType.DISTANCE_m, false)
+        sensor.activateSensor()
+        sensor.accumulate(100.0)
+        sensor.accumulate(105.0) // mValue = 5.0, mLastAbsoluteValue = 105.0
+        assertEquals(5.0, sensor.value!!, 1e-6)
+        assertEquals(5.0, sensor.compositeValue!!, 1e-6)
+
+        var notifiedCount = 0
+        var lastNotified: Any? = null
+        var heldLockInCallback = true
+        sensor.addSensorListener { value ->
+            notifiedCount++
+            lastNotified = value
+            heldLockInCallback = Thread.holdsLock(sensor)
+        }
+        notifiedCount = 0
+
+        // Raise floor to 17.28 m -> returns true and dispatches outside synchronized(this)
+        assertTrue(sensor.ensureAtLeast(17.28))
+        assertEquals(17.28, sensor.value!!, 1e-6)
+        assertEquals(17.28, sensor.compositeValue!!, 1e-6)
+        assertEquals(1, notifiedCount)
+        assertEquals(17.28, (lastNotified as Number).toDouble(), 1e-6)
+        assertFalse("ensureAtLeast must notify outside synchronized(this)", heldLockInCallback)
+
+        // Lower, equal, null, and non-finite inputs are strict no-ops
+        assertFalse(sensor.ensureAtLeast(10.0))
+        assertFalse(sensor.ensureAtLeast(17.28))
+        assertFalse(sensor.ensureAtLeast(null))
+        assertFalse(sensor.ensureAtLeast(Double.NaN))
+        assertFalse(sensor.ensureAtLeast(Double.POSITIVE_INFINITY))
+        assertFalse(sensor.ensureAtLeast(Double.NEGATIVE_INFINITY))
+        assertEquals(1, notifiedCount)
+        assertEquals(17.28, sensor.value!!, 1e-6)
+
+        // Subsequent accumulate(108.0) adds exact +3.0 delta -> 20.28 m (mValue & mLastAbsoluteValue preserved)
+        sensor.accumulate(108.0)
+        assertEquals(20.28, sensor.value!!, 1e-6)
+
+        // Deactivated sensor exposes compositeValue and updates floor silently without listener dispatch
+        sensor.deactivateSensor()
+        assertNull(sensor.value)
+        assertEquals(20.28, sensor.compositeValue!!, 1e-6)
+        val countBeforeDeactivated = notifiedCount
+        assertTrue(sensor.ensureAtLeast(25.0))
+        assertEquals(countBeforeDeactivated, notifiedCount)
+        assertNull(sensor.value)
+        assertEquals(25.0, sensor.compositeValue!!, 1e-6)
+        sensor.activateSensor()
+        assertEquals(25.0, sensor.value!!, 1e-6)
     }
 }

@@ -20,8 +20,10 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.navigation.createDrawerGroups
@@ -273,5 +275,57 @@ class RacesAndEpicsModelsTest {
         }
         assertEquals("1,240", formatMilestoneInteger(1_240, Locale.US))
         assertEquals("1.240", formatMilestoneInteger(1_240, Locale.GERMANY))
+    }
+
+    @Test
+    @Tst("TST-REV-020.4", "TST-REV-027.3")
+    fun resolveLinkedRaceHeader_prefersRaceResultSportAndEventNameOnRacesTab_andPreservesEpicsAndFallbacks() {
+        val bikeSplitWorkout = sampleWorkout(
+            id = 401L,
+            name = "City Triathlon Heilbronn, Bike Split",
+            race = true,
+            epic = true
+        ).copy(
+            bSportType = BSportType.BIKE,
+            sportName = "Radeln"
+        )
+        val triResult = RaceResult(
+            id = 51L,
+            workoutId = 401L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            eventName = "4. Sparkassen CityTriathlon Heilbronn"
+        )
+
+        val racesTriHeader = resolveLinkedRaceHeader(bikeSplitWorkout, triResult, isRaceTab = true)
+        assertEquals("4. Sparkassen CityTriathlon Heilbronn", racesTriHeader.title)
+        assertEquals(R.drawable.bsport_triathlon, racesTriHeader.sportIconResId)
+        assertEquals(R.string.race_history_sport_triathlon, racesTriHeader.sportLabelRes)
+
+        // Linked running workout with date-prefixed exportName prefers non-blank eventName
+        val runWorkout = sampleWorkout(id = 402L, name = "28/10/2012 Frankfurt Marathon", race = true)
+        val runResult = RaceResult(
+            id = 52L,
+            workoutId = 402L,
+            bSport = RaceSportType.RUN.storageKey,
+            eventName = "Frankfurt Marathon"
+        )
+        val racesRunHeader = resolveLinkedRaceHeader(runWorkout, runResult, isRaceTab = true)
+        assertEquals("Frankfurt Marathon", racesRunHeader.title)
+        assertEquals(R.drawable.bsport_run, racesRunHeader.sportIconResId)
+        assertEquals(R.string.race_history_sport_run, racesRunHeader.sportLabelRes)
+
+        // Blank bSport and blank eventName fall back cleanly to workout metadata
+        val sparseResult = RaceResult(id = 53L, workoutId = 401L, bSport = "  ", eventName = " ")
+        val fallbackHeader = resolveLinkedRaceHeader(bikeSplitWorkout, sparseResult, isRaceTab = true)
+        assertEquals("City Triathlon Heilbronn, Bike Split", fallbackHeader.title)
+        assertEquals(BSportType.BIKE.iconResId, fallbackHeader.sportIconResId)
+        assertNull(fallbackHeader.sportLabelRes)
+        assertEquals("Radeln", fallbackHeader.fallbackSportName)
+
+        // Epics tab ignores RaceResult overrides
+        val epicsHeader = resolveLinkedRaceHeader(bikeSplitWorkout, triResult, isRaceTab = false)
+        assertEquals("City Triathlon Heilbronn, Bike Split", epicsHeader.title)
+        assertEquals(BSportType.BIKE.iconResId, epicsHeader.sportIconResId)
+        assertNull(epicsHeader.sportLabelRes)
     }
 }

@@ -63,6 +63,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
@@ -73,6 +74,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultF
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInputTestTags
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -192,7 +194,8 @@ class ManualRaceEntryUiTest {
     )
 
     @Test
-    fun addRaceFab_bottomRightOnRacesListAndHistory_absentFromHeaderAndEpics() {
+    @Tst("TST-REV-026.4")
+    fun addRaceFab_bottomRightStrictlyOnRacesList_hiddenOnHistoryHeaderAndEpics() {
         var addClicks = 0
         var subView by mutableStateOf(RacesSubView.LIST)
         var showManualEntrySheet by mutableStateOf(false)
@@ -258,20 +261,15 @@ class ManualRaceEntryUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(ManualRaceTestTags.ENTRY_SHEET).assertDoesNotExist()
 
-        // Bottom-right FAB remains visible in Races -> History & Trends
+        // AC4 (ATT-10736 / REQ-REV-026.1.1): FAB is hidden on Races -> History & Trends
         composeTestRule.onNodeWithTag(RaceHistoryTestTags.SUBVIEW_HISTORY).performClick()
         composeTestRule.waitForIdle()
-        val historyFabNode = composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON)
-            .assertIsDisplayed()
-        val historyFabBounds = historyFabNode.fetchSemanticsNode().boundsInRoot
-        assertTrue("History FAB must be in right half", historyFabBounds.left > screenBounds.width / 2f)
-        assertTrue("History FAB must be in bottom half", historyFabBounds.top > screenBounds.height / 2f)
-        historyFabNode.performClick()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON).assertDoesNotExist()
+
+        // Returning to Races -> List restores the FAB cleanly
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.SUBVIEW_LIST).performClick()
         composeTestRule.waitForIdle()
-        assertEquals(2, addClicks)
-        composeTestRule.onNodeWithTag(ManualRaceTestTags.ENTRY_SHEET).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(ManualRaceTestTags.CANCEL_BUTTON).performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON).assertIsDisplayed()
 
         // Hidden on Epic Workouts tab
         composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
@@ -380,9 +378,11 @@ class ManualRaceEntryUiTest {
         composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_10K))
             .performScrollTo()
             .performClick()
-        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.TIME_FIELD)
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(OfficialRaceResultFormTestTags.TIME_FIELD))
             .performScrollTo()
-            .performTextInput("41:15")
+            .performTextInput("41")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(OfficialRaceResultFormTestTags.TIME_FIELD))
+            .performTextInput("15")
         composeTestRule.onNodeWithTag(ManualRaceTestTags.NOTES_FIELD)
             .performScrollTo()
             .performTextInput("Flat riverside course")
@@ -508,14 +508,22 @@ class ManualRaceEntryUiTest {
         composeTestRule.onNodeWithTag(ManualRaceTestTags.DELETE_CONFIRM_BUTTON).assertIsDisplayed().performClick()
         assertEquals(listOf(88L), deletedIds)
 
-        // 2. Switch to History & Trends -> standalone EvaluatedRaceEntryCard also exposes Edit & Delete
+        // 2. Switch to History & Trends -> standalone EvaluatedRaceEntryCard exposes Edit & Delete via compact overflow menu
         composeTestRule.onNodeWithTag(RaceHistoryTestTags.SUBVIEW_HISTORY).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(RaceHistoryTestTags.CONTENT)
             .performScrollToNode(hasTestTag(RaceHistoryTestTags.entryRow("rr_88")))
-        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyEditButton(88L)).performClick()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyOverflowButton(88L))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyEditButton(88L))
+            .assertIsDisplayed()
+            .performClick()
         assertEquals(listOf(88L, 88L), editedIds)
-        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyDeleteButton(88L)).performClick()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyOverflowButton(88L)).performClick()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.historyDeleteButton(88L))
+            .assertIsDisplayed()
+            .performClick()
         composeTestRule.onNodeWithTag(ManualRaceTestTags.DELETE_CONFIRM_BUTTON).assertIsDisplayed().performClick()
         assertEquals(listOf(88L, 88L), deletedIds)
     }

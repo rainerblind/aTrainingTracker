@@ -2,6 +2,7 @@ package com.atrainingtracker.trainingtracker.migration
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -21,50 +22,42 @@ import java.util.zip.ZipInputStream
  * Secure zip extraction utility hardened against Zip-Slip path traversal (CWE-22),
  * Windows backslash traversal, root-path entry escapes, symbolic link TOCTOU traversal,
  * unauthorized top-level sandbox escapes, and Zip Bomb resource exhaustion
- * (`REQ-MIG-040`, `REQ-MIG-056`, `REQ-MIG-061.3`, `ATT-3982`, `ATT-6174`, `ATT-8135`).
+ * (`REQ-MIG-040`, `REQ-MIG-056`, `REQ-MIG-061.3`, `REQ-MIG-066.5`, `REQ-MIG-072`,
+ * `ATT-3982`, `ATT-6174`, `ATT-8135`, `ATT-10199`, `ATT-10677`).
  */
 object SecureZipExtractor {
 
     private const val TAG = "SecureZipExtractor"
 
     const val MAX_ENTRY_COUNT = 10_000
-    const val MAX_SINGLE_FILE_BYTES = 512L * 1024L * 1024L // 512 MB
-    const val MAX_TOTAL_UNCOMPRESSED_BYTES = 1024L * 1024L * 1024L // 1024 MB (1 GB)
+    const val MAX_SINGLE_FILE_BYTES = 512L * 1024L * 1024L // 512 MiB (workout .zip)
+    const val MAX_TOTAL_UNCOMPRESSED_BYTES = 1024L * 1024L * 1024L // 1 GiB (workout .zip)
+    const val MAX_BACKUP_SINGLE_FILE_BYTES = 4L * 1024L * 1024L * 1024L // 4 GiB (.attbackup, REQ-MIG-072.1)
+    const val MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES = 8L * 1024L * 1024L * 1024L // 8 GiB (.attbackup, REQ-MIG-072.1)
+    const val STORAGE_SAFETY_HEADROOM_BYTES = 64L * 1024L * 1024L // 64 MiB reserve (REQ-MIG-072.2)
     const val MAX_COMPRESSION_RATIO = 100.0
-    const val MIN_BYTES_FOR_RATIO_CHECK = 10L * 1024L * 1024L // 10 MB floor avoids sparse SQLite false positives
+    const val MIN_BYTES_FOR_RATIO_CHECK = 10L * 1024L * 1024L // 10 MiB floor avoids sparse SQLite false positives
+    private const val STORAGE_HEADROOM_FRACTION_DIVISOR = 10L
     private const val STREAMING_COMPRESSED_BUFFER_TOLERANCE_BYTES = 512L
     private const val ASCII_CONTROL_MAX = 0x1F
     private const val ASCII_DEL = 0x7F
 
     val DEFAULT_ALLOWED_TOP_LEVEL_DIRS = setOf("databases", "shared_prefs", "datastore")
 
+    @VisibleForTesting
+    @Volatile
+    internal var usableSpaceProvider: (File) -> Long = { it.usableSpace }
+
     private class CountingInputStream(delegate: InputStream) : FilterInputStream(delegate) {
         var bytesRead: Long = 0L
             private set
 
-        override fun read(): Int {
-            val value = super.read()
-            if (value != -1) {
-                bytesRead++
-            }
-            return value
-        }
+        override fun read(): Int = super.read().also { if (it != -1) bytesRead++ }
 
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val count = super.read(b, off, len)
-            if (count > 0) {
-                bytesRead += count
-            }
-            return count
-        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            super.read(b, off, len).also { if (it > 0) bytesRead += it }
 
-        override fun skip(n: Long): Long {
-            val skipped = super.skip(n)
-            if (skipped > 0) {
-                bytesRead += skipped
-            }
-            return skipped
-        }
+        override fun skip(n: Long): Long = super.skip(n).also { if (it > 0) bytesRead += it }
     }
 
     /**
@@ -99,13 +92,15 @@ object SecureZipExtractor {
         }
     }
 
-    private data class ExtractionLimits(
+    internal data class ExtractionLimits(
         val allowedTopLevelDirs: Set<String>?,
         val maxEntryCount: Int,
         val maxSingleFileBytes: Long,
         val maxTotalUncompressedBytes: Long,
         val maxCompressionRatio: Double,
-        val minBytesForRatioCheck: Long
+        val minBytesForRatioCheck: Long,
+        val singleFileStorageBounded: Boolean = false,
+        val totalStorageBounded: Boolean = false
     )
 
     private class ExtractionContext(
@@ -119,9 +114,49 @@ object SecureZipExtractor {
         val extractedFiles: MutableList<File> = mutableListOf()
     }
 
+    /** Bounds [configuredMaxTotalBytes] by usable space minus `min(64 MiB, usableSpace / 10)` (`REQ-MIG-072.2`). */
+    internal fun computeEffectiveTotalLimit(configuredMaxTotalBytes: Long, availableUsableBytes: Long): Long {
+        if (availableUsableBytes <= 0L) return configuredMaxTotalBytes
+        val headroom = minOf(STORAGE_SAFETY_HEADROOM_BYTES, availableUsableBytes / STORAGE_HEADROOM_FRACTION_DIVISOR)
+        return minOf(configuredMaxTotalBytes, (availableUsableBytes - headroom).coerceAtLeast(0L))
+    }
+
+    /** Resolves `.attbackup` limits bounded by destination usable storage headroom (`REQ-MIG-072.1`/`.2`). */
+    internal fun resolveBackupLimits(
+        destDir: File,
+        allowedTopLevelDirs: Set<String> = DEFAULT_ALLOWED_TOP_LEVEL_DIRS,
+        maxCompressionRatio: Double = MAX_COMPRESSION_RATIO,
+        minBytesForRatioCheck: Long = MIN_BYTES_FOR_RATIO_CHECK,
+        maxEntryCount: Int = MAX_ENTRY_COUNT,
+        maxSingleFileBytes: Long = MAX_BACKUP_SINGLE_FILE_BYTES,
+        maxTotalUncompressedBytes: Long = MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES
+    ): ExtractionLimits {
+        val effectiveTotal = computeEffectiveTotalLimit(maxTotalUncompressedBytes, usableSpaceProvider(destDir))
+        val effectiveSingle = minOf(maxSingleFileBytes, effectiveTotal)
+        val totalBounded = effectiveTotal < maxTotalUncompressedBytes
+        val singleBounded = totalBounded && effectiveSingle < maxSingleFileBytes
+        return ExtractionLimits(
+            allowedTopLevelDirs, maxEntryCount, effectiveSingle, effectiveTotal,
+            maxCompressionRatio, minBytesForRatioCheck, singleBounded, totalBounded
+        )
+    }
+
+    /** Resolves tight workout `.zip` extraction limits (`512 MiB` / `1 GiB`, `REQ-MIG-040.4`, `REQ-MIG-072.1`). */
+    internal fun resolveWorkoutLimits(
+        maxEntryCount: Int = MAX_ENTRY_COUNT,
+        maxSingleFileBytes: Long = MAX_SINGLE_FILE_BYTES,
+        maxTotalUncompressedBytes: Long = MAX_TOTAL_UNCOMPRESSED_BYTES,
+        maxCompressionRatio: Double = MAX_COMPRESSION_RATIO,
+        minBytesForRatioCheck: Long = MIN_BYTES_FOR_RATIO_CHECK
+    ): ExtractionLimits = ExtractionLimits(
+        null, maxEntryCount, maxSingleFileBytes, maxTotalUncompressedBytes,
+        maxCompressionRatio, minBytesForRatioCheck
+    )
+
     /**
      * Safely unpacks a `.attbackup` archive into [destDir] with strict boundary assertions,
-     * symlink/duplicate rejection, top-level whitelisting, and zip-bomb ratio protection (`REQ-MIG-066.6`).
+     * symlink/duplicate rejection, top-level whitelisting, multi-GB backup ceilings dynamically
+     * bounded by usable storage headroom, and zip-bomb ratio protection (`REQ-MIG-066.5`, `REQ-MIG-072`).
      */
     @JvmOverloads
     fun extractBackupArchive(
@@ -129,18 +164,23 @@ object SecureZipExtractor {
         destDir: File,
         allowedTopLevelDirs: Set<String> = DEFAULT_ALLOWED_TOP_LEVEL_DIRS,
         maxCompressionRatio: Double = MAX_COMPRESSION_RATIO,
-        minBytesForRatioCheck: Long = MIN_BYTES_FOR_RATIO_CHECK
+        minBytesForRatioCheck: Long = MIN_BYTES_FOR_RATIO_CHECK,
+        maxEntryCount: Int = MAX_ENTRY_COUNT,
+        maxSingleFileBytes: Long = MAX_BACKUP_SINGLE_FILE_BYTES,
+        maxTotalUncompressedBytes: Long = MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES
     ) {
-        val limits = ExtractionLimits(
-            allowedTopLevelDirs, MAX_ENTRY_COUNT, MAX_SINGLE_FILE_BYTES,
-            MAX_TOTAL_UNCOMPRESSED_BYTES, maxCompressionRatio, minBytesForRatioCheck
-        )
-        extractArchiveInternal(backupFile, destDir, limits)
+        extractArchiveInternal(backupFile, destDir) { resolvedDestDir ->
+            resolveBackupLimits(
+                resolvedDestDir, allowedTopLevelDirs, maxCompressionRatio, minBytesForRatioCheck,
+                maxEntryCount, maxSingleFileBytes, maxTotalUncompressedBytes
+            )
+        }
     }
 
     /**
      * Safely unpacks a workout `.zip` archive into [destDir], enforcing Zip-Slip bounds,
-     * duplicate regular-file rejection, symlink rejection, atomic writes, and ratio caps (`REQ-MIG-061.3`, `.6`).
+     * duplicate regular-file rejection, symlink rejection, atomic writes, tight `512 MiB` / `1 GiB`
+     * ceilings, and ratio caps (`REQ-MIG-040.4`, `REQ-MIG-061.3`, `REQ-MIG-072.1`).
      */
     @JvmOverloads
     fun extractWorkoutArchive(
@@ -152,27 +192,32 @@ object SecureZipExtractor {
         maxCompressionRatio: Double = MAX_COMPRESSION_RATIO,
         minBytesForRatioCheck: Long = MIN_BYTES_FOR_RATIO_CHECK
     ): List<File> {
-        val limits = ExtractionLimits(
-            null, maxEntryCount, maxSingleFileBytes,
-            maxTotalUncompressedBytes, maxCompressionRatio, minBytesForRatioCheck
+        val limits = resolveWorkoutLimits(
+            maxEntryCount, maxSingleFileBytes, maxTotalUncompressedBytes,
+            maxCompressionRatio, minBytesForRatioCheck
         )
-        return extractArchiveInternal(zipFile, destDir, limits)
+        return extractArchiveInternal(zipFile, destDir) { limits }
     }
 
-    private fun extractArchiveInternal(archiveFile: File, destDir: File, limits: ExtractionLimits): List<File> {
+    private fun extractArchiveInternal(
+        archiveFile: File,
+        destDir: File,
+        limitsProvider: (File) -> ExtractionLimits
+    ): List<File> {
         val destPath = destDir.toPath().toAbsolutePath().normalize()
         Files.createDirectories(destPath)
         val realDestPath = destPath.toRealPath()
-        val ctx = ExtractionContext(realDestPath, limits, maxOf(1L, archiveFile.length()))
         try {
+            val limits = limitsProvider(realDestPath.toFile())
+            val ctx = ExtractionContext(realDestPath, limits, maxOf(1L, archiveFile.length()))
             readArchiveEntries(archiveFile, ctx)
+            return ctx.extractedFiles.sortedWith { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name) }
         } catch (e: Exception) {
             Log.e(TAG, "Secure extraction failed, purging destination: ${destDir.absolutePath}", e)
             destDir.deleteRecursively()
             runCatching { realDestPath.toFile().deleteRecursively() }
             throw e
         }
-        return ctx.extractedFiles.sortedWith { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name) }
     }
 
     private fun readArchiveEntries(archiveFile: File, ctx: ExtractionContext) {
@@ -322,26 +367,39 @@ object SecureZipExtractor {
         currentCompressedBytes: Long,
         rawName: String,
         ctx: ExtractionContext
+    ) = validateStreamingLimits(
+        singleFileBytes, ctx.totalBytesRead, currentCompressedBytes - entryCompressedStart,
+        ctx.archiveCompressedLength, rawName, ctx.limits
+    )
+
+    /** Evaluates streaming per-file, total-byte, and compression-ratio limits (`REQ-MIG-072`). */
+    internal fun validateStreamingLimits(
+        singleFileBytes: Long,
+        totalBytesRead: Long,
+        entryCompressedDelta: Long,
+        archiveCompressedLength: Long,
+        rawName: String,
+        limits: ExtractionLimits
     ) {
-        val limits = ctx.limits
+        val singleSuffix = if (limits.singleFileStorageBounded) " [bounded by available storage]" else ""
         requireSecure(singleFileBytes <= limits.maxSingleFileBytes) {
-            "Single file size limit exceeded ($singleFileBytes > ${limits.maxSingleFileBytes}): $rawName"
+            "Single file size limit exceeded ($singleFileBytes > ${limits.maxSingleFileBytes}): $rawName$singleSuffix"
         }
-        requireSecure(ctx.totalBytesRead <= limits.maxTotalUncompressedBytes) {
+        val totalSuffix = if (limits.totalStorageBounded) " [bounded by available storage]" else ""
+        requireSecure(totalBytesRead <= limits.maxTotalUncompressedBytes) {
             "Total uncompressed archive size limit exceeded " +
-                "(${ctx.totalBytesRead} > ${limits.maxTotalUncompressedBytes})"
+                "($totalBytesRead > ${limits.maxTotalUncompressedBytes})$totalSuffix"
         }
         if (singleFileBytes >= limits.minBytesForRatioCheck) {
-            val streamedCompressed = maxOf(1L, currentCompressedBytes - entryCompressedStart) +
-                STREAMING_COMPRESSED_BUFFER_TOLERANCE_BYTES
+            val streamedCompressed = maxOf(1L, entryCompressedDelta) + STREAMING_COMPRESSED_BUFFER_TOLERANCE_BYTES
             enforceCompressionRatio(
                 singleFileBytes, streamedCompressed, limits.maxCompressionRatio,
                 "Excessive compression ratio detected during extraction", rawName
             )
         }
-        if (ctx.totalBytesRead >= limits.minBytesForRatioCheck) {
+        if (totalBytesRead >= limits.minBytesForRatioCheck) {
             enforceCompressionRatio(
-                ctx.totalBytesRead, ctx.archiveCompressedLength, limits.maxCompressionRatio,
+                totalBytesRead, maxOf(1L, archiveCompressedLength), limits.maxCompressionRatio,
                 "Total archive compression ratio exceeded", null
             )
         }

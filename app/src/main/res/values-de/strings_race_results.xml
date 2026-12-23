@@ -51,7 +51,7 @@
     <string name="race_result_bib_badge">Startnr. %1$s</string>
     <string name="race_result_overall_category">Gesamt</string>
     <string name="race_result_age_group_fallback">AK</string>
-    <string name="race_result_gender_category">Geschlecht</string>
+    <string name="race_result_gender_category">M/W</string>
     <string name="race_result_placement_with_total_and_pct">#%1$d / %2$d %3$s (Top %4$s%%)</string>
     <string name="race_result_placement_only">#%1$d %2$s</string>
     <string name="race_result_error_invalid_distance">Positive Distanz eingeben</string>

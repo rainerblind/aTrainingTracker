@@ -733,4 +733,104 @@ class RaceHistoryEvaluatorTest {
         assertEquals("rr_8", customScoped60k.performanceSeries.prEntryKey)
         assertTrue(customScoped60k.performanceSeries.points.last().isPr)
     }
+
+    @Tst("TST-REV-021.1")
+    @Test
+    fun resolveDefaultPlacementMode_defaultsToRankWhenPercentileInsufficientAndRankPlottable() {
+        val rankOnlyResults = listOf(
+            RaceResult(
+                id = 1L,
+                bSport = "RUN",
+                raceDate = "2013-09-29",
+                eventName = "36. Schönbuch-Halbmarathon (2013)",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 6_792_000L, // 1:53:12 -> 5:21 min/km
+                placeOverall = 412,
+                totalFinishers = null,
+                placeAgeGroup = 55,
+                totalAgeGroupFinishers = null
+            ),
+            RaceResult(
+                id = 2L,
+                bSport = "RUN",
+                raceDate = "2014-09-28",
+                eventName = "37. Schönbuch-Halbmarathon (2014)",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 6_240_000L,
+                placeOverall = 285,
+                totalFinishers = null,
+                placeAgeGroup = 38,
+                totalAgeGroupFinishers = null
+            )
+        )
+
+        // 0 Top-% points + 2 Rank-# points -> smart default selects RANK
+        val autoEval = RaceHistoryEvaluator.evaluate(
+            raceResults = rankOnlyResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            placementMode = null,
+            locale = Locale.GERMANY
+        )
+        assertEquals(RacePlacementMode.RANK, autoEval.placementSeries.mode)
+        assertEquals(2, autoEval.placementSeries.overallPoints.size)
+        assertEquals(2, autoEval.placementSeries.ageGroupPoints.size)
+
+        // Manual override to PERCENTILE is still honored
+        val manualPctEval = RaceHistoryEvaluator.evaluate(
+            raceResults = rankOnlyResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            placementMode = RacePlacementMode.PERCENTILE,
+            locale = Locale.GERMANY
+        )
+        assertEquals(RacePlacementMode.PERCENTILE, manualPctEval.placementSeries.mode)
+        assertTrue(manualPctEval.placementSeries.isEmpty)
+        assertEquals(2, manualPctEval.placementSeries.omittedMissingDenominatorCount)
+
+        // 1 Top-% point (< 2) + 2 Rank-# points -> smart default still selects RANK
+        val singlePctResults = listOf(
+            rankOnlyResults[0].copy(totalFinishers = 1_200),
+            rankOnlyResults[1]
+        )
+        val singlePctEval = RaceHistoryEvaluator.evaluate(
+            raceResults = singlePctResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            placementMode = null,
+            locale = Locale.US
+        )
+        assertEquals(RacePlacementMode.RANK, singlePctEval.placementSeries.mode)
+
+        // >= 2 Top-% points -> defaults to PERCENTILE
+        val fullPctResults = listOf(
+            rankOnlyResults[0].copy(totalFinishers = 1_200),
+            rankOnlyResults[1].copy(totalFinishers = 1_300)
+        )
+        val fullPctEval = RaceHistoryEvaluator.evaluate(
+            raceResults = fullPctResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            placementMode = null,
+            locale = Locale.US
+        )
+        assertEquals(RacePlacementMode.PERCENTILE, fullPctEval.placementSeries.mode)
+
+        // Only 1 Rank-# point (< 2) -> stays PERCENTILE
+        val singleRankEval = RaceHistoryEvaluator.evaluate(
+            raceResults = listOf(rankOnlyResults[0]),
+            workouts = emptyList(),
+            selectedSport = RaceSportType.RUN,
+            selectedBucket = RaceDistanceBucket.CAT_HALF_MARATHON,
+            placementMode = null,
+            locale = Locale.US
+        )
+        assertEquals(RacePlacementMode.PERCENTILE, singleRankEval.placementSeries.mode)
+    }
 }

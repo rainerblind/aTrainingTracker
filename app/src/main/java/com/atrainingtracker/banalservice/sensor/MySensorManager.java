@@ -735,7 +735,56 @@ public class MySensorManager extends MyDevice {
 
         // Invoke ProxySensor.setSourceSensor outside synchronized (this) (REQ-SEN-021.3, REQ-TRK-055.1)
         if (proxy instanceof ProxySensor) {
+            seedMonotonicDistanceOnHandoff(sensorType, (ProxySensor<?>) proxy, bestSensor);
             ((ProxySensor) proxy).setSourceSensor(bestSensor);
+        }
+    }
+
+    /**
+     * Seeds an incoming higher-priority {@link SensorType#DISTANCE_m} or
+     * {@link SensorType#DISTANCE_m_LAP} accumulator from the outgoing primary source strictly outside
+     * {@code synchronized (this)} and strictly on priority-upgrade handoffs so cold-start or
+     * indoor-to-outdoor takeovers never step distance backward while leaving lower-priority
+     * diagnostic streams immutable on downward fallback ({@code REQ-FIL-100.2}, {@code REQ-SEN-021.3}).
+     */
+    @SuppressWarnings("unchecked")
+    private void seedMonotonicDistanceOnHandoff(
+            SensorType sensorType,
+            ProxySensor<?> proxy,
+            MySensor<?> bestSensor) {
+        if (sensorType != SensorType.DISTANCE_m && sensorType != SensorType.DISTANCE_m_LAP) {
+            return;
+        }
+        if (!(bestSensor instanceof MyAccumulatorSensor)) {
+            return;
+        }
+        MyAccumulatorSensor<?> nextAcc = (MyAccumulatorSensor<?>) bestSensor;
+        if (!(nextAcc.getZeroValue() instanceof Double)) {
+            return;
+        }
+        MySensor<?> previousSource = proxy.getSourceSensor();
+        if (previousSource == null || previousSource == bestSensor) {
+            return;
+        }
+        MyDevice nextDevice = bestSensor.getDevice();
+        MyDevice prevDevice = previousSource.getDevice();
+        if (nextDevice == null || prevDevice == null) {
+            return;
+        }
+        DeviceType nextType = nextDevice.getDeviceType();
+        DeviceType prevType = prevDevice.getDeviceType();
+        if (nextType == null || prevType == null
+                || getPriorityRank(sensorType, nextType) >= getPriorityRank(sensorType, prevType)) {
+            return;
+        }
+        Object prevRaw = (previousSource instanceof MyAccumulatorSensor)
+                ? ((MyAccumulatorSensor<?>) previousSource).getCompositeValue()
+                : previousSource.getValue();
+        if (prevRaw instanceof Number) {
+            double prevTotal = ((Number) prevRaw).doubleValue();
+            if (Double.isFinite(prevTotal) && prevTotal > 0.0) {
+                ((MyAccumulatorSensor<Double>) nextAcc).ensureAtLeast(prevTotal);
+            }
         }
     }
 

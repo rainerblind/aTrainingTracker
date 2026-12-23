@@ -205,10 +205,13 @@ class BackupImportSecurityTest {
      */
     @Test
     fun testSecureZipExtractor_enforcesEntryCountLimit() {
-        // Verify Zip-bomb limits configured on SecureZipExtractor
+        // Verify Zip-bomb limits configured on SecureZipExtractor (workout .zip vs .attbackup, REQ-MIG-072)
         assertEquals(10_000, SecureZipExtractor.MAX_ENTRY_COUNT)
         assertEquals(512L * 1024L * 1024L, SecureZipExtractor.MAX_SINGLE_FILE_BYTES)
         assertEquals(1024L * 1024L * 1024L, SecureZipExtractor.MAX_TOTAL_UNCOMPRESSED_BYTES)
+        assertEquals(4L * 1024L * 1024L * 1024L, SecureZipExtractor.MAX_BACKUP_SINGLE_FILE_BYTES)
+        assertEquals(8L * 1024L * 1024L * 1024L, SecureZipExtractor.MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES)
+        assertEquals(64L * 1024L * 1024L, SecureZipExtractor.STORAGE_SAFETY_HEADROOM_BYTES)
     }
 
     /**

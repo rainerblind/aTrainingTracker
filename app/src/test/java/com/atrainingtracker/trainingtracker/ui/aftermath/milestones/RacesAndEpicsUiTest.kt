@@ -70,6 +70,8 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.core.LocalCollapsingHeaderStatusBarInsets
 import com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer
@@ -1037,5 +1039,92 @@ class RacesAndEpicsUiTest {
             primaryContainerColor.toArgb(),
             collapsedBmp.getPixel(collapsedBmp.width / 2, statusBarSampleY)
         )
+    }
+
+    @Test
+    @Tst("TST-REV-020.4", "TST-REV-027.3")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1150dp-xhdpi")
+    fun linkedTriathlonAndRunCards_displayRaceResultSportTitleAndNaturalGermanGenderLabel() {
+        val bikeSplitWorkout = buildWorkout(
+            id = 801L,
+            name = "City Triathlon Heilbronn, Bike Split",
+            sportType = BSportType.BIKE,
+            race = true,
+            distanceM = 40_000.0,
+            activeTimeSec = 4_200L
+        ).copy(sportName = "Radeln")
+        val linkedRunWorkout = buildWorkout(
+            id = 802L,
+            name = "28/10/2012 Frankfurt Marathon",
+            sportType = BSportType.RUN,
+            race = true,
+            distanceM = 42_195.0,
+            activeTimeSec = 12_900L
+        ).copy(sportName = "Laufen")
+
+        val triResult = RaceResult(
+            id = 91L,
+            workoutId = 801L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            raceDate = "2013-06-23",
+            eventName = "4. Sparkassen CityTriathlon Heilbronn",
+            distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+            officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+            officialTimeMs = 8_940_000L,
+            placeOverall = 95,
+            ageGroup = "M35",
+            placeAgeGroup = 12,
+            placeGender = 82,
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 1_680_000L,
+                bikeTimeMs = 4_200_000L,
+                runTimeMs = 2_760_000L
+            )
+        )
+        val runResult = RaceResult(
+            id = 92L,
+            workoutId = 802L,
+            bSport = RaceSportType.RUN.storageKey,
+            raceDate = "2012-10-28",
+            eventName = "Frankfurt Marathon",
+            distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+            officialDistanceM = 42_195.0,
+            officialTimeMs = 12_900_000L,
+            placeOverall = 950,
+            placeGender = 856
+        )
+
+        val races = listOf(bikeSplitWorkout, linkedRunWorkout)
+        val results = listOf(triResult, runResult)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = RacesAndEpicsUiState(
+                        raceWorkouts = races,
+                        raceResults = results,
+                        raceStats = calculateMilestoneAggregateStats(races),
+                        raceOfficialStats = calculateRaceHallOfFameOfficialStats(races, results)
+                    ),
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {}
+                )
+            }
+        }
+
+        // AC1: Linked Bike split -> Triathlon RaceResult shows Triathlon label & official event name
+        composeTestRule.onNodeWithText("4. Sparkassen CityTriathlon Heilbronn").assertIsDisplayed()
+        composeTestRule.onNodeWithText("City Triathlon Heilbronn, Bike Split").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Triathlon").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Radeln").assertDoesNotExist()
+
+        // AC1: Linked Running workout with date-prefixed name prefers official eventName
+        composeTestRule.onNodeWithText("Frankfurt Marathon").assertIsDisplayed()
+        composeTestRule.onNodeWithText("28/10/2012 Frankfurt Marathon").assertDoesNotExist()
+
+        // AC4: Natural German gender placement chip ("#856 M/W", no literal "Geschlecht")
+        composeTestRule.onNodeWithTag(MilestoneTestTags.genderPlacementBadge(802L), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("#856 M/W")))
+        composeTestRule.onNodeWithText("Geschlecht", substring = true).assertDoesNotExist()
     }
 }

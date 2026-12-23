@@ -34,4 +34,15 @@
     <string name="migration_error_import_failed">Error de importación: %1$s</string>
     <string name="migration_error_strava_archive_failed">Error al importar el archivo de Strava: %1$s</string>
     <string name="migration_error_single_workout_import_failed">Error al importar el entrenamiento. Puede que ya exista o que el formato de archivo no sea válido.</string>
+
+    <!-- Strava Bulk Export Guidance Sheet (REQ-MIG-071 / ATT-10637) -->
+    <string name="import_strava_archive_guide_button">¿Cómo obtener tu archivo de Strava?</string>
+    <string name="import_strava_archive_guide_title">Solicitar tu archivo de Strava</string>
+    <string name="import_strava_archive_guide_intro">Strava solo ofrece la exportación masiva en su sitio web (no en la app de Strava). Sigue estos pasos:</string>
+    <string name="import_strava_archive_guide_step1">Abre los ajustes de cuenta de Strava en tu navegador web (strava.com/settings/account) e inicia sesión si se solicita.</string>
+    <string name="import_strava_archive_guide_step2">Desplázate hasta «Descargar o eliminar tu cuenta», toca «Empezar» y luego «Solicitar tu archivo».</string>
+    <string name="import_strava_archive_guide_reassurance">Nota: Solicitar tu archivo no elimina tu cuenta de Strava. Simplemente detente tras tocar «Solicitar tu archivo».</string>
+    <string name="import_strava_archive_guide_step3">Espera el correo de Strava con el enlace de descarga, guarda el archivo .zip en tu dispositivo y selecciónalo aquí con «Seleccionar archivo de Strava (ZIP)».</string>
+    <string name="import_strava_archive_guide_open_browser">Abrir Strava en el navegador</string>
+    <string name="import_strava_archive_guide_no_browser_toast">No se encontró ningún navegador web. Abre https://www.strava.com/settings/account manualmente.</string>
 </resources>

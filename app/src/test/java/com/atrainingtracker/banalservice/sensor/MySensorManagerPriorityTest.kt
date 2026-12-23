@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -30,6 +31,7 @@ import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -527,5 +529,98 @@ class MySensorManagerPriorityTest {
         verityTier = HrHealthTier.STALE_OR_NULL
         sensorManager.reevaluatePrimaryHrSensor()
         assertSame(h10Hr, sensorManager.getBestSensor(SensorType.HR))
+    }
+
+    @Test
+    @Tst("TST-FIL-100.2")
+    fun testMonotonicDistanceUpgradeHandoff_seedsHigherPriorityAccumulatorsOutsideLockWithoutMutatingFallback_tstFil100_2() {
+        val gFusedDev = mockDevice(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        val gpsDev = mockDevice(DeviceType.SPEED_AND_LOCATION_GPS)
+        val bikeDev = mockDevice(DeviceType.BIKE_SPEED)
+        val podDev = mockDevice(DeviceType.RUN_SPEED)
+        val attFusedDev = mockDevice(DeviceType.ATT_FUSED)
+
+        // 1. Seed stale mInitialValues to prove handoff reads live previousSource, NOT stale mInitialValues
+        sensorManager.setInitialValue(SensorType.DISTANCE_m_LAP, 500.0)
+
+        val gfDist = MyDoubleAccumulatorSensor(gFusedDev, SensorType.DISTANCE_m, false).apply {
+            activateSensor()
+            increment(17.28)
+        }
+        val gfLap = MyDoubleAccumulatorSensor(gFusedDev, SensorType.DISTANCE_m_LAP, false).apply {
+            activateSensor()
+            reset()
+            increment(12.0)
+        }
+        sensorManager.registerSensor(gfDist)
+        sensorManager.registerSensor(gfLap)
+        assertEquals(17.28, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+        assertEquals(12.0, (sensorManager.getSensor(SensorType.DISTANCE_m_LAP).value as Number).toDouble(), 1e-6)
+
+        val proxyDistHistory = mutableListOf<Double>()
+        var lockHeldDuringProxyNotify = false
+        sensorManager.getSensor(SensorType.DISTANCE_m).addSensorListener { v ->
+            if (Thread.holdsLock(sensorManager)) lockHeldDuringProxyNotify = true
+            if (v is Number) proxyDistHistory.add(v.toDouble())
+        }
+
+        val attDist = MyDoubleAccumulatorSensor(attFusedDev, SensorType.DISTANCE_m, false).apply { activateSensor() }
+        val attLap = MyDoubleAccumulatorSensor(attFusedDev, SensorType.DISTANCE_m_LAP, false).apply {
+            activateSensor()
+            reset()
+        }
+        var lockHeldDuringAttNotify = false
+        attDist.addSensorListener {
+            if (Thread.holdsLock(sensorManager)) lockHeldDuringAttNotify = true
+        }
+
+        // Priority upgrade: GoogleFused (17.28 m / lap 12.0 m) -> ATT_FUSED (0.0 m)
+        sensorManager.registerSensor(attDist)
+        sensorManager.registerSensor(attLap)
+        assertFalse("ProxySensor dispatch must never hold MySensorManager lock", lockHeldDuringProxyNotify)
+        assertFalse("ensureAtLeast dispatch must never hold MySensorManager lock", lockHeldDuringAttNotify)
+        assertEquals(17.28, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+        assertEquals("Lap handoff must seed live 12.0 m, never stale mInitialValues 500.0 m", 12.0, (sensorManager.getSensor(SensorType.DISTANCE_m_LAP).value as Number).toDouble(), 1e-6)
+        assertFalse("Primary DISTANCE_m must never dip below 17.28 m during ATT_FUSED takeover", proxyDistHistory.any { it < 17.28 - 1e-6 })
+
+        // Subsequent ATT_FUSED increment continues monotonically (+1.035 -> 18.315 m)
+        attDist.increment(1.035)
+        assertEquals(18.315, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+
+        // Downward fallback (ATT_FUSED -> GoogleFused) must NOT mutate GoogleFused raw diagnostic accumulator
+        sensorManager.unregisterSensor(attDist)
+        assertEquals("GoogleFused diagnostic accumulator must remain untouched at 17.28 m", 17.28, gfDist.compositeValue!!, 1e-6)
+        sensorManager.unregisterSensor(gfDist)
+        sensorManager.unregisterSensor(attLap)
+        sensorManager.unregisterSensor(gfLap)
+
+        // 2. GPS (26.07 m) -> GoogleFused (0.0 m) -> BIKE_SPEED (120.0 m) -> RUN_SPEED (80.0 m) -> ATT_FUSED (0.0 m)
+        val gpsDist = MyDoubleAccumulatorSensor(gpsDev, SensorType.DISTANCE_m, false).apply { activateSensor(); increment(26.07) }
+        val gfDist2 = MyDoubleAccumulatorSensor(gFusedDev, SensorType.DISTANCE_m, false).apply { activateSensor() }
+        val bikeDist = MyDoubleAccumulatorSensor(bikeDev, SensorType.DISTANCE_m, false).apply { activateSensor(); increment(120.0) }
+        val podDist = MyDoubleAccumulatorSensor(podDev, SensorType.DISTANCE_m, false).apply { activateSensor(); increment(80.0) }
+        val attDist2 = MyDoubleAccumulatorSensor(attFusedDev, SensorType.DISTANCE_m, false).apply { activateSensor() }
+
+        sensorManager.registerSensor(gpsDist)
+        sensorManager.registerSensor(gfDist2)
+        assertEquals(26.07, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+
+        sensorManager.registerSensor(bikeDist)
+        assertEquals(120.0, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+
+        sensorManager.registerSensor(podDist)
+        assertEquals("RUN_SPEED (80 m) upgrading over BIKE_SPEED (120 m) must carry forward 120 m", 120.0, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+
+        sensorManager.registerSensor(attDist2)
+        assertEquals("ATT_FUSED upgrading over RUN_SPEED must carry forward 120 m", 120.0, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
+
+        // 3. Null-device safety during handoff (previous proxy source with device == null) must not throw
+        @Suppress("UNCHECKED_CAST")
+        val proxy = sensorManager.getSensor(SensorType.DISTANCE_m) as ProxySensor<Double>
+        val orphanPrev = MyDoubleAccumulatorSensor(null, SensorType.DISTANCE_m, false).apply { activateSensor(); increment(5.0) }
+        proxy.setSourceSensor(orphanPrev)
+        val attDist3 = MyDoubleAccumulatorSensor(attFusedDev, SensorType.DISTANCE_m, false).apply { activateSensor() }
+        sensorManager.registerSensor(attDist3)
+        assertEquals(0.0, (sensorManager.getSensor(SensorType.DISTANCE_m).value as Number).toDouble(), 1e-6)
     }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.126  
+**Version**: 1.0.128  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -745,17 +745,17 @@
 
 ---
 
-### REQ-WKO-040: Expandable Official Race Result Form in Edit Workout & Result Summary Card in Workout Detail (`ATT-9026`) [Verified]
+### REQ-WKO-040: Expandable Official Race Result Form in Edit Workout & Result Summary Card in Workout Detail (`ATT-9026`, `ATT-10733`) [Verified]
 - **Tests**: `TST-WKO-040`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
 - **System Allocation**: `Derived (SW-only)` extending `SYSREQ-TRK-004`
-- **Implementation**: `RaceResultFormState.kt`, `OfficialRaceResultFormCard.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `OfficialRaceResultSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutRepository.kt`, `values*/strings_race_results.xml`
-- **Rationale**: Lets athletes log official distances, chip times, placements, bib numbers, and results URLs contextually when `Race` is active and view an official result card in Workout Detail (`ATT-9026`, `ATT-10031`).
+- **Implementation**: `RaceResultFormState.kt`, `DurationInput.kt`, `OfficialRaceResultFormCard.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `OfficialRaceResultSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutRepository.kt`, `values*/strings_race_results.xml`
+- **Rationale**: Lets athletes log official distances, chip times via rapid segmented numeric `HH:MM:SS` input, placements, bib numbers, and results URLs contextually when `Race` is active and view an official result card in Workout Detail (`ATT-9026`, `ATT-10031`, `ATT-10733`).
 - **Description**:
   1. *Contextual Expandable Form (`REQ-WKO-040.1`)*: `EditWorkoutScreen` SHALL smoothly expand `OfficialRaceResultFormCard` directly beneath `WorkoutClassificationSection` whenever `workoutData.race == true` and collapse it when `workoutData.race == false`.
-  2. *Sport-Specific Distance Presets, Validation & Tracked Pre-Fill (`REQ-WKO-040.2`, refined by `ATT-10031`)*: `RaceResultFormState` and `OfficialRaceResultFormCard` SHALL provide sport-specific canonical distance presets (`Run`: `5K`, `10K`, `Half Marathon`, `Marathon`, `Custom`; `Bike`: `40 km TT`, `100 km`, `150 km`, `200 km`, `Custom`; `Other`: `5K`, `10K`, `Custom`), coerce incompatible presets cleanly on sport changes or legacy hydration without losing persisted distance text, validate `MM:SS(.ss)`/`HH:MM:SS(.ss)` times, placements (`1 <= place <= total`), and `http(s)` URLs, offer one-tap tracked time/distance pre-fill, and block Save on validation errors while `race == true`.
+  2. *Sport-Specific Distance Presets, Segmented Duration Input, Validation & Tracked Pre-Fill (`REQ-WKO-040.2`, refined by `ATT-10031`, `ATT-10733`)*: `RaceResultFormState` and `OfficialRaceResultFormCard` SHALL provide sport-specific canonical distance presets (`Run`: `5K`, `10K`, `Half Marathon`, `Marathon`, `Custom`; `Bike`: `40 km TT`, `100 km`, `150 km`, `200 km`, `Custom`; `Other`: `5K`, `10K`, `Custom`), coerce incompatible presets cleanly on sport changes or legacy hydration without losing persisted distance text, capture Official Time via the shared numeric segmented `HH:MM:SS` duration input (supporting auto-advance, empty-segment backspace focus return, optional blank hours for `< 1h` durations, smart paste normalization, `MM`/`SS < 60` and non-zero validation, untouched legacy sub-second preservation, and responsive `360dp @ 1.3x` layout while preserving `MM:SS(.ss)`/`HH:MM:SS(.ss)` parser compatibility), validate placements (`1 <= place <= total`) and `http(s)` URLs, offer one-tap tracked time/distance pre-fill updating the segmented display, and block Save on validation errors while `race == true`.
   3. *Non-Destructive Untoggle & Atomic Persistence (`REQ-WKO-040.3`)*: `EditWorkoutViewModel` and `WorkoutRepository.saveWorkoutWithRaceResult()` SHALL persist `RaceResults` changes before FIT export, preserving existing `RaceResult` rows hidden in SQLite when `Race` is toggled OFF so re-enabling restores them intact and deleting rows only on explicit **"Clear result"** + Save or workout deletion.
   4. *Workout Detail Result Summary Card & 9-Locale Parity (`REQ-WKO-040.4`)*: `WorkoutDetailTabbedContent` SHALL render `OfficialRaceResultSummaryCard` (displaying distance/preset, chip time, derived pace/speed, placements/percentiles, bib pill, and clickable URL) at the top of `DETAILS` strictly when `workoutData.race == true` and a displayable `RaceResult` exists, with 100% 9-locale parity in `strings_race_results.xml`.
 - **Invariants**: `0` DB schema migrations; `RaceResults` v33 unchanged; `WorkoutRepository.kt` LoC ceiling & `9/9` locale parity preserved.
@@ -1638,3 +1638,5 @@
 | `1.0.124` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Stage 6 Bounce 1/5 heal on `REQ-RAD-005.1`: tightened `WorkoutRepository.hasRadarData()` to require at least one non-`NULL` finite value across all 6 `RADAR_PRESENCE_COLUMNS` (rejecting empty tables and pre-created all-`NULL` radar columns on non-radar workouts) and removed redundant `cursor != null` check. |
 | `1.0.125` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Refined `REQ-PER-034.3` and `REQ-PER-044.2`/`.6` (`[Planned]`, `REQ-PRO-161` Q1–Q5 compliant) to recompute existing virtual `HRV_* (HRV metrics)` composite columns alongside primary `HRV_*` / H10 columns without fabricating absent columns or overwriting non-H10 physical sensors, and to suppress the redundant virtual `HRV metrics` series in `WorkoutMultiSourceSampleDiscovery` when primary `HRV_*` or a real physical HRV source exists (`N/A - 0 string changes`). |
 | `1.0.126` | 2026-12-22 | Lane 2 Author (`ATT-10834`, `--as agent1`) | `ATT-10834` | Promoted `REQ-PER-034` (`REQ-PER-034.3`) and `REQ-PER-044` (`REQ-PER-044.2`/`.6`) to `[Verified]` (`79/79` targeted unit/UI/contract PASS across 6 suites, `:app:detekt` `0` issues, `0` production compiler warnings, `Rule 8.5` PNG audited via `read_file`). |
+| `1.0.127` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Refined `REQ-WKO-040.2` (`[Planned]`, with Chesterton's Fence audit): adopt shared numeric segmented `HH:MM:SS` `DurationInput` in `OfficialRaceResultFormCard` with auto-advance, backspace segment navigation, blank `< 1h` hours, smart paste, `MM/SS < 60` & non-zero validation, untouched sub-second preservation, tracked/clear hydration sync, and `360dp @ 1.3x` responsive layout (`N/A - 0 string changes`). |
+| `1.0.128` | 2026-12-23 | Lane 2 Author (`ATT-10733`, `--as agent1`) | `ATT-10733` | Promoted `REQ-WKO-040` (`REQ-WKO-040.2`) to `[Verified]` following `53/53` targeted tests PASS across 7 suites (`DurationInputTest` `6/6`, `OfficialRaceResultUiTest` `7/7`, `RaceResultFormStateTest` `9/9`, `EditWorkoutRaceResultViewModelTest` `7/7`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntryUiTest` `9/9`, `TriathlonRaceUiTest` `7/7`), `:app:detekt` `0` issues, `0` touched warnings, `Rule 8.5` `read_file` visual verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10733/`). |

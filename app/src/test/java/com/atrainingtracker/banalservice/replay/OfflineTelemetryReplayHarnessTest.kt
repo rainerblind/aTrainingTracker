@@ -56,7 +56,7 @@ import kotlin.math.sin
  * (`ATT-10797`) so this suite remains fast in Tier-1 and Daily Tier-2.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-067, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-078, TST-FIL-079, TST-FIL-080, TST-FIL-081, TST-FIL-082, TST-FIL-083, TST-FIL-085, TST-FIL-087, TST-FIL-089, TST-FIL-090, TST-FIL-091, TST-FIL-093, TST-FIL-094, TST-FIL-097, TST-FIL-098
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-067, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-078, TST-FIL-079, TST-FIL-080, TST-FIL-081, TST-FIL-082, TST-FIL-083, TST-FIL-085, TST-FIL-087, TST-FIL-089, TST-FIL-090, TST-FIL-091, TST-FIL-093, TST-FIL-094, TST-FIL-097, TST-FIL-098, TST-FIL-099
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -3267,6 +3267,94 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("Archived $sidecarId |mean(alt - GPS)| must be <= 2.5 m (was $meanBias m)", meanBias <= 2.5)
             assertTrue("Archived $sidecarId MAE |alt - GPS| must be <= 4.5 m (was $mae m)", mae <= 4.5)
             assertTrue("Archived $sidecarId RMSE(alt - GPS) must be <= 6.0 m (was $rmse m)", rmse <= 6.0)
+        }
+    }
+
+    // REQ-FIL-099.3 / TST-FIL-099.3: Open-sky & C^0 Part-6B (10..13 m) longitudinal reservoir catch-up
+    // convergence within +/-1.0% of att_fused 5s Haversine trajectory plus conditional archived Pixel 10 verification.
+    @Test
+    @Tst("TST-FIL-099.3")
+    fun replay_att10862Part6bDistanceCatchUpAndCorpusNonRegression_tstFil099_3() {
+        val baseEpochMs = 1_798_000_000_000L
+        val lat0 = 48.6567
+        val lon0 = 9.0545
+        val mPerDegLat = Math.toRadians(1.0) * 6371000.0
+
+        // 1. Always-on synthetic open-sky + light-canopy waist-belt run (180 s @ 2.20 m/s true, -10% Doppler 1.98 m/s,
+        //    acc alternating 8.0 / 10.2 / 11.0 / 12.0 m mirroring Pixel 10 waist-belt accuracy distribution)
+        val rows = ArrayList<PhoneRawTelemetryRow>(19_000)
+        rows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 0.0, BSportType.RUN.ordinal.toDouble()))
+        val accCycle = doubleArrayOf(8.0, 10.2, 11.0, 10.2, 12.0, 9.0)
+        for (sec in 0 until 180) {
+            for (k in 0 until 50) {
+                val tMs = sec * 1_000L + k * 20L
+                val tNs = tMs * 1_000_000L
+                val tSec = tMs / 1000.0
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.1, 0.1, 0.0))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.2, 0.2, 9.81 + 8.0 * sin(2.0 * PI * 2.8 * tSec)))
+            }
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            rows.add(PhoneRawTelemetryRow(tNs + 200_000_000L, baseEpochMs + tMs + 200L, PhoneRawChannel.STEP, 1.0))
+            rows.add(PhoneRawTelemetryRow(tNs + 550_000_000L, baseEpochMs + tMs + 550L, PhoneRawChannel.STEP, 1.0))
+            rows.add(
+                PhoneRawTelemetryRow(
+                    tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS,
+                    lat0 + (sec * 2.20) / mPerDegLat, lon0, 440.0, 1.98, 0.0, accCycle[sec % accCycle.size]
+                )
+            )
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = true))
+        val synDeltas = synRes.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }
+        val synJumpsOver45 = synDeltas.count { it > 4.5 }
+        val synTrueDistM = 179.0 * 2.20
+        val synRelErr = kotlin.math.abs(synRes.scorecard.ekfTotalDistanceM - synTrueDistM) / synTrueDistM
+        println(
+            "ATT-10862_SYNTHETIC: ekfDist=${"%.1f".format(Locale.US, synRes.scorecard.ekfTotalDistanceM)} m " +
+                "trueDist=${"%.1f".format(Locale.US, synTrueDistM)} m ertsDist=${synRes.scorecard.ertsTotalDistanceM} m " +
+                "err=${"%.2f".format(Locale.US, synRelErr * 100.0)}% jumps>4.5=$synJumpsOver45"
+        )
+        assertEquals("Synthetic waist-belt run must have 0 jumps > 4.5 m", 0, synJumpsOver45)
+        assertTrue(
+            "Synthetic waist-belt ekfTotalDistanceM (${synRes.scorecard.ekfTotalDistanceM} m) must stay within +/-1.0% of true path ($synTrueDistM m; err=${synRelErr * 100}%)",
+            synRelErr <= 0.01
+        )
+
+        // 2. Conditional archived Pixel 10 verification (2026-12-12_135458 Prinzessin route & 2026-12-02_190618 #47 guard)
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val prinzFile = File(archiveDir, "2026-12-12_135458.phone_raw.csv.gz")
+        if (prinzFile.isFile) {
+            val res = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = prinzFile, config = ReplayConfig(enableErtsSmoothing = true))
+            )
+            val ertsDist = requireNotNull(res.scorecard.ertsTotalDistanceM) {
+                "2026-12-12_135458 ERTS reference distance must be present"
+            }
+            val jumps = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.count { it > 4.5 }
+            val errPct = (res.scorecard.ekfTotalDistanceM - ertsDist) / ertsDist * 100.0
+            println(
+                "ATT-10862_REAL_2026-12-12_135458: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} m " +
+                    "erts=${"%.1f".format(Locale.US, ertsDist)} m err=${"%.2f".format(Locale.US, errPct)}% jumps>4.5=$jumps"
+            )
+            assertEquals("2026-12-12_135458 must have 0 jumps > 4.5 m", 0, jumps)
+            assertTrue(
+                "2026-12-12_135458 dist (${res.scorecard.ekfTotalDistanceM} m) must stay within +/-1.0% of ERTS trajectory ($ertsDist m; err=$errPct%)",
+                kotlin.math.abs(errPct) <= 1.0
+            )
+        }
+        val run47File = File(archiveDir, "2026-12-02_190618.phone_raw.csv.gz")
+        if (run47File.isFile) {
+            val res47 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = run47File, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val jumps47 = res47.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.count { it > 4.5 }
+            println("ATT-10862_REAL_2026-12-02_190618: dist=${"%.1f".format(Locale.US, res47.scorecard.ekfTotalDistanceM)} m jumps>4.5=$jumps47")
+            assertEquals("2026-12-02_190618 (#47) must have 0 jumps > 4.5 m", 0, jumps47)
+            assertTrue(
+                "2026-12-02_190618 (#47) dist must stay inside 5203..5416 m (was ${res47.scorecard.ekfTotalDistanceM})",
+                res47.scorecard.ekfTotalDistanceM in 5203.0..5416.0
+            )
         }
     }
 }

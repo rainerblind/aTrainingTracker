@@ -72,6 +72,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultF
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsFormState
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsTestTags
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInputTestTags
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -231,11 +232,33 @@ class TriathlonRaceUiTest {
         composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.SPLITS_HEADER).performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.SWIM_TIME_FIELD).performScrollTo().performTextInput("26:30")
-        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.T1_TIME_FIELD).performScrollTo().performTextInput("02:15")
-        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.BIKE_TIME_FIELD).performScrollTo().performTextInput("1:05:00")
-        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.T2_TIME_FIELD).performScrollTo().performTextInput("01:45")
-        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.RUN_TIME_FIELD).performScrollTo().performTextInput("42:30")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(TriathlonSplitsTestTags.SWIM_TIME_FIELD))
+            .performScrollTo()
+            .performTextInput("26")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(TriathlonSplitsTestTags.SWIM_TIME_FIELD))
+            .performTextInput("30")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(TriathlonSplitsTestTags.T1_TIME_FIELD))
+            .performScrollTo()
+            .performTextInput("02")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(TriathlonSplitsTestTags.T1_TIME_FIELD))
+            .performTextInput("15")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.hours(TriathlonSplitsTestTags.BIKE_TIME_FIELD))
+            .performScrollTo()
+            .performTextInput("01")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(TriathlonSplitsTestTags.BIKE_TIME_FIELD))
+            .performTextInput("05")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(TriathlonSplitsTestTags.BIKE_TIME_FIELD))
+            .performTextInput("00")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(TriathlonSplitsTestTags.T2_TIME_FIELD))
+            .performScrollTo()
+            .performTextInput("01")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(TriathlonSplitsTestTags.T2_TIME_FIELD))
+            .performTextInput("45")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.minutes(TriathlonSplitsTestTags.RUN_TIME_FIELD))
+            .performScrollTo()
+            .performTextInput("42")
+        composeTestRule.onNodeWithTag(DurationInputTestTags.seconds(TriathlonSplitsTestTags.RUN_TIME_FIELD))
+            .performTextInput("30")
 
         composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.SUM_SPLITS_BUTTON)
             .performScrollTo()

@@ -264,8 +264,30 @@ object RaceHistoryEvaluator {
     private val DISPLAY_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.US)
 
     /**
+     * Resolves the smart default [RacePlacementMode] for [entries] (`REQ-REV-020.3.1`, `ATT-10736`):
+     * defaults to [RacePlacementMode.RANK] whenever `Top %` has `< 2` plottable races and `Rank #`
+     * has `>= 2` plottable races; otherwise defaults to [RacePlacementMode.PERCENTILE].
+     */
+    fun resolveDefaultPlacementMode(entries: List<EvaluatedRaceEntry>): RacePlacementMode {
+        val percentileCount = entries.count {
+            it.overallPercentilePct != null || it.ageGroupPercentilePct != null
+        }
+        val rankCount = entries.count {
+            it.placeOverall != null || it.placeAgeGroup != null
+        }
+        return if (percentileCount < 2 && rankCount >= 2) {
+            RacePlacementMode.RANK
+        } else {
+            RacePlacementMode.PERCENTILE
+        }
+    }
+
+    /**
      * Evaluates all race results against active [workouts], applying sport/distance/custom filters
      * and computing career summary, performance progression, and placement progression series.
+     *
+     * When [placementMode] is `null`, automatically resolves the smart default via
+     * [resolveDefaultPlacementMode].
      */
     fun evaluate(
         raceResults: List<RaceResult>,
@@ -273,7 +295,7 @@ object RaceHistoryEvaluator {
         selectedSport: RaceSportType? = null,
         selectedBucket: RaceDistanceBucket? = null,
         selectedCustomDistanceKey: String? = null,
-        placementMode: RacePlacementMode = RacePlacementMode.PERCENTILE,
+        placementMode: RacePlacementMode? = null,
         unit: MyUnits = MyUnits.METRIC,
         locale: Locale = Locale.getDefault()
     ): RaceHistoryEvaluation {
@@ -309,7 +331,8 @@ object RaceHistoryEvaluator {
         val performanceSeries = buildPerformanceSeries(
             markedEntries, resolvedBucket, resolvedSport, prEntryKey, unit, locale
         )
-        val placementSeries = buildPlacementSeries(markedEntries, placementMode, locale)
+        val resolvedPlacementMode = placementMode ?: resolveDefaultPlacementMode(markedEntries)
+        val placementSeries = buildPlacementSeries(markedEntries, resolvedPlacementMode, locale)
 
         return RaceHistoryEvaluation(
             allActiveEntries = activeEntries,
@@ -335,7 +358,7 @@ object RaceHistoryEvaluator {
         selectedSport: BSportType,
         selectedBucket: RaceDistanceBucket? = null,
         selectedCustomDistanceKey: String? = null,
-        placementMode: RacePlacementMode = RacePlacementMode.PERCENTILE,
+        placementMode: RacePlacementMode? = null,
         unit: MyUnits = MyUnits.METRIC,
         locale: Locale = Locale.getDefault()
     ): RaceHistoryEvaluation = evaluate(

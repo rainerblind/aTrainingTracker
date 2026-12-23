@@ -34,4 +34,15 @@
     <string name="migration_error_import_failed">Import failed: %1$s</string>
     <string name="migration_error_strava_archive_failed">Failed to import Strava archive: %1$s</string>
     <string name="migration_error_single_workout_import_failed">Failed to import workout. It might already exist or the file format is invalid.</string>
+
+    <!-- Strava Bulk Export Guidance Sheet (REQ-MIG-071 / ATT-10637) -->
+    <string name="import_strava_archive_guide_button">How to get your Strava archive?</string>
+    <string name="import_strava_archive_guide_title">Request your Strava archive</string>
+    <string name="import_strava_archive_guide_intro">Strava only offers bulk archive exports on its website (not in the Strava app). Follow these steps:</string>
+    <string name="import_strava_archive_guide_step1">Open Strava Account Settings in your web browser (strava.com/settings/account) and sign in if prompted.</string>
+    <string name="import_strava_archive_guide_step2">Scroll to \"Download or Delete Your Account\", tap \"Get Started\", and tap \"Request Your Archive\".</string>
+    <string name="import_strava_archive_guide_reassurance">Note: Requesting your archive does not delete your Strava account. Simply stop after tapping \"Request Your Archive\".</string>
+    <string name="import_strava_archive_guide_step3">Wait for Strava\'s email with the download link, save the .zip file to your device, and select it here via \"Select Strava Archive (ZIP)\".</string>
+    <string name="import_strava_archive_guide_open_browser">Open Strava in Browser</string>
+    <string name="import_strava_archive_guide_no_browser_toast">No web browser found. Please open https://www.strava.com/settings/account manually.</string>
 </resources>

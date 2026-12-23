@@ -1,0 +1,35 @@
+# Stage 2: Requirement & Test Specification — ATT-10677: Separated Multi-GB `.attbackup` Extraction Ceilings in `SecureZipExtractor`
+
+**Ticket**: [ATT-10677](https://atrainingtracker.atlassian.net/browse/ATT-10677) | **Parent Epic**: [ATT-281](https://atrainingtracker.atlassian.net/browse/ATT-281) (*Import, Export & Backup*) | **Target Release**: `V5.0.0` | **Active Sprint**: `2026-12-23_01_Früh`  
+**Requirement Mapping**: `REQ-MIG-072` (`.1`–`.3`) | **Test Spec ID**: `TST-MIG-072` (`.1`–`.3`) | **Branch**: `feature/ATT-10677` | **Author**: Lane 3 Author (`--as agent1`) | **Date**: 2026-12-23
+
+---
+
+## 1. Requirement Specification (`REQ-MIG-072`)
+- **Attributes**: **Priority**: `High` | **Type**: `Non-Functional` | **Verification Method**: `Unit, Integration` | **System Requirement(s)**: `SYSREQ-DEX-005`, `SYSREQ-DEX-006`.
+- **Localization Parity**: `N/A - 0 string changes` (zero `values*/strings*.xml` modifications).
+- **Normative Clauses** (`docs/requirements/req_data_migration_export_part2.md`):
+  1. **`REQ-MIG-072.1` (*Separated `.attbackup` Multi-GB Ceilings & Tight Workout `.zip` Retention*)**: Full backup archive extraction SHALL permit uncompressed single-file entries up to `4 GiB` (`4,294,967,296` B) and total uncompressed archive sizes up to `8 GiB` (`8,589,934,592` B) across full restore and selective backup import while standalone workout `.zip` extraction retains the tighter `512 MiB` single-file and `1 GiB` total uncompressed ceilings.
+  2. **`REQ-MIG-072.2` (*Dynamic Destination Storage Headroom Bounding*)**: Backup archive extraction SHALL dynamically bound its effective uncompressed byte limit by the destination filesystem's reported usable space minus a safety headroom (`min(64 MiB, usableSpace / 10)` whenever `usableSpace > 0`), aborting with `SecurityException` and recursively purging the staging directory before exhausting device storage.
+  3. **`REQ-MIG-072.3` (*Preserved Zip-Bomb, Sandbox & Cleanup Security Invariants*)**: Archive extraction SHALL continue to enforce Zip-Slip canonical path boundary validation, symbolic link rejection, `.attbackup` top-level directory whitelisting (`databases/`, `shared_prefs/`, `datastore/`), duplicate regular-file rejection, the `10,000`-entry count ceiling, and the `100.0:1` compression-ratio Zip-Bomb guard above the `10 MiB` floor, recursively purging the destination staging directory on any security or I/O failure.
+### Requirement Archaeology & Chesterton's Fence Audit
+- **Original Requirement ID & Target**: Refines `REQ-MIG-040.4` (`req_data_migration_export_part1.md:1061`), preserving `REQ-MIG-040.1`–`.3`/`.5`–`.6`, `REQ-MIG-056`, `REQ-MIG-061.3`, and `REQ-MIG-066.5` (`part2.md:355`) targeting `SecureZipExtractor.kt`.
+- **Historical Origin & Commit Trace**: `ATT-3982` introduced `REQ-MIG-040.4` (`512 MB` / `1,024 MB`); `ATT-8135` (`43b95a58`, `REQ-MIG-061.3`) added `extractWorkoutArchive` sharing those constants; `ATT-10199` (`5e66b2fa`, `REQ-MIG-066.5`) added duplicate-entry and `100.0:1` compression-ratio guards above `10 MB`; `ATT-10445` (`8e7c5866`) structured requirements to Q1–Q5.
+- **Root Reason for Existing Formulation**: Defend Android storage against Zip-Bomb decompression DoS (`CWE-409`) prior to streaming ratio enforcement.
+- **Preservation of Core Invariants**: Workout `.zip` extraction retains strict `512 MiB` / `1 GiB` ceilings; `.attbackup` extraction enforces `4 GiB` / `8 GiB` dynamically bounded by usable storage headroom alongside `100.0:1` ratio detection, `10,000`-entry limit, Zip-Slip, symlink, whitelist, duplicate-file, and staging-purge defenses.
+
+---
+
+## 2. Acceptance Criteria (Given-When-Then)
+- **AC-1 (Legitimate Multi-GB `.attbackup` Accepted)**: *Given* a valid `.attbackup` archive containing `databases/WorkoutSamples.db` larger than `512 MiB` (e.g., `1,258,962,944` B) and total uncompressed size larger than `1 GiB` (e.g., `1,314,237,286` B) with normal SQLite compression (`< 100.0:1`), *When* `SecureZipExtractor.extractBackupArchive()` extracts it with sufficient usable storage, *Then* extraction succeeds without throwing `SecurityException`.
+- **AC-2 (Zip-Bomb, Raised-Ceiling, Storage-Headroom & Sandbox Attacks Rejected)**: *Given* a malicious archive exceeding `100.0:1` compression ratio above `10 MiB`, exceeding `4 GiB` single-file or `8 GiB` total uncompressed bytes, exceeding dynamic destination usable storage headroom, exceeding `10,000` entries, or containing Zip-Slip / symlink / duplicate / non-whitelisted entries, *When* `SecureZipExtractor.extractBackupArchive()` runs, *Then* extraction throws `SecurityException` and recursively purges `destDir`.
+- **AC-3 (Workout `.zip` Limits Remain Tight)**: *Given* a workout `.zip` payload exceeding `512 MiB` single-file or `1 GiB` total uncompressed bytes, *When* `SecureZipExtractor.extractWorkoutArchive()` evaluates or extracts it, *Then* extraction throws `SecurityException` and purges `destDir`.
+
+---
+
+## 3. Test Specification (`TST-MIG-072`) & Traceability Matrix
+| Test ID | Scope & Target Suite | Concrete Verification Procedure | Requirement | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `TST-MIG-072.1` | Pure JVM (`SecureZipExtractorBackupLimitsTest.kt`, `BackupImportSecurityTest.kt`) | Assert `MAX_BACKUP_SINGLE_FILE_BYTES == 4 GiB`, `MAX_BACKUP_TOTAL_UNCOMPRESSED_BYTES == 8 GiB`, `MAX_SINGLE_FILE_BYTES == 512 MiB`, `MAX_TOTAL_UNCOMPRESSED_BYTES == 1 GiB`; verify production `resolveBackupLimits()` + `validateStreamingLimits()` accept exact Pixel 10 dimensions (`1,258,962,944` B single / `1,314,237,286` B total @ `318,923,449` B compressed, `~4.12:1`) while `resolveWorkoutLimits()` + `validateStreamingLimits()` reject the identical payload with `SecurityException`; extract a real `~12 MiB` `~4:1` synthetic `.attbackup` past the `10 MiB` ratio floor via `extractBackupArchive()`. Tag `@Tst("TST-MIG-072.1")`. | `REQ-MIG-072.1` | Planned |
+| `TST-MIG-072.2` | Pure JVM & Robolectric (`SecureZipExtractorBackupLimitsTest.kt`, `MigrationEngineLockSpaceRollbackTest.kt`) | Inject constrained `SecureZipExtractor.usableSpaceProvider` (e.g., `1 GiB` free against `1.26 GiB` payload and small-budget real ZIP I/O) and assert effective budget clamps to `usableSpace - min(64 MiB, usableSpace / 10)`, throws `SecurityException`, and purges `destDir`; verify `usableSpace <= 0L` falls back safely to static cap and `MigrationEngineLockSpaceRollbackTest` remains green. Tag `@Tst("TST-MIG-072.2")`. | `REQ-MIG-072.2` | Planned |
+| `TST-MIG-072.3` | Security & Regression (`SecureZipExtractorBackupLimitsTest.kt`, `BackupImportSecurityTest.kt`, `RestoreJournalAndSecurityHardeningTest.kt`, `BackupStagingReuseTest.kt`) | Verify `extractBackupArchive()` rejects `4 GiB + 1 B` single file, `8 GiB + 1 B` total, custom single/total caps on real ZIPs, `11 MiB` `~1000:1` Zip-Bomb, `> 10,000` entries, Zip-Slip, non-whitelisted dirs, symlinks, and duplicate regular files with `SecurityException` + full `destDir` purge, while preserving `BackupStagingReuseTest` single-unzip `verify(exactly = 1)`. Tag `@Tst("TST-MIG-072.3")`. | `REQ-MIG-072.3` | Planned |

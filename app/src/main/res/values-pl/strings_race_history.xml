@@ -72,4 +72,5 @@
     <string name="race_history_dist_tri_olympic">Olimpijski</string>
     <string name="race_history_dist_tri_middle">Średni (70.3)</string>
     <string name="race_history_dist_tri_full">Pełny</string>
+    <string name="race_history_more_actions">Więcej akcji</string>
 </resources>

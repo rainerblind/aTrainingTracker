@@ -84,6 +84,8 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceSportCh
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsEditorSection
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.components.core.DurationInput
+import com.atrainingtracker.trainingtracker.ui.components.core.ResponsiveDurationFieldPair
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -412,49 +414,39 @@ private fun ManualRaceDistanceTimeRow(
     val showDistanceError = showValidation && errors.distanceErrorRes != null
     val showTimeError = showValidation && errors.officialTimeErrorRes != null
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedTextField(
-            value = resultForm.officialDistanceText,
-            onValueChange = { onFormChange(formState.updateCustomDistanceText(it)) },
-            label = {
-                Text(
-                    text = stringResource(R.string.race_result_official_distance_label, unitLabel),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            singleLine = true,
-            isError = showDistanceError,
-            supportingText = manualFieldSupportingError(showDistanceError, errors.distanceErrorRes),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier
-                .weight(1f)
-                .testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
-        )
-        OutlinedTextField(
-            value = resultForm.officialTimeText,
-            onValueChange = {
-                onFormChange(formState.copy(raceResultForm = resultForm.copy(officialTimeText = it)))
-            },
-            label = {
-                Text(
-                    text = stringResource(R.string.race_result_official_time_label),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
-            singleLine = true,
-            isError = showTimeError,
-            supportingText = manualFieldSupportingError(showTimeError, errors.officialTimeErrorRes),
-            modifier = Modifier
-                .weight(1f)
-                .testTag(OfficialRaceResultFormTestTags.TIME_FIELD)
-        )
-    }
+    ResponsiveDurationFieldPair(
+        first = { fieldModifier ->
+            OutlinedTextField(
+                value = resultForm.officialDistanceText,
+                onValueChange = { onFormChange(formState.updateCustomDistanceText(it)) },
+                label = {
+                    Text(
+                        text = stringResource(R.string.race_result_official_distance_label, unitLabel),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                singleLine = true,
+                isError = showDistanceError,
+                supportingText = manualFieldSupportingError(showDistanceError, errors.distanceErrorRes),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = fieldModifier.testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
+            )
+        },
+        second = { fieldModifier ->
+            DurationInput(
+                value = resultForm.officialTimeText,
+                onValueChange = {
+                    onFormChange(formState.copy(raceResultForm = resultForm.copy(officialTimeText = it)))
+                },
+                label = stringResource(R.string.race_result_official_time_label),
+                isError = showTimeError,
+                supportingText = manualFieldSupportingError(showTimeError, errors.officialTimeErrorRes),
+                testTagPrefix = OfficialRaceResultFormTestTags.TIME_FIELD,
+                modifier = fieldModifier
+            )
+        }
+    )
 }
 
 @Composable
