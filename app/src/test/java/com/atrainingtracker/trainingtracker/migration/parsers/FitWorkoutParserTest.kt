@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter
 import com.garmin.fit.DateTime
 import com.garmin.fit.DeveloperDataIdMesg
@@ -42,6 +43,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -832,6 +834,52 @@ class FitWorkoutParserTest {
             assertEquals("2026-06-10 08:00:00", workout.parsedLaps[0].startTime)
             assertEquals(1750.0, workout.parsedLaps[0].distanceMeters, 0.001)
             assertEquals(120, workout.activeTimeSeconds)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    @Tst("TST-MIG-073.2")
+    fun testParseFit_zeroBasesMultiLapNonZeroDistanceOffset_TST_MIG_073_2() {
+        val tempFile = File.createTempFile("fit_distance_offset", ".fit")
+        try {
+            val baseMs = java.time.Instant.parse("2018-08-30T07:00:00Z").toEpochMilli()
+            val encoder = FileEncoder(tempFile, Fit.ProtocolVersion.V2_0)
+            encoder.write(FileIdMesg().apply {
+                type = com.garmin.fit.File.ACTIVITY
+                manufacturer = Manufacturer.GARMIN
+                product = 1
+                timeCreated = DateTime(Date(baseMs))
+            })
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(Date(baseMs))
+                totalTimerTime = 600f
+                totalDistance = 25_000f
+            })
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(Date(baseMs + 601_000L))
+                totalTimerTime = 700f
+                totalDistance = 4_590f
+            })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(baseMs)); distance = 21_110f })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(baseMs + 600_000L)); distance = 25_000f })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(baseMs + 601_000L)); distance = 25_010f })
+            encoder.write(RecordMesg().apply { timestamp = DateTime(Date(baseMs + 1_301_000L)); distance = 29_590f })
+            encoder.write(SessionMesg().apply {
+                sport = Sport.CYCLING
+                startTime = DateTime(Date(baseMs))
+                totalTimerTime = 1_300f
+            })
+            encoder.close()
+
+            val workout = FitWorkoutParser.parse(tempFile, mockContext).getOrThrow()
+            assertEquals(0.0, workout.distances.first(), 0.01)
+            assertEquals(8_480.0, workout.distances.last(), 0.01)
+            assertEquals(3_890.0, workout.parsedLaps[0].distanceMeters, 0.01)
+            assertEquals(4_590.0, workout.parsedLaps[1].distanceMeters, 0.01)
+            verify { workout.bufferedSamples[0].put(SensorType.DISTANCE_m.name, 0.0) }
+            verify { workout.bufferedSamples[3].put(SensorType.DISTANCE_m.name, 8_480.0) }
         } finally {
             tempFile.delete()
         }

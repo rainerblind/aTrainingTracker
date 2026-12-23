@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.130  
+**Version**: 1.0.133  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 166
+**Total Tests**: 167
 
 ---
 
@@ -3111,10 +3111,30 @@
 
 ---
 
+### TST-MIG-073: **TCX/GPX/FIT Initial Distance Offset Zero-Basing & Idempotent Local DB Backfill Verification Suite (`ATT-10735`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MIG-073` (`REQ-MIG-073.1`–`REQ-MIG-073.4`)
+- **Component**: `WorkoutDistanceNormalizer.kt`, `TcxWorkoutParser.kt`, `GpxWorkoutParser.kt`, `FitWorkoutParser.kt`, `GpxTrackpointParser.kt`, `WorkoutTimestampSanitizer.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeRepository.kt`, `DistanceOffsetBackfillHelper.kt`, `DatabaseBackfillManager.kt`, `WorkoutMmpRepositoryHelper.kt`, `MigrationEngine.kt`, `ImportEngine.kt`
+- **Test Code**: `WorkoutDistanceNormalizerTest.kt`, `TcxWorkoutParserTest.kt`, `GpxWorkoutParserTest.kt`, `FitWorkoutParserTest.kt`, `StravaBulkExportImporterTest.kt`, `DistanceOffsetBackfillHelperTest.kt`, `DatabaseBackfillManagerTest.kt`, `BackupMigrationCycleTest.kt`
+- **Jira**: `ATT-10735`
+- **Test Description**:
+  1. *Shared Pure-JVM Zero-Basing, Genuine First-Sample Step & Zero-Origin Invariance (`TST-MIG-073.1`, `WorkoutDistanceNormalizerTest.kt`)*: Verify `WorkoutDistanceNormalizer` subtracts a non-zero initial offset (`203,467.2 m -> 210,809.5 m` => `0.0 m -> 7,342.3 m`), clamps any backward dip to `>= 0.0 m`, preserves exact `0.0 m`-origin tracks and lap-only empty-distance tracks as strict no-ops, preserves a genuine `< 50.0 m` (e.g., `3.2 m`) first non-null step following a null `t = 0` trackpoint while zero-basing a `>= 50.0 m` post-null offset, and handles `15,780.0 m -> 15,780.0 m` 2-second stubs cleanly to `0.0 m`. Tag `@Tst("TST-MIG-073.1")`.
+  2. *Cross-Format TCX/GPX/FIT Import, Multi-Lap Monotonic Partition & End-to-End Persistence (`TST-MIG-073.2`, `TcxWorkoutParserTest.kt`, `GpxWorkoutParserTest.kt`, `FitWorkoutParserTest.kt`, `StravaBulkExportImporterTest.kt`)*: Verify `TcxWorkoutParser`, `GpxWorkoutParser` (both explicit `<distance>`/`<gpxdata:distance>` and cold-start dropped prefix), `FitWorkoutParser`, and `StravaBulkExportImporter` / `LegacyImportEngine` zero-base `Laufen@home #2` (`203,467.2 -> 210,809.5 m`, `<Lap><DistanceMeters>210810</DistanceMeters>`) to `distanceTotal_m == 7342.3`, `speedAverage_mps == 7342.3 / timeActive_s`, matching `ExtremumValues` `SPEED_mps` `AVG`, anchor-preserving `distanceStream` starting at `0.0 m` and ending at `7,342.3 m`, monotonic multi-lap TCX/FIT lap boundaries (`21,110 m -> 25,000 m -> 29,590 m` => `lap0 = 3,890 m`, `lap1 = 4,590 m`, `total = 8,480 m`), and zero regression on normal `0.0 m`-origin files. Tag `@Tst("TST-MIG-073.2")`.
+  3. *Robolectric SQLite Idempotent Historical DB Backfill, Crash Safety & Post-Restore Re-Trigger (`TST-MIG-073.3`, `DistanceOffsetBackfillHelperTest.kt`, `DatabaseBackfillManagerTest.kt`, `BackupMigrationCycleTest.kt`)*: Seed real Robolectric SQLite `WorkoutSummaries.db`, `WorkoutSamples.db`, and `Laps.db` with `Laufen@home #2` (`203.47 km -> 210.81 km`), a multi-lap TCX ride (`21.11 km -> 29.59 km`, both with and without `LAP_NR` column), a summary-only legacy row, and a device-attributed `DISTANCE_m (GPS)` column alongside `DISTANCE_m_LAP` and `LINE_DISTANCE_m`; verify `DistanceOffsetBackfillHelper` repairs `WorkoutSummaries` (`distanceTotal_m`, `speedAverage_mps`, `distanceStream` starting at `0.0 m`), `ExtremumValues` (`SPEED_mps` `AVG` & existing `PACE_spm` `AVG`), `Laps`, and qualifying `WorkoutSamples` columns (`DISTANCE_m` & `DISTANCE_m (...)` using each column's own offset while leaving `DISTANCE_m_LAP` and `LINE_DISTANCE_m` untouched), verify simulated mid-crash recovery (post-`Laps.db` pre-`WorkoutSamples.db` on `LAP_NR`-absent multi-lap where `true_lap0 > offsetM`, and post-`Laps.db` pre-`WorkoutSummaries.db` on summary-only fallback) converges idempotently with zero double-subtraction, writes `distance_offset_backfill_v1.done`, executes as a strict `0`-mutation no-op on re-run, and re-triggers cleanly after `MigrationEngine` full restore and `ImportEngine` incremental merge. Tag `@Tst("TST-MIG-073.3")`.
+  4. *Non-Destructive Zero-Distance Stub & Live-Workout / Stride-5 Protection (`TST-MIG-073.4`, `DistanceOffsetBackfillHelperTest.kt`)*: Verify 2-second stubs (`15,780 m -> 15,780 m`, `_id=8435` fixture) remain present in `WorkoutSummaries`, `Laps`, and `WorkoutSamples` with `distanceTotal_m = 0.0`, `speedAverage_mps = 0.0`, and `DISTANCE_m = 0.0` (zero deletions), while healthy live workouts starting at `0.0 m` or a `12.0 m` initial GPS step and healthy previously imported workouts whose legacy stride-5 `distanceStream[0]` is `65.0 m` (while `WorkoutSamples.DISTANCE_m[0] == 0.0`) remain 100% untouched. Tag `@Tst("TST-MIG-073.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.133` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Promoted `TST-MIG-073` (`TST-MIG-073.1`–`.4`, `@Tst`-tagged across `WorkoutDistanceNormalizerTest.kt` `5/5`, `TcxWorkoutParserTest.kt` `9/9`, `GpxWorkoutParserTest.kt` `9/9`, `FitWorkoutParserTest.kt` `11/11`, `StravaBulkExportImporterTest.kt` `8/8`, `DistanceOffsetBackfillHelperTest.kt` `3/3`) to `[Verified]` (`175/175` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `27` suites incl. `DatabaseBackfillManagerTest` `9/9`, `BackupMigrationCycleTest` `8/8`, `StreamSummaryCalculatorTest` `5/5`, `TrackpointXmlParserTest` `9/9`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10735/`). |
+| `1.0.132` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Gate 3 (`ATT-10874`) revision alignment on `[Planned]` `TST-MIG-073.3`: added explicit crash-recovery idempotency verification (`LAP_NR`-absent multi-lap `excess`-guarded repair + summary-only `Laps -> Summaries` ordering) and strict per-column `DISTANCE_m (...)` offset verification excluding `DISTANCE_m_LAP` and `LINE_DISTANCE_m`. |
+| `1.0.131` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Added `[Planned]` `TST-MIG-073` (`TST-MIG-073.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-MIG-073`) verifying shared pure-JVM TCX/GPX/FIT distance zero-basing, monotonic multi-lap partitioning, anchor-preserving `distanceStream`, Robolectric SQLite idempotent non-destructive backfill + post-restore re-trigger, 2-second stub preservation, and healthy live/stride-5 workout protection. |
 | `1.0.130` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Promoted `TST-MIG-072` (`TST-MIG-072.1`–`.3`, `@Tst`-tagged in `SecureZipExtractorBackupLimitsTest.kt` `3/3` + `BackupImportSecurityTest.kt` `15/15`) to `[Verified]` (`174/174` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `32` suites, `0` fail/err/skip, `0` compiler warnings on modified files, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10677/`). |
 | `1.0.129` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Added `[Planned]` `TST-MIG-072` (`TST-MIG-072.1`–`.3`, `@Tst`-tagged, symmetric with `REQ-MIG-072`) verifying separated `4 GiB`/`8 GiB` `.attbackup` vs `512 MiB`/`1 GiB` workout `.zip` extraction ceilings (including exact Pixel 10 `1.26 GB` / `1.31 GB` budgets and real `~12 MiB` `~4:1` extraction past the `10 MiB` ratio floor), dynamic destination usable-space headroom bounding + staging purge, and preserved Zip-Bomb/Zip-Slip/whitelist/symlink/duplicate/entry-count defenses. |
 | `1.0.128` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Promoted `TST-MIG-071` (`TST-MIG-071.1`–`.5`, `@Tst`-tagged in `StravaBulkExportGuideUiAndLauncherTest.kt` `9/9`) to `[Verified]` (`63/63` Tier-1 targeted & contract tests PASS across `7` suites, `0` fail/err/skip, `:app:detekt` `0` findings, `4` `Rule 8.5`-inspected PNGs incl. `de` `1.3x` stress locale and live `emulator-5554` `CRASH_LOGCAT_CLEAN`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10637/`). |

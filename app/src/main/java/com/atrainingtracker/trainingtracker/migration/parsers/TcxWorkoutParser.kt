@@ -85,6 +85,7 @@ object TcxWorkoutParser : WorkoutParser {
             val foundSensors = mutableSetOf<SensorType>()
             val bufferedSamples = mutableListOf<ContentValues>()
             val timestampSamples = mutableListOf<TimestampSample>()
+            val distanceSamples = mutableListOf<DistanceSample>()
 
             val streamResult = TcxParser.parseStreaming(stream, object : TcxStreamListener {
                 override fun onActivityStart(activityIndex: Int, sport: String) {
@@ -154,7 +155,8 @@ object TcxWorkoutParser : WorkoutParser {
                         }
                     }
 
-                    distanceMeters?.let { dist ->
+                    val finiteDist = distanceMeters?.takeIf { it.isFinite() }
+                    finiteDist?.let { dist ->
                         values.put(SensorType.DISTANCE_m.name, dist)
                         foundSensors.add(SensorType.DISTANCE_m)
                         distances.add(dist)
@@ -195,6 +197,13 @@ object TcxWorkoutParser : WorkoutParser {
                                 lapNr = lapIndex.toLong(),
                                 epochMs = sampleEpochMs,
                                 dbTime = formattedSampleTime
+                            )
+                        )
+                        distanceSamples.add(
+                            DistanceSample(
+                                lapNr = lapIndex.toLong(),
+                                sampleIndex = bufferedSamples.lastIndex,
+                                distanceMeters = finiteDist
                             )
                         )
                     }
@@ -270,6 +279,7 @@ object TcxWorkoutParser : WorkoutParser {
 
             // Sanitize cold-start outliers and compute active time when <TotalTimeSeconds> is absent (REQ-MIG-064)
             val hasExplicitLapActiveTime = parsedLaps.any { it.totalTimeSeconds > 0.0 }
+            var droppedSampleCount = 0
             val sanitizedActiveTimeSeconds = if (!hasExplicitLapActiveTime) {
                 val appliedTimeline = WorkoutTimestampSanitizer.applyToParsedWorkout(
                     timestampSamples = timestampSamples,
@@ -281,10 +291,21 @@ object TcxWorkoutParser : WorkoutParser {
                 )
                 firstTime = appliedTimeline.firstTime
                 lastTime = appliedTimeline.lastTime
+                droppedSampleCount = appliedTimeline.droppedSampleCount
                 appliedTimeline.activeTimeSeconds
             } else {
                 null
             }
+
+            // Zero-base non-zero initial cumulative distance offsets across samples and laps (REQ-MIG-073.1, .2)
+            WorkoutDistanceNormalizer.trimDroppedPrefix(distanceSamples, distances, droppedSampleCount)
+            WorkoutDistanceNormalizer.applyToParsedWorkout(
+                distanceSamples = distanceSamples,
+                distances = distances,
+                bufferedSamples = bufferedSamples,
+                parsedLaps = parsedLaps,
+                hadDroppedPrefix = droppedSampleCount > 0
+            )
 
             val sportTypeManager = SportTypeDatabaseManager.getInstance(context)
             var bSportType = BSportType.UNKNOWN

@@ -64,7 +64,8 @@ internal data class SanitizedTimelineResult(
 internal data class AppliedTimelineResult(
     val firstTime: String?,
     val lastTime: String?,
-    val activeTimeSeconds: Int?
+    val activeTimeSeconds: Int?,
+    val droppedSampleCount: Int = 0
 )
 
 private data class TimelineBounds(
@@ -174,7 +175,8 @@ internal object WorkoutTimestampSanitizer {
         return AppliedTimelineResult(
             firstTime = resolvedFirstTime,
             lastTime = resolvedLastTime,
-            activeTimeSeconds = if (updateLapDurations) timeline.activeTimeSeconds else null
+            activeTimeSeconds = if (updateLapDurations) timeline.activeTimeSeconds else null,
+            droppedSampleCount = if (dropped > 0 && dropped < timestampSamples.size) dropped else 0
         )
     }
 

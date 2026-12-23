@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.124  
+**Version**: 1.0.126  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 65
+**Total Requirements**: 66
 
 ---
 
@@ -730,6 +730,28 @@
   - **REQ-MIG-071.5** (*Nine-Language Localization Parity*): All user-facing button, bottom sheet, step, non-deletion note, and fallback Toast strings SHALL be localized across all 9 supported application locales (`en, de, es, fr, it, ja, nl, pl, pt`) with zero inline Unicode emojis and zero mid-word wrapping in compact/stress locales.
 - **Invariants**: `StravaArchiveImportCard` remains declared in `ImportBackupTabsScreenKt`; `ImportBackupTabsScreen.kt` stays `< 1,500` LoC with zero `*DatabaseManager` references; `REQ-MIG-048.1`–`.4` ZIP ingestion, `REQ-UI-458` action-verb card titles, `StravaSettingsDialog`, and `TipsGuideScreen` remain untouched.
 
+### REQ-MIG-073: Zero-Basing Non-Zero Initial Distance Offsets on TCX/GPX/FIT Import & Idempotent Local DB Backfill (`ATT-10735`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-073`
+- **System Requirement(s)**: `SYSREQ-DEX-002`, `SYSREQ-DEX-005`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutDistanceNormalizer.kt` (new pure-JVM helper), `TcxWorkoutParser.kt`, `GpxWorkoutParser.kt`, `FitWorkoutParser.kt`, `GpxTrackpointParser.kt`, `WorkoutTimestampSanitizer.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeRepository.kt`, `DistanceOffsetBackfillHelper.kt` (new DB-only helper, `0` `.ui.*` imports), `DatabaseBackfillManager.kt`, `WorkoutMmpRepositoryHelper.kt`, `MigrationEngine.kt`, `ImportEngine.kt` (`filesDir` markers `distance_offset_backfill_v1.done` and `distance_offset_backfill_after_restore.flag`; `0` schema version changes; `WorkoutRepository.kt` `+0` LoC)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Legacy TCX/GPX/FIT exports (including older aTrainingTracker builds and Strava Bulk Export archives) embed un-zeroed cumulative sensor distance accumulators on the first trackpoint and in `<Lap><DistanceMeters>` headers (e.g., `203.47 km -> 210.81 km` producing `210.81 km` and `261 km/h` average speed), corrupting imported summaries, lap distances, elevation-profile distance streams, and already-imported local workout history (`ATT-10735`).
+- **Description**:
+  - **REQ-MIG-073.1** (*Uniform Pure-JVM Import Distance Zero-Basing & Zero-Origin Invariance*): TCX, GPX, and FIT workout ingestion SHALL normalize cumulative sample distances to start at `0.0 m` by subtracting the initial finite distance offset across all trackpoints (clamped to `>= 0.0 m`) whenever the first trackpoint carries a positive distance (`> 0.0 m`) or the first non-null sample distance following missing opening distances is `>= 50.0 m` (or follows stripped cold-start outlier samples), while leaving zero-origin files (`0.0 m`), lap-only files lacking sample distances, and sub-`50.0 m` genuine post-null first-sample steps byte/value-identical.
+  - **REQ-MIG-073.2** (*Consistent Multi-Lap Partition, Summary Totals, Speed Extrema & Anchor-Preserving Distance Stream*): Whenever an imported workout is zero-based, the import pipeline SHALL discard inflated lap header distances, partition per-lap distances monotonically from the zero-based sample stream so lap distances sum to the corrected total workout distance, recompute `distanceTotal_m`, `speedAverage_mps` (`distanceTotal_m / timeActive_s`), and `ExtremumValues` `SPEED_mps` `AVG` before sport inference, and encode `distanceStream` starting at `0.0 m` and ending at the final zero-based distance.
+  - **REQ-MIG-073.3** (*One-Time Idempotent Off-Main-Thread Local DB Backfill & Post-Restore Re-Trigger*): A background database backfill running off the Main thread on app startup, full `.attbackup` restore, and incremental `.attbackup` merge SHALL identify historical workouts whose first non-null `WorkoutSamples` `DISTANCE_m` value is `>= 50.0 m` (falling back to summary `distanceStream` only when no sample table exists and the opening value is both `>= 50.0 m` and exceeds `1.5x` the first step delta), transactionally repair `WorkoutSummaries` (`distanceTotal_m`, `speedAverage_mps`, `distanceStream`, and aligned `altitudeStream`), `ExtremumValues` (`SPEED_mps` `AVG` and any existing `PACE_spm` `AVG`), `Laps`, and `WorkoutSamples` (`DISTANCE_m` and any offset device-attributed `DISTANCE_m (...)` columns) in crash-safe order, and execute as a strict no-op on subsequent runs.
+  - **REQ-MIG-073.4** (*Non-Destructive Preservation of Zero-Distance Stubs & Healthy Live Workouts*): The local database backfill SHALL preserve workouts whose zero-based distance becomes `0.0 m` non-destructively in `WorkoutSummaries`, `Laps`, and `WorkoutSamples` with `distanceTotal_m = 0.0` and `speedAverage_mps = 0.0` without deleting any workout row while leaving live-recorded and previously imported healthy workouts whose first sample distance is `0.0 m` or `< 50.0 m` untouched.
+- **Invariants**: Normal `0.0 m`-origin TCX/GPX/FIT files and lap-only summary fixtures remain byte/value-identical; live workout recording distance accumulators remain unchanged; `StreamSummaryCalculator.subsampleLegacyStride` retains its existing signature and behavior; zero `strings*.xml` edits and zero SQLite `DB_VERSION` bumps.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Extends `[Verified]` `REQ-MIG-038`, `REQ-MIG-061`, and `REQ-MIG-064` across `TcxWorkoutParser.kt`, `GpxWorkoutParser.kt`, `FitWorkoutParser.kt`, `LegacyImportEngine.kt`, and `DatabaseBackfillManager.kt`.
+  2. *Historical Origin & Commit Trace*: `REQ-MIG-061` (`ATT-8135`) consolidated streaming workout parsers; `REQ-MIG-064` (`ATT-9820`, `f13c6a1e`) added `WorkoutTimestampSanitizer` for opening cold-start timestamp outliers.
+  3. *Root Reason for Existing Formulation*: Streaming ingestion preserved exact raw sensor samples and lap totals without DOM allocation overhead while sanitizing opening timestamp anomalies.
+  4. *Preservation of Core Invariants*: Zero-origin files remain untouched via immediate no-op short-circuit; `WorkoutTimestampSanitizer` active-time rules, multi-lap ordering, and live recording accumulators remain 100% preserved.
+
 ---
 
 ## 4. Multi-Format Export, Strava Upload & Health Connect Sync
@@ -1056,6 +1078,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.126` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Promoted `REQ-MIG-073` (`REQ-MIG-073.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10874`) PASS implementation across `WorkoutDistanceNormalizer.kt` (`191 / 220` LoC), `DistanceOffsetBackfillHelper.kt` (`520 / 520` LoC, `0` `.ui.*` imports), `TcxWorkoutParser.kt`, `GpxWorkoutParser.kt`, `FitWorkoutParser.kt`, `GpxTrackpointParser.kt`, `WorkoutTimestampSanitizer.kt`, `StreamSummaryCalculator.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeRepository.kt`, `DatabaseBackfillManager.kt`, `WorkoutMmpRepositoryHelper.kt`, `MigrationEngine.kt`, and `ImportEngine.kt` (`WorkoutRepository.kt` `+0` LoC, `SettingsDataStore.kt` `+0` LoC, `0` compiler warnings on modified files, `:app:detekt` `0` findings), SWE.3 `persistence_managers.md` (`v1.0.28`), `175/175` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `27` suites (`0` fail/err/skip), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10735/`). |
+| `1.0.125` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Added `[Planned]` `REQ-MIG-073` (`REQ-MIG-073.1`–`.4`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for shared pure-JVM TCX/GPX/FIT initial distance offset zero-basing, monotonic multi-lap distance partitioning, anchor-preserving `distanceStream` encoding, and one-time idempotent non-destructive off-Main-thread local DB backfill (`N/A - 0 string changes`). |
 | `1.0.124` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Promoted `REQ-MIG-072` (`.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10872`) PASS implementation in `SecureZipExtractor.kt` (`487 / 490` LoC, `0` compiler warnings, `0` Detekt issues), SWE.3 `persistence_managers.md` (`v1.0.27`), `174/174` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `32` suites (`SecureZipExtractorBackupLimitsTest` `3/3`, `BackupImportSecurityTest` `15/15`, `RestoreJournalAndSecurityHardeningTest` `4/4`, `BackupStagingReuseTest` `4/4`, `MigrationEngineLockSpaceRollbackTest` `5/5`, `0` fail/err/skip), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10677/`). |
 | `1.0.123` | 2026-12-23 | Lane 3 Author (`ATT-10677`, `--as agent1`) | `ATT-10677` | Added `[Planned]` `REQ-MIG-072` (`.1`–`.3`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) separating `.attbackup` extraction ceilings (`4 GiB` single file / `8 GiB` total uncompressed, dynamically bounded by destination usable space headroom) from tight workout `.zip` limits (`512 MiB` / `1 GiB`) while preserving all Zip-Bomb, Zip-Slip, whitelist, symlink, duplicate, and staging-purge security invariants (`N/A - 0 string changes`). |
 | `1.0.122` | 2026-12-23 | Lane 3 Author (`ATT-10637`, `--as agent1`) | `ATT-10637` | Promoted `REQ-MIG-071` (`REQ-MIG-071.1`–`.5`) to `[Verified]` across `ImportBackupTabsScreen.kt` (`1,397 / 1,500` LoC), `StravaBulkExportGuideBottomSheet.kt` (`287` LoC), `StravaBulkExportBrowserLauncher.kt` (`268` LoC), `AndroidManifest.xml`, and `9/9` `strings_migration.xml` locales (`en, de, es, fr, it, ja, nl, pl, pt`), `63/63` Tier-1 targeted & contract tests PASS across `7` suites (`0` fail/err/skip), `:app:detekt` `0` weighted issues, live `emulator-5554` verification (`CRASH_LOGCAT_CLEAN`) + `4` `Rule 8.5`-inspected screenshots (`en`/`de` `1.3x` + live emulator), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10637/`). |

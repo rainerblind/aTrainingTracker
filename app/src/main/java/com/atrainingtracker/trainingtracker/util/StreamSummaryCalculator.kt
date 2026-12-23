@@ -211,6 +211,21 @@ object StreamSummaryCalculator {
     }
 
     /**
+     * Subsamples [values] while preserving both the opening anchor (index {@code 0}) and closing
+     * endpoint (index {@code values.lastIndex}) whenever {@code values.size > stride}, otherwise
+     * returning [values] verbatim ({@code REQ-MIG-073.2}).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun subsampleAnchorPreserving(
+        values: List<Double>,
+        stride: Int = DEFAULT_LEGACY_STRIDE
+    ): List<Double> {
+        if (stride <= 1 || values.size <= stride) return values
+        return subsampleStream(values, stepSize = stride, includeLast = true)
+    }
+
+    /**
      * Downsamples parallel [altitudes] and [distances] arrays at [stepSize] (always including the
      * last index), linearly interpolating missing ({@code null} or {@code NaN}) altitudes by
      * distance when at least one finite altitude sample exists (matches {@code WorkoutRepository.cropWorkout}).

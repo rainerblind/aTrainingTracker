@@ -467,13 +467,14 @@ class LegacyImportEngineGpxTest {
             insertedSamples.any { (it["time"] as? String)?.startsWith("2011-02-04") == true }
         )
 
-        // 2. Updated stats: TIME_ACTIVE_s = 14400, TIME_TOTAL_s = 14400, SPEED_AVERAGE_mps ~= 6.47 m/s
+        // 2. Updated stats: TIME_ACTIVE_s = 14400, TIME_TOTAL_s = 14400; 100 authentic steps between the 101 retained
+        //    2013 points after zero-basing away the dropped 2011 cold-start step (REQ-MIG-064 / REQ-MIG-073.1)
         val statsUpdate = updateValuesList.firstOrNull { it.containsKey(WorkoutSummaries.TIME_ACTIVE_s) }
         assertNotNull("Expected updateImportedWorkoutStats values", statsUpdate)
         assertEquals(14_400, statsUpdate!![WorkoutSummaries.TIME_ACTIVE_s])
         assertEquals(14_400, statsUpdate[WorkoutSummaries.TIME_TOTAL_s])
         val avgSpeed = statsUpdate[WorkoutSummaries.SPEED_AVERAGE_mps] as Double
-        assertEquals(93_174.0 / 14_400.0, avgSpeed, 0.05)
+        assertEquals((93_174.0 * 100.0 / 101.0) / 14_400.0, avgSpeed, 0.05)
 
         // 3. Lap persisted with authentic 14,400s duration and 2013-03-05 start time
         verify(atLeast = 1) { mockLapsDb.saveLap(any(), eq(0L), eq("2013-03-05 09:00:00"), eq(14_400), any(), any()) }

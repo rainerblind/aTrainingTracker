@@ -556,7 +556,7 @@ class WorkoutSensorMergeRepository private constructor(
             summaryUpdates.put(WorkoutSummaries.ASCENDING, ascentDescent.ascending.toInt())
             summaryUpdates.put(WorkoutSummaries.DESCENDING, ascentDescent.descending.toInt())
             val altStream = StreamSummaryCalculator.encodeDoubleStream(
-                StreamSummaryCalculator.subsampleLegacyStride(
+                StreamSummaryCalculator.subsampleAnchorPreserving(
                     persistedStreams.altitudes,
                     StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE
                 )
@@ -586,7 +586,7 @@ class WorkoutSensorMergeRepository private constructor(
                     }
                 }
                 val distStream = StreamSummaryCalculator.encodeDoubleStream(
-                    StreamSummaryCalculator.subsampleLegacyStride(
+                    StreamSummaryCalculator.subsampleAnchorPreserving(
                         effectiveDistances,
                         StreamSummaryCalculator.DEFAULT_LEGACY_STRIDE
                     )

@@ -584,4 +584,60 @@ class StravaBulkExportImporterTest {
             tempZip.delete()
         }
     }
+
+    @Test
+    @Tst("TST-MIG-073.2")
+    fun testImportArchive_zeroBasesLegacyOffsetTcxGzBeforePersistence_TST_MIG_073_2() = runBlocking {
+        val tempZip = File.createTempFile("strava_offset_tcx", ".zip")
+        try {
+            val offsetTcx = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+                  <Activities>
+                    <Activity Sport="Running">
+                      <Id>2016-09-24T13:38:24Z</Id>
+                      <Lap StartTime="2016-09-24T13:38:24Z">
+                        <TotalTimeSeconds>2906.0</TotalTimeSeconds>
+                        <DistanceMeters>210810.0</DistanceMeters>
+                        <Track>
+                          <Trackpoint><Time>2016-09-24T13:38:24Z</Time><DistanceMeters>203467.2</DistanceMeters></Trackpoint>
+                          <Trackpoint><Time>2016-09-24T14:26:48Z</Time><DistanceMeters>210809.5</DistanceMeters></Trackpoint>
+                        </Track>
+                      </Lap>
+                    </Activity>
+                  </Activities>
+                </TrainingCenterDatabase>
+            """.trimIndent()
+            val csv = "Activity ID,Activity Date,Activity Name,Activity Type,Filename\n" +
+                "797035609,\"24.09.2016, 13:38:24\",Laufen@home #2,Run,activities/797035609.tcx.gz\n"
+
+            val gzBytes = ByteArrayOutputStream().also { baos ->
+                GZIPOutputStream(baos).use { it.write(offsetTcx.toByteArray(Charsets.UTF_8)) }
+            }.toByteArray()
+            ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+                zip.putNextEntry(ZipEntry("activities.csv")); zip.write(csv.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                zip.putNextEntry(ZipEntry("activities/797035609.tcx.gz")); zip.write(gzBytes); zip.closeEntry()
+            }
+
+            io.mockk.mockkConstructor(android.content.ContentValues::class)
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Long>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<String>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Int>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Double>()) }
+            every { anyConstructed<android.content.ContentValues>().containsKey(any<String>()) } returns false
+
+            val captured = slot<ParsedWorkoutData>()
+            coEvery {
+                LegacyImportEngine.persistParsedWorkout(any(), any(), capture(captured), WorkoutSource.TCX, false, any())
+            } returns LegacyImportEngine.ImportResult(LegacyImportEngine.ImportStatus.SUCCESS, 6630L)
+
+            val result = StravaBulkExportImporter.importArchive(mockContext, tempZip, null)
+            assertEquals(1, result.importedCount)
+            assertEquals(0.0, captured.captured.distances.first(), 0.001)
+            assertEquals(7_342.3, captured.captured.distances.last(), 0.001)
+            assertEquals(7_342.3, captured.captured.parsedLaps[0].distanceMeters, 0.001)
+        } finally {
+            tempZip.delete()
+        }
+    }
 }

@@ -578,4 +578,68 @@ class TcxWorkoutParserTest {
         assertEquals(0L, contentValueStores[workout.bufferedSamples[0]]!![SensorType.LAP_NR.name])
         assertEquals(1L, contentValueStores[workout.bufferedSamples[1]]!![SensorType.LAP_NR.name])
     }
+
+    @Test
+    @Tst("TST-MIG-073.2")
+    fun testParseTcx_zeroBasesLaufenAtHomeAndMultiLapOffsetsWhilePreservingZeroOrigin_TST_MIG_073_2() {
+        val offsetTcx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2016-09-24T13:38:24Z</Id>
+                  <Lap StartTime="2016-09-24T13:38:24Z">
+                    <TotalTimeSeconds>2906.0</TotalTimeSeconds>
+                    <DistanceMeters>210810.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2016-09-24T13:38:24Z</Time><DistanceMeters>203467.2</DistanceMeters></Trackpoint>
+                      <Trackpoint><Time>2016-09-24T14:00:00Z</Time><DistanceMeters>207000.0</DistanceMeters></Trackpoint>
+                      <Trackpoint><Time>2016-09-24T14:26:48Z</Time><DistanceMeters>210809.5</DistanceMeters></Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val run = TcxWorkoutParser.parse(offsetTcx.byteInputStream(), mockContext).getOrThrow()
+        assertEquals(0.0, run.distances.first(), 0.001)
+        assertEquals(7_342.3, run.distances.last(), 0.001)
+        assertEquals(7_342.3, run.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(0.0, contentValueStores[run.bufferedSamples[0]]!![SensorType.DISTANCE_m.name] as Double, 0.001)
+        assertEquals(7_342.3, contentValueStores[run.bufferedSamples[2]]!![SensorType.DISTANCE_m.name] as Double, 0.001)
+
+        // Multi-lap AC-4: 21,110 -> 25,000 (lap 0), 25,010 -> 29,590 (lap 1) => 3,890 + 4,590 = 8,480 m
+        val multiLapOffsetTcx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Biking">
+                  <Id>2018-08-30T07:00:00Z</Id>
+                  <Lap StartTime="2018-08-30T07:00:00Z">
+                    <TotalTimeSeconds>600.0</TotalTimeSeconds>
+                    <DistanceMeters>25000.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2018-08-30T07:00:00Z</Time><DistanceMeters>21110.0</DistanceMeters></Trackpoint>
+                      <Trackpoint><Time>2018-08-30T07:10:00Z</Time><DistanceMeters>25000.0</DistanceMeters></Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Lap StartTime="2018-08-30T07:10:01Z">
+                    <TotalTimeSeconds>700.0</TotalTimeSeconds>
+                    <DistanceMeters>4590.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2018-08-30T07:10:01Z</Time><DistanceMeters>25010.0</DistanceMeters></Trackpoint>
+                      <Trackpoint><Time>2018-08-30T07:21:41Z</Time><DistanceMeters>29590.0</DistanceMeters></Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val multi = TcxWorkoutParser.parse(multiLapOffsetTcx.byteInputStream(), mockContext).getOrThrow()
+        assertEquals(listOf(0.0, 3_890.0, 3_900.0, 8_480.0), multi.distances)
+        assertEquals(3_890.0, multi.parsedLaps[0].distanceMeters, 0.001)
+        assertEquals(4_590.0, multi.parsedLaps[1].distanceMeters, 0.001)
+    }
 }

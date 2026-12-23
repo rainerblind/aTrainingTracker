@@ -41,6 +41,13 @@ interface GpxStreamListener {
         temperature: Double?,
         power: Int?
     ) {}
+
+    /** Extended callback with optional `<distance>` (`REQ-MIG-073.1`); delegates to 10-arg overload. */
+    @Suppress("LongParameterList")
+    fun onTrackpoint(
+        lapNr: Long, lat: Double, lng: Double, altitude: Double?, time: String?,
+        speedMps: Double?, hr: Int?, cadence: Int?, temperature: Double?, power: Int?, distanceMeters: Double?
+    ) { onTrackpoint(lapNr, lat, lng, altitude, time, speedMps, hr, cadence, temperature, power) }
     fun onLapEnd(lapNr: Long) {}
     fun onWaypoint(waypoint: RawCoursePoint) {}
     fun onDocumentMetadata(
@@ -165,6 +172,7 @@ object GpxTrackpointParser {
             var currentCad: Int? = null
             var currentTemp: Double? = null
             var currentPower: Int? = null
+            var currentDistance: Double? = null
 
             var wptLat: Double? = null
             var wptLng: Double? = null
@@ -223,6 +231,7 @@ object GpxTrackpointParser {
                                 currentCad = null
                                 currentTemp = null
                                 currentPower = null
+                                currentDistance = null
                             }
                             "wpt" -> {
                                 inWaypoint = true
@@ -273,6 +282,9 @@ object GpxTrackpointParser {
                                         val pwr = text.toIntOrNull()
                                         if (pwr != null) currentPower = pwr
                                     }
+                                    "distance" -> {
+                                        currentDistance = text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                                    }
                                 }
                             } else if (inWaypoint) {
                                 when (currentTag) {
@@ -319,7 +331,8 @@ object GpxTrackpointParser {
                                             hr = currentHr,
                                             cadence = currentCad,
                                             temperature = currentTemp,
-                                            power = currentPower
+                                            power = currentPower,
+                                            distanceMeters = currentDistance
                                         )
                                     }
                                     inTrackpoint = false

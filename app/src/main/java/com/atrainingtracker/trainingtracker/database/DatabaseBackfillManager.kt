@@ -226,6 +226,26 @@ object DatabaseBackfillManager {
         onOutliersExcluded: ((List<Long>) -> Unit)? = null
     ): List<Long> = PowerOutlierBackfillHelper.backfillAfterIncrementalImport(context, onOutliersExcluded)
 
+    /** Marks post-restore historical distance-offset backfill required (`REQ-MIG-073.3`). */
+    @JvmStatic
+    fun markHistoricalDistanceOffsetBackfillRequiredAfterRestore(context: Context) {
+        DistanceOffsetBackfillHelper.markBackfillRequiredAfterRestore(context)
+    }
+
+    /** Executes one-time / post-restore distance-offset backfill on `Dispatchers.IO` (`REQ-MIG-073.3`). */
+    suspend fun backfillHistoricalDistanceOffsetsIfPending(
+        context: Context,
+        onWorkoutsRepaired: ((List<Long>) -> Unit)? = null
+    ): List<Long> = DistanceOffsetBackfillHelper.backfillIfPending(context, onWorkoutsRepaired)
+
+    /** Executes synchronous post-incremental-import historical distance-offset backfill (`REQ-MIG-073.3`). */
+    @JvmStatic
+    @JvmOverloads
+    fun backfillHistoricalDistanceOffsetsAfterIncrementalImport(
+        context: Context,
+        onWorkoutsRepaired: ((List<Long>) -> Unit)? = null
+    ): List<Long> = DistanceOffsetBackfillHelper.backfillAfterIncrementalImport(context, onWorkoutsRepaired)
+
     /** Marks post-restore historical climbs backfill required (`REQ-MIG-066.2`). */
     @JvmStatic
     fun markClimbsBackfillRequiredAfterRestore(context: Context) {
@@ -338,6 +358,7 @@ object DatabaseBackfillManager {
         executeLegacyBackfillsSynchronous(context)
         backfillHistoricalPowerPeaksIfPending(context)
         backfillHistoricalPowerOutliersIfPending(context)
+        backfillHistoricalDistanceOffsetsIfPending(context)
     }
 
     /**
@@ -349,8 +370,10 @@ object DatabaseBackfillManager {
         try {
             val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context).database
             val samplesDb = WorkoutSamplesDatabaseManager.getInstance(context).database
+            val lapsDb = LapsDatabaseManager.getInstance(context).database
             backfillHistoricalPowerPeaksSynchronous(context, summariesDb, samplesDb)
             PowerOutlierBackfillHelper.backfillSynchronous(summariesDb, samplesDb)
+            DistanceOffsetBackfillHelper.backfillSynchronous(summariesDb, samplesDb, lapsDb)
         } catch (e: Exception) {
             Log.e(TAG, "Error during synchronous historical power peak backfill", e)
         }
