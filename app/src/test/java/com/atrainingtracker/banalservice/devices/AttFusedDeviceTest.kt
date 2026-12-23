@@ -97,6 +97,7 @@ class AttFusedDeviceTest {
     }
 
     private open inner class TestableAttFusedDevice(
+        sensorManager: MySensorManager = mockSensorManager,
         demResolverFactory: (((Double) -> Unit) -> AttFusedDemResolver)? = { cb ->
             AttFusedDemResolver(
                 elevationCacheDbProvider = { mockCacheDb },
@@ -108,7 +109,7 @@ class AttFusedDeviceTest {
         }
     ) : AttFusedDevice(
         context = mockContext,
-        mySensorManager = mockSensorManager,
+        mySensorManager = sensorManager,
         autoStartScheduler = false,
         demResolverFactory = demResolverFactory
     ) {
@@ -3484,6 +3485,171 @@ class AttFusedDeviceTest {
             )
         } finally {
             podDevice.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-100.3")
+    fun testCellarExitColdStartTrace20261222_175232_monotonicDistancePlausibleSpeedAndIndoorSensorPreservation_tstFil100_3() {
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val baseLat = 48.65671
+        val baseLon = 9.05434
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+        fun mkTraceLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+            var cLat = baseLat + northM * degLat
+            var cLon = baseLon
+            var cSpd = spd
+            var cAcc = acc
+            var cBrg = 0f
+            return mockk(relaxed = true) {
+                every { latitude } answers { cLat }
+                every { latitude = any() } answers { cLat = firstArg() }
+                every { longitude } answers { cLon }
+                every { longitude = any() } answers { cLon = firstArg() }
+                every { hasAccuracy() } returns true
+                every { accuracy } answers { cAcc }
+                every { accuracy = any() } answers { cAcc = firstArg() }
+                every { hasSpeed() } returns true
+                every { speed } answers { cSpd }
+                every { speed = any() } answers { cSpd = firstArg() }
+                every { hasBearing() } returns true
+                every { bearing } answers { cBrg }
+                every { bearing = any() } answers { cBrg = firstArg() }
+                every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                every { time } returns (fakeWallMs + monoMs)
+                every { provider } returns "fused"
+                every { distanceTo(any()) } answers {
+                    (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                }
+            }
+        }
+
+        // Part A: Full 2026-12-22_175232 (t=1..120 s) cellar-exit integration trace with real MySensorManager + LiveWorkoutSession
+        val realSm = MySensorManager(mockContext)
+        val googleFused = object : SpeedAndLocationDevice(mockContext, realSm, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED) {}
+        googleFused.setWatchdogHandler(mockk(relaxed = true))
+        val attFused = TestableAttFusedDevice(sensorManager = realSm)
+        val session = com.atrainingtracker.trainingtracker.tracker.LiveWorkoutSession(
+            10861L,
+            setOf(SensorType.SPEED_mps, SensorType.DISTANCE_m)
+        )
+        try {
+            var prevDist = 0.0
+            var prevLapDist = 0.0
+            var gfNorth = 0.0
+            var attNorth = 12.97 + 5.184 // courtyard exit anchor
+            for (sec in 1..120) {
+                val tMs = sec * 1_000L
+                fakeMonoMs = tMs
+                when {
+                    sec <= 53 -> {
+                        // Cellar stationary fixes on raw Google Fused (att_fused unanchored)
+                        val jitter = if (sec % 2 == 0) 0.8 else 0.0
+                        googleFused.onNewLocation(mkTraceLoc(jitter, 0.0f, 20.0f, tMs))
+                    }
+                    sec == 54 -> {
+                        // Cellar-exit spike: 12.97 m jump in 1 s, acc=18.0 m, speed=8.755 m/s
+                        gfNorth = 12.97
+                        googleFused.onNewLocation(mkTraceLoc(gfNorth, 8.755f, 18.0f, tMs))
+                    }
+                    sec in 55..56 -> {
+                        // Courtyard jog at 2.592 m/s (acc=8.0 m) before att_fused anchors
+                        gfNorth += 2.592
+                        googleFused.onNewLocation(mkTraceLoc(gfNorth, 2.592f, 8.0f, tMs))
+                    }
+                    sec == 57 -> {
+                        // att_fused acquires first outdoor GNSS anchor (1.032 m/s, acc=6.0 m) and takes over primary
+                        gfNorth += 1.032
+                        googleFused.onNewLocation(mkTraceLoc(gfNorth, 1.032f, 6.0f, tMs))
+                        attNorth = gfNorth
+                        attFused.onLocationChanged(mkTraceLoc(attNorth, 1.032f, 6.0f, tMs))
+                    }
+                    else -> {
+                        // t=58..120 s open-sky run (1.241 m/s at t=58, then 2.6 m/s)
+                        val v = if (sec == 58) 1.241 else 2.6
+                        for (k in 1..50) {
+                            attFused.horizontalController.ingestImuMeasurement(
+                                rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L
+                            )
+                        }
+                        gfNorth += v
+                        attNorth += v
+                        googleFused.onNewLocation(mkTraceLoc(gfNorth, v.toFloat(), 5.0f, tMs))
+                        attFused.onLocationChanged(mkTraceLoc(attNorth, v.toFloat(), 5.0f, tMs))
+                    }
+                }
+                val primaryDist = (realSm.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble() ?: 0.0
+                val primaryLapDist = (realSm.getSensor(SensorType.DISTANCE_m_LAP)?.value as? Number)?.toDouble() ?: 0.0
+                val primarySpd = (realSm.getSensor(SensorType.SPEED_mps)?.value as? Number)?.toDouble() ?: 0.0
+                assertTrue("DISTANCE_m must be strictly monotonic at t=${sec}s (prev=$prevDist, cur=$primaryDist)", primaryDist >= prevDist - 1e-9)
+                assertTrue("DISTANCE_m_LAP must be strictly monotonic at t=${sec}s (prev=$prevLapDist, cur=$primaryLapDist)", primaryLapDist >= prevLapDist - 1e-9)
+                assertTrue("SPEED_mps must stay physically plausible <= 6.0 m/s at t=${sec}s (was $primarySpd)", primarySpd <= 6.0)
+                session.addSample(SensorType.SPEED_mps, primarySpd, null)
+                session.addSample(SensorType.DISTANCE_m, primaryDist, null)
+                prevDist = primaryDist
+                prevLapDist = primaryLapDist
+            }
+            val maxRecordedSpeed = session.sensorStats[SensorType.SPEED_mps]!!.max
+            assertTrue("ExtremumValues SPEED_mps MAX must remain <= 6.0 m/s (was $maxRecordedSpeed)", maxRecordedSpeed <= 6.0)
+            assertTrue("Open-sky run must accumulate > 100 m (was $prevDist m)", prevDist > 100.0)
+        } finally {
+            attFused.shutDown()
+            googleFused.shutDown()
+        }
+
+        // Part B: Pre-accumulated 17.28 m GoogleFused -> ATT_FUSED takeover preserves 17.28 m without drop to 0.0
+        val smB = MySensorManager(mockContext)
+        val gfDevB = mockk<MyDevice>(relaxed = true) { every { deviceType } returns DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED }
+        val gfDistB = com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor(gfDevB, SensorType.DISTANCE_m, false).apply {
+            activateSensor(); increment(17.28)
+        }
+        smB.registerSensor(gfDistB)
+        val attFusedB = TestableAttFusedDevice(sensorManager = smB)
+        try {
+            fakeMonoMs = 57_000L
+            attFusedB.onLocationChanged(mkTraceLoc(17.28, 1.032f, 6.0f, 57_000L))
+            val atAnchor = (smB.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble()
+            assertEquals("ATT_FUSED takeover must seed exact 17.28 m", 17.28, atAnchor, 1e-6)
+            fakeMonoMs = 58_000L
+            attFusedB.onLocationChanged(mkTraceLoc(18.521, 1.241f, 5.0f, 58_000L))
+            val afterStep = (smB.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble()
+            assertTrue("Post-takeover DISTANCE_m must stay >= 17.28 m (was $afterStep)", afterStep >= 17.28 - 1e-6)
+        } finally {
+            attFusedB.shutDown()
+        }
+
+        // Part C: Indoor BIKE_SPEED wheel & RUN_SPEED foot-pod non-regression while att_fused is unanchored
+        for ((extType, extDistM, extSpd) in listOf(
+            Triple(DeviceType.BIKE_SPEED, 150.0, 5.5),
+            Triple(DeviceType.RUN_SPEED, 85.0, 2.6)
+        )) {
+            val smC = MySensorManager(mockContext)
+            val attFusedC = TestableAttFusedDevice(sensorManager = smC)
+            val extDev = mockk<MyDevice>(relaxed = true) { every { deviceType } returns extType }
+            val extDist = com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor(extDev, SensorType.DISTANCE_m, false).apply {
+                activateSensor(); increment(extDistM)
+            }
+            val extSpeed = MySensor<Double>(extDev, SensorType.SPEED_mps).apply { activateSensor(); newValue(extSpd) }
+            try {
+                smC.registerSensor(extDist)
+                smC.registerSensor(extSpeed)
+                assertEquals("Indoor $extType must accumulate unimpeded while att_fused is unanchored", extDistM, (smC.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble(), 1e-6)
+                assertEquals("Indoor $extType speed must not be shadowed by unanchored att_fused", extSpd, (smC.getSensor(SensorType.SPEED_mps)?.value as Number).toDouble(), 1e-6)
+
+                // Later outdoor GNSS anchor upgrades primary DISTANCE_m monotonically without dropping indoor total
+                fakeMonoMs = 100_000L
+                attFusedC.onLocationChanged(mkTraceLoc(0.0, extSpd.toFloat(), 5.0f, 100_000L))
+                val postLockDist = (smC.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble()
+                assertTrue("Outdoor ATT_FUSED anchor must preserve indoor $extType distance >= $extDistM (was $postLockDist)", postLockDist >= extDistM - 1e-6)
+            } finally {
+                attFusedC.shutDown()
+            }
         }
     }
 

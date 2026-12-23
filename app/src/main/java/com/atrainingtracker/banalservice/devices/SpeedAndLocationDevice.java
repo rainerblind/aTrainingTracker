@@ -48,6 +48,10 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
     public static final long DECAY_INTERVAL_MS = 1000L;
     public static final double DECAY_FACTOR = 0.5;
     public static final double SPEED_ZERO_THRESHOLD = 0.1;
+    // REQ-FIL-100.1: Cold-start & unpin degraded-accuracy fallback speed-spike guard thresholds
+    public static final double COLD_START_DEGRADED_ACCURACY_M = 15.0;
+    public static final double COLD_START_DEGRADED_MAX_SPEED_MPS = 6.0;
+    public static final int ESTABLISHED_OUTDOOR_MOTION_TICKS = 3;
 
     protected static final int SAMPLING_TIME = 1000;
     protected static final int MIN_DISTANCE = 0;
@@ -77,6 +81,8 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
     // REQ-TRK-074.3: Consecutive stationary candidate updates required before entering stationary pinned state
     public static final int STATIONARY_PINNING_HYSTERESIS_TICKS = 3;
     protected int mStationaryHysteresisCount = 0;
+    // REQ-FIL-100.1: Consecutive non-spiked unpinned moving fixes establishing steady-state outdoor motion
+    protected int mEstablishedMotionFixCount = 0;
 
     // REQ-TRK-077.1: Indoor GPS suppression mode flag
     protected volatile boolean mIsIndoorMode = false;
@@ -328,6 +334,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         mStationaryAnchor = null;
         mIsStationaryPinned = false;
         mStationaryHysteresisCount = 0;
+        mEstablishedMotionFixCount = 0;
         mFilteredLatitude = Double.NaN;
         mFilteredLongitude = Double.NaN;
         mIsIndoorMode = false;
@@ -343,6 +350,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         mStationaryAnchor = null;
         mIsStationaryPinned = false;
         mStationaryHysteresisCount = 0;
+        mEstablishedMotionFixCount = 0;
         mFilteredLatitude = Double.NaN;
         mFilteredLongitude = Double.NaN;
         clearAccelerometerBuffer();
@@ -379,6 +387,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
             mStationaryAnchor = mPrevLocation;
             mIsStationaryPinned = true;
             mStationaryHysteresisCount = 0;
+            mEstablishedMotionFixCount = 0;
         }
     }
 
@@ -674,6 +683,20 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         // Default no-op for standalone GPS and Google Fused devices.
     }
 
+    /** Returns true when a raw provider emits > 6 m/s at >= 15 m accuracy during cold-start/unpin (REQ-FIL-100.1). */
+    protected boolean isColdStartDegradedSpeedSpike(
+            boolean wasPinned, boolean isInitialFix, double accuracyMeters, double rawSpeedMps, double evalSpeedMps) {
+        if (trustsFusedLocationSpeed() || !Double.isFinite(accuracyMeters)
+                || accuracyMeters < COLD_START_DEGRADED_ACCURACY_M) {
+            return false;
+        }
+        if (!isInitialFix && !wasPinned && mEstablishedMotionFixCount >= ESTABLISHED_OUTDOOR_MOTION_TICKS) {
+            return false;
+        }
+        return (Double.isFinite(rawSpeedMps) && rawSpeedMps > COLD_START_DEGRADED_MAX_SPEED_MPS)
+                || (Double.isFinite(evalSpeedMps) && evalSpeedMps > COLD_START_DEGRADED_MAX_SPEED_MPS);
+    }
+
     private double applyFusedDistanceOverride(Location location, long dtMs, double rawChordMeters, double fallbackDelta) {
         double fusedDelta = resolveFusedDistanceIncrementMeters(location, dtMs, rawChordMeters);
         double safeFallback = Double.isFinite(fallbackDelta) ? Math.max(0.0, fallbackDelta) : 0.0;
@@ -737,6 +760,8 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 }
 
                 double speed = 0.0;
+                boolean degradedColdStartSpike = false;
+                boolean teleportClamped = false;
                 long evalTime = (location.getTime() > 0) ? location.getTime() : System.currentTimeMillis();
                 boolean extStationary = isExternalSpeedSensorStationary(evalTime);
                 boolean accelAtRest = isAccelerometerAtRest(evalTime);
@@ -751,6 +776,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                     }
                     mIsStationaryPinned = true;
                     mStationaryHysteresisCount = 0;
+                    mEstablishedMotionFixCount = 0;
                     delta_distance = 0.0;
                     speed = 0.0;
                     onDistanceSuppressedByStationaryPin();
@@ -775,27 +801,33 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                     }
 
                     if (shouldUnpin) {
-                        mIsStationaryPinned = false;
-                        delta_distance = distFromAnchor;
-                        mStationaryAnchor = null;
-                        mStationaryHysteresisCount = 0;
-
-                        // REQ-TRK-041.1: Guard against implausible multipath teleportation spikes (speed > 70.0 m/s = 252 km/h)
-                        double calcSpeed = (dt_ms > 0 && dt_ms < 30000) ? (delta_distance / (dt_ms / 1000.0)) : 0.0;
-                        if (calcSpeed > 70.0) {
-                            delta_distance = 0.0;
-                            calcSpeed = 0.0;
-                        }
-                        delta_distance = applyFusedDistanceOverride(location, dt_ms, distFromAnchor, delta_distance);
-
-                        // REQ-TRK-056.2 / REQ-FIL-041.3: Fall back to geometric speed if provider reports zero or damped speed (< 0.2 * calcSpeed)
-                        if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
-                            speed = rawSpeed;
-                        } else if (calcSpeed > 0.0 && calcSpeed <= 70.0) {
-                            speed = calcSpeed;
+                        // REQ-TRK-041.1 / REQ-FIL-100.1: Use single-step speed on degraded raw unpins to reject cellar teleports without livelock.
+                        double calcSpeed = (dt_ms > 0 && dt_ms < 30000) ? (distFromAnchor / (dt_ms / 1000.0)) : 0.0;
+                        double stepSpeed = (mPrevLocation != null && dt_ms > 0 && dt_ms < 30000)
+                                ? (mPrevLocation.distanceTo(location) / (dt_ms / 1000.0)) : calcSpeed;
+                        if (isColdStartDegradedSpeedSpike(true, false, location.getAccuracy(), hasSpeed ? rawSpeed : 0.0, stepSpeed)) {
+                            mStationaryAnchor = location; mIsStationaryPinned = true;
+                            mStationaryHysteresisCount = 0; mEstablishedMotionFixCount = 0;
+                            delta_distance = 0.0; speed = 0.0;
+                            onDistanceSuppressedByStationaryPin();
+                        } else {
+                            mIsStationaryPinned = false; delta_distance = distFromAnchor;
+                            mStationaryAnchor = null; mStationaryHysteresisCount = 0;
+                            if (calcSpeed > 70.0) { delta_distance = 0.0; calcSpeed = 0.0; teleportClamped = true; }
+                            delta_distance = applyFusedDistanceOverride(location, dt_ms, distFromAnchor, delta_distance);
+                            double fallbackSpeed = (!trustsFusedLocationSpeed() && location.getAccuracy() >= COLD_START_DEGRADED_ACCURACY_M)
+                                    ? stepSpeed : calcSpeed;
+                            if (fallbackSpeed > 70.0) fallbackSpeed = 0.0;
+                            // REQ-TRK-056.2 / REQ-FIL-041.3: Fall back to geometric speed if provider reports zero or damped speed (< 0.2 * fallbackSpeed)
+                            if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || fallbackSpeed <= 1.0 || rawSpeed >= 0.2 * fallbackSpeed)) {
+                                speed = rawSpeed;
+                            } else if (fallbackSpeed > 0.0 && fallbackSpeed <= 70.0) {
+                                speed = fallbackSpeed;
+                            }
                         }
                     } else {
                         // Suppress distance creep and zero speed while pinned
+                        mEstablishedMotionFixCount = 0;
                         delta_distance = 0.0;
                         speed = 0.0;
                         onDistanceSuppressedByStationaryPin();
@@ -803,11 +835,14 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 } else {
                     double rawDelta = (mPrevLocation != null) ? mPrevLocation.distanceTo(location) : 0.0;
 
-                    // REQ-TRK-074.4 & REQ-TRK-048.1 & REQ-TRK-077.2 & REQ-TRK-077.3: Immediate pinning on initial location fix
-                    if (mPrevLocation == null && (isDopplerStationary || !hasSpeed || extStationary || effectiveAccelAtRest)) {
+                    // REQ-TRK-074.4 & REQ-TRK-048.1 & REQ-TRK-077.2 & REQ-TRK-077.3 & REQ-FIL-100.1: Immediate pinning on initial location fix
+                    boolean initialDegradedSpike = (mPrevLocation == null) && isColdStartDegradedSpeedSpike(
+                            false, true, location.getAccuracy(), hasSpeed ? rawSpeed : 0.0, 0.0);
+                    if (mPrevLocation == null && (isDopplerStationary || !hasSpeed || extStationary || effectiveAccelAtRest || initialDegradedSpike)) {
                         mStationaryAnchor = location;
                         mIsStationaryPinned = true;
                         mStationaryHysteresisCount = 0;
+                        mEstablishedMotionFixCount = 0;
                         delta_distance = 0.0;
                         speed = 0.0;
                         onDistanceSuppressedByStationaryPin();
@@ -825,6 +860,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                 mStationaryAnchor = location;
                                 mIsStationaryPinned = true;
                                 mStationaryHysteresisCount = 0;
+                                mEstablishedMotionFixCount = 0;
                                 delta_distance = 0.0;
                                 speed = 0.0;
                                 onDistanceSuppressedByStationaryPin();
@@ -832,35 +868,35 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                 // Transient candidate tick: treat as movement with geometric fallback, do NOT pin
                                 delta_distance = rawDelta;
                                 double calcSpeed = (dt_ms > 0 && dt_ms < 30000) ? (delta_distance / (dt_ms / 1000.0)) : 0.0;
-                                if (calcSpeed > 70.0) {
-                                    delta_distance = 0.0;
-                                    calcSpeed = 0.0;
+                                if (isColdStartDegradedSpeedSpike(false, false, location.getAccuracy(), hasSpeed ? rawSpeed : 0.0, calcSpeed)) {
+                                    delta_distance = 0.0; mEstablishedMotionFixCount = 0;
+                                    speed = Math.min(mSpeed, COLD_START_DEGRADED_MAX_SPEED_MPS); degradedColdStartSpike = true;
+                                } else {
+                                    if (calcSpeed > 70.0) { delta_distance = 0.0; calcSpeed = 0.0; teleportClamped = true; }
+                                    delta_distance = applyFusedDistanceOverride(location, dt_ms, rawDelta, delta_distance);
+                                    if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
+                                        speed = rawSpeed;
+                                    } else if (calcSpeed > 0.0 && calcSpeed <= 70.0) {
+                                        speed = Math.min(calcSpeed, mSpeed);
+                                    }
                                 }
+                            }
+                        } else {
+                            // Legitimate movement: reset streak (REQ-TRK-041.1 / REQ-FIL-100.1)
+                            mStationaryHysteresisCount = 0;
+                            delta_distance = rawDelta;
+                            double calcSpeed = (dt_ms > 0 && dt_ms < 30000) ? (delta_distance / (dt_ms / 1000.0)) : 0.0;
+                            if (isColdStartDegradedSpeedSpike(false, false, location.getAccuracy(), hasSpeed ? rawSpeed : 0.0, calcSpeed)) {
+                                delta_distance = 0.0; mEstablishedMotionFixCount = 0;
+                                speed = Math.min(mSpeed, COLD_START_DEGRADED_MAX_SPEED_MPS); degradedColdStartSpike = true;
+                            } else {
+                                if (calcSpeed > 70.0) { delta_distance = 0.0; calcSpeed = 0.0; teleportClamped = true; }
                                 delta_distance = applyFusedDistanceOverride(location, dt_ms, rawDelta, delta_distance);
                                 if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
                                     speed = rawSpeed;
                                 } else if (calcSpeed > 0.0 && calcSpeed <= 70.0) {
-                                    speed = Math.min(calcSpeed, mSpeed);
+                                    speed = calcSpeed;
                                 }
-                            }
-                        } else {
-                            // Legitimate movement: reset streak
-                            mStationaryHysteresisCount = 0;
-                            delta_distance = rawDelta;
-
-                            // REQ-TRK-041.1: Guard against implausible multipath teleportation spikes (speed > 70.0 m/s = 252 km/h)
-                            double calcSpeed = (dt_ms > 0 && dt_ms < 30000) ? (delta_distance / (dt_ms / 1000.0)) : 0.0;
-                            if (calcSpeed > 70.0) {
-                                delta_distance = 0.0;
-                                calcSpeed = 0.0;
-                            }
-                            delta_distance = applyFusedDistanceOverride(location, dt_ms, rawDelta, delta_distance);
-
-                            // REQ-TRK-056.2 / REQ-FIL-041.3: Fall back to geometric speed if provider reports zero or damped speed (< 0.2 * calcSpeed)
-                            if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
-                                speed = rawSpeed;
-                            } else if (calcSpeed > 0.0 && calcSpeed <= 70.0) {
-                                speed = calcSpeed;
                             }
                         }
                     }
@@ -893,10 +929,16 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 } else {
                     if (mIsStationaryPinned) {
                         mSpeed = 0.0;
+                    } else if (degradedColdStartSpike) {
+                        mSpeed = speed;
                     } else if (mIsDecaying || mPrevLocation == null || dt_ms >= 3000 || (wasPinned && trustsFusedLocationSpeed())) {
                         mSpeed = speed;
                     } else {
                         mSpeed = (mSpeed + speed) / 2;
+                    }
+                    if (!mIsStationaryPinned && !degradedColdStartSpike && !teleportClamped && speed > SPEED_ZERO_THRESHOLD) {
+                        mEstablishedMotionFixCount = Math.min(
+                                ESTABLISHED_OUTDOOR_MOTION_TICKS, mEstablishedMotionFixCount + 1);
                     }
                     mIsDecaying = false;
                     mSpeedSensor.newValue(mSpeed);

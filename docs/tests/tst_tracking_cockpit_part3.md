@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.112  
+**Version**: 1.0.115  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 69
+**Total Tests**: 70
 
 ---
 
@@ -1480,6 +1480,23 @@
 
 ---
 
+### TST-FIL-100: **Indoor/Cellar Cold-Start Fallback Speed-Spike Suppression & Strictly Monotonic `DISTANCE_m` Takeover Suite (`ATT-10861`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-100` (`REQ-FIL-100.1`–`REQ-FIL-100.3`)
+- **Component**: `SpeedAndLocationDevice.java`, `MyAccumulatorSensor.java`, `MySensorManager.java`
+- **Jira**: `ATT-10861` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Methods (`@Tst("TST-FIL-100.*")`)**:
+  - `SpeedAndLocationDeviceDisplacementTest#testColdStartDegradedAccuracySpeedSpike_suppressedAcrossInitialUnpinAndColdMoveWhilePreservingSteadyState_tstFil100_1`
+  - `MyAccumulatorSensorResetToTest#ensureAtLeast_andGetCompositeValue_preserveMonotonicFloorAndLockDiscipline_tstFil100_2`
+  - `MySensorManagerPriorityTest#testMonotonicDistanceUpgradeHandoff_seedsHigherPriorityAccumulatorsOutsideLockWithoutMutatingFallback_tstFil100_2`
+  - `AttFusedDeviceTest#testCellarExitColdStartTrace20261222_175232_monotonicDistancePlausibleSpeedAndIndoorSensorPreservation_tstFil100_3`
+- **Test Description**:
+  1. *Cold-Start & Unpin Degraded-Accuracy Fallback Speed-Spike Suppression & Livelock Immunity (`TST-FIL-100.1` — `SpeedAndLocationDeviceDisplacementTest`)*: Verify raw non-EKF `SpeedAndLocationDevice` (`trustsFusedLocationSpeed() == false`) suppresses degraded-accuracy (`acc >= 15.0 m`, e.g. `18.0 m`) speed spikes (`> 6.0 m/s`, e.g. `8.755 m/s` or `12.97 m/s` single-step jump) across (a) initial fix (`mPrevLocation == null` -> pinned `0.0 m/s`, `0.0 m`), (b) pinned cellar unpin (`t = 54 s`, single-step `12.97 m / 1 s = 12.97 m/s`, `acc = 18.0 m` -> stays pinned, re-anchors `mStationaryAnchor` to courtyard so `t = 55 s` does not re-trigger `12.97 m`, emits `0.0 m/s` & `0.0 m`), and (c) unpinned cold-start `< 3` moving fixes (`delta_distance = 0.0`, holds `min(mSpeed, 6.0 m/s)`); verify **livelock-regression**: after the suppressed `t = 54 s` re-anchor at `acc = 18.0 m`, `5` consecutive 1-Hz fixes moving at `2.5 m/s` (`distFromAnchor = 2.5..12.5 m`, tested both with `rawSpeed = 2.5` and `!hasSpeed`) cleanly unpin on fix #5 with published speed `<= 6.0 m/s` (zero infinite re-anchor livelock and zero `12.5 m/s` geometric fallback spike); verify boundary (`acc = 14.9 m` or `speed = 6.0 m/s` allowed), established outdoor motion graduation (`>= 3` plausible moving fixes -> `8.5 m/s` at `acc = 18.0 m` under canopy allowed), `setIndoorMode(true)`/`resetStartLocation()`/`onAccumulatorsReset()` counter reset, and `trustsFusedLocationSpeed() == true` (`AttFusedDevice`) bypass.
+  2. *Lock-Safe Monotonic `DISTANCE_m` & `DISTANCE_m_LAP` Priority-Upgrade Handoff (`TST-FIL-100.2` — `MySensorManagerPriorityTest`, `MyAccumulatorSensorResetToTest`)*: Verify `MyAccumulatorSensor.getCompositeValue()` and `ensureAtLeast(minValue)` (strictly raising `mInitialValue` when finite `minValue > currentTotal`, no-op when `<= currentTotal` or non-finite, preserving `mValue`/`mLastAbsoluteValue`, notifying listeners strictly outside `synchronized(this)` when activated, and working even when deactivated); verify `MySensorManager.setBestSensorForProxySensor()` seeds incoming higher-priority `DISTANCE_m` and `DISTANCE_m_LAP` accumulators across `GoogleFused (17.28 m) -> ATT_FUSED (0.0 m)`, `GPS (26.07 m) -> ATT_FUSED`, `BIKE_SPEED (120.0 m) -> ATT_FUSED`, `RUN_SPEED (80.0 m) -> ATT_FUSED`, and `GPS -> GoogleFused` strictly outside `synchronized(sensorManager)` (`Thread.holdsLock(sensorManager) == false`), never reads stale `mInitialValues` after `newLap()`/`reset()`, and never mutates lower-priority diagnostic `GoogleFused`/`GPS` distance accumulators on downward fallback.
+  3. *`2026-12-22_175232` (`t = 1–120 s`) Cellar-Exit Integration Trace, `ExtremumValues` & Indoor Foot-Pod/Wheel Non-Regression (`TST-FIL-100.3` — `AttFusedDeviceTest`, Regression & Contract Suites)*: Wire real `MySensorManager`, `SpeedAndLocationDevice_GoogleFused`-equivalent raw fallback device, `AttFusedDevice`, and `LiveWorkoutSession` across the `t = 1–120 s` `2026-12-22_175232` cellar-exit trace (`t = 1..53 s` cellar pinned, `t = 54 s` `12.97 m` / `8.755 m/s` / `acc = 18.0 m` spike, `t = 55–56 s` courtyard jog `2.592 m/s`, `t = 57 s` `att_fused` first GNSS anchor `1.032 m/s`, `t = 58–120 s` open-sky run `~3.0 m/s`), plus an explicit pre-accumulated `17.28 m` takeover scenario, asserting `DISTANCE_m[t] >= DISTANCE_m[t-1]` and `DISTANCE_m_LAP[t] >= DISTANCE_m_LAP[t-1]` at every second, `SPEED_mps <= 6.0 m/s` and `LiveWorkoutSession` `SPEED_mps MAX <= 6.0 m/s` (zero `8.755 m/s` leak); verify indoor `BIKE_SPEED` wheel and `RUN_SPEED` foot-pod distance accumulation remain unimpeded while `att_fused` is unanchored and carry forward monotonically upon outdoor lock; verify all `SpeedAndLocationDevice*Test`, `MyAccumulatorSensor*Test`, `MySensorManager*Test`, `AttFusedDeviceTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, and `:app:detekt` / PMD baselines pass (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1597,3 +1614,6 @@
 | `1.0.110` | 2026-12-23 | Lane 1 Author (`ATT-10836`, `--as agent1`) | `ATT-10836` | Promoted `TST-FIL-092` (`.1`–`.4`, symmetric with `REQ-FIL-092` `v1.0.93`) to `[Verified]` after `41/41` Tier-1 unit & contract PASS (`VerticalSpeedAndSlopeDeviceTest 29/29`, `BarometricAltitudeFilterTest 7/7`, `DataStoreHotPathContractTest 4/4`, `ScheduledMetricsDeviceHardeningTest 1/1`), static baseline check PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10836/` (`N/A - 0 string changes`). |
 | `1.0.111` | 2026-12-23 | Lane 1 Author (`ATT-10862`, `--as agent1`) | `ATT-10862` | Added `[Planned]` `TST-FIL-099` (`.1`–`.3`, symmetric with `REQ-FIL-099` `v1.0.94`, `3` planned `@Tst("TST-FIL-099.*")` methods across `KinematicDistanceIntegratorTest`, `AttFusedDeviceTest`, and `OfflineTelemetryReplayHarnessTest` + full odometry/wheel/foot-pod/corpus/contract non-regression) for bounded open-sky & $C^0$ Part-6B longitudinal reservoir catch-up and `!isCanopyFallbackActive` gating (`N/A - 0 string changes`). |
 | `1.0.112` | 2026-12-23 | Lane 1 Author (`ATT-10862`, `--as agent1`) | `ATT-10862` | Promoted `TST-FIL-099` (`.1`–`.3`, symmetric with `REQ-FIL-099` `v1.0.95`) to `[Verified]` with `3/3` passing `@Tst("TST-FIL-099.*")` methods (targeted Tier-1 + full 25-suite `auto_gate.py` corpus/contract PASS incl. `OfflineTelemetryCorpusSlowReplayTest`; `ATT-10862_SYNTHETIC`: `391.1 m` vs `393.8 m` `-0.68%`, `0` jumps; `2026-12-12_135458`: `8,955.3 m` vs `8,971.8 m` ERTS `-0.18%`, `0` jumps; `#47`: `5,409.7 m`, `0` jumps; `#46`: `5,467.7 m <= 5,468.0 m`, `0` jumps; `:app:detekt` `0`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10862/`; `N/A - 0 string changes`). |
+| `1.0.113` | 2026-12-23 | Lane 1 Author (`ATT-10861`, `--as agent1`) | `ATT-10861` | Added `[Planned]` `TST-FIL-100` (`.1`–`.3`, symmetric with `REQ-FIL-100` `v1.0.96`, `3` planned `@Tst("TST-FIL-100.*")` methods across `SpeedAndLocationDeviceDisplacementTest`, `MySensorManagerPriorityTest`, and `AttFusedDeviceTest` + `MyAccumulatorSensorResetToTest` & full location/sensor/contract non-regression) for indoor/cellar cold-start fallback speed-spike suppression, lock-safe monotonic `DISTANCE_m`/`DISTANCE_m_LAP` priority-upgrade handoff, and `2026-12-22_175232` (`t = 1–120 s`) cellar-exit trace + indoor foot-pod/wheel preservation (`N/A - 0 string changes`). |
+| `1.0.114` | 2026-12-23 | Lane 1 Author (`ATT-10861`, `--as agent1`) | `ATT-10861` | Gate 3 (`ATT-10873`) Rev 1 alignment on `[Planned]` `TST-FIL-100.1` (symmetric with `REQ-FIL-100` `v1.0.97`): added explicit 5-tick `2.5 m/s` @ `acc = 18.0 m` post-reanchor livelock-regression checks (both `rawSpeed = 2.5` and `!hasSpeed`, asserting clean unpin on fix #5 with speed `<= 6.0 m/s`), `setIndoorMode(true)` counter-reset check, and `min(mSpeed, 6.0 m/s)` branch-(3) clamp check (`N/A - 0 string changes`). |
+| `1.0.115` | 2026-12-23 | Lane 1 Author (`ATT-10861`, `--as agent1`) | `ATT-10861` | Promoted `TST-FIL-100` (`.1`–`.3`, symmetric with `REQ-FIL-100` `v1.0.98`) to `[Verified]` with `4/4` passing `@Tst("TST-FIL-100.*")` methods (`173/173 PASS` across `21` targeted suites: `SpeedAndLocationDeviceDisplacementTest 5/5`, `SpeedAndLocationDevice*Test` `64/64`, `MyAccumulatorSensorResetToTest 3/3`, `MyAccumulatorSensorTest 7/7`, `MySensorManagerPriorityTest 9/9`, `MySensorManager*Test` `24/24`, `AttFusedDeviceTest 37/37`, `LiveWorkoutSession*Test` `16/16`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0`; PMD/Lint/Detekt baselines PASS) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10861/`; `N/A - 0 string changes`). |

@@ -140,6 +140,11 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
         }
     }
 
+    /** Returns {@code mInitialValue + mValue} regardless of {@code mActivated} (REQ-FIL-100.2, ATT-10861). */
+    public synchronized N getCompositeValue() {
+        return add(mInitialValue, mValue);
+    }
+
     @Override
     public void addSensorListener(SensorListener sensorListener) {
         if (sensorListener == null) {
@@ -277,6 +282,33 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
             if (active) {
                 notifyListeners(targetValue);
             }
+        }
+    }
+
+    /**
+     * Raises composite total to at least {@code minValue} without altering {@code mValue} or
+     * {@code mLastAbsoluteValue}, notifying listeners outside {@code synchronized (this)} under
+     * {@link #mNotificationLock} strictly when raised and active ({@code REQ-FIL-100.2}, {@code REQ-TRK-102.4}).
+     */
+    public final boolean ensureAtLeast(N minValue) {
+        if (!isFiniteNumber(minValue)) {
+            if (minValue != null) logNonFiniteDrop("ensureAtLeast", minValue);
+            return false;
+        }
+        synchronized (mNotificationLock) {
+            boolean raised = false, active = false;
+            synchronized (this) {
+                N currentTotal = add(mInitialValue, mValue);
+                if (isFiniteNumber(currentTotal) && minValue.doubleValue() > currentTotal.doubleValue()) {
+                    N nextInitial = sub(minValue, mValue);
+                    if (!isFiniteNumber(nextInitial)) { logNonFiniteDrop("ensureAtLeast.overflow", nextInitial); return false; }
+                    mInitialValue = nextInitial;
+                    raised = true;
+                    active = mActivated;
+                }
+            }
+            if (raised && active) notifyListeners(minValue);
+            return raised;
         }
     }
 }
