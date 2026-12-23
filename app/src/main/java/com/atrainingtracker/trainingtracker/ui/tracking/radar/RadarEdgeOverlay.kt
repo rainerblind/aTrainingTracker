@@ -66,10 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -122,7 +119,6 @@ fun RadarSmartOverlayVehicleLayer(
         has2DLateralData = sessionState.has2DLateralData,
         preferredEdgeSide = preferredEdgeSide,
         trafficOrientation = trafficOrientation,
-        showLaneGuides = false,
         passingExitTargets = sessionState.passingExitTargets,
         onPassingExitFinished = sessionState.onPassingExitFinished,
         longitudinalCoastSession = sessionState.longitudinalCoastSession,
@@ -218,23 +214,11 @@ private fun SmartRadarEdgeOverlayContent(
     val fullScreenRadarState = sessionState.effectiveRadarState
     val hasActiveThreats = sessionState.hasActiveThreats
     val has2DLateralData = sessionState.has2DLateralData
-    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val guideColor = if (isDarkSurface) {
-        TTColor.RadarFullScreenLaneGuideDark
-    } else {
-        TTColor.RadarFullScreenLaneGuideLight
-    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("RadarEdgeOverlay")
     ) {
-        if (hasActiveThreats && has2DLateralData) {
-            RadarFullScreenLaneGuides(
-                guideColor = guideColor,
-                modifier = Modifier.navigationBarsPadding()
-            )
-        }
         if (renderVehicles && (hasActiveThreats || sessionState.passingExitTargets.isNotEmpty())) {
             RadarFullScreenThreatOverlay(
                 radarState = fullScreenRadarState,
@@ -242,7 +226,6 @@ private fun SmartRadarEdgeOverlayContent(
                 has2DLateralData = has2DLateralData,
                 preferredEdgeSide = preferredEdgeSide,
                 trafficOrientation = trafficOrientation,
-                showLaneGuides = false,
                 passingExitTargets = sessionState.passingExitTargets,
                 onPassingExitFinished = sessionState.onPassingExitFinished,
                 longitudinalCoastSession = sessionState.longitudinalCoastSession,
@@ -375,35 +358,6 @@ private fun rememberFastThreatPulseAlpha(threatLevel: ThreatLevel): State<Float>
 }
 
 /**
- * Subtle non-interactive road-lane framing guides rendered strictly when genuine 2D lateral
- * data is present alongside active threats in FULL_SCREEN mode (REQ-TRK-089.1/.3).
- */
-@Composable
-private fun RadarFullScreenLaneGuides(
-    guideColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("RadarFullScreenLaneGuides")
-    ) {
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
-        val strokePx = 1.dp.toPx()
-        for (fraction in listOf(0.30f, 0.50f, 0.70f)) {
-            val x = size.width * fraction
-            drawLine(
-                color = guideColor,
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = strokePx,
-                pathEffect = dash
-            )
-        }
-    }
-}
-
-/**
  * Full-screen vehicle threat overlay rendering approaching vehicles directly on top
  * of the Tracking Screen with 100% touch pass-through (REQ-TRK-062.1/.3, REQ-TRK-089).
  */
@@ -414,7 +368,6 @@ private fun RadarFullScreenThreatOverlay(
     has2DLateralData: Boolean,
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    showLaneGuides: Boolean = true,
     passingExitTargets: List<RadarPassingExitTarget> = emptyList(),
     onPassingExitFinished: (Long) -> Unit = {},
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
@@ -423,13 +376,6 @@ private fun RadarFullScreenThreatOverlay(
     isNightOrTunnel: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val guideColor = if (isDarkSurface) {
-        TTColor.RadarFullScreenLaneGuideDark
-    } else {
-        TTColor.RadarFullScreenLaneGuideLight
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -437,10 +383,6 @@ private fun RadarFullScreenThreatOverlay(
     ) {
         val usableHeightPx = constraints.maxHeight.toFloat()
         val usableWidthPx = constraints.maxWidth.toFloat()
-
-        if (showLaneGuides && has2DLateralData) {
-            RadarFullScreenLaneGuides(guideColor = guideColor)
-        }
 
         // Draw farthest targets first so closer (higher-urgency) vehicles always render on top
         val orderedTargets = remember(radarState.targets) {

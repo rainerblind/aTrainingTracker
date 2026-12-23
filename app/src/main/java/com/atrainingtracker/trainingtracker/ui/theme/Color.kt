@@ -548,9 +548,7 @@ object TTColor {
     val RadarRailTrackBorder = Color(0x22FFFFFF)
     val RadarRailTargetBorder = Color(0xFFFFFFFF) // Crisp white ring around threat dot on edge rail (REQ-UI-2810.4)
 
-    // Full-Screen Radar Vehicle Marker & Lane Guide Tokens (REQ-TRK-089.2, ATT-8733, REQ-TRK-098.2, ATT-8959)
-    val RadarFullScreenLaneGuideLight = Color(0x2437474F)
-    val RadarFullScreenLaneGuideDark = Color(0x2E90A4AE)
+    // Full-Screen Radar Vehicle Marker Tokens (REQ-TRK-089.2, ATT-8733, REQ-TRK-098.2, ATT-8959, ATT-10689)
     val RadarFullScreenMarkerScrim = Color(0xE0121417)
     val RadarFullScreenMarkerInnerBorder = Color(0xF2FFFFFF)
     val RadarFullScreenApproachingContent = Color(0xFF1A1200)

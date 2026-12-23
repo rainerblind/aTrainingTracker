@@ -236,7 +236,7 @@ class RadarTopDownVehicleMarkerTest {
 
     @Test
     @Tst("TST-TRK-098.2")
-    fun smartOverlay_alwaysRendersTopDownVehicles_andRespectsV1LaneGuideGate() {
+    fun smartOverlay_alwaysRendersTopDownVehicles_andNeverRendersLaneGuidesInV1OrV2() {
         val v1State = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
             overallThreatLevel = ThreatLevel.APPROACHING,
@@ -245,17 +245,40 @@ class RadarTopDownVehicleMarkerTest {
             ),
             source = RadarSource.BLE
         )
+        val v2State = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 60f,
+                    approachSpeedMps = 14f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -1.6f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                )
+            ),
+            source = RadarSource.BLE
+        )
+        var activeState by mutableStateOf(v1State)
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 Box(modifier = Modifier.width(360.dp).height(480.dp)) {
                     RadarEdgeOverlay(
-                        radarState = v1State,
+                        radarState = activeState,
                         edgeSide = RadarEdgeSide.FULL_SCREEN
                     )
                 }
             }
         }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
+
+        composeTestRule.runOnIdle { activeState = v2State }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertIsDisplayed()

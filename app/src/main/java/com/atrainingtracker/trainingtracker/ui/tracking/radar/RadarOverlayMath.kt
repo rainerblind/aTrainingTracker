@@ -258,7 +258,7 @@ object RadarOverlayMath {
 
     /**
      * Returns true strictly when [radarState] carries genuine 2D lateral offset / lane-separation data
-     * suitable for drawing full-screen lane guides (REQ-TRK-089.1, ATT-8958).
+     * suitable for full-screen 2D lateral vehicle positioning (REQ-TRK-089.1, ATT-8958, ATT-10689).
      * Returns false for 1D range-only V1 BLE/simulator streams and ANT+ frames without lateral separation.
      */
     fun hasFullScreen2DLateralData(radarState: RadarState): Boolean {
