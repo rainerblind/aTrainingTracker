@@ -74,9 +74,9 @@ class KinematicDistanceIntegratorTest {
         )
         assertEquals(25.0, integrator.currentReservoirMeters(), 1e-6)
 
-        // Suppressed when Part 6B active, acc > 10 m, wheel active/stale-held, or allowCatchUp == false
+        // Suppressed when heavy-canopy Part 6B (>= 13 m), uncorroborated acc > 10 m, wheel active/stale-held, or allowCatchUp == false
         integrator.recordLongitudinalInnovation(
-            0.0, -40.0, PI / 2.0, 6.0, false, suppressReservoir = false, usedDirectedBaseline6B = true, allowCatchUp = true, isPaused = false
+            0.0, -40.0, PI / 2.0, 13.0, false, suppressReservoir = false, usedDirectedBaseline6B = true, allowCatchUp = true, isPaused = false
         )
         integrator.recordLongitudinalInnovation(
             0.0, -40.0, PI / 2.0, 12.0, false, suppressReservoir = false, usedDirectedBaseline6B = false, allowCatchUp = true, isPaused = false
@@ -323,5 +323,79 @@ class KinematicDistanceIntegratorTest {
             ) { lazyInvocations++; true }
         )
         assertEquals("Locomotion lambda must be invoked strictly on > 10 s non-stationary outage", 1, lazyInvocations)
+    }
+
+    @Test
+    @Tst("TST-FIL-099.1")
+    fun testPart6bOpenSkyAndC0TaperReservoirDepositWeightAndGuards_tstFil099_1() {
+        // 1. computeReservoirDepositWeight C^0 boundaries & non-finite / invalid guards
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(Double.NaN, true), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(Double.POSITIVE_INFINITY, true), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(0.0, true), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(-2.0, false), 1e-9)
+        assertEquals(1.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(3.2, false), 1e-9)
+        assertEquals(1.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(3.2, true), 1e-9)
+        assertEquals(1.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(10.0, false), 1e-9)
+        assertEquals(1.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(10.0, true), 1e-9)
+        // C^0 taper strictly when usedDirectedBaseline6B == true across (10.0, 13.0) m
+        assertEquals((13.0 - 10.2) / 3.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(10.2, true), 1e-9)
+        assertEquals(0.5, KinematicDistanceIntegrator.computeReservoirDepositWeight(11.5, true), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(13.0, true), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(15.0, true), 1e-9)
+        // Uncorroborated acc > 10.0 m (usedDirectedBaseline6B == false) stays strictly blocked
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(10.01, false), 1e-9)
+        assertEquals(0.0, KinematicDistanceIntegrator.computeReservoirDepositWeight(12.0, false), 1e-9)
+
+        // 2. Open-sky + Part 6B deposits full signed dLong; C^0 taper weights (10, 13) m; negative dLong pulls reservoir down
+        val integrator = KinematicDistanceIntegrator()
+        integrator.recordLongitudinalInnovation(
+            dEastM = 0.0, dNorthM = 4.0, headingRad = PI / 2.0, accuracyMeters = 6.0,
+            isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = true,
+            allowCatchUp = true, isPaused = false
+        )
+        assertEquals("Open-sky Part 6B deposit must apply full weight 1.0", 4.0, integrator.currentReservoirMeters(), 1e-6)
+
+        integrator.recordLongitudinalInnovation(
+            dEastM = 0.0, dNorthM = 0.12, headingRad = PI / 2.0, accuracyMeters = 11.5,
+            isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = true,
+            allowCatchUp = true, isPaused = false
+        )
+        assertEquals("Mid-taper 11.5 m Part 6B deposit must apply weight 0.5 (+0.06 m)", 4.06, integrator.currentReservoirMeters(), 1e-6)
+
+        // Large degraded (10, 13) m multipath spike is symmetrically clamped to +/-MAX_PART6B_DEGRADED_DEPOSIT_M
+        integrator.recordLongitudinalInnovation(
+            dEastM = 0.0, dNorthM = 6.0, headingRad = PI / 2.0, accuracyMeters = 11.5,
+            isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = true,
+            allowCatchUp = true, isPaused = false
+        )
+        assertEquals("Degraded 11.5 m Part 6B spike must clamp to +0.09 m", 4.15, integrator.currentReservoirMeters(), 1e-6)
+
+        // Signed negative innovation pulls reservoir back down (anti-overshoot, symmetrically clamped)
+        integrator.recordLongitudinalInnovation(
+            dEastM = 0.0, dNorthM = -0.12, headingRad = PI / 2.0, accuracyMeters = 11.5,
+            isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = true,
+            allowCatchUp = true, isPaused = false
+        )
+        assertEquals("Negative Part 6B dLong must decrease reservoir (-0.06 m)", 4.09, integrator.currentReservoirMeters(), 1e-6)
+        integrator.recordLongitudinalInnovation(
+            dEastM = 0.0, dNorthM = -6.0, headingRad = PI / 2.0, accuracyMeters = 11.5,
+            isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = true,
+            allowCatchUp = true, isPaused = false
+        )
+        assertEquals("Large negative degraded Part 6B spike must clamp to -0.09 m", 4.00, integrator.currentReservoirMeters(), 1e-6)
+
+        // 3. External speed sensor (suppressReservoir = true), heavy canopy (>= 13 m), uncorroborated (> 10 m),
+        //    and canopy fallback / cold-start (allowCatchUp = false) remain strictly blocked
+        integrator.recordLongitudinalInnovation(0.0, 10.0, PI / 2.0, 6.0, false, suppressReservoir = true, usedDirectedBaseline6B = true, allowCatchUp = true, isPaused = false)
+        integrator.recordLongitudinalInnovation(0.0, 10.0, PI / 2.0, 11.0, false, suppressReservoir = true, usedDirectedBaseline6B = true, allowCatchUp = true, isPaused = false)
+        integrator.recordLongitudinalInnovation(0.0, 10.0, PI / 2.0, 13.0, false, suppressReservoir = false, usedDirectedBaseline6B = true, allowCatchUp = true, isPaused = false)
+        integrator.recordLongitudinalInnovation(0.0, 10.0, PI / 2.0, 11.0, false, suppressReservoir = false, usedDirectedBaseline6B = false, allowCatchUp = true, isPaused = false)
+        integrator.recordLongitudinalInnovation(0.0, 10.0, PI / 2.0, 11.0, false, suppressReservoir = false, usedDirectedBaseline6B = true, allowCatchUp = false, isPaused = false)
+        assertEquals("Blocked deposits must leave reservoir untouched", 4.00, integrator.currentReservoirMeters(), 1e-6)
+
+        // 4. Bleed remains capped at +/-25% of baseStep (no step discontinuities)
+        integrator.onKinematicStep(2.0, 1.0, 1_000L, isStationary = false, suppressReservoir = false, isPaused = false)
+        assertEquals(2.5, integrator.consumePendingDistance(1_000L), 1e-6)
+        assertEquals(3.5, integrator.currentReservoirMeters(), 1e-6)
     }
 }

@@ -3296,6 +3296,197 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-099.2")
+    fun testPart6bOpenSkyLightCanopyDistanceConvergenceAndCanopyFallbackWheelSuppression_tstFil099_2() {
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        val baseLat = 48.65671
+        val baseLon = 9.05434
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+        fun mkLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+            var cLat = baseLat + northM * degLat
+            var cLon = baseLon
+            var cSpd = spd
+            var cAcc = acc
+            var cBrg = 0f
+            return mockk<Location>(relaxed = true) {
+                every { latitude } answers { cLat }
+                every { latitude = any() } answers { cLat = firstArg() }
+                every { longitude } answers { cLon }
+                every { longitude = any() } answers { cLon = firstArg() }
+                every { hasAccuracy() } returns true
+                every { accuracy } answers { cAcc }
+                every { accuracy = any() } answers { cAcc = firstArg() }
+                every { hasSpeed() } returns true
+                every { speed } answers { cSpd }
+                every { speed = any() } answers { cSpd = firstArg() }
+                every { hasBearing() } returns true
+                every { bearing } answers { cBrg }
+                every { bearing = any() } answers { cBrg = firstArg() }
+                every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                every { time } returns (fakeWallMs + monoMs)
+                every { distanceTo(any()) } answers {
+                    (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                }
+            }
+        }
+
+        // 1. Open-sky + light-canopy (acc 8.0/10.2/11.0/12.0 m) run with -10% Doppler bias & active Part 6B:
+        //    DISTANCE_m_att_fused must track att_fused's own 5s Haversine trajectory within +/-1.0% without jumps.
+        val runDevice = TestableAttFusedDevice()
+        try {
+            val distSensor = runDevice.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val fusedNorths = ArrayList<Double>(121)
+            val accPattern = floatArrayOf(8.0f, 10.2f, 11.0f, 10.2f, 12.0f, 9.0f)
+            var prevDist = 0.0
+            var maxStepM = 0.0
+            for (sec in 1..120) {
+                val baseMs = sec * 1_000L
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1000.0
+                    runDevice.horizontalController.ingestAccelerometer(
+                        floatArrayOf(0.2f, 0.2f, (9.81 + 8.0 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * tSec)).toFloat()),
+                        tMs
+                    )
+                    runDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs)
+                }
+                fakeMonoMs = baseMs
+                runDevice.horizontalController.ingestStepEvent(baseMs - 400L)
+                runDevice.horizontalController.ingestStepEvent(baseMs - 50L)
+                val loc = mkLoc(sec * 2.20, 1.98f, accPattern[(sec - 1) % accPattern.size], baseMs)
+                runDevice.onLocationChanged(loc)
+                fusedNorths.add((loc.latitude - baseLat) / degLat)
+                val curDist = (distSensor.value as? Number)?.toDouble() ?: 0.0
+                if (sec > 1) maxStepM = maxOf(maxStepM, curDist - prevDist)
+                prevDist = curDist
+            }
+            var poly5s = 0.0
+            var lastIdx = 0
+            var idx = 5
+            while (idx < fusedNorths.size) {
+                poly5s += kotlin.math.abs(fusedNorths[idx] - fusedNorths[idx - 5])
+                lastIdx = idx
+                idx += 5
+            }
+            if (lastIdx < fusedNorths.lastIndex) {
+                poly5s += kotlin.math.abs(fusedNorths.last() - fusedNorths[lastIdx])
+            }
+            val reportedDist = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            val relErr = kotlin.math.abs(reportedDist - poly5s) / poly5s
+            assertTrue(
+                "Part 6B open-sky/light-canopy DISTANCE_m_att_fused ($reportedDist m) must track 5s Haversine ($poly5s m) within +/-1.0% (err=${relErr * 100}%)",
+                relErr <= 0.01
+            )
+            assertTrue("No step discontinuity allowed (maxStep=$maxStepM m)", maxStepM <= 4.5)
+
+            // 2. Tier-1 GNSS_FUSED canopy fallback (rawAcc = 26 m in (20, 38] -> effAcc = 12 m) with active Part 6B:
+            //    !isCanopyFallbackActive in allowCatchUp MUST block reservoir deposits despite effAcc < 13 m & Part 6B active!
+            runDevice.horizontalController.kinematicDistanceIntegrator.reset()
+            for (sec in 121..126) {
+                val baseMs = sec * 1_000L
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1000.0
+                    runDevice.horizontalController.ingestAccelerometer(
+                        floatArrayOf(0.2f, 0.2f, (9.81 + 8.0 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * tSec)).toFloat()),
+                        tMs
+                    )
+                    runDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs)
+                }
+                fakeMonoMs = baseMs
+                runDevice.horizontalController.ingestStepEvent(baseMs - 400L)
+                runDevice.horizontalController.ingestStepEvent(baseMs - 50L)
+                // Fresh auxiliary GNSS_FUSED fix with 5.0 m acc (-> Tier-1 effAcc = max(12.0, 5.0 * 2.0) = 12.0 m)
+                // plus +12 m forward provider offset to expose any unguarded deposit
+                val fusedOffset = if (sec >= 123) 12.0 else 0.0
+                runDevice.onFallbackFusedLocation(mkLoc(sec * 2.20 + fusedOffset, 2.20f, 5.0f, baseMs))
+                runDevice.onLocationChanged(mkLoc(sec * 2.20, 1.90f, 26.0f, baseMs))
+                if (sec == 124) {
+                    // Clear any pre-Tier-1 residue right after 3rd consecutive degraded fix triggers Tier-1 fallback
+                    runDevice.horizontalController.kinematicDistanceIntegrator.reset()
+                }
+            }
+            assertEquals(
+                "Tier-1 GNSS_FUSED canopy fallback (rawAcc=26m -> effAcc=12m, Part 6B active) must block reservoir deposits",
+                0.0,
+                runDevice.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+
+            // 3. Pause clears reservoir & blocks deposits
+            every { TrainingApplication.isPaused() } returns true
+            fakeMonoMs = 127_000L
+            runDevice.onLocationChanged(mkLoc(127 * 2.20 + 8.0, 1.98f, 6.0f, 127_000L))
+            assertEquals(
+                "Paused fix must keep reservoir at 0.0",
+                0.0,
+                runDevice.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+            every { TrainingApplication.isPaused() } returns false
+        } finally {
+            runDevice.shutDown()
+        }
+
+        // 4. Active wheel sensor and active foot-pod (suppressReservoir = true) keep reservoir strictly at 0.0
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        val extDevice = TestableAttFusedDevice()
+        try {
+            for (sec in 1..12) {
+                val baseMs = sec * 1_000L
+                fakeMonoMs = baseMs
+                extDevice.onWheelDistance(1L, sec * 5.0, baseMs)
+                extDevice.onWheelMeasurement(1L, 5.0, 0.05, baseMs)
+                extDevice.onLocationChanged(mkLoc(sec * 5.8, 4.5f, 5.0f, baseMs))
+            }
+            assertEquals(
+                "Active wheel sensor must strictly suppress reservoir deposits (zero double-counting)",
+                0.0,
+                extDevice.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+            // Stale-held wheel (no distance progress for 2 s > 1.15 s -> hasStaleHeldWheel == true) also suppresses reservoir
+            fakeMonoMs = 14_000L
+            extDevice.onWheelDistance(1L, 12 * 5.0, 14_000L)
+            extDevice.onWheelMeasurement(1L, 5.0, 0.05, 14_000L)
+            extDevice.onLocationChanged(mkLoc(14 * 5.8 + 4.0, 4.5f, 5.0f, 14_000L))
+            assertEquals(
+                "Stale-held wheel sensor must keep reservoir suppressed",
+                0.0,
+                extDevice.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+        } finally {
+            extDevice.shutDown()
+            every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns false
+        }
+
+        val podDevice = TestableAttFusedDevice()
+        try {
+            for (sec in 1..12) {
+                val baseMs = sec * 1_000L
+                fakeMonoMs = baseMs
+                podDevice.onFootPodMeasurement(2L, 2.5, baseMs)
+                podDevice.onLocationChanged(mkLoc(sec * 3.0, 2.1f, 5.0f, baseMs))
+            }
+            assertEquals(
+                "Active foot-pod must strictly suppress reservoir deposits (zero double-counting)",
+                0.0,
+                podDevice.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+        } finally {
+            podDevice.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

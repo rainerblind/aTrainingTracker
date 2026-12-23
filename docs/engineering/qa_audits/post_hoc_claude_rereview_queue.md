@@ -198,6 +198,7 @@
 | P2 | `ATT-10860` | `Pending merge` | 2026-12-23 | `tier-a` · Export Morning Check values (HRV, Resting HR & Sleep) to Health Connect | `claude_quota_exhausted` (rev `fc05ee4b-9bbd-4369-ace7-c0565bdf968e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10858` | `Pending merge` | 2026-12-23 | `severity-major` · Fix Polar Verity Sense offline sync 20 s TRANSFER_TIMEOUT caused by awaiting unsupported FEATURE_POLAR_TRAINING_DATA on fresh BLE connect... | `claude_quota_exhausted` (rev `2a0998a9-6211-4f2d-b330-edbfbfc4e7da`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10859` | `Pending merge` | 2026-12-23 | `tier-a` · Make Auto-Import (Live Sync) truly incremental, newest-first, and foreground-triggered for Google Drive and Dropbox | `claude_quota_exhausted` (rev `42bfad3e-4837-444c-b059-ba03f6c74e38`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10862` | `Pending merge` | 2026-12-23 | `tier-a` · Eliminate systematic -2.7% att_fused distance undercount during open-sky Part 6B running via bounded longitudinal innovation catch-up | `claude_quota_exhausted` (rev `cd1a6e71-6287-447b-81e9-b36dc85a85c0`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 

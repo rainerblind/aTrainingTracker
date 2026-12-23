@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.110  
+**Version**: 1.0.112  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 68
+**Total Tests**: 69
 
 ---
 
@@ -1464,6 +1464,22 @@
 
 ---
 
+### TST-FIL-099: **ATT Fused Bounded Open-Sky & $C^0$ Part-6B Longitudinal Innovation Reservoir Catch-Up Verification Suite (`ATT-10862`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-099` (`REQ-FIL-099.1`–`REQ-FIL-099.3`)
+- **Component**: `KinematicDistanceIntegrator.kt`, `AttFusedHorizontalController.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-10862` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Methods (`@Tst("TST-FIL-099.*")`)**:
+  - `KinematicDistanceIntegratorTest#testPart6bOpenSkyAndC0TaperReservoirDepositWeightAndGuards_tstFil099_1`
+  - `AttFusedDeviceTest#testPart6bOpenSkyLightCanopyDistanceConvergenceAndCanopyFallbackWheelSuppression_tstFil099_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_att10862Part6bDistanceCatchUpAndCorpusNonRegression_tstFil099_3`
+- **Test Description**:
+  1. *Pure-Kotlin `KinematicDistanceIntegrator` Open-Sky & $C^0$ Part-6B Taper Weighting and Guards (`TST-FIL-099.1` — `KinematicDistanceIntegratorTest`)*: Verify `computeReservoirDepositWeight(acc, usedDirectedBaseline6B)` returns `1.0` for `acc in (0, 10.0]` regardless of `usedDirectedBaseline6B`, tapers $C^0$-continuously across `(10.0, 13.0)` strictly when `usedDirectedBaseline6B == true` (`10.0 -> 1.0`, `10.2 -> 0.9333...`, `11.5 -> 0.5`, `13.0 -> 0.0`, `15.0 -> 0.0`), returns `0.0` for all `!usedDirectedBaseline6B && acc > 10.0` (`10.01 m`, `12.0 m`) and invalid (`<= 0.0`, `NaN`, `Infinity`) accuracies; verify `recordLongitudinalInnovation()` deposits weighted signed `dLong` (symmetrically clamped to `±0.09 m` per fix on degraded `(10.0, 13.0) m` Part-6B fixes, including negative anti-overshoot pull-down), respects `[-15.0, +25.0] m` bounds and `±25%` bleed cap, and stays strictly blocked on `suppressReservoir == true` (wheel / stale-held wheel / foot-pod), `allowCatchUp == false`, `isStationary`, `isPaused`, and `POST_PAUSE_CATCHUP_SKIP_FIXES = 3`.
+  2. *Live `AttFusedDevice` / `AttFusedHorizontalController` Convergence, External-Sensor & Canopy-Fallback Isolation (`TST-FIL-099.2` — `AttFusedDeviceTest`)*: Drive live `AttFusedDevice` across an open-sky + light-canopy (`acc = 6.0..12.0 m`) running session with `-10%` negatively biased chipset Doppler speed and active Part 6B (`hasBaselineEst == true`) asserting `DISTANCE_m_att_fused` stays within `±1.0%` of `att_fused`'s smoothed 5s Haversine trajectory with `0` step discontinuities (`<= 4.5 m/s`); verify active wheel, stale-held wheel, and active foot-pod (`suppressReservoir = true`) keep `reservoirMeters == 0.0` (zero double-counting); verify Tier-1 `GNSS_FUSED` canopy fallback (`rawAcc > 20.0 m -> effAcc = 12.0 m`, `isCanopyFallbackActive == true`) blocks reservoir deposits via `!isCanopyFallbackActive` in `allowCatchUp`; verify standstill, pause, and cold-start/cluster-snap remain blocked.
+  3. *Offline Replay Parity, Synthetic + Conditional Archived Pixel 10 Corpus & Multi-Suite Non-Regression (`TST-FIL-099.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Verify always-on deterministic synthetic waist-belt run (`acc = 8.0..12.5 m`, `-10%` Doppler bias, active Part 6B) lands `ekfTotalDistanceM` within `±1.0%` of smoothed 5s Haversine with `0` 1-s jumps `> 4.5 m`, conditionally verify archived Pixel 10 waist-belt captures (`2026-12-12_135458`, `2026-12-14_164520`, `2026-12-09_195501`, `2026-11-26_162202`) when locally present (`2026-12-22_175232` absent locally), and verify `#47` (`2026-12-02_190618` inside `5,203..5,416 m`, `0` jumps `> 4.5 m`), `#31` (`2026-12-02_060348` wheel), `#46`, city walks (`093732`, `171814`, `164256`), `DirectedGnssBaselineEstimatorTest`, `UnicycleOdometryEkfTest`, `WheelSpeedFreshnessTrackerTest`, `FootPodSpeedFreshnessTrackerTest`, `SpeedAndLocationDevice*Test`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest` (`fusion_ekf.md`), `InterfaceSignatureDriftContractTest`, and `:app:detekt` pass with zero regressions (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1579,3 +1595,5 @@
 | `1.0.108` | 2026-12-22 | Lane 1 Author (`ATT-10835`, `--as agent1`) | `ATT-10835` | Promoted `TST-FIL-098` (`.1`–`.3`, symmetric with `REQ-FIL-098` `v1.0.91`) to `[Verified]` with `3/3` passing `@Tst("TST-FIL-098.*")` methods (`198/198 PASS` across `7` targeted Tier-1 vertical/replay suites: `PhoneCarriageClassifierTest 43/43`, `KinematicAltitudeSlopeEkfTest 26/26`, `AttFusedDeviceTest 34/34`, `BarometricBucketDispersionTest 6/6`, `BarometricAltitudeFilterTest 7/7`, `ExtendedRtsAltitudeSlopeSmootherTest 34/34`, `OfflineTelemetryReplayHarnessTest 48/48` [`ATT-10835_RUN_WAIST_HIP`: `maxErr=2.09 m`, `asc=61.0 m`, `desc=60.9 m`, `subIqrMaxErr=2.32 m`; `2026-12-12_135458` & `2026-12-14_164520` archived Pixel 10 PASS; `ATT-10623` `r=0.9966`; `ATT-10750` `rmse=0.69 m`, `asym=0.05 m`]), `:app:detekt` (`0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10835/`; `N/A - 0 string changes`). |
 | `1.0.109` | 2026-12-23 | Lane 1 Author (`ATT-10836`, `--as agent1`) | `ATT-10836` | Updated `TST-FIL-092` to `[Planned]` (symmetric with `REQ-FIL-092` `v1.0.92`) adding `TST-FIL-092.4` (`testStationaryBasementPocketPressureTransient_suppresses3000MphSpikeAndLimitsAscentDescent_tstFil092_4` and `testLegitimateClimbingDescendingAndStairAscent_preservedWithSlewGuard_tstFil092_4` in `VerticalSpeedAndSlopeDeviceTest`; `N/A - 0 string changes`). |
 | `1.0.110` | 2026-12-23 | Lane 1 Author (`ATT-10836`, `--as agent1`) | `ATT-10836` | Promoted `TST-FIL-092` (`.1`–`.4`, symmetric with `REQ-FIL-092` `v1.0.93`) to `[Verified]` after `41/41` Tier-1 unit & contract PASS (`VerticalSpeedAndSlopeDeviceTest 29/29`, `BarometricAltitudeFilterTest 7/7`, `DataStoreHotPathContractTest 4/4`, `ScheduledMetricsDeviceHardeningTest 1/1`), static baseline check PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10836/` (`N/A - 0 string changes`). |
+| `1.0.111` | 2026-12-23 | Lane 1 Author (`ATT-10862`, `--as agent1`) | `ATT-10862` | Added `[Planned]` `TST-FIL-099` (`.1`–`.3`, symmetric with `REQ-FIL-099` `v1.0.94`, `3` planned `@Tst("TST-FIL-099.*")` methods across `KinematicDistanceIntegratorTest`, `AttFusedDeviceTest`, and `OfflineTelemetryReplayHarnessTest` + full odometry/wheel/foot-pod/corpus/contract non-regression) for bounded open-sky & $C^0$ Part-6B longitudinal reservoir catch-up and `!isCanopyFallbackActive` gating (`N/A - 0 string changes`). |
+| `1.0.112` | 2026-12-23 | Lane 1 Author (`ATT-10862`, `--as agent1`) | `ATT-10862` | Promoted `TST-FIL-099` (`.1`–`.3`, symmetric with `REQ-FIL-099` `v1.0.95`) to `[Verified]` with `3/3` passing `@Tst("TST-FIL-099.*")` methods (targeted Tier-1 + full 25-suite `auto_gate.py` corpus/contract PASS incl. `OfflineTelemetryCorpusSlowReplayTest`; `ATT-10862_SYNTHETIC`: `391.1 m` vs `393.8 m` `-0.68%`, `0` jumps; `2026-12-12_135458`: `8,955.3 m` vs `8,971.8 m` ERTS `-0.18%`, `0` jumps; `#47`: `5,409.7 m`, `0` jumps; `#46`: `5,467.7 m <= 5,468.0 m`, `0` jumps; `:app:detekt` `0`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10862/`; `N/A - 0 string changes`). |

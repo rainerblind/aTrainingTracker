@@ -582,8 +582,8 @@ class AttFusedHorizontalController(
             wheelState.isAnyWheelFreshlyMoving || footPodMoving, poorAnchorAcc
         )
         recordDistanceAndYawPostStep(
-            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive,
-            baselineEst != null, preResolvedFallback == null, activeMode, wheelState.hasStaleHeldWheel
+            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive, baselineEst != null,
+            preResolvedFallback == null, activeMode, wheelState.hasStaleHeldWheel, fallback.isCanopyFallbackActive
         )
         if (!snap.gnssAccepted && (isStationary || snap.fusedSpeed <= SPEED_ZERO_THRESHOLD)) {
             currentFusedSpeedMps = 0.0; host.onPublishStationaryZeroSpeed()
@@ -599,7 +599,8 @@ class AttFusedHorizontalController(
     private fun recordDistanceAndYawPostStep(
         snap: EkfStepSnapshot, coldStart: ColdStartDecision, effAcc: Double, timestampMs: Long,
         isStationary: Boolean, wheelSuppresses6B: Boolean, hasBaselineEst: Boolean,
-        recordPoseTrail: Boolean, activeMode: PhoneCarriageMode, hasStaleHeldWheel: Boolean = false
+        recordPoseTrail: Boolean, activeMode: PhoneCarriageMode, hasStaleHeldWheel: Boolean = false,
+        isCanopyFallbackActive: Boolean = false
     ) {
         if (recordPoseTrail) RadarPoseTrailStore.recordPose(
             timestampNormalizer.currentMonotonicMs(), snap.fusedEast, snap.fusedNorth,
@@ -609,7 +610,7 @@ class AttFusedHorizontalController(
         val wheelZeroStop = snap.fusedSpeed <= SPEED_ZERO_THRESHOLD && hasStaleHeldWheel &&
             activeMode != PhoneCarriageMode.WALKING_TRANSITION
         val effStat = isStationary || wheelZeroStop
-        val allowCatchUp = snap.gnssAccepted && !coldStart.decouplePositionVelocity &&
+        val allowCatchUp = snap.gnssAccepted && !isCanopyFallbackActive && !coldStart.decouplePositionVelocity &&
             !snap.clusterSnapped && !snap.coldStartAnchorRefined
         kinematicDistanceIntegrator.recordLongitudinalInnovation(
             snap.dEast, snap.dNorth, snap.fusedHeadingRad, effAcc, effStat,

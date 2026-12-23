@@ -36,6 +36,10 @@ class KinematicDistanceIntegrator {
         const val MIN_RESERVOIR_METERS = -15.0
         const val MAX_RESERVOIR_METERS = 25.0
         const val OPEN_SKY_RESERVOIR_MAX_ACCURACY_M = 10.0
+        /** Accuracy ceiling (m) where Part-6B `C^0` reservoir taper reaches zero (`REQ-FIL-099.1`). */
+        const val DIRECTED_BASELINE_RESERVOIR_MAX_ACCURACY_M = 13.0
+        /** Per-fix symmetric deposit cap (m) for degraded `(10, 13) m` Part-6B fixes (`REQ-FIL-099.1`). */
+        const val MAX_PART6B_DEGRADED_DEPOSIT_M = 0.09
         const val MAX_RESERVOIR_BLEED_FRACTION = 0.25
         const val MAX_KINEMATIC_DT_SEC = 5.0
         const val GYRO_GAP_FLUSH_INTERVAL_MS = 1_150L
@@ -46,6 +50,19 @@ class KinematicDistanceIntegrator {
         const val UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS = 10_000L
         /** Minimum interval between accelerometer footstrike queries during `> 10 s` outages (`<= 4 Hz`). */
         const val OUTAGE_LOCOMOTION_POLL_INTERVAL_MS = 250L
+
+        /**
+         * Returns `[0.0, 1.0]` longitudinal reservoir deposit weight (`REQ-FIL-099.1`, `ATT-10862`): `1.0` on
+         * open sky (`<= 10 m`), `C^0` linear taper `1.0 -> 0.0` on `(10, 13) m` when Part 6B is active, else `0.0`.
+         */
+        @JvmStatic
+        fun computeReservoirDepositWeight(accuracyMeters: Double, usedDirectedBaseline6B: Boolean): Double {
+            if (!accuracyMeters.isFinite() || accuracyMeters <= 0.0) return 0.0
+            if (accuracyMeters <= OPEN_SKY_RESERVOIR_MAX_ACCURACY_M) return 1.0
+            if (!usedDirectedBaseline6B || accuracyMeters >= DIRECTED_BASELINE_RESERVOIR_MAX_ACCURACY_M) return 0.0
+            return (DIRECTED_BASELINE_RESERVOIR_MAX_ACCURACY_M - accuracyMeters) /
+                (DIRECTED_BASELINE_RESERVOIR_MAX_ACCURACY_M - OPEN_SKY_RESERVOIR_MAX_ACCURACY_M)
+        }
 
         /** Overflow-safe moving-GNSS freshness predicate (`REQ-FIL-081.1`, `REQ-FIL-081.2`). */
         fun isGnssFresh(
@@ -141,9 +158,8 @@ class KinematicDistanceIntegrator {
     }
 
     /**
-     * Deposits `dLong = dEastM * cos(headingRad) + dNorthM * sin(headingRad)` strictly on clean
-     * open-sky (`acc <= 10.0 m`) moving fixes when Part 6B is inactive, no wheel sensor is active
-     * or stale-held, and post-pause catch-up suppression has expired.
+     * Deposits `dLong * weight` on open-sky (`<= 10 m`) & `C^0`-tapered Part-6B (`(10, 13) m`) moving fixes
+     * when no external speed sensor or canopy fallback (`allowCatchUp`) is active (`REQ-FIL-074.1`, `REQ-FIL-099.1`).
      */
     @Synchronized
     fun recordLongitudinalInnovation(
@@ -151,23 +167,17 @@ class KinematicDistanceIntegrator {
         isStationary: Boolean, suppressReservoir: Boolean, usedDirectedBaseline6B: Boolean,
         allowCatchUp: Boolean, isPaused: Boolean
     ) {
-        if (isStationary || isPaused) {
-            onStationaryOrPaused(armPostPauseHold = true)
-            return
-        }
+        if (isStationary || isPaused) { onStationaryOrPaused(armPostPauseHold = true); return }
         if (!allowCatchUp) return
-        if (postPauseCatchUpSkipFixes > 0) {
-            postPauseCatchUpSkipFixes--
-            return
-        }
-        if (suppressReservoir || usedDirectedBaseline6B) return
+        if (postPauseCatchUpSkipFixes > 0) { postPauseCatchUpSkipFixes--; return }
+        if (suppressReservoir) return
         if (!dEastM.isFinite() || !dNorthM.isFinite() || !headingRad.isFinite()) return
-        if (!accuracyMeters.isFinite() || accuracyMeters <= 0.0 ||
-            accuracyMeters > OPEN_SKY_RESERVOIR_MAX_ACCURACY_M
-        ) {
-            return
-        }
-        val dLong = dEastM * cos(headingRad) + dNorthM * sin(headingRad)
+        val weight = computeReservoirDepositWeight(accuracyMeters, usedDirectedBaseline6B)
+        if (weight <= 0.0) return
+        val rawDLong = (dEastM * cos(headingRad) + dNorthM * sin(headingRad)) * weight
+        val dLong = if (accuracyMeters > OPEN_SKY_RESERVOIR_MAX_ACCURACY_M) {
+            rawDLong.coerceIn(-MAX_PART6B_DEGRADED_DEPOSIT_M, MAX_PART6B_DEGRADED_DEPOSIT_M)
+        } else rawDLong
         if (dLong.isFinite()) {
             reservoirMeters = (reservoirMeters + dLong).coerceIn(MIN_RESERVOIR_METERS, MAX_RESERVOIR_METERS)
         }
