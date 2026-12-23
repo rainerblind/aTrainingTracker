@@ -18,8 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -786,28 +789,27 @@ class PerformanceManagementChartCardTest {
 
     @Test
     fun testStringsPmc_9LocaleTrademarkFreeParity_tstUi2814_4() {
-        val userDir = File(System.getProperty("user.dir") ?: ".")
-        val resRoot = File(userDir, "src/main/res").takeIf { it.exists() } ?: File(userDir, "app/src/main/res")
-        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
-        val requiredKeys = listOf(
-            "athlete_profile_acwr_trend_title",
-            "athlete_profile_acwr_28d_toggle",
-            "athlete_profile_acwr_28d_toggle_cd",
-            "pmc_info_dialog_title",
-            "pmc_info_core_title",
-            "pmc_info_fitness_desc",
-            "pmc_info_fatigue_desc",
-            "pmc_info_form_desc",
-            "pmc_info_acwr_title",
-            "pmc_info_acwr_desc",
-            "pmc_info_acwr_zone_under_desc",
-            "pmc_info_acwr_zone_sweet_desc",
-            "pmc_info_acwr_zone_caution_desc",
-            "pmc_info_acwr_zone_danger_desc",
-            "pmc_info_building_base_title",
-            "pmc_info_building_base_desc",
-            "pmc_info_ramp_title",
-            "pmc_info_ramp_desc"
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val localeTags = listOf("en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+        val requiredResources = listOf(
+            "athlete_profile_acwr_trend_title" to R.string.athlete_profile_acwr_trend_title,
+            "athlete_profile_acwr_28d_toggle" to R.string.athlete_profile_acwr_28d_toggle,
+            "athlete_profile_acwr_28d_toggle_cd" to R.string.athlete_profile_acwr_28d_toggle_cd,
+            "pmc_info_dialog_title" to R.string.pmc_info_dialog_title,
+            "pmc_info_core_title" to R.string.pmc_info_core_title,
+            "pmc_info_fitness_desc" to R.string.pmc_info_fitness_desc,
+            "pmc_info_fatigue_desc" to R.string.pmc_info_fatigue_desc,
+            "pmc_info_form_desc" to R.string.pmc_info_form_desc,
+            "pmc_info_acwr_title" to R.string.pmc_info_acwr_title,
+            "pmc_info_acwr_desc" to R.string.pmc_info_acwr_desc,
+            "pmc_info_acwr_zone_under_desc" to R.string.pmc_info_acwr_zone_under_desc,
+            "pmc_info_acwr_zone_sweet_desc" to R.string.pmc_info_acwr_zone_sweet_desc,
+            "pmc_info_acwr_zone_caution_desc" to R.string.pmc_info_acwr_zone_caution_desc,
+            "pmc_info_acwr_zone_danger_desc" to R.string.pmc_info_acwr_zone_danger_desc,
+            "pmc_info_building_base_title" to R.string.pmc_info_building_base_title,
+            "pmc_info_building_base_desc" to R.string.pmc_info_building_base_desc,
+            "pmc_info_ramp_title" to R.string.pmc_info_ramp_title,
+            "pmc_info_ramp_desc" to R.string.pmc_info_ramp_desc
         )
         val forbiddenTrademarks = listOf(
             Regex("""\bCTL\b"""),
@@ -818,20 +820,18 @@ class PerformanceManagementChartCardTest {
             Regex("""Performance Management Chart""", RegexOption.IGNORE_CASE),
             Regex("""Training Stress Score""", RegexOption.IGNORE_CASE)
         )
-        for (locale in locales) {
-            val file = File(resRoot, "$locale/strings_pmc.xml")
-            assertTrue("Missing $locale/strings_pmc.xml", file.exists())
-            val xml = file.readText()
-            val stringValues = Regex("""<string name="([^"]+)">([^<]+)</string>""").findAll(xml).associate {
-                it.groupValues[1] to it.groupValues[2]
+        for (tag in localeTags) {
+            val localizedConfig = Configuration(baseContext.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(tag))
             }
-            for (key in requiredKeys) {
-                val value = stringValues[key]
-                assertTrue("Missing or blank key '$key' in $locale/strings_pmc.xml", !value.isNullOrBlank())
+            val localizedResources = baseContext.createConfigurationContext(localizedConfig).resources
+            for ((key, resId) in requiredResources) {
+                val value = localizedResources.getString(resId)
+                assertTrue("Missing or blank key '$key' in locale '$tag'", value.isNotBlank())
                 for (pattern in forbiddenTrademarks) {
                     assertFalse(
-                        "Peaksware trademark '${pattern.pattern}' forbidden in $locale/strings_pmc.xml key '$key': $value",
-                        pattern.containsMatchIn(value!!)
+                        "Peaksware trademark '${pattern.pattern}' forbidden in locale '$tag' key '$key': $value",
+                        pattern.containsMatchIn(value)
                     )
                 }
             }
