@@ -202,6 +202,7 @@
 | P1 | `ATT-10677` | `ad6a9107` | 2026-12-23 | `severity-major` · SecureZipExtractor 512 MB / 1 GB limits reject real-world .attbackup restores (WorkoutSamples.db > 1.2 GB) | `claude_quota_exhausted` (rev `7fb552c8-deb9-460a-97b5-21a9ef2282d9`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10861` | `f2f849c4` | 2026-12-23 | `tier-a` · Prevent indoor/cellar cold-start fallback speed spike and backward DISTANCE_m jump when att_fused anchors | `claude_quota_exhausted` (rev `730280e7-b6d8-4cb2-b324-1f9fac6c2963`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10735` | `Pending merge` | 2026-12-23 | `tier-a` · Zero-base non-zero initial distance offsets on TCX/GPX/FIT import and backfill existing workouts (frozen post-15:00 for 02_Spät merge) | `claude_quota_exhausted` (rev `4828ee93-d0d6-43ff-ac12-d486b2e22d8c`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10687` | `Pending merge` | 2026-12-23 | `tier-a` · Surface pairing-failure feedback and prevent looping Radar V2 bonding prompt when BLE bonding fails | `claude_quota_exhausted` (rev `ed6d9903-877d-46c9-8da4-a7e795a4113a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
