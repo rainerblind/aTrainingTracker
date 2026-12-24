@@ -307,6 +307,41 @@ class SupporterCopyContractTest {
     }
 
     @Test
+    @Tst("TST-SET-085", "TST-SET-085.8")
+    fun testPioneerPreCutoffBodyNineLocaleParityAndHygiene() {
+        val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
+        val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
+        val dateVariants = listOf("2027-01-31", "31.01.2027", "31/01/2027", "31-01-2027", "2027年1月31日")
+
+        for (locale in supportedLocales) {
+            val rawValue = extractStringTagRawContent(locale, "pioneer_pre_cutoff_body")
+            assertNotNull("pioneer_pre_cutoff_body must exist in locale '$locale'", rawValue)
+            val text = unescapeXml(rawValue!!)
+            assertFalse("pioneer_pre_cutoff_body must not be blank in locale '$locale'", text.isEmpty())
+            assertFalse(
+                "pioneer_pre_cutoff_body in '$locale' must not contain format specifiers",
+                formatArgPattern.matcher(rawValue).find()
+            )
+            assertFalse(
+                "pioneer_pre_cutoff_body in '$locale' must not contain decorative emojis (ATT-5400)",
+                emojiPattern.matcher(rawValue).find()
+            )
+            assertFalse(
+                "pioneer_pre_cutoff_body in '$locale' must not contain 'ANT+'",
+                text.lowercase().contains("ant+")
+            )
+            assertTrue(
+                "pioneer_pre_cutoff_body in '$locale' must state the 2027-01-31 cutoff date (found '$text')",
+                dateVariants.any { text.contains(it) }
+            )
+            assertTrue(
+                "pioneer_pre_cutoff_body in '$locale' must mention 1 workout (found '$text')",
+                text.contains("1")
+            )
+        }
+    }
+
+    @Test
     fun testPersonaSubtitlesAndGarageMatchBadgeNineLocaleParityAndHygiene() {
         // TST-SET-117.5
         val keys = listOf(

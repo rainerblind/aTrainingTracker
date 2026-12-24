@@ -242,4 +242,36 @@ class SupporterTrialUiTest {
         composeTestRule.onNodeWithText("Switch").performScrollTo().assertIsDisplayed().performClick()
         assertEquals("bronze-yearly", clickedPlanId)
     }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.8")
+    fun pioneerStatusBanner_switchesBetweenPreCutoffAndPermanentCopy_andSuppressesBodyWhenNull() {
+        val permanentState = androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                PioneerStatusBanner(
+                    sinceYear = null,
+                    isPermanentPioneer = permanentState.value
+                )
+            }
+        }
+
+        // Frame-0 unhydrated (null): header shown, neither body copy flashes
+        composeTestRule.onNodeWithTag("pioneer_banner_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pioneer_banner_body").assertDoesNotExist()
+
+        // Pre-cutoff 0-workout temporary Pioneer (false): tailored copy displayed
+        permanentState.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pioneer_banner_body").assertIsDisplayed()
+        composeTestRule.onNodeWithText("2027-01-31", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Thank you for recording your workouts", substring = true).assertDoesNotExist()
+
+        // Permanent workout-backed Pioneer (true): existing copy preserved
+        permanentState.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pioneer_banner_body").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Thank you for recording your workouts", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("2027-01-31", substring = true).assertDoesNotExist()
+    }
 }

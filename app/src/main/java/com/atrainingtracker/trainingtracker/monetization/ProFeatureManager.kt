@@ -138,6 +138,38 @@ class ProFeatureManager private constructor(
             initialValue = !isOpenSourceBuild && isBeforePioneerCutoff()
         )
 
+    /**
+     * Atomic hydrated permanent workout-backed Pioneer state (`null` until DataStore and
+     * [initialPioneerCheckJob] complete; `true` iff persisted/workout-backed Pioneer or `FORCE_PIONEER`,
+     * `false` for temporary 0-workout pre-cutoff Pioneer or `FORCE_FREE`; REQ-SET-085.12).
+     */
+    val hydratedIsPermanentPioneer: StateFlow<Boolean?> = combine(
+        settingsDataStore.supporterTierOverride,
+        settingsDataStore.isPioneerEarlyAdopter,
+        _pioneerCheckState,
+        _recheckGeneration
+    ) { override, isPioneer, checkedPioneer, _ ->
+        if (checkedPioneer == null) {
+            null
+        } else {
+            resolveIsPermanentPioneer(
+                override = override,
+                isPioneer = isPioneer || checkedPioneer,
+                isDebug = isDebugBuild,
+                isOpenSourceBuild = isOpenSourceBuild
+            )
+        }
+    }.stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = null)
+
+    /** Reactive StateFlow emitting whether Pioneer status is permanently workout-backed (REQ-SET-085.12). */
+    val isPermanentPioneer: StateFlow<Boolean> = hydratedIsPermanentPioneer
+        .map { it ?: false }
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false
+        )
+
     /** Atomic hydrated supporter tier (`null` until DataStore and [initialPioneerCheckJob] complete; REQ-SET-150.1). */
     val hydratedEffectiveTier: StateFlow<SupporterTier?> = combine(
         settingsDataStore.supporterTierOverride,
@@ -205,6 +237,19 @@ class ProFeatureManager private constructor(
             isDebug = isDebugBuild,
             isOpenSourceBuild = isOpenSourceBuild,
             isBeforePioneerCutoff = isBeforePioneerCutoff()
+        )
+    }
+
+    /** Suspends on [ioDispatcher] until Pioneer check and DataStore hydrate and returns permanent Pioneer state. */
+    suspend fun awaitHydratedIsPermanentPioneer(): Boolean = withContext(ioDispatcher) {
+        initialPioneerCheckJob.join()
+        val override = settingsDataStore.supporterTierOverride.first()
+        val isPioneer = settingsDataStore.isPioneerEarlyAdopter.first() || (_pioneerCheckState.value == true)
+        resolveIsPermanentPioneer(
+            override = override,
+            isPioneer = isPioneer,
+            isDebug = isDebugBuild,
+            isOpenSourceBuild = isOpenSourceBuild
         )
     }
 
@@ -357,6 +402,25 @@ class ProFeatureManager private constructor(
                 forcedTier != null -> forcedTier == SupporterTier.PIONEER
                 isOpenSourceBuild -> false
                 else -> isPioneer || isBeforePioneerCutoff
+            }
+        }
+
+        /**
+         * Pure deterministic resolution function distinguishing permanent workout-backed Pioneer status
+         * from temporary 0-workout pre-cutoff Pioneer access (REQ-SET-085.12).
+         */
+        @VisibleForTesting
+        fun resolveIsPermanentPioneer(
+            override: SupporterTierOverride,
+            isPioneer: Boolean,
+            isDebug: Boolean,
+            isOpenSourceBuild: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD
+        ): Boolean {
+            val forcedTier = if (isDebug) override.toSupporterTier() else null
+            return when {
+                forcedTier != null -> forcedTier == SupporterTier.PIONEER
+                isOpenSourceBuild -> false
+                else -> isPioneer
             }
         }
     }
