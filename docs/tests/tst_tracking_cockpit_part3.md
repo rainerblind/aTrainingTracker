@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.124  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 72
+**Total Tests**: 73
 
 ---
 
@@ -1536,6 +1536,24 @@
 
 ---
 
+### TST-FIL-101: **Unified Monotonic Clock-Domain Kinematic Distance Integration & Zero Pause-Boundary Creep Verification Suite (`ATT-10887`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-101` (`REQ-FIL-101.1`–`REQ-FIL-101.3`)
+- **Component**: `KinematicDistanceIntegrator.kt`, `AttFusedTimestampNormalizer.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Jira**: `ATT-10887` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Methods (`@Tst("TST-FIL-101.*")`)**:
+  - `KinematicDistanceIntegratorTest#testBatched100HzGyroAndLeadingLagging1HzGnss_zeroTailOverlapWithin0Point1Pct_tstFil101_1`
+  - `AttFusedTimestampNormalizerTest#testNanosecondSensorAndLocationNormalization_unifiedClockDomainAndOemOffset_tstFil101_1`
+  - `KinematicDistanceIntegratorTest#testPauseAndAutoPauseTransitions_zeroCrossGapAndStaleFifoCreep_tstFil101_2`
+  - `AttFusedDeviceTest#testAttFusedAutoPauseAndManualPauseTransitions_zeroBoundaryCreepUnderAsyncBroadcastAndStaleBurst_tstFil101_2`
+  - `AttFusedDeviceTest#testAttFusedBatched100HzGyroAnd1HzGnssIntegration_within0Point1PctWithoutOverCount_tstFil101_3`
+- **Test Description**:
+  1. *Batched 100 Hz Gyro & `±20 ms` Leading/Lagging 1 Hz GNSS Zero-Overlap & Nanosecond Normalization (`TST-FIL-101.1` — `KinematicDistanceIntegratorTest`, `AttFusedTimestampNormalizerTest`)*: Simulate `60 s` of batched 100 Hz (and `100.7 Hz` = `9.93 ms`) gyroscope bursts (`1..10` samples/burst) interleaved with 1 Hz GNSS tail advances leading/lagging delivery by `-20 ms`, `0 ms`, `+5 ms`, `+15 ms`, and `+20 ms` at constant speed `v = 8.0 m/s`, asserting `|integratedDist - v*T| / (v*T) < 0.001` (exact sub-ms watermark conservation, zero multi-sample burst double-counting, identical/backward epoch rejection `0.0 m`, and gyro-free 1 Hz parity); verify `AttFusedTimestampNormalizer` nanosecond resolution preserves exact `CLOCK_BOOTTIME` `SensorEvent.timestamp` and `Location.elapsedRealtimeNanos`, aligns divergent `> 5 s` OEM HAL clocks onto `CLOCK_BOOTTIME` ns without corrupting inter-sample intervals, keeps plain-JVM `!hasPlatformMono` synthetic `< UNIX_EPOCH_MS_FLOOR` timelines coherent across `resolveSensorEventTimestampNs()`, `resolveLocationTimestampNs()`, and `currentMonotonicNs()` (zero `+57-year` offset split), degrades safely on zero/invalid inputs, and stays strictly non-rewinding.
+  2. *Auto-Pause & Manual-Pause Zero Boundary Creep, Freeze Preservation & Exact-Equality Anchor (`TST-FIL-101.2` — `KinematicDistanceIntegratorTest`, `AttFusedDeviceTest`)*: Execute `7` consecutive auto-pause and manual pause/resume cycles (`5–60 s` gaps) verifying: pending distance cleared on pause entry, parameterless `onStationaryOrPaused()` preserves `pauseFreezeEpochNs` (only `reset()` clears it), atomic `wasPaused` `true -> false` resume edge advances `pauseFreezeEpochNs` to `max(eventEpochNs, currentMonotonicNs)` rejecting stale pre-/mid-pause FIFO gyro bursts (`epochNs <= pauseFreezeEpochNs -> 0.0 m`), straddling post-resume gyro sample clips strictly to `(epochNs - pauseFreezeEpochNs)`, `advanceToLocationEpochNs` rejects `epochNs < pauseFreezeEpochNs` and anchors exact-equality `epochNs == pauseFreezeEpochNs` with `0.0 m` tail so gyro-free first post-resume second integrates cleanly, asynchronous `TRACKING_STATE_CHANGED` lag accumulates `0.0 m` creep, `onEmitKinematicDistance()` / `consumePendingKinematicDistance()` freeze and emit `0.0 m` while paused, and `TST-FIL-074.1` parameterless `onStationaryOrPaused()` contract (`12.0 m`) remains green.
+  3. *End-to-End `AttFusedDevice` Batched-Burst `±0.1%` Integration & Full Multi-Regime/Corpus Non-Regression (`TST-FIL-101.3` — `AttFusedDeviceTest`, Regression & Contract Suites)*: Drive live `AttFusedDevice` across batched 100 Hz `Sensor.TYPE_GYROSCOPE` bursts + 1 Hz moving `Location` fixes with `±20 ms` leading/lagging `elapsedRealtimeNanos` at constant speed (with active wheel sensor suppressing reservoir) asserting `|DISTANCE_m_att_fused - v*T| / (v*T) < 0.001`; verify full regression across `KinematicDistanceIntegratorTest`, `AttFusedTimestampNormalizerTest`, `AttFusedDeviceTest`, `DirectedGnssBaselineEstimatorTest`, `UnicycleOdometryEkfTest`, `WheelSpeedFreshnessTrackerTest`, `FootPodSpeedFreshnessTrackerTest`, `OfflineTelemetryReplayHarnessTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1665,3 +1683,6 @@
 | `1.0.122` | 2026-12-24 | Lane 1 Author (`ATT-10895`, `--as agent1`) | `ATT-10895` | Stage 6 Bounce 1/5 heal (symmetric with `REQ-TRK-111` `v1.0.104`): added `4` regression `@Tst("TST-TRK-111.*")` methods (`10/10` total) verifying `!isPausedAtTick` `M=1`/`M=5` auto-resume clock compensation (both `adj == null` fallback and real `ClockDevice` + SQLite), `resumeGraceRemainingTicks = 0` cleanup across active/debounce/pause ticks, and real SQLite trigger-provoked `insertedCount == 0` rollback isolation (`70/70` targeted PASS, `:app:detekt` `0`), and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10895/`). |
 | `1.0.123` | 2026-12-24 | Lane 2 Author (`ATT-10886`, `--as agent1`) | `ATT-10886` | Updated `TST-SEN-048` (`.3`–`.5`) and `TST-FIL-095` (`.3`) to `[Planned]` (symmetric with `REQ-SEN-048` & `REQ-FIL-095` `v1.0.105`): aligned stalled-timer assertions to `1.60 s` cadence grace (`1_601 ms`) and smooth cliff-free quadratic taper (`0.0 m/s` @ `2.5 s`), added `CscRevolutionTrackerTest#testWheel_40Kmh1_45sBleGapAndSmoothStalledTaper_noCliffAndZeroesAt2_5s_tstSen048_4` (`@Tst("TST-SEN-048.4")`), and added `WheelSpeedFreshnessTrackerTest#testErtsWheelSanitizer_rejectsSingleTickFlatDistanceDipOutlierWhilePreservingBrakingAndDistance_tstFil095_3` (`@Tst("TST-FIL-095.3")`; `N/A - 0 string changes`). |
 | `1.0.124` | 2026-12-24 | Lane 2 Author (`ATT-10886`, `--as agent1`) | `ATT-10886` | Promoted `TST-SEN-048` (`.1`–`.5`) and `TST-FIL-095` (`.1`–`.4`, symmetric with `REQ-SEN-048` & `REQ-FIL-095` `v1.0.106`) to `[Verified]` with passing `@Tst("TST-SEN-048.*")` & `@Tst("TST-FIL-095.*")` methods (`CscRevolutionTrackerTest 22/22`, `BTLEMeasurementParsingTest 28/28`, `WheelSpeedFreshnessTrackerTest 8/8`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, plus adjacent `BTLEBikePowerDeviceWatchdogTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`, `ErtsPostWorkoutRecomputerTest`, `ANTBikeSpeedDeviceTest`, `ANTBikeSpeedAndCadenceDeviceTest` + `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10886/`; `N/A - 0 string changes`). |
+| `1.0.125` | 2026-12-24 | Lane 2 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Added `[Planned]` `TST-FIL-101` (`.1`–`.3`, symmetric with `REQ-FIL-101` `v1.0.107`, `5` planned `@Tst("TST-FIL-101.*")` methods across `KinematicDistanceIntegratorTest`, `AttFusedTimestampNormalizerTest`, and `AttFusedDeviceTest` + full odometry/replay/contract non-regression) for unified monotonic nanosecond clock-domain kinematic distance integration (`|integratedDist - v*T| / (v*T) < 0.001`) and zero auto-pause / manual-pause boundary creep (`N/A - 0 string changes`). |
+| `1.0.126` | 2026-12-24 | Lane 2 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Gate 3 (`ATT-10913`) Rev 1 alignment on `[Planned]` `TST-FIL-101` (`.1`–`.2`): added plain-JVM `!hasPlatformMono` synthetic `< UNIX_EPOCH_MS_FLOOR` clock coherence across `resolveSensorEventTimestampNs`/`resolveLocationTimestampNs`/`currentMonotonicNs`, parameterless `onStationaryOrPaused()` `pauseFreezeEpochNs` preservation (reset only in `reset()`), atomic `@Synchronized` `wasPaused` resume-edge `max(eventEpochNs, currentMonotonicNs)` FIFO guard, and strict `<` `advanceToLocationEpochNs` exact-equality `epochNs == pauseFreezeEpochNs` anchor verification (`N/A - 0 string changes`). |
+| `1.0.127` | 2026-12-24 | Lane 3 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Promoted `TST-FIL-101` (`.1`–`.3`, symmetric with `REQ-FIL-101` `v1.0.108`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-101.*")` methods (`178/178 PASS` across `14` targeted Tier-1 unit/integration/replay/contract suites: `KinematicDistanceIntegratorTest 8/8`, `AttFusedTimestampNormalizerTest 5/5`, `AttFusedDeviceTest 39/39`, `AttFusedDeviceHardwareHelperTest 2/2`, `DirectedGnssBaselineEstimatorTest 5/5`, `UnicycleOdometryEkfTest 27/27`, `WheelSpeedFreshnessTrackerTest 7/7`, `FootPodSpeedFreshnessTrackerTest 4/4`, `OfflineTelemetryReplayHarnessTest 49/49`, `DeviceManagerAttFusedLifecycleTest 5/5`, `AttFusedColdStartHelperTest 5/5`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), live `emulator-5554` smoke (`APP_PID=4602`, `CRASH_LOG=NONE`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10887/`; `N/A - 0 string changes`). |

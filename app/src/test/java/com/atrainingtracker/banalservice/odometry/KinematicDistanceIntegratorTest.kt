@@ -398,4 +398,133 @@ class KinematicDistanceIntegratorTest {
         assertEquals(2.5, integrator.consumePendingDistance(1_000L), 1e-6)
         assertEquals(3.5, integrator.currentReservoirMeters(), 1e-6)
     }
+
+    @Test
+    @Tst("TST-FIL-101.1")
+    fun testBatched100HzGyroAndLeadingLagging1HzGnss_zeroTailOverlapWithin0Point1Pct_tstFil101_1() {
+        val speedMps = 8.0
+        val durationSec = 60
+        val expectedMeters = speedMps * durationSec
+        val leadOffsetsMs = longArrayOf(-20L, -5L, 0L, 5L, 15L, 20L)
+
+        // Test both 100.0 Hz (10.0 ms) and Pixel 10 100.7 Hz (9.93 ms) batched bursts (1..10 samples/burst)
+        for (gyroPeriodNs in longArrayOf(10_000_000L, 9_930_000L)) {
+            for (gnssOffsetMs in leadOffsetsMs) {
+                val integrator = KinematicDistanceIntegrator()
+                val startNs = 100_000_000_000L
+                val endNs = startNs + durationSec * 1_000_000_000L
+                integrator.advanceToLocationEpochNs(speedMps, startNs, false, suppressReservoir = true, isPaused = false)
+                var totalDist = integrator.consumePendingDistanceNs(startNs)
+
+                var nextGyroNs = startNs + gyroPeriodNs
+                var lastGyroNs = startNs
+                var nextGnssSec = 1
+                var burstToggle = 0
+
+                while (nextGyroNs <= endNs || nextGnssSec <= durationSec) {
+                    val gnssEpochNs = startNs + nextGnssSec * 1_000_000_000L
+                    // Simulate FIFO delivery: GNSS arrives when delivered gyro is behind by gnssOffsetMs (leading) or ahead (lagging)
+                    val deliveryThresholdNs = gnssEpochNs - gnssOffsetMs * 1_000_000L
+                    if (nextGnssSec <= durationSec && (nextGyroNs > deliveryThresholdNs || nextGyroNs > endNs)) {
+                        integrator.advanceToLocationEpochNs(speedMps, gnssEpochNs, false, suppressReservoir = true, isPaused = false)
+                        totalDist += integrator.consumePendingDistanceNs(gnssEpochNs)
+                        nextGnssSec++
+                    } else {
+                        val burstSize = 1 + (burstToggle++ % 10)
+                        repeat(burstSize) {
+                            if (nextGyroNs <= endNs) {
+                                val dtSec = (nextGyroNs - lastGyroNs) * 1e-9
+                                totalDist += integrator.onKinematicStepNs(
+                                    speedMps, dtSec, nextGyroNs, false, suppressReservoir = true, isPaused = false
+                                )
+                                lastGyroNs = nextGyroNs
+                                nextGyroNs += gyroPeriodNs
+                            }
+                        }
+                    }
+                }
+                totalDist += integrator.consumePendingDistanceNs(endNs)
+                val relErr = kotlin.math.abs(totalDist - expectedMeters) / expectedMeters
+                assertTrue(
+                    "periodNs=$gyroPeriodNs gnssOffsetMs=$gnssOffsetMs: dist=$totalDist vs expected=$expectedMeters (relErr=$relErr)",
+                    relErr < 0.001
+                )
+            }
+        }
+
+        // Duplicate/identical-timestamp burst delivery after a GNSS tail must NEVER double-count
+        val dupInt = KinematicDistanceIntegrator()
+        dupInt.onKinematicStepNs(10.0, 0.010, 1_000_000_000L, false, true, false)
+        dupInt.advanceToLocationEpochNs(10.0, 1_020_000_000L, false, true, false) // +20 ms tail = 0.20 m
+        val firstDrain = dupInt.consumePendingDistanceNs(1_020_000_000L)
+        assertEquals(0.30, firstDrain, 1e-6)
+        // 4 batched samples sharing same post-tail delivery timestamp 1_025 ms -> only 5 ms integrated once (0.05 m), NEVER 35 ms!
+        repeat(4) {
+            dupInt.onKinematicStepNs(10.0, 0.010, 1_025_000_000L, false, true, false)
+        }
+        assertEquals(0.05, dupInt.consumePendingDistanceNs(1_025_000_000L), 1e-6)
+    }
+
+    @Test
+    @Tst("TST-FIL-101.2")
+    fun testPauseAndAutoPauseTransitions_zeroCrossGapAndStaleFifoCreep_tstFil101_2() {
+        val integrator = KinematicDistanceIntegrator()
+        var nowNs = 10_000_000_000L
+        integrator.advanceToLocationEpochNs(6.0, nowNs, false, suppressReservoir = true, isPaused = false)
+        assertEquals(0.0, integrator.consumePendingDistanceNs(nowNs), 1e-9)
+
+        // 7 consecutive auto-pause / manual-pause cycles with stale FIFO bursts and parameterless stationary clears
+        var totalPausePhantom = 0.0
+        for (cycle in 1..7) {
+            // Move 1 s before pause
+            val moveStartNs = nowNs
+            for (k in 1..100) {
+                nowNs = moveStartNs + k * 10_000_000L
+                integrator.onKinematicStepNs(6.0, 0.010, nowNs, false, true, false)
+            }
+            integrator.advanceToLocationEpochNs(6.0, nowNs, false, true, false)
+            val activeDist = integrator.consumePendingDistanceNs(nowNs)
+            assertEquals("Active 1 s before pause #$cycle must be exact 6.0 m", 6.0, activeDist, 1e-6)
+
+            // Enter pause and dwell 15 s (simulating paused gyro + parameterless onStationaryOrPaused clears)
+            val pauseStartNs = nowNs
+            val pauseEndNs = pauseStartNs + 15_000_000_000L
+            integrator.onPauseStateChangedNs(isPaused = true, freezeFloorNs = pauseStartNs)
+            integrator.onKinematicStepNs(6.0, 0.010, pauseEndNs - 500_000_000L, false, true, isPaused = true, resumeFloorNs = pauseEndNs)
+            // Parameterless onStationaryOrPaused() MUST preserve pauseFreezeEpochNs!
+            integrator.onStationaryOrPaused(armPostPauseHold = true)
+
+            // Resume: stale buffered FIFO gyro samples from DURING the pause (<= pauseEndNs) arrive with isPaused = false
+            for (staleOffsetMs in longArrayOf(-200L, -100L, -20L, -10L, 0L)) {
+                val staleNs = pauseEndNs + staleOffsetMs * 1_000_000L
+                totalPausePhantom += integrator.onKinematicStepNs(
+                    6.0, 0.010, staleNs, false, true, isPaused = false, resumeFloorNs = pauseEndNs
+                )
+            }
+            // Stale pre-resume GNSS fix (< pauseEndNs) is rejected
+            integrator.advanceToLocationEpochNs(6.0, pauseEndNs - 50_000_000L, false, true, isPaused = false, resumeFloorNs = pauseEndNs)
+            totalPausePhantom += integrator.consumePendingDistanceNs(pauseEndNs, resumeFloorNs = pauseEndNs)
+
+            // Exact-equality GNSS fix (epochNs == pauseEndNs) anchors cleanly with 0.0 m tail (preserving gyro-free 1st second!)
+            integrator.advanceToLocationEpochNs(6.0, pauseEndNs, false, true, isPaused = false, resumeFloorNs = pauseEndNs)
+            totalPausePhantom += integrator.consumePendingDistanceNs(pauseEndNs)
+            nowNs = pauseEndNs
+        }
+        assertEquals("Zero phantom distance across all 7 pause/auto-pause gaps", 0.0, totalPausePhantom, 1e-9)
+
+        // Verify gyro-free post-resume exact-equality anchor integrates the first 1-s interval cleanly
+        val gyroFree = KinematicDistanceIntegrator()
+        val resumeNs = 50_000_000_000L
+        gyroFree.onStationaryOrPausedNs(armPostPauseHold = true, epochNs = resumeNs, clearPausedLatch = true)
+        gyroFree.advanceToLocationEpochNs(5.0, resumeNs, false, true, false)
+        assertEquals("Exact-equality post-resume anchor emits 0.0 m", 0.0, gyroFree.consumePendingDistanceNs(resumeNs), 1e-9)
+        gyroFree.advanceToLocationEpochNs(5.0, resumeNs + 1_000_000_000L, false, true, false)
+        assertEquals("First post-resume second on gyro-free device must emit full 5.0 m", 5.0, gyroFree.consumePendingDistanceNs(resumeNs + 1_000_000_000L), 1e-6)
+
+        // Verify straddling first post-resume gyro step clips strictly to (epochNs - pauseFreezeEpochNs)
+        val straddle = KinematicDistanceIntegrator()
+        straddle.onStationaryOrPausedNs(armPostPauseHold = true, epochNs = 60_000_000_000L, clearPausedLatch = true)
+        straddle.onKinematicStepNs(10.0, 0.010, 60_004_000_000L, false, true, false)
+        assertEquals("Straddling step must clip to exact 4 ms (0.04 m)", 0.04, straddle.consumePendingDistanceNs(60_004_000_000L), 1e-6)
+    }
 }

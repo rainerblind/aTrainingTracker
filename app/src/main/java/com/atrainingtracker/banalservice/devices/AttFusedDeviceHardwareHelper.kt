@@ -272,12 +272,14 @@ internal object AttFusedDeviceHardwareHelper {
         }
     }
 
+    @Suppress("LongParameterList")
     fun dispatchHorizontalImuEvent(
         event: SensorEvent,
         nowMs: Long,
         horizontal: AttFusedHorizontalController,
         cadence: AttFusedCadenceController,
         runningDynamics: AttFusedRunningDynamicsController? = null,
+        eventEpochNs: Long = Long.MIN_VALUE,
         onSuperAccel: (SensorEvent) -> Unit
     ) {
         when (event.sensor.type) {
@@ -303,7 +305,7 @@ internal object AttFusedDeviceHardwareHelper {
             }
             Sensor.TYPE_GYROSCOPE -> {
                 val vals = event.values
-                if (vals != null && horizontal.ingestGyroEvent(vals, event.timestamp, nowMs)) {
+                if (vals != null && horizontal.ingestGyroEvent(vals, event.timestamp, nowMs, eventEpochNs)) {
                     val mode = horizontal.currentCarriageMode
                     cadence.onGyroSample(vals, nowMs, mode, horizontal.isGlanceActiveForCurrentMode(mode, nowMs))
                     runningDynamics?.onGyroscopeSample(vals, nowMs)

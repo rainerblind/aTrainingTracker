@@ -212,4 +212,50 @@ class AttFusedTimestampNormalizerTest {
         )
         assertEquals("Primary GPS clock must remain unmutated by external timestamp lookups", 685_757_100L, primary1)
     }
+
+    @Test
+    @Tst("TST-FIL-101.1")
+    fun testNanosecondSensorAndLocationNormalization_unifiedClockDomainAndOemOffset_tstFil101_1() {
+        // 1. Standard CLOCK_BOOTTIME HAL preserves exact sub-ms nanosecond precision for GYRO & GNSS
+        var platformElapsedNs = 685_756_100_500_000L
+        val wallMs = 1_798_010_512_000L
+        val normalizer = AttFusedTimestampNormalizer(
+            elapsedRealtimeNanosProvider = { platformElapsedNs },
+            wallClockMillisProvider = { wallMs }
+        )
+        val g0Ns = normalizer.resolveSensorEventTimestampNs(Sensor.TYPE_GYROSCOPE, 685_756_090_818_846L)
+        assertEquals("CLOCK_BOOTTIME gyro must preserve exact sub-ms nanos", 685_756_090_818_846L, g0Ns)
+        val g1Ns = normalizer.resolveSensorEventTimestampNs(Sensor.TYPE_GYROSCOPE, 685_756_100_748_846L)
+        assertEquals("100.7 Hz inter-sample delta must stay exact to the nanosecond", 9_930_000L, g1Ns - g0Ns)
+        val locNs = normalizer.resolveLocationTimestampNs(685_756_105_250_000L, wallMs - 1_500L)
+        assertEquals("CLOCK_BOOTTIME location must preserve exact sub-ms nanos", 685_756_105_250_000L, locNs)
+        // Non-rewinding guard
+        assertEquals(g1Ns, normalizer.resolveSensorEventTimestampNs(Sensor.TYPE_GYROSCOPE, g0Ns))
+        assertEquals(locNs, normalizer.resolveLocationTimestampNs(locNs - 5_000_000L, wallMs))
+
+        // 2. Divergent OEM HAL (> 5 s uptimeMillis offset) shifts cleanly onto CLOCK_BOOTTIME ns preserving exact dt
+        val uptimeBaseNs = 500_000_000_123_456L
+        platformElapsedNs = 685_756_200_000_000L
+        val oem0Ns = normalizer.resolveSensorEventTimestampNs(Sensor.TYPE_ACCELEROMETER, uptimeBaseNs)
+        val oem1Ns = normalizer.resolveSensorEventTimestampNs(Sensor.TYPE_ACCELEROMETER, uptimeBaseNs + 9_930_000L)
+        assertEquals("OEM offset must preserve exact 9.93 ms nanosecond delta", 9_930_000L, oem1Ns - oem0Ns)
+        assertTrue("OEM-aligned sensor ns must match CLOCK_BOOTTIME domain", kotlin.math.abs(oem0Ns - platformElapsedNs) < 10_000_000L)
+
+        // 3. Plain-JVM !hasPlatformMono with real Unix wallClockMillisProvider and synthetic < 1.5e12 timeline
+        val synthNormalizer = AttFusedTimestampNormalizer(
+            elapsedRealtimeNanosProvider = { 0L },
+            wallClockMillisProvider = { 1_798_010_512_000L }
+        )
+        val sLoc0 = synthNormalizer.resolveLocationTimestampNs(200_000_000_000L, 200_000L)
+        val sGyro0 = synthNormalizer.resolveSensorEventTimestampNs(Sensor.TYPE_GYROSCOPE, 200_020_000_000L)
+        assertEquals(200_000_000_000L, sLoc0)
+        assertEquals("Synthetic gyro must stay in synthetic domain (zero +57-year wall-clock split)", 200_020_000_000L, sGyro0)
+        assertEquals("currentMonotonicNs must remain coherent in synthetic timeline", 200_020_000_000L, synthNormalizer.currentMonotonicNs())
+        assertEquals("currentMonotonicMs must remain coherent in synthetic timeline", 200_020L, synthNormalizer.currentMonotonicMs())
+        // Zero sensorTimestampNs fallback stays in synthetic domain
+        assertEquals(200_020_000_000L, synthNormalizer.resolveSensorEventTimestampNs(Sensor.TYPE_GYROSCOPE, 0L))
+        // reset() clears synthetic latch cleanly
+        synthNormalizer.reset()
+        assertEquals(1_798_010_512_000L, synthNormalizer.currentMonotonicMs())
+    }
 }

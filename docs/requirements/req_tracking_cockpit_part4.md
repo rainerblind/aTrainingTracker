@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.106  
+**Version**: 1.0.108  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 33
+**Total Requirements**: 34
 
 ---
 
@@ -833,6 +833,32 @@
 
 ---
 
+### REQ-FIL-101: Unified Monotonic Clock-Domain Kinematic Distance Integration & Zero Pause-Boundary Creep (`ATT-10887`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-101`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010` — Eliminates systematic `+0.57%` live `DISTANCE_m_att_fused` over-counting from mixed clock-domain / batched gyroscope-burst tail overlap and eliminates phantom pause-boundary distance creep across auto-pause and manual pause transitions without introducing new external hardware, RF, HAL, UI, or database interfaces (`REQ-FIL-042`, `REQ-FIL-064.2`, `REQ-FIL-074`, `REQ-FIL-081`, `REQ-FIL-099`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `KinematicDistanceIntegrator.kt`, `AttFusedTimestampNormalizer.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Field ride *Schönbuch Runde #5* (`2026-12-23_144346`, Pixel 10, build `5.0.0-dev-2026-12-22_03_Nacht-0b86dee1`) recorded `DISTANCE_m_att_fused = 45,892 m` (`+449 m` vs Primary, `+282 m` above its own `∑(SPEED_mps_att_fused × 1 s) = 45,610 m`, median per-second ratio `1.0055`, mean `1.0057`, plus `+15.97 m` across 7 auto-pause gaps) despite exact 100.7 Hz raw gyroscope `dt` summation (`ATT-10887`, Epic `ATT-166`).
+- **Description**:
+  1. *Unified Monotonic Clock-Domain Distance Integration & Zero Tail Overlap (`REQ-FIL-101.1`)*: Across high-rate IMU bursts (including batched 100 Hz gyroscope callbacks) interleaved with 1 Hz GNSS location epochs whose timestamps lead or lag callback delivery by up to `±20 ms`, causal kinematic distance integration SHALL evaluate all IMU steps and GNSS-epoch tail advances strictly within a single unified nanosecond-resolution monotonic clock domain (`CLOCK_BOOTTIME` equivalent) such that no time interval is double-counted across overlapping burst samples and total integrated distance for constant speed `v` over duration `T` equals `v * T` within `±0.1%` (`|integratedDist - v*T| / (v*T) < 0.001`).
+  2. *Zero Pause-Boundary Distance Creep Across Auto-Pause & Manual Pause (`REQ-FIL-101.2`)*: Across auto-pause and manual pause entry, paused dwell, and resume transitions (including stale buffered IMU or location events timestamped prior to or inside the paused interval and asynchronous tracking-state broadcast arrival), live `ATT Fused` kinematic distance integration SHALL freeze accumulation, reject pre-resume buffered intervals, and accumulate `0.0 m` of phantom distance across pause gaps without emitting a cross-pause tail jump on resume.
+  3. *Backward Compatibility, Lock-Order & Multi-Regime Non-Regression (`REQ-FIL-101.3`)*: Live and offline-replayed `ATT Fused` distance integration SHALL preserve open-sky and $C^0$ Part-6B longitudinal reservoir catch-up (`REQ-FIL-074`, `REQ-FIL-099`), `1,150 ms` GNSS-gap flushing, stationary/outage ZUPT pinning (`REQ-FIL-081`), external wheel/foot-pod suppression (`REQ-FIL-070`, `REQ-FIL-086`), 3-level leaf-lock ordering (`REQ-FIL-064.2`), OEM HAL clock normalization (`REQ-FIL-042`), and all archived telemetry corpus and architecture/SWE.3 (`fusion_ekf.md`) contracts.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-FIL-101`, refining `REQ-FIL-074.1` (`ATT-10010`: `KinematicDistanceIntegrator` causal integration & overlap clipping) and `REQ-FIL-042` (`ATT-9600`: `AttFusedTimestampNormalizer` unified monotonic clock domain).
+  - **Historical Origin & Commit Trace**: `74fd64c7` (`ATT-10010`, `REQ-FIL-074`), `6962daba` (`ATT-10463`, `REQ-FIL-081`), `7d2cc3e0` (`ATT-10862`, `REQ-FIL-099`), `ATT-9600` (`REQ-FIL-042`).
+  - **Root Reason for Existing Formulation**: `ATT-10010` used a single-step post-tail overlap flag in millisecond resolution to avoid double-counting a single 50 Hz step after a 1 Hz GNSS tail while keeping millisecond timestamps compatible with `AttFusedTimestampNormalizer`, and cleared step timestamps to sentinel `Long.MIN_VALUE` on pause to prevent cross-pause `dtTail` leaps.
+  - **Preservation of Core Invariants**: Replacing the one-shot tail flag with a strict monotonic nanosecond watermark and pause-freeze floor preserves all millisecond overload signatures, Part-6A/Part-6B reservoir catch-up (`[-15, +25] m`, `±25%` bleed, `(10, 13) m` $C^0$ taper & `±0.09 m` clamp), `1,150 ms` GNSS-gap flush, `3`-fix post-pause hold, outage ZUPT (`REQ-FIL-081`), OEM HAL / plain-JVM fallback (`REQ-FIL-042`), 3-level leaf-lock ordering (`REQ-FIL-064.2`), and `0` UI/string/DB changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* batched 100 Hz gyroscope events interleaved with 1 Hz GNSS location epochs whose timestamps lead or lag callback delivery by `±20 ms`, *When* causal kinematic distance integrates constant speed `v` over `T` seconds, *Then* total integrated distance equals `v * T` within `±0.1%` (no systematic `+0.57%` over-count).
+  - *Given* auto-pause or manual pause transitions (including stale buffered IMU/location events and asynchronous tracking-state broadcasts), *When* tracking pauses or resumes, *Then* `ATT Fused` kinematic distance accumulates `0.0 m` of phantom distance across the pause gap.
+  - *Given* existing odometry, normalizer, controller, and replay suites plus new deterministic batched 100 Hz burst + 1 Hz GNSS tail-advance tests, *When* executed, *Then* all tests pass with `|integratedDist - v*T| / (v*T) < 0.001` and zero regressions.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -944,3 +970,5 @@
 | `1.0.104` | 2026-12-24 | Lane 1 Author (`ATT-10895`, `--as agent1`) | `ATT-10895` | Stage 6 Bounce 1/5 heal (symmetric with `TST-TRK-111` `v1.0.122`): rebased cleanly onto `sprint/2026-12-24_01_Früh`, compensated `!isPausedAtTick` pause-broadcast lag (`clockDelta = plan.advanceSec - 1`, `tickLapTime` fallback) in `NonCausalAutoPauseController.executeResumeConfirmed()` (`1,363/1,400` LoC), cleared `resumeGraceRemainingTicks = 0` across active/debounce/pause ticks, and guarded `commitBackfillSummaryLocked` + `cardStateStore.onLiveSamplePersisted` strictly inside `insertedCount > 0` in `NonCausalAutoPauseSampleStore` (`540/560` LoC) with 4 new `@Tst("TST-TRK-111.*")` regression tests (`10/10` methods, `70/70` targeted PASS, `:app:detekt` `0`). |
 | `1.0.105` | 2026-12-24 | Lane 2 Author (`ATT-10886`, `--as agent1`) | `ATT-10886` | Refined `REQ-SEN-048` (`.1`, `.3`) and `REQ-FIL-095` (`.3`) to `[Planned]` (symmetric with `TST-SEN-048` & `TST-FIL-095` `v1.0.123`, `REQ-PRO-161` Q1–Q5 compliant with 4-field Chesterton's Fence): raised `CscRevolutionTracker` stalled-timer cadence grace to `1.60 s` (`1.60x` EWMA, `<= 2.0 s` cap) and removed the unphysical `calibrationFactor / dtElapsedSec` cliff from pure stalled-timer decay (`activeDecayHasZeroRevProof` latch preserving arriving-packet `REQ-SEN-048.1` `C / dt` braking decay & `2.5 s` zeroing), and added single-tick interior `Δdistance == 0` `> 50%` speed-dip outlier rejection in `ErtsWheelSpeedSanitizer.aggregate()` corroborated by steady companion wheel & finite GNSS without perturbing `aggregatedDistancesM` (`N/A - 0 string changes`). |
 | `1.0.106` | 2026-12-24 | Lane 2 Author (`ATT-10886`, `--as agent1`) | `ATT-10886` | Promoted `REQ-SEN-048` (`.1`–`.4`) and `REQ-FIL-095` (`.1`–`.4`, symmetric with `TST-SEN-048` & `TST-FIL-095` `v1.0.124`) to `[Verified]` with grounded `CscRevolutionTracker.kt` (`527 / 540` LoC) and `ErtsWheelSpeedSanitizer.kt` (`436 / 800` LoC) after Gate 3 (`ATT-10928`) PASS, targeted Tier-1 PASS (`CscRevolutionTrackerTest 22/22`, `BTLEMeasurementParsingTest 28/28`, `WheelSpeedFreshnessTrackerTest 8/8`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, plus `BTLEBikePowerDeviceWatchdogTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`, `ErtsPostWorkoutRecomputerTest`, `ANTBikeSpeedDeviceTest`, `ANTBikeSpeedAndCadenceDeviceTest`), SWE.3 (`my_btle_device.md` `v1.0.65`, `fusion_ekf.md` `v1.0.73`) sync, Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10886_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10886/`; `N/A - 0 string changes`). |
+| `1.0.107` | 2026-12-24 | Lane 2 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Added `[Planned]` `REQ-FIL-101` (`.1`–`.3`, linked to `TST-FIL-101` `v1.0.125` and `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`, refining `REQ-FIL-074.1` and `REQ-FIL-042` with 4-field Chesterton's Fence, `REQ-PRO-161` Q1–Q5 atomic single-`SHALL` compliant) for unified monotonic nanosecond clock-domain kinematic distance integration (zero batched-burst tail overlap within `±0.1%`) and zero auto-pause / manual-pause boundary creep (`Rule 8.7`: zero net-new production filenames; `N/A - 0 string changes`). |
+| `1.0.108` | 2026-12-24 | Lane 3 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Promoted `REQ-FIL-101` (`.1`–`.3`, symmetric with `TST-FIL-101` `v1.0.127`) to `[Verified]` with grounded `KinematicDistanceIntegrator.kt` (`274/275` LoC), `AttFusedTimestampNormalizer.kt` (`345/360` LoC), `AttFusedHorizontalController.kt` (`1,084/1,085` LoC), `AttFusedDevice.kt` (`758/762` LoC), and `AttFusedDeviceHardwareHelper.kt` (`558/560` LoC) after Gate 3 (`ATT-10913`) PASS, `178/178` Tier-1 targeted PASS across `14` unit/integration/replay/contract suites (`5/5` `@Tst("TST-FIL-101.*")` methods), live `emulator-5554` smoke (`APP_PID=4602`, `CRASH_LOG=NONE`), SWE.3 `fusion_ekf.md` (`v1.0.74`) sync, Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10887_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10887/`; `N/A - 0 string changes`). |

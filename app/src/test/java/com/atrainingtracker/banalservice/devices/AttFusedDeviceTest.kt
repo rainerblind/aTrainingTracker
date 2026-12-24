@@ -3653,6 +3653,182 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-101.2")
+    fun testAttFusedAutoPauseAndManualPauseTransitions_zeroBoundaryCreepUnderAsyncBroadcastAndStaleBurst_tstFil101_2() {
+        var fakeMonoNs = 100_000_000_000L
+        val sm = MySensorManager(mockContext)
+        val device = object : AttFusedDevice(mockContext, sm, autoStartScheduler = false) {
+            override fun currentTimeMillis(): Long = 1_798_010_512_000L + fakeMonoNs / 1_000_000L
+            override fun elapsedRealtimeNanos(): Long = fakeMonoNs
+        }
+        try {
+            val ctrl = device.horizontalController
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / 111_194.9266
+            val vMps = 7.0
+            var distM = 0.0
+            fun mkLoc(elapsedNs: Long, speed: Float): Location = mockk<Location>(relaxed = true).also { loc ->
+                val lat = 48.5 + distM * degLat
+                every { loc.provider } returns LocationManager.GPS_PROVIDER
+                every { loc.latitude } returns lat
+                every { loc.longitude } returns 9.0
+                every { loc.hasSpeed() } returns true
+                every { loc.speed } returns speed
+                every { loc.hasBearing() } returns true
+                every { loc.bearing } returns 0f
+                every { loc.hasAccuracy() } returns true
+                every { loc.accuracy } returns 4.0f
+                every { loc.time } returns 1_798_010_512_000L + elapsedNs / 1_000_000L
+                every { loc.elapsedRealtimeNanos } returns elapsedNs
+                every { loc.distanceTo(any()) } answers {
+                    val o = firstArg<Location>()
+                    kotlin.math.hypot((lat - o.latitude) / degLat, (9.0 - o.longitude) / degLat).toFloat()
+                }
+            }
+
+            // Anchor & warm up 5 s moving
+            for (s in 0..5) {
+                fakeMonoNs = 100_000_000_000L + s * 1_000_000_000L
+                distM = s * vMps
+                device.onWheelMeasurement(101L, vMps, 0.05, fakeMonoNs / 1_000_000L)
+                device.onLocationChanged(mkLoc(fakeMonoNs, vMps.toFloat()))
+                for (k in 1..50) {
+                    val gNs = fakeMonoNs + k * 10_000_000L
+                    ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), gNs, gNs / 1_000_000L, gNs)
+                }
+            }
+            val distBeforePause = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue("Pre-pause distance must be positive (was $distBeforePause)", distBeforePause > 20.0)
+
+            // 1. Auto-pause cycle WITH async TRACKING_STATE_CHANGED broadcast lag + stale FIFO burst on resume
+            every { TrainingApplication.isAutoPaused() } returns true
+            every { TrainingApplication.isPaused() } returns true
+            val pauseStartNs = 106_000_000_000L
+            fakeMonoNs = pauseStartNs
+            ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), pauseStartNs, pauseStartNs / 1_000_000L, pauseStartNs)
+            device.onLocationChanged(mkLoc(pauseStartNs, 0f))
+            assertEquals("Paused consumePendingKinematicDistance must return 0.0 m", 0.0, ctrl.consumePendingKinematicDistance(mkLoc(pauseStartNs, 0f)), 1e-9)
+
+            // Dwell 20 s auto-paused; then flip flags false BEFORE onTrackingModeChanged(TRACKING) arrives
+            val resumeNs = pauseStartNs + 20_000_000_000L
+            fakeMonoNs = resumeNs
+            every { TrainingApplication.isAutoPaused() } returns false
+            every { TrainingApplication.isPaused() } returns false
+            // Stale buffered FIFO gyro events from before resumeNs arrive first
+            for (staleMs in longArrayOf(-150L, -100L, -50L, -10L, 0L)) {
+                val gNs = resumeNs + staleMs * 1_000_000L
+                ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), gNs, gNs / 1_000_000L, gNs)
+            }
+            device.onLocationChanged(mkLoc(resumeNs, vMps.toFloat()))
+            val distRightAfterAutoResume = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals(
+                "Zero phantom creep across auto-pause gap with async broadcast lag & stale FIFO burst",
+                distBeforePause, distRightAfterAutoResume, 1e-6
+            )
+
+            // 2. Manual PAUSED -> TRACKING cycle via onTrackingModeChangedForTesting
+            device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, resumeNs / 1_000_000L)
+            every { TrainingApplication.isPaused() } returns true
+            val manualResumeNs = resumeNs + 30_000_000_000L
+            fakeMonoNs = manualResumeNs
+            every { TrainingApplication.isPaused() } returns false
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, manualResumeNs / 1_000_000L)
+            ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), manualResumeNs - 10_000_000L, (manualResumeNs - 10_000_000L) / 1_000_000L, manualResumeNs - 10_000_000L)
+            device.onLocationChanged(mkLoc(manualResumeNs, vMps.toFloat()))
+            val distRightAfterManualResume = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals(
+                "Zero phantom creep across manual pause/resume boundary",
+                distBeforePause, distRightAfterManualResume, 1e-6
+            )
+        } finally {
+            every { TrainingApplication.isAutoPaused() } returns false
+            every { TrainingApplication.isPaused() } returns false
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-101.3")
+    fun testAttFusedBatched100HzGyroAnd1HzGnssIntegration_within0Point1PctWithoutOverCount_tstFil101_3() {
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        var fakeMonoNs = 500_000_000_000L
+        val sm = MySensorManager(mockContext)
+        val device = object : AttFusedDevice(mockContext, sm, autoStartScheduler = false) {
+            override fun currentTimeMillis(): Long = 1_798_010_512_000L + fakeMonoNs / 1_000_000L
+            override fun elapsedRealtimeNanos(): Long = fakeMonoNs
+        }
+        try {
+            val ctrl = device.horizontalController
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6_371_000.0)
+            val vMps = 8.0
+            val durationSec = 60
+            val startNs = 500_000_000_000L
+            val gyroPeriodNs = 9_930_000L // Pixel 10 100.7 Hz
+
+            fun mkLoc(elapsedNs: Long, dMeters: Double): Location = createMutableMockLocation(
+                48.5 + dMeters * degLat, 9.0, vMps.toFloat(), 4.0f, elapsedNs / 1_000_000L, 0f
+            ).also { loc ->
+                every { loc.elapsedRealtimeNanos } returns elapsedNs
+                every { loc.time } returns 1_798_010_512_000L + elapsedNs / 1_000_000L
+            }
+
+            // 5-second warm-up at 8.0 m/s with active wheel distance+speed so EKF speed converges cleanly
+            val warmupSec = 5
+            for (s in 0..warmupSec) {
+                val tNs = startNs + s * 1_000_000_000L
+                val dM = s * vMps
+                fakeMonoNs = tNs
+                device.onWheelDistance(101L, dM, tNs / 1_000_000L)
+                device.onWheelMeasurement(101L, vMps, 0.05, tNs / 1_000_000L)
+                device.onLocationChanged(mkLoc(tNs, dM))
+            }
+            val measureStartNs = startNs + warmupSec * 1_000_000_000L
+            val distAtStart = (distSensor.value as? Number)?.toDouble() ?: 0.0
+
+            // Interleave 100.7 Hz batched gyro bursts with 1 Hz GNSS fixes alternating +/-20 ms lead/lag
+            val endNs = measureStartNs + durationSec * 1_000_000_000L
+            var nextGyroNs = measureStartNs + gyroPeriodNs
+            var nextSec = 1
+            var burstIdx = 0
+            val offsetsMs = longArrayOf(20L, -20L, 15L, -10L, 5L, 0L)
+            while (nextGyroNs <= endNs || nextSec <= durationSec) {
+                val gnssNs = measureStartNs + nextSec * 1_000_000_000L
+                val offsetMs = offsetsMs[nextSec % offsetsMs.size]
+                val deliveryGateNs = gnssNs - offsetMs * 1_000_000L
+                if (nextSec <= durationSec && (nextGyroNs > deliveryGateNs || nextGyroNs > endNs)) {
+                    fakeMonoNs = maxOf(fakeMonoNs, gnssNs)
+                    val dM = (warmupSec + nextSec) * vMps
+                    device.onWheelDistance(101L, dM, gnssNs / 1_000_000L)
+                    device.onWheelMeasurement(101L, vMps, 0.05, gnssNs / 1_000_000L)
+                    device.onLocationChanged(mkLoc(gnssNs, dM))
+                    nextSec++
+                } else {
+                    val burstSize = 1 + (burstIdx++ % 8)
+                    repeat(burstSize) {
+                        if (nextGyroNs <= endNs) {
+                            fakeMonoNs = maxOf(fakeMonoNs, nextGyroNs)
+                            ctrl.ingestGyroEvent(
+                                floatArrayOf(0f, 0f, 0f), nextGyroNs, nextGyroNs / 1_000_000L
+                            )
+                            nextGyroNs += gyroPeriodNs
+                        }
+                    }
+                }
+            }
+            val integratedDist = ((distSensor.value as? Number)?.toDouble() ?: 0.0) - distAtStart
+            val expectedDist = vMps * durationSec
+            val relErr = kotlin.math.abs(integratedDist - expectedDist) / expectedDist
+            assertTrue(
+                "AttFusedDevice batched 100.7 Hz + +/-20 ms 1 Hz GNSS must match v*T within 0.1% (got $integratedDist vs $expectedDist, err=${relErr * 100}%)",
+                relErr < 0.001
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0
