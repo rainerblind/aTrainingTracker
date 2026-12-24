@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "f5a05cd1b929ad5e4d66480dc2288880a9523841",
+  "files": {
+    "evidence_summary.json": "372a9e2d0446490fe78cadf87f76c7af077c070fa87392c678d853cdde271728",
+    "junit_summary.json": "224018943b6bb2adea053c4f1e86a6b2ce6c5b0b59dd6b5521e3dc2525195887",
+    "screenshots/01_att10891_boundary_and_z1z2_parity.png": "04d53281125f50bef016152b1e13bdc60acba053c2cb14209a968f013073dbaa"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "5829895f22f2e4051102cac42289edf4f9fb16ad",
+  "integrated_source_tree_sha": "ef1b820d8f03d171db1b87b79bb33ff5354d4e0f40e3cd32400b10b8a2462154",
+  "integrated_sprint": "sprint/2026-12-24_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "f5a05cd1b929ad5e4d66480dc2288880a9523841",
+  "run_started_utc": "2026-12-24T18:34:52.776003+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10891"
+}

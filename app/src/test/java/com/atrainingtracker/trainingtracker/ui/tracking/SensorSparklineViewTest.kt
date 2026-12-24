@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -535,5 +536,238 @@ class SensorSparklineViewTest {
         assertFalse(preview.invertedPolarity)
         assertTrue(preview.exclusiveUpperCutoffs)
         assertNull(resolvePreviewSparklineZoneThresholds(SensorType.W_PRIME_BAL, "EMERALD"))
+    }
+
+    private fun assertValidMonotonicStops(stops: List<Pair<Float, Color>>?) {
+        assertNotNull("Gradient stops must be non-null", stops)
+        val nonNullStops = stops!!
+        assertTrue("Gradient stops must contain at least 2 entries", nonNullStops.size >= 2)
+        assertEquals("First stop must anchor at 0f", 0f, nonNullStops.first().first, 0.0001f)
+        assertEquals("Last stop must anchor at 1f", 1f, nonNullStops.last().first, 0.0001f)
+        for (i in nonNullStops.indices) {
+            val pos = nonNullStops[i].first
+            assertTrue("Stop[$i]=$pos must be finite", pos.isFinite())
+            assertTrue("Stop[$i]=$pos must be within [0f, 1f]", pos in 0f..1f)
+            if (i > 0) {
+                assertTrue(
+                    "Stops must be monotonically non-decreasing: ${nonNullStops[i - 1].first} <= $pos",
+                    pos >= nonNullStops[i - 1].first
+                )
+            }
+        }
+        // Compose Brush construction must succeed without throwing on stop list
+        val brush = Brush.verticalGradient(colorStops = nonNullStops.toTypedArray(), startY = 0f, endY = 100f)
+        assertNotNull(brush)
+    }
+
+    /**
+     * TST-TRK-082.2 / ATT-10891 AC1 & AC3: Standard inclusive-upper HR/Power sparklines with
+     * minVal == cutoff emit a sharp bottom-edge transition stop (0f..0.998f solid upper zone,
+     * 0.998f -> 1f lower zone) with zero full-height cross-zone smear and canonical Z1..Z6 parity.
+     */
+    @Test
+    fun testBuildDynamicZoneVerticalGradientStops_standardInclusiveUpper_minValEqualsCutoff_noSmear() {
+        // TST-TRK-082
+        val hrThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(136f, 148f, 160f, 172f),
+            zoneColors = listOf(TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4, TTColor.Zone5)
+        )
+
+        for (scheme in listOf(LightColorScheme, DarkColorScheme, AmoledDarkColorScheme)) {
+            // AC1 exact field scenario: minVal = 148f (Z2 cutoff), maxVal = 155f (Z3)
+            val stops = buildDynamicZoneVerticalGradientStops(148f, 155f, hrThresholds, scheme)
+            assertValidMonotonicStops(stops)
+            assertEquals("Expected 3 stops: [0f Z3, 0.998f Z3, 1f Z2]", 3, stops!!.size)
+            assertEquals(0f, stops[0].first, 0.0001f)
+            assertEquals(TTColor.Zone3, stops[0].second)
+            assertEquals(0.998f, stops[1].first, 0.0001f)
+            assertEquals(TTColor.Zone3, stops[1].second)
+            assertEquals(1f, stops[2].first, 0.0001f)
+            assertEquals(TTColor.Zone2, stops[2].second)
+
+            // When 148 ages out (minVal rises 148 -> 149), interior remains solid Z3 (no snap)
+            val agedOutStops = buildDynamicZoneVerticalGradientStops(149f, 155f, hrThresholds, scheme)
+            assertValidMonotonicStops(agedOutStops)
+            assertEquals(2, agedOutStops!!.size)
+            assertEquals(TTColor.Zone3, agedOutStops[0].second)
+            assertEquals(TTColor.Zone3, agedOutStops[1].second)
+
+            // Multi-cutoff window with minVal == cutoff (148..165 spans Z3 + Z4, touching Z2 at bottom)
+            val multiStops = buildDynamicZoneVerticalGradientStops(148f, 165f, hrThresholds, scheme)
+            assertValidMonotonicStops(multiStops)
+            assertEquals(5, multiStops!!.size)
+            assertEquals(TTColor.Zone4, multiStops[0].second)
+            assertEquals(TTColor.Zone4, multiStops[1].second)
+            assertEquals(TTColor.Zone3, multiStops[2].second)
+            assertEquals(0.998f, multiStops[3].first, 0.0001f)
+            assertEquals(TTColor.Zone3, multiStops[3].second)
+            assertEquals(1f, multiStops[4].first, 0.0001f)
+            assertEquals(TTColor.Zone2, multiStops[4].second)
+
+            // Standard inclusive-upper with maxVal == cutoff (140..148): both top and interior are Z2 -> solid Z2
+            val maxCutoffStops = buildDynamicZoneVerticalGradientStops(140f, 148f, hrThresholds, scheme)
+            assertValidMonotonicStops(maxCutoffStops)
+            assertEquals(2, maxCutoffStops!!.size)
+            assertEquals(TTColor.Zone2, maxCutoffStops[0].second)
+            assertEquals(TTColor.Zone2, maxCutoffStops[1].second)
+
+            // Z1/Z2 canonical boundary (minVal == 136f, maxVal == 145f): solid Z2 above 136, sharp Z1 at bottom
+            val z1z2Stops = buildDynamicZoneVerticalGradientStops(136f, 145f, hrThresholds, scheme)
+            assertValidMonotonicStops(z1z2Stops)
+            assertEquals(3, z1z2Stops!!.size)
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[1], z1z2Stops[0].second) // Z2 Green
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[1], z1z2Stops[1].second) // Z2 Green at 0.998f
+            assertEquals(TelemetryZoneMath.ZONE_COLORS[0], z1z2Stops[2].second) // Z1 Chartreuse at 1f
+        }
+    }
+
+    /**
+     * TST-TRK-082.2 / ATT-10891 AC2 & AC3: Symmetric maxVal == cutoff handling for
+     * exclusiveUpperCutoffs = true (W'bal and Running Dynamics form palette).
+     */
+    @Test
+    fun testBuildDynamicZoneVerticalGradientStops_exclusiveUpperCutoffs_maxValEqualsCutoff_noSmear() {
+        // TST-TRK-082
+        val wPrimeThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(2f, 5f, 10f, 16f),
+            zoneColors = listOf(TTColor.Zone5, TTColor.Zone4, TTColor.Zone3, TTColor.Zone2, TTColor.Zone1),
+            invertedPolarity = false,
+            exclusiveUpperCutoffs = true
+        )
+
+        for (scheme in listOf(LightColorScheme, DarkColorScheme, AmoledDarkColorScheme)) {
+            // maxVal == 16f (Z1 at exact cutoff, Z2 throughout interior 12..15.999)
+            val stops = buildDynamicZoneVerticalGradientStops(12f, 16f, wPrimeThresholds, scheme)
+            assertValidMonotonicStops(stops)
+            assertEquals("Expected 3 stops: [0f Z1, 0.002f Z2, 1f Z2]", 3, stops!!.size)
+            assertEquals(0f, stops[0].first, 0.0001f)
+            assertEquals(TTColor.Zone1, stops[0].second)
+            assertEquals(0.002f, stops[1].first, 0.0001f)
+            assertEquals(TTColor.Zone2, stops[1].second)
+            assertEquals(1f, stops[2].first, 0.0001f)
+            assertEquals(TTColor.Zone2, stops[2].second)
+
+            // Multi-cutoff window with maxVal == 16f (8..16 spans Z3 + Z2, touching Z1 at top)
+            val multiStops = buildDynamicZoneVerticalGradientStops(8f, 16f, wPrimeThresholds, scheme)
+            assertValidMonotonicStops(multiStops)
+            assertEquals(5, multiStops!!.size)
+            assertEquals(0f, multiStops[0].first, 0.0001f)
+            assertEquals(TTColor.Zone1, multiStops[0].second)
+            assertEquals(0.002f, multiStops[1].first, 0.0001f)
+            assertEquals(TTColor.Zone2, multiStops[1].second)
+            assertEquals(TTColor.Zone2, multiStops[2].second)
+            assertEquals(TTColor.Zone3, multiStops[3].second)
+            assertEquals(TTColor.Zone3, multiStops[4].second)
+
+            // minVal == 10f under exclusiveUpperCutoffs: both bottom and interior are Z2 -> solid Z2
+            val minCutoffStops = buildDynamicZoneVerticalGradientStops(10f, 15f, wPrimeThresholds, scheme)
+            assertValidMonotonicStops(minCutoffStops)
+            assertEquals(2, minCutoffStops!!.size)
+            assertEquals(TTColor.Zone2, minCutoffStops[0].second)
+            assertEquals(TTColor.Zone2, minCutoffStops[1].second)
+        }
+
+        // Running Dynamics (useRunningFormThemePalette = true, exclusiveUpperCutoffs = true)
+        val runningFormThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(6.7f, 8.3f, 10.0f, 11.7f),
+            zoneColors = RunningDynamicsFormGaugeMath.FORM_SEGMENT_COLORS_LIGHT,
+            exclusiveUpperCutoffs = true,
+            useRunningFormThemePalette = true
+        )
+        val formStops = buildDynamicZoneVerticalGradientStops(8.5f, 10.0f, runningFormThresholds, DarkColorScheme)
+        assertValidMonotonicStops(formStops)
+        assertEquals(3, formStops!!.size)
+        assertEquals(TTColor.runningFormBandColor(4, isDarkTheme = true), formStops[0].second)
+        assertEquals(0.002f, formStops[1].first, 0.0001f)
+        assertEquals(TTColor.runningFormBandColor(3, isDarkTheme = true), formStops[1].second)
+        assertEquals(TTColor.runningFormBandColor(3, isDarkTheme = true), formStops[2].second)
+    }
+
+    /**
+     * TST-TRK-082.2 / ATT-10891 AC2 & AC3: Symmetric boundary handling for invertedPolarity = true
+     * (HRV DFA alpha 1: < t2 Red, [t2, t1] Orange, > t1 Green) covering both minVal == t1 (top edge)
+     * and maxVal == t2 (bottom edge), plus non-smearing [t2, t1] and multi-cutoff windows.
+     */
+    @Test
+    fun testBuildDynamicZoneVerticalGradientStops_invertedPolarity_cutoffBoundaries_noSmear() {
+        // TST-TRK-082
+        val dfaThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(0.50f, 0.75f),
+            zoneColors = listOf(TTColor.Zone4, TTColor.Zone3, TTColor.Zone2),
+            invertedPolarity = true
+        )
+
+        for (scheme in listOf(LightColorScheme, DarkColorScheme, AmoledDarkColorScheme)) {
+            // maxVal == t2 (0.35..0.50): interior is Z4 Red, bottom (0.50) is Z3 Orange -> sharp bottom edge
+            val maxAtT2Stops = buildDynamicZoneVerticalGradientStops(0.35f, 0.50f, dfaThresholds, scheme)
+            assertValidMonotonicStops(maxAtT2Stops)
+            assertEquals(3, maxAtT2Stops!!.size)
+            assertEquals(0f, maxAtT2Stops[0].first, 0.0001f)
+            assertEquals(TTColor.Zone4, maxAtT2Stops[0].second)
+            assertEquals(0.998f, maxAtT2Stops[1].first, 0.0001f)
+            assertEquals(TTColor.Zone4, maxAtT2Stops[1].second)
+            assertEquals(1f, maxAtT2Stops[2].first, 0.0001f)
+            assertEquals(TTColor.Zone3, maxAtT2Stops[2].second)
+
+            // minVal == t1 (0.75..1.00): top (0.75) is Z3 Orange, interior is Z2 Green -> sharp top edge
+            val minAtT1Stops = buildDynamicZoneVerticalGradientStops(0.75f, 1.00f, dfaThresholds, scheme)
+            assertValidMonotonicStops(minAtT1Stops)
+            assertEquals(3, minAtT1Stops!!.size)
+            assertEquals(0f, minAtT1Stops[0].first, 0.0001f)
+            assertEquals(TTColor.Zone3, minAtT1Stops[0].second)
+            assertEquals(0.002f, minAtT1Stops[1].first, 0.0001f)
+            assertEquals(TTColor.Zone2, minAtT1Stops[1].second)
+            assertEquals(1f, minAtT1Stops[2].first, 0.0001f)
+            assertEquals(TTColor.Zone2, minAtT1Stops[2].second)
+
+            // [t2, t1] exact (0.50..0.75): both endpoints and entire interior are Z3 Orange -> solid Z3
+            val exactMiddleStops = buildDynamicZoneVerticalGradientStops(0.50f, 0.75f, dfaThresholds, scheme)
+            assertValidMonotonicStops(exactMiddleStops)
+            assertEquals(2, exactMiddleStops!!.size)
+            assertEquals(TTColor.Zone3, exactMiddleStops[0].second)
+            assertEquals(TTColor.Zone3, exactMiddleStops[1].second)
+        }
+    }
+
+    /**
+     * TST-TRK-082.2 / ATT-10891 AC3: Defensive guards for flat windows, non-finite cutoffs,
+     * float-overflow spans, and duplicate equal cutoffs.
+     */
+    @Test
+    fun testBuildDynamicZoneVerticalGradientStops_degenerateAndOverflowGuards() {
+        // TST-TRK-082
+        val hrThresholds = SparklineZoneThresholds(
+            cutoffs = listOf(136f, 148f, 160f, 172f),
+            zoneColors = listOf(TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4, TTColor.Zone5)
+        )
+        // Flat window exactly on a cutoff returns null safely
+        assertNull(buildDynamicZoneVerticalGradientStops(148f, 148f, hrThresholds, LightColorScheme))
+
+        // Non-finite cutoffs return null safely
+        val nanCutoffThresholds = hrThresholds.copy(cutoffs = listOf(136f, Float.NaN, 160f, 172f))
+        assertNull(buildDynamicZoneVerticalGradientStops(130f, 180f, nanCutoffThresholds, LightColorScheme))
+
+        // Extreme range that would overflow Float subtraction (maxVal - minVal == Infinity in Float) stays finite in Double
+        val extremeStops = buildDynamicZoneVerticalGradientStops(
+            minVal = -Float.MAX_VALUE * 0.75f,
+            maxVal = Float.MAX_VALUE * 0.75f,
+            thresholds = hrThresholds,
+            colorScheme = LightColorScheme
+        )
+        assertValidMonotonicStops(extremeStops)
+
+        // Duplicate equal cutoffs resolve interior & boundary transitions monotonically without malformed stops
+        val duplicateCutoffs = SparklineZoneThresholds(
+            cutoffs = listOf(148f, 148f, 160f),
+            zoneColors = listOf(TTColor.Zone1, TTColor.Zone2, TTColor.Zone3, TTColor.Zone4)
+        )
+        val dupBoundaryStops = buildDynamicZoneVerticalGradientStops(148f, 155f, duplicateCutoffs, LightColorScheme)
+        assertValidMonotonicStops(dupBoundaryStops)
+        assertEquals(TTColor.Zone3, dupBoundaryStops!![0].second)
+        assertEquals(TTColor.Zone3, dupBoundaryStops[1].second)
+        assertEquals(TTColor.Zone1, dupBoundaryStops[2].second)
+
+        val dupInteriorStops = buildDynamicZoneVerticalGradientStops(140f, 165f, duplicateCutoffs, LightColorScheme)
+        assertValidMonotonicStops(dupInteriorStops)
     }
 }
