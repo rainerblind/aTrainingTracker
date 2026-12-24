@@ -432,4 +432,105 @@ class WheelSpeedFreshnessTrackerTest {
         val deadDist = deadAgg.aggregatedDistancesM!!
         assertEquals("Sustained dead cruise wheel must be excluded so healthy wheel gives full 45.0 m", 45.0, deadDist[9], 1e-6)
     }
+
+    @Test
+    @Tst("TST-FIL-095.3")
+    fun testErtsWheelSanitizer_rejectsSingleTickFlatDistanceDipOutlierWhilePreservingBrakingAndDistance_tstFil095_3() {
+        val cM = 2.136
+
+        // 1. Reproduce 2026-12-23_144346 row 4143 (40 km/h) & 20 km/h single-tick DECAYED dip (Δd == 0) with steady companion & GNSS
+        val ts = LongArray(6) { it * 1_000L }
+        val frontSpd = doubleArrayOf(11.10, 11.15, 11.22, 11.10, 5.56, 5.56)
+        val frontDist = doubleArrayOf(100.0, 111.15, 122.37, 133.47, 139.03, 144.59)
+        val rearSpd = doubleArrayOf(11.00, 11.05, 1.575, 11.10, 1.575, 5.56) // 5.67 km/h glitch at idx=2 (40 km/h) and idx=4 (20 km/h)
+        val rearDist = doubleArrayOf(100.0, 111.05, 111.05, 133.25, 133.25, 144.37) // Δd==0 on glitch ticks, catch-up on next tick
+        val gnss = doubleArrayOf(11.00, 11.00, 11.02, 11.00, 5.56, 5.56)
+
+        val aggOpenSky = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts, listOf(ErtsWheelSeries(frontSpd, frontDist), ErtsWheelSeries(rearSpd, rearDist)), gnss, null, cM
+        )
+        assertEquals("Row-4143 40 km/h single-tick flat-distance dip must be rejected", 11.22, aggOpenSky.sanitizedSpeeds[2], 1e-6)
+        assertFalse(aggOpenSky.confirmedStoppedMask[2])
+        // idx=4 is preceded by gnss=11.00 -> 5.56 (< 0.75 * 11.00, GNSS decelerated), so verify clean 20 km/h steady case separately:
+        val ts20 = LongArray(4) { it * 1_000L }
+        val agg20 = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(5.56, 5.56, 5.56, 5.56), doubleArrayOf(0.0, 5.56, 11.12, 16.68)),
+                ErtsWheelSeries(doubleArrayOf(5.56, 1.575, 5.56, 5.56), doubleArrayOf(0.0, 0.0, 11.12, 16.68))
+            ),
+            doubleArrayOf(5.56, 5.56, 5.56, 5.56), null, cM
+        )
+        assertEquals("20 km/h single-tick flat-distance dip must be rejected", 5.56, agg20.sanitizedSpeeds[1], 1e-6)
+        assertFalse(agg20.confirmedStoppedMask[1])
+        assertEquals("Hardware catch-up distance must telescope exactly", 16.68, agg20.aggregatedDistancesM!![3], 1e-6)
+
+        // 2. Tunnel / GNSS-less (gnssSpeeds = null and NaN) with steady companion wheel still rejects single-tick dip
+        val aggTunnel = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.1, 11.2, 11.1, 11.1), doubleArrayOf(0.0, 11.2, 22.3, 33.4)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 1.575, 11.1, 11.1), doubleArrayOf(0.0, 0.0, 22.1, 33.2))
+            ),
+            doubleArrayOf(Double.NaN, Double.NaN, Double.NaN, Double.NaN), null, cM
+        )
+        assertEquals("GNSS-less tunnel single-tick dip must be rejected by steady companion", 11.2, aggTunnel.sanitizedSpeeds[1], 1e-6)
+        assertEquals("Tunnel hardware distance must telescope to mean 33.3 m", 33.3, aggTunnel.aggregatedDistancesM!![3], 1e-6)
+
+        // 3. Anti-false-positive guards:
+        // (a) GNSS-corroborated braking (GNSS also drops > 50%) MUST NOT reject rear dip
+        val aggGnssBrake = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.0, 11.0, 11.0, 11.0), doubleArrayOf(0.0, 11.0, 22.0, 33.0)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 11.0, 11.0), doubleArrayOf(0.0, 0.0, 22.0, 33.0))
+            ),
+            doubleArrayOf(11.0, 2.5, 11.0, 11.0), null, cM
+        )
+        assertEquals("GNSS-corroborated braking must NOT be rejected", 6.5, aggGnssBrake.sanitizedSpeeds[1], 1e-6)
+
+        // (b) Advancing wheel distance (Δd > 0) on dipped tick MUST NOT reject
+        val aggAdvDist = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.0, 11.0, 11.0, 11.0), doubleArrayOf(0.0, 11.0, 22.0, 33.0)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 11.0, 11.0), doubleArrayOf(0.0, 2.136, 13.136, 24.136))
+            ),
+            doubleArrayOf(11.0, 11.0, 11.0, 11.0), null, cM
+        )
+        assertEquals("Advancing-distance speed change must NOT be rejected", 6.5, aggAdvDist.sanitizedSpeeds[1], 1e-6)
+
+        // (c) Multi-tick slowdown (2 consecutive low ticks) MUST NOT reject
+        val aggMultiTick = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.0, 11.0, 11.0, 11.0), doubleArrayOf(0.0, 11.0, 22.0, 33.0)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 2.0, 11.0), doubleArrayOf(0.0, 0.0, 0.0, 11.0))
+            ),
+            doubleArrayOf(11.0, 11.0, 11.0, 11.0), null, cM
+        )
+        assertEquals("Multi-tick slowdown idx=1 must NOT be rejected", 6.5, aggMultiTick.sanitizedSpeeds[1], 1e-6)
+        assertTrue("Multi-tick slowdown idx=2 must NOT be rejected as 1-tick dip", aggMultiTick.sanitizedSpeeds[2] < 11.0)
+
+        // (d) Pause boundary tick & simultaneous dual-wheel drop MUST NOT reject
+        val aggPause = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.0, 11.0, 11.0, 11.0), doubleArrayOf(0.0, 11.0, 22.0, 33.0)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 11.0, 11.0), doubleArrayOf(0.0, 0.0, 22.0, 33.0))
+            ),
+            doubleArrayOf(11.0, 11.0, 11.0, 11.0), booleanArrayOf(false, true, false, false), cM
+        )
+        assertEquals("Pause-boundary tick must NOT be rejected", 6.5, aggPause.sanitizedSpeeds[1], 1e-6)
+
+        val aggBothDrop = WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
+            ts20,
+            listOf(
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 11.0, 11.0), doubleArrayOf(0.0, 0.0, 22.0, 33.0)),
+                ErtsWheelSeries(doubleArrayOf(11.0, 2.0, 11.0, 11.0), doubleArrayOf(0.0, 0.0, 22.0, 33.0))
+            ),
+            doubleArrayOf(11.0, 11.0, 11.0, 11.0), null, cM
+        )
+        assertEquals("Simultaneous dual-wheel drop must NOT be rejected", 2.0, aggBothDrop.sanitizedSpeeds[1], 1e-6)
+    }
 }
