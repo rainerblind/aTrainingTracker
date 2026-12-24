@@ -650,7 +650,8 @@ fun SensorFieldView(
         elevation = cardElevation,
         colors = CardDefaults.cardColors(
             containerColor = if (fieldState.zoneColor != Color.Transparent && fieldState.zoneDisplayOptions.showBackground) {
-                fieldState.zoneColor.copy(alpha = 0.12f).compositeOver(MaterialTheme.colorScheme.surface)
+                val tintAlpha = TTColor.resolveZoneBackgroundTintAlpha(MaterialTheme.colorScheme)
+                fieldState.zoneColor.copy(alpha = tintAlpha).compositeOver(MaterialTheme.colorScheme.surface)
             } else {
                 MaterialTheme.colorScheme.surface
             }

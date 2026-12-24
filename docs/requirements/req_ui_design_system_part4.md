@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.14  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -399,7 +399,7 @@
   1. *Elimination of FilterChip & LeadingIcon Overhead (`REQ-UI-384.1`)*: The preview zone selector row in `ZonesSettingsActivity.kt` SHALL NOT use Material 3 `FilterChip` or a separate `leadingIcon` circle indicator.
   2. *Elimination of FilterChip & LeadingIcon Overhead (`REQ-UI-384.2`)*: Instead, it SHALL render a single full-width horizontal `Row` (`6.dp` item spacing) containing `zoneCount` (`5` for Heart Rate, `7` for Cycling Power) equal-width `ZonePreviewPill` composables.
   3. *Zone-Tinted Border, Subtle Fill Styling & WCAG AA Contrast (`REQ-UI-384.3`)*: Each `ZonePreviewPill` SHALL use `RoundedCornerShape(8.dp)`.
-  4. *Zone-Tinted Border, Subtle Fill Styling & WCAG AA Contrast (`REQ-UI-384.4`)*: Background container color SHALL be tinted with the zone's canonical color (`zone1Color`..`zone7Color`): `zoneColor.copy(alpha = if (selected) 0.28f else 0.12f)`, harmonizing with `ZoneRow`'s `0.12f` card background alpha.
+  4. *Zone-Tinted Border, Subtle Fill Styling & WCAG AA Contrast (`REQ-UI-384.4`)*: Background container color SHALL be tinted with the zone's canonical color (`zone1Color`..`zone7Color`): `zoneColor.copy(alpha = if (selected) 0.28f else 0.12f)`, harmonizing with `ZoneRow`'s theme-aware zone card tinting (`0.12f` Light / `0.28f` Dark & AMOLED).
   5. *Zone-Tinted Border, Subtle Fill Styling & WCAG AA Contrast (`REQ-UI-384.5`)*: Border stroke SHALL use the zone's canonical color: `BorderStroke(width = if (selected) 2.dp else 1.dp, color = if (selected) zoneColor else zoneColor.copy(alpha = 0.6f))`.
   6. *Zone-Tinted Border, Subtle Fill Styling & WCAG AA Contrast (`REQ-UI-384.6`)*: Label text color (`MaterialTheme.colorScheme.onSurface`) over the subtle zone-tinted background (`0.12f` / `0.28f` alpha blended over `surface`) SHALL maintain a WCAG AA contrast ratio $\ge 4.5:1$ in both Light and Dark/AMOLED themes.
   7. *Single-Line Centered Label & Font Scale Guarantee (`REQ-UI-384.7`)*: Each pill SHALL render centered text `"Z1"`..`"Z7"` with `maxLines = 1`, `softWrap = false`, `fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium`, and compact horizontal padding (`<= 4.dp`), guaranteeing zero vertical line wrapping across all 5-zone and 7-zone tabs even under Large/Largest system font scales (up to 130%).
@@ -2976,3 +2976,4 @@
 | `1.0.12` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Refined `REQ-UI-379.5` with Chesterton's Fence Audit (linked to `REQ-TRK-106.6`): exact PR tie (`0 s`) formats as `"0:00"`, `< 60 m` as `±M:SS`, and `>= 60 m` as `±H:MM:SS` via `TimeFormatter.formatSignedDelta()`, preserving `TTColor.Zone2` styling for `prDeltaSeconds <= 0L`. |
 | `1.0.13` | 2026-12-21 | Lane 2 Author (`ATT-10754`, `--as agent1`) | `ATT-10754` | Refined & verified `REQ-UI-356` (`[Verified]`, added `REQ-UI-356.20`–`.22` `Q1`–`Q5` atomic sub-requirements): deferred post-workout low-battery snackbar presentation & cancellation-safe consumption on `WorkoutSummariesTabbedScreen` while `EditWorkoutDialog` or any blocking modal is open (`LowBatterySnackbarEffect.kt`, `ATrainingTrackerApp.kt`). |
 | `1.0.14` | 2026-12-21 | Lane 2 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Refined & promoted `REQ-UI-416` (`.9`, Chesterton's Fence, `[Verified]`, symmetric with `TST-UI-379` `v1.0.21`): unified W'bal gauge bars, side bars, and sparklines onto canonical `TTColor.Zone1..Zone5` across Light/Dark/AMOLED after removing `Zone1..6Stroke*` & `TTColor.resolveZoneStrokeContrast` (`77/77` Tier-1 PASS across 11 suites; Light/Dark/AMOLED `Rule 8.5` PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10831/`; `0` string changes). |
+| `1.0.15` | 2026-12-24 | Lane 2 Author (`ATT-10892`, `--as agent1`) | `ATT-10892` | Updated `REQ-UI-384.4` cross-reference (`ZoneRow`'s theme-aware zone card tinting `0.12f` Light / `0.28f` Dark & AMOLED via `TTColor.resolveZoneBackgroundTintAlpha`). |

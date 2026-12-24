@@ -236,6 +236,35 @@ object TTColor {
     }
 
     /**
+     * Background tint alpha for zone-colored cockpit tiles and settings cards on Light surfaces
+     * (`REQ-UI-172.2`, `ATT-10892`).
+     */
+    const val ZONE_BACKGROUND_TINT_ALPHA_LIGHT = 0.12f
+
+    /**
+     * Background tint alpha for zone-colored cockpit tiles and settings cards on Dark and AMOLED
+     * surfaces (`REQ-UI-169.6`, `REQ-UI-172.2`, `ATT-10892`).
+     */
+    const val ZONE_BACKGROUND_TINT_ALPHA_DARK = 0.28f
+
+    /**
+     * Resolves the theme-aware background tint alpha for zone-colored cockpit tiles and settings
+     * preview cards (`REQ-UI-169.6`, `REQ-UI-172.2`, `ATT-10892`).
+     *
+     * - Light theme (`surface` luminance >= 0.5): `0.12f` (unchanged subtle pastel tint).
+     * - Dark & AMOLED themes (`surface` luminance < 0.5): `0.28f` for outdoor legibility while
+     *   maintaining >= 4.5:1 WCAG AA contrast for `onSurface` text across all physiological zones.
+     *
+     * Applies pure alpha scaling uniformly across all zones without special-case hue overrides.
+     */
+    fun resolveZoneBackgroundTintAlpha(colorScheme: ColorScheme): Float =
+        if (TelemetryGraphColor.isDarkSurface(colorScheme)) {
+            ZONE_BACKGROUND_TINT_ALPHA_DARK
+        } else {
+            ZONE_BACKGROUND_TINT_ALPHA_LIGHT
+        }
+
+    /**
      * Color mapping for Borg CR10 RPE scale (1–10) across all 7 physiological zones (REQ-WKO-038 / REQ-UI-529).
      * Maps 1–2 -> Zone1, 3–4 -> Zone2, 5–6 -> Zone3, 7 -> Zone4, 8 -> Zone5, 9 -> Zone6, 10 -> Zone7.
      * Values <= 0 clamp to Zone1; values >= 11 clamp to Zone7.
