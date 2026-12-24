@@ -51,11 +51,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.MorningCheckSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -393,5 +398,78 @@ class MorningHrvSleepUiTest {
             trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9971_time_picker_sheet_dark.png"
         )
         assertTrue(out.exists() && out.length() > 0)
+    }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testHydratedMorningWellnessCard_displaysStoredValuesAndCapturesVisualPng_TST_HRV_041() {
+        val hydratedState = MorningHrvUiState(
+            enableMorningSleepAndWellness = true,
+            enableSleepDurationAndQuality = true,
+            sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE,
+            enableMorningEnergy = true,
+            enableMuscleSoreness = true,
+            enableContextTags = true,
+            sleepBedtimeMinutes = 22 * 60 + 30,
+            sleepWakeMinutes = 6 * 60 + 15,
+            sleepDurationMinutes = 465,
+            sleepQuality1To5 = 4,
+            morningEnergy1To5 = 2,
+            muscleFeel1To5 = 2,
+            selectedContextTags = setOf(
+                HrvContextTagCodec.TAG_ALCOHOL,
+                HrvContextTagCodec.TAG_INJURED,
+                HrvContextTagCodec.TAG_TRAVEL
+            ),
+            alcoholPortions = 3,
+            injuredDetails = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_MODERATE,
+                detailKeys = setOf(HrvContextTagCodec.REGION_KNEE),
+                note = "stairs"
+            ),
+            hasUserEditedWellness = false,
+            isWellnessSaved = true
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    Box(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .padding(12.dp)
+                            .testTag("att10902_hydrated_morning_wellness_card")
+                    ) {
+                        MorningWellnessInputCard(
+                            uiState = hydratedState,
+                            onSleepDurationChange = {},
+                            onSleepQualityChange = {},
+                            onMorningEnergyChange = {},
+                            onMuscleFeelChange = {},
+                            onToggleContextTag = {},
+                            onAlcoholPortionsChange = {},
+                            onSleepBedtimeChange = {},
+                            onSleepWakeChange = {},
+                            onStructuredTagDetailsChange = { _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("morning_hrv_sleep_bedtime_time").assertTextContains("22:30")
+        composeTestRule.onNodeWithTag("morning_hrv_sleep_wakeup_time").assertTextContains("06:15")
+        composeTestRule.onNodeWithTag("morning_hrv_sleep_duration_header").assertTextContains("7h 45m", substring = true)
+        composeTestRule.onNodeWithText("stairs", substring = true).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("att10902_hydrated_morning_wellness_card")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = File("build/outputs/att10902_hydrated_morning_wellness.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { stream ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        assertTrue(outFile.exists() && outFile.length() > 0L)
     }
 }

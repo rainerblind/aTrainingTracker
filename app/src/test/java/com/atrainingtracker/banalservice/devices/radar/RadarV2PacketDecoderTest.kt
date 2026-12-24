@@ -199,7 +199,7 @@ class RadarV2PacketDecoderTest {
         nowMs += 1_250L
         val snap169 = aggregator.sampleAndResetWindow(nowMs)
         assertEquals("Verbatim tid=169 wire sequence must count strictly once", 1, aggregator.getVehicleCount())
-        assertEquals(3.6, snap169.passingDistanceMeters!!, 0.05)
+        assertEquals("Verbatim tid=169 must latch rng=0.0 m passing-plane clearance (3.7 m)", 3.7, snap169.passingDistanceMeters!!, 0.05)
 
         // 2. Verbatim 2026-12-17_060455.radar_raw.csv.gz payloads for phantom tid=62 (4 far zero-dim HIGH -> LOW + masked 0x00 lateral)
         nowMs += 2_000L
@@ -537,7 +537,7 @@ class RadarV2PacketDecoderTest {
         assertEquals("Light 2.0x1.0 m tid=233 must decode strictly as UNKNOWN_OR_LIGHT", setOf(VehicleSizeCategory.UNKNOWN_OR_LIGHT), decodedSizes[233])
         assertEquals("Real passing car tid=169 must count cleanly without phantom tid=62", 1, aggregator.getVehicleCount())
         assertEquals("No large vehicles in 2026-12-17 ride", 0, aggregator.getLargeVehicleCount())
-        assertEquals(3.6, tid169Clearance!!, 0.1)
+        assertEquals("Verbatim tid=169 must latch rng=0.0 m passing-plane clearance (3.7 m)", 3.7, tid169Clearance!!, 0.05)
     }
 
     @Test
@@ -709,6 +709,7 @@ class RadarV2PacketDecoderTest {
         var tid160Live = 0
         var tid160Clearance: Double? = null
         var lastLeg4Ms = 0L
+        var lastLeg4Turn = RiderTurnSnapshot()
 
         stream!!.bufferedReader().useLines { lines ->
             for (line in lines.drop(1)) {
@@ -762,6 +763,7 @@ class RadarV2PacketDecoderTest {
 
                     if (cet >= "07:55:50.000" && cet <= "07:56:08.000") {
                         lastLeg4Ms = simTimeMs
+                        lastLeg4Turn = currentTurn
                         leg4Aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
                         val snap = leg4Aggregator.sampleAndResetWindow(simTimeMs)
                         if (snap.passingDistanceMeters != null && tid160Clearance == null) {
@@ -771,8 +773,9 @@ class RadarV2PacketDecoderTest {
                 }
             }
         }
-        // Flush Leg 4 tid=160 pass completion after final negative-range tail frame (1,200 ms disappearance grace)
+        // Flush Leg 4 tid=160 pass completion under its 07:56:08 straight-road turn state (not the later 07:56:33 sharp turn)
         val flushMs = lastLeg4Ms + 1_300L
+        currentTurn = lastLeg4Turn
         leg4Aggregator.onTargetsUpdated(emptyList(), flushMs)
         val leg4Snap = leg4Aggregator.sampleAndResetWindow(flushMs)
         if (leg4Snap.passingDistanceMeters != null && tid160Clearance == null) {

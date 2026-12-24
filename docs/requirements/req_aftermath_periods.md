@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.138  
+**Version**: 1.0.140  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -954,21 +954,22 @@
 
 ---
 
-### REQ-HRV-041: Decoupled Morning Wellness Save, Explicit Edit Tracking & In-Place HRV Record Merge / History Editing (`ATT-7034`, `ATT-9833`, refined in `ATT-10003`, `ATT-10005`) [Verified]
-- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (decoupled morning HRV auto-save, in-place wellness merge, and retroactive manual wellness editing)
+### REQ-HRV-041: Decoupled Morning Wellness Save, Explicit Edit Tracking & In-Place HRV Record Merge / History Editing (`ATT-7034`, `ATT-9833`, refined in `ATT-10003`, `ATT-10005`, `ATT-10902`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (decoupled morning HRV auto-save, same-day wellness hydration, in-place wellness merge, and retroactive manual wellness editing)
 - **Tests**: `TST-HRV-041`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Target**: `MorningHrvCheckScreen.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvContextComponents.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
-- **Implementation**: `MorningHrvCheckScreen.kt`, `MorningHrvHeaderComponents.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvCheckPreviews.kt`, `MorningHrvContextComponents.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
-- **Rationale**: Keeps untouched wellness defaults from polluting `HrvReadiness.db`, auto-merges user-edited wellness into clean HRV entries without duplicates, and enables safe in-place editing of historical Morning Check entries (`ATT-9833`, `ATT-10003`, `ATT-10005`).
+- **Target**: `MorningHrvCheckScreen.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvContextTagCoordinator.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvContextComponents.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
+- **Implementation**: `MorningHrvCheckScreen.kt`, `MorningHrvHeaderComponents.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvContextTagCoordinator.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvCheckPreviews.kt`, `MorningHrvContextComponents.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
+- **Rationale**: Keeps untouched wellness defaults from polluting `HrvReadiness.db`, auto-merges user-edited wellness into clean HRV entries without duplicates, hydrates today's stored wellness fields cleanly on screen re-entry without resetting to defaults, and enables safe in-place editing of historical Morning Check entries (`ATT-9833`, `ATT-10003`, `ATT-10005`, `ATT-10902`).
 - **Description**:
   1. *Continuous Interactive Wellness Card (`REQ-HRV-041.1`)*: When `enableMorningSleepAndWellness == true`, `MorningWellnessInputCard` SHALL remain interactive across `READY`, `STABILIZING`, `MEASURING`, `EXTENDING`, and `COMPLETED` with an explicit *"Save Morning Wellness"* CTA.
   2. *Explicit Edit Tracking (`REQ-HRV-041.2`)*: `MorningHrvCheckViewModel` SHALL mark `hasUserEditedWellness = true` strictly upon interactive user modification of Sleep, Wellness, or Context Tag controls—never from initial defaults, smart sleep defaults, Health Connect prefill, or same-day DB hydration.
   3. *Null-Safe Auto-Merge on Clean HRV Save (`REQ-HRV-041.3`)*: Upon clean HRV completion (`completeMeasurement()`), `MorningHrvCheckViewModel` SHALL leave all 5 wellness columns `null` when `hasUserEditedWellness == false` and no prior standalone wellness row exists, or merge edited enabled wellness fields into the single HRV row in-place (`isWellnessSaved = true`) without duplicates.
   4. *Duplicate-Free Manual Re-Save (`REQ-HRV-041.4`)*: Invoking *"Save Morning Wellness"* while a session HRV or standalone wellness entry exists SHALL update that exact entry in-place via `HrvReadinessRepository.updateEntry()`, resetting `isWellnessSaved = false` on subsequent edits while leaving Pure Wellness and `forceFullHrv` behavior intact.
   5. *History Row Inspection & In-Place `MorningHrvHistoryEditDialog` (`REQ-HRV-041.5`, `ATT-10005`)*: In `AthleteProfileScreen`, tapping an `HrvHistoryEntryRow` (distinct from its independent Delete button) SHALL open `MorningHrvHistoryEditDialog` with read-only biometric summary and settings-filtered `MorningWellnessInputFields`, saving enabled edits in-place while preserving measured HRV fields and disabled wellness fields untouched and emitting zero writes on cancel/dismiss across all 9 locales.
+  6. *Complete Same-Day Morning Wellness Hydration & Duplicate-Free Standalone Re-Entry (`REQ-HRV-041.6`, `ATT-10902`)*: When re-entering the Morning Check screen on the same local calendar day after persisting morning wellness values, the screen SHALL hydrate all stored non-null wellness fields (sleep duration/bedtime/wake-up, sleep quality, morning energy, muscle feel, and context tags including alcohol portions and structured `Injured`/`Sick` details) from the latest wellness-bearing entry of that day without overwriting earlier manual edits, setting `hasUserEditedWellness = true`, or binding to prior HRV-bearing rows, while binding a hydrated standalone wellness row so subsequent edits, saves, HRV completions, or HRV discards preserve wellness in-place without duplicate or conflicting rows.
 
 ---
 
@@ -1097,7 +1098,7 @@
 
 ---
 
-### REQ-HRV-055: Morning Check Sleep Duration Input via Bedtime & Wake-up Time with Smart Defaults & SQLite v4 Persistence (`ATT-9971`, refined in `ATT-10003`) [Verified]
+### REQ-HRV-055: Morning Check Sleep Duration Input via Bedtime & Wake-up Time with Smart Defaults & SQLite v4 Persistence (`ATT-9971`, refined in `ATT-10003`, `ATT-10902`) [Verified]
 - **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (morning HRV sleep bedtime/wake-up capture & SQLite v4 persistence)
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-HRV-055`
@@ -1106,10 +1107,10 @@
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Implementation**: `SleepInputMode.kt`, `SleepScheduleMath.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvSleepComponents.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessEntry.kt`, `HrvReadinessRepository.kt`, `HealthConnectManager.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `values*/strings_hrv.xml`
 - **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: tuning_morning_sleep_input_mode_title, tuning_morning_sleep_input_mode_bedtime, tuning_morning_sleep_input_mode_slider, morning_hrv_sleep_bedtime_label, morning_hrv_sleep_wakeup_label, morning_hrv_sleep_step_minus_5m, morning_hrv_sleep_step_plus_5m, morning_hrv_sleep_picker_bedtime_title, morning_hrv_sleep_picker_wakeup_title, morning_hrv_sleep_summary_with_range, morning_hrv_sleep_summary_duration_only)`
-- **Rationale**: Eliminates mental sleep-hour subtraction via direct Bedtime/Wake-up `-5m`/`+5m`/TimePicker inputs and smart morning defaults while keeping the legacy 3h–12h slider selectable (`ATT-9971`, `ATT-10003`).
+- **Rationale**: Eliminates mental sleep-hour subtraction via direct Bedtime/Wake-up `-5m`/`+5m`/TimePicker inputs and smart morning defaults while keeping the legacy 3h–12h slider selectable and hydrated across same-day re-entries (`ATT-9971`, `ATT-10003`, `ATT-10902`).
 - **Description**:
   1. *Settings Mode Preference & Independent Last-Sleep Persistence (`REQ-HRV-055.1`)*: `TuningPreferencesDataStore` SHALL persist `sleepInputMode: SleepInputMode` (`BEDTIME_AND_WAKE` default vs `DURATION_SLIDER` legacy) and independent last-used bedtime/wake-up minutes (`23:00` / `06:30` initial defaults) without clobbering across tuning saves, surfaced conditionally in `MorningCheckSection`.
-  2. *Wrap-Around Sleep Math & Source Precedence (`REQ-HRV-055.2`)*: `SleepScheduleMath` and `MorningHrvCheckViewModel` (with injectable background I/O dispatcher and clock providers) SHALL normalize midnight wrap-around minutes (`Math.floorMod`, equal times yielding `0`), apply strict precedence **`Manual Edit > Hydrated Entry > HC Prefill > Smart Default`** (constraining smart defaults to `BEDTIME_AND_WAKE`, pre-cutoff hours, and `1..840` min spans), keep `savedWellnessEntryId` unbound to prior HRV rows during hydration, and null bedtime/wake-up columns when saving in `DURATION_SLIDER` mode.
+  2. *Wrap-Around Sleep Math & Source Precedence (`REQ-HRV-055.2`, refined `ATT-10902`)*: Sleep scheduling logic SHALL normalize midnight wrap-around minutes (`Math.floorMod`, equal times yielding `0`), apply strict precedence **`Manual Edit > Hydrated Entry > HC Prefill > Smart Default`** across both `BEDTIME_AND_WAKE` and `DURATION_SLIDER` modes (restoring persisted `sleepDurationMin` even when bedtime and wake-up columns are `null`, while constraining smart defaults to `BEDTIME_AND_WAKE`, pre-cutoff hours, and `1..840` min spans), keep hydrated prior HRV-bearing rows unbound, and null bedtime/wake-up columns when saving in `DURATION_SLIDER` mode.
   3. *Health Connect Sleep Session Prefill (`REQ-HRV-055.3`)*: `HealthConnectManager.getLastNightSleepSession()` SHALL extract local bedtime, wake-up time, and duration from the trailing 24h `SleepSessionRecord` off the Main Thread and apply prefill strictly when `!hasUserEditedSleep && !hasHydratedEntrySleep`.
   4. *SQLite v4 Migration & Summary Range Display (`REQ-HRV-055.4`)*: `HrvReadinessDatabaseManager` (`DB_VERSION = 4`) SHALL persist nullable `sleep_bedtime_min` and `sleep_wake_min` symmetrically across creation, upgrade, and cursor mapping, displaying `HH:MM – HH:MM` beside sleep duration in Result and History rows when populated.
   5. *Material 3 Stepper/TimePicker Sheet & 9-Locale Ergonomics (`REQ-HRV-055.5`)*: `MorningHrvSleepComponents` SHALL provide `-5m` / `[ HH:MM ]` / `+5m` controls opening Material 3 `TimePicker` inside `AppModalBottomSheet` (and preserve the `3h–12h` slider in `DURATION_SLIDER` mode) with 100% 9-locale parity across `360.dp @ 1.3x` stress viewports.
@@ -1691,3 +1692,5 @@
 | `1.0.136` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Promoted `REQ-WKO-047` (`.1`–`.5`, symmetric with `TST-WKO-047` `v1.0.148`) to `[Verified]` following `37/37` targeted unit, Compose UI & `TranslationParityTest` PASS across 5 suites (incl. all 9 locales at `360.dp @ 130%`), `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10906/`). |
 | `1.0.137` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Refined `REQ-HRV-051` (`REQ-HRV-051.2`, `[Planned]`, linked `TST-SET-155`): gated Verity Sense optical PPI launch explicitly on `polarPpiEnabled == true` independently of `polarLiveImuEnabled` (`REQ-SET-155`). |
 | `1.0.138` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-HRV-051` (`REQ-HRV-051.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |
+| `1.0.139` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Refined `REQ-HRV-041` (added `REQ-HRV-041.6`) and `REQ-HRV-055` (`REQ-HRV-055.2`) (`[Planned]`, with 4-field Chesterton's Fence Audit in `docs/engineering/tickets/ATT-10902.md`) for complete same-day Morning Wellness hydration across ratings, `DURATION_SLIDER` sleep duration, and structured/alcohol context tags while preserving `hasUserEditedWellness == false`, HRV-row unbinding, manual-edit precedence, and duplicate-free standalone re-entry (`N/A - 0 string changes`). |
+| `1.0.140` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Promoted `REQ-HRV-041` (`REQ-HRV-041.6`) and `REQ-HRV-055` (`REQ-HRV-055.2`, symmetric with `TST-HRV-041`/`TST-HRV-055` `v1.0.150`) to `[Verified]` following `91/91` targeted unit tests PASS across 6 MorningHrv ViewModel suites (`0` compiler warnings on modified files, `0` DB schema changes, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10902/`). |

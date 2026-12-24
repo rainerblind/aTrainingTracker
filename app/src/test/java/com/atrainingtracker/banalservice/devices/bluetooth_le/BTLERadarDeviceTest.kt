@@ -2791,8 +2791,10 @@ class BTLERadarDeviceTest {
             )
             assertEquals(LaneState.IN_RIDER_LANE, stateGlitch.targets[0].laneState)
 
-            // 3. Close pass <= 8.0 m (targetId=6: 12.0 m -> 5.0 m -> 2.5 m with raw lateral -1.6 m at closest pass):
+            // 3. Close pass <= 8.0 m on straight road (targetId=6: 12.0 m -> 5.0 m -> 2.5 m with raw lateral -1.6 m at closest pass):
+            //    Clear prior 0.35 rad/s sharp-turn yaw fixture so sharp-turn clearance guard (REQ-CON-030.4.2) does not suppress straight pass;
             //    RadarWindowAggregator MUST latch raw zero-lag RADAR_PASSING_DISTANCE_m (~1.6 m), NOT lagged filtered value!
+            RadarPoseTrailStore.clear()
             nowMs += 166L
             every { v2Char.value } returns buildV2Payload(6, 0, 120)
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)

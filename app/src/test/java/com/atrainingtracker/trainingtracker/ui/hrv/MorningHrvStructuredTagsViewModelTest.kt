@@ -29,10 +29,13 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -70,6 +73,10 @@ class MorningHrvStructuredTagsViewModelTest {
         application = ApplicationProvider.getApplicationContext<Context>().applicationContext as Application
         HrvReadinessRepository.resetForTesting(null)
         HrvReadinessDatabaseManager.resetForTesting(null)
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuningStore.tuningConfigFlow } returns MutableSharedFlow<TuningConfig>()
+        every { mockTuningStore.lastSleepTimesFlow } returns MutableSharedFlow<Pair<Int, Int>>()
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
         dbManager = HrvReadinessDatabaseManager.getInstance(application)
         dbManager.clearDatabase()
 
@@ -80,6 +87,7 @@ class MorningHrvStructuredTagsViewModelTest {
 
     @After
     fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         dbManager.clearDatabase()
         HrvReadinessRepository.resetForTesting(null)
         HrvReadinessDatabaseManager.resetForTesting(null)

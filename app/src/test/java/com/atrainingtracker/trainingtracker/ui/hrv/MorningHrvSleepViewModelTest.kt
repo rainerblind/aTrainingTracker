@@ -25,15 +25,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectSleepSession
+import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -515,5 +518,314 @@ class MorningHrvSleepViewModelTest {
             advanceUntilIdle()
             assertEquals(2, persistedEvents.size)
             assertFalse("Manually edited sleep must allow sleep export", persistedEvents[1].second)
+        }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testSameDayHydration_restoresAllStoredWellnessFieldsIncludingRatingsAndStructuredContextTags_TST_HRV_041() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            val storedInjured = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_MODERATE,
+                detailKeys = setOf(HrvContextTagCodec.REGION_KNEE),
+                note = "stairs"
+            )
+            val storedSick = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_SEVERE,
+                detailKeys = setOf(HrvContextTagCodec.SYMPTOM_FEVER, HrvContextTagCodec.SYMPTOM_SORE_THROAT),
+                note = "38.5C"
+            )
+
+            val firstVm = createViewModel(LocalTime.of(7, 0))
+            advanceUntilIdle()
+            firstVm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = true,
+                enableContextTags = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            firstVm.setSleepBedtimeMinutes(22 * 60 + 30)
+            firstVm.setSleepWakeMinutes(6 * 60 + 15)
+            firstVm.setSleepQuality(4)
+            firstVm.setMorningEnergy(2)
+            firstVm.setMuscleFeel(2)
+            firstVm.toggleContextTag(HrvContextTagCodec.TAG_ALCOHOL)
+            firstVm.setAlcoholPortions(3)
+            firstVm.toggleContextTag(HrvContextTagCodec.TAG_INJURED)
+            firstVm.updateStructuredTagDetails(HrvContextTagCodec.TAG_INJURED, storedInjured)
+            firstVm.toggleContextTag(HrvContextTagCodec.TAG_SICK)
+            firstVm.updateStructuredTagDetails(HrvContextTagCodec.TAG_SICK, storedSick)
+            firstVm.toggleContextTag(HrvContextTagCodec.TAG_TRAVEL)
+
+            val savedId = firstVm.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertTrue(savedId > 0L)
+            firstVm.onCleared()
+
+            // Re-enter Morning Check on the same day
+            val reopenedVm = createViewModel(LocalTime.of(7, 25))
+            advanceUntilIdle()
+
+            val state = reopenedVm.uiState.value
+            assertEquals(22 * 60 + 30, state.sleepBedtimeMinutes)
+            assertEquals(6 * 60 + 15, state.sleepWakeMinutes)
+            assertEquals(465, state.sleepDurationMinutes)
+            assertEquals(4, state.sleepQuality1To5)
+            assertEquals(2, state.morningEnergy1To5)
+            assertEquals(2, state.muscleFeel1To5)
+            assertEquals(
+                setOf(
+                    HrvContextTagCodec.TAG_ALCOHOL,
+                    HrvContextTagCodec.TAG_INJURED,
+                    HrvContextTagCodec.TAG_SICK,
+                    HrvContextTagCodec.TAG_TRAVEL
+                ),
+                state.selectedContextTags
+            )
+            assertEquals(3, state.alcoholPortions)
+            assertEquals(storedInjured, state.injuredDetails)
+            assertEquals(storedSick, state.sickDetails)
+            assertFalse("Same-day hydration must keep hasUserEditedWellness=false", state.hasUserEditedWellness)
+            assertEquals("Standalone row must bind savedWellnessEntryId for duplicate-free re-save", savedId, state.savedWellnessEntryId)
+            assertTrue("Hydrated standalone row must reflect already-saved state", state.isWellnessSaved)
+            assertNull("Hydration must never bind savedEntryId", state.savedEntryId)
+        }
+
+    @Tst("TST-HRV-055.3")
+    @Test
+    fun testSameDayHydration_durationSliderModeRestoresStoredDurationAndBlocksHcAndSmartDefault_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns HealthConnectSleepSession(
+                durationMinutes = 460,
+                bedtimeMin = 23 * 60 + 10,
+                wakeTimeMin = 6 * 60 + 50,
+                sourcePackageName = "com.samsung.android.shealth"
+            )
+
+            tuningDataStore.saveTuningConfig(
+                TuningConfig(
+                    enableMorningSleepAndWellness = true,
+                    enableSleepDurationAndQuality = true,
+                    enableMorningEnergy = true,
+                    sleepInputMode = SleepInputMode.DURATION_SLIDER,
+                    morningCheckCutoffHour = 8
+                )
+            )
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_733_032_800_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 390,
+                    sleepBedtimeMin = null,
+                    sleepWakeMin = null,
+                    sleepQuality1To5 = 2,
+                    morningEnergy1To5 = 4
+                )
+            )
+
+            val vm = createViewModel(LocalTime.of(6, 45))
+            advanceUntilIdle()
+
+            assertEquals(SleepInputMode.DURATION_SLIDER, vm.uiState.value.sleepInputMode)
+            assertEquals(390, vm.uiState.value.sleepDurationMinutes)
+            assertEquals(2, vm.uiState.value.sleepQuality1To5)
+            assertEquals(4, vm.uiState.value.morningEnergy1To5)
+            assertFalse(vm.uiState.value.isSleepPrefilledFromExternalHealthConnect)
+            assertFalse(vm.uiState.value.hasUserEditedWellness)
+        }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testSameDayHydration_hrvBearingEntryHydratesAllFieldsWhileKeepingHasUserEditedFalseAndIdsUnbound_TST_HRV_041() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_733_032_800_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = 50,
+                    rmssdMs = 66.0,
+                    lnRmssd = 4.19,
+                    hrvScore100 = 83.8,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 445,
+                    sleepBedtimeMin = 23 * 60 + 15,
+                    sleepWakeMin = 6 * 60 + 40,
+                    sleepQuality1To5 = 5,
+                    morningEnergy1To5 = 2,
+                    muscleSoreness1To5 = 4, // Muscle Feel = 2
+                    contextTags = "Alcohol:2,Travel"
+                )
+            )
+
+            val vm = createViewModel(LocalTime.of(7, 10))
+            advanceUntilIdle()
+
+            val state = vm.uiState.value
+            assertEquals(23 * 60 + 15, state.sleepBedtimeMinutes)
+            assertEquals(6 * 60 + 40, state.sleepWakeMinutes)
+            assertEquals(445, state.sleepDurationMinutes)
+            assertEquals(5, state.sleepQuality1To5)
+            assertEquals(2, state.morningEnergy1To5)
+            assertEquals(2, state.muscleFeel1To5)
+            assertEquals(setOf(HrvContextTagCodec.TAG_ALCOHOL, HrvContextTagCodec.TAG_TRAVEL), state.selectedContextTags)
+            assertEquals(2, state.alcoholPortions)
+            assertFalse(state.hasUserEditedWellness)
+            assertFalse(state.isWellnessSaved)
+            assertNull("Hydration must NEVER bind savedWellnessEntryId to prior HRV row", state.savedWellnessEntryId)
+            assertNull("Hydration must NEVER bind savedEntryId to prior HRV row", state.savedEntryId)
+        }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testSameDayHydration_manualEditsBeforeAsyncHydrationCompletesAreNeverOverwritten_TST_HRV_041() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+
+            val standaloneId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_733_032_800_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 390,
+                    sleepBedtimeMin = 23 * 60,
+                    sleepWakeMin = 5 * 60 + 30,
+                    sleepQuality1To5 = 2,
+                    morningEnergy1To5 = 1,
+                    muscleSoreness1To5 = 5, // Muscle Feel = 1
+                    contextTags = "Alcohol:3,Travel"
+                )
+            )
+
+            val vm = createViewModel(LocalTime.of(7, 10))
+            // User edits sleep, sleepQuality, muscleFeel, and context tags BEFORE async hydration finishes
+            vm.setSleepDurationMinutes(510)
+            vm.setSleepQuality(5)
+            vm.setMuscleFeel(4)
+            vm.toggleContextTag(HrvContextTagCodec.TAG_REST)
+
+            advanceUntilIdle()
+
+            val state = vm.uiState.value
+            assertEquals("Manual sleep edit must win over hydration", 510, state.sleepDurationMinutes)
+            assertEquals("Manual sleepQuality edit must win over hydration", 5, state.sleepQuality1To5)
+            assertEquals("Manual muscleFeel edit must win over hydration", 4, state.muscleFeel1To5)
+            assertEquals(
+                "Manual context tag edit must win over hydration",
+                setOf(HrvContextTagCodec.TAG_REST),
+                state.selectedContextTags
+            )
+            assertNull("Manual tag edit must not be clobbered by stored alcohol portions", state.alcoholPortions)
+            assertEquals("Unedited morningEnergy must still hydrate from stored entry", 1, state.morningEnergy1To5)
+            assertTrue(state.hasUserEditedWellness)
+            assertFalse("Unsaved manual edit must keep isWellnessSaved=false", state.isWellnessSaved)
+            assertEquals(standaloneId, state.savedWellnessEntryId)
+        }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testSameDayHydration_noWellnessTodayPreservesDefaultsHcPrefillAndPriorDayCarryOver_andTodayTagOverridesYesterday_TST_HRV_041() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns HealthConnectSleepSession(
+                durationMinutes = 460,
+                bedtimeMin = 23 * 60 + 10,
+                wakeTimeMin = 6 * 60 + 50
+            )
+
+            val yesterday = fixedDate.minusDays(1)
+            val yesterdayInjured = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_MODERATE,
+                detailKeys = setOf(HrvContextTagCodec.REGION_CALF),
+                note = "soleus"
+            )
+            val yesterdaySick = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_SEVERE,
+                detailKeys = setOf(HrvContextTagCodec.SYMPTOM_FEVER),
+                note = "yesterday flu"
+            )
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_732_946_400_000L,
+                    dateIso = yesterday.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    contextTags = HrvContextTagCodec.encode(
+                        selectedTags = setOf(HrvContextTagCodec.TAG_INJURED, HrvContextTagCodec.TAG_SICK),
+                        injuredDetails = yesterdayInjured,
+                        sickDetails = yesterdaySick
+                    )
+                )
+            )
+            // Also insert an HRV-only entry for today (all wellness columns null) -> must not block defaults/HC/carry-over
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_733_032_800_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = 52,
+                    rmssdMs = 64.0,
+                    lnRmssd = 4.16,
+                    hrvScore100 = 83.2,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true
+                )
+            )
+
+            val noWellnessVm = createViewModel(LocalTime.of(7, 15))
+            advanceUntilIdle()
+            assertEquals(460, noWellnessVm.uiState.value.sleepDurationMinutes)
+            assertEquals(3, noWellnessVm.uiState.value.sleepQuality1To5)
+            assertEquals(3, noWellnessVm.uiState.value.morningEnergy1To5)
+            assertEquals(HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5, noWellnessVm.uiState.value.muscleFeel1To5)
+            assertTrue(noWellnessVm.uiState.value.selectedContextTags.isEmpty())
+            assertFalse(noWellnessVm.uiState.value.hasUserEditedWellness)
+            assertNull(noWellnessVm.uiState.value.savedWellnessEntryId)
+
+            noWellnessVm.toggleContextTag(HrvContextTagCodec.TAG_INJURED)
+            advanceUntilIdle()
+            assertEquals(yesterdayInjured, noWellnessVm.uiState.value.effectiveInjuredDetails)
+
+            // Now add today's stored Sick entry -> today's structured details must NOT be clobbered by yesterday's carry-over
+            val todaySick = StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_MILD,
+                detailKeys = setOf(HrvContextTagCodec.SYMPTOM_HEADACHE),
+                note = "recovering"
+            )
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_733_036_400_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = false,
+                    contextTags = HrvContextTagCodec.encode(
+                        selectedTags = setOf(HrvContextTagCodec.TAG_SICK),
+                        sickDetails = todaySick
+                    )
+                )
+            )
+
+            val hydratedTagVm = createViewModel(LocalTime.of(7, 20))
+            advanceUntilIdle()
+            assertEquals(setOf(HrvContextTagCodec.TAG_SICK), hydratedTagVm.uiState.value.selectedContextTags)
+            assertEquals(todaySick, hydratedTagVm.uiState.value.sickDetails)
+            assertFalse(hydratedTagVm.uiState.value.hasUserEditedWellness)
         }
 }
