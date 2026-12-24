@@ -76,6 +76,7 @@
     <string name="radar_alert_route_speaker">Haut-parleur</string>
     <string name="radar_alert_haptic_title">Vibration haptique</string>
     <string name="radar_alert_haptic_desc">Vibrer à l\'approche d\'un véhicule et lors des alertes</string>
+    <string name="radar_advanced_audio_options_title">Options audio avancées</string>
 
     <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
     <string name="radar_light_settings_title">Commande du feu arrière</string>

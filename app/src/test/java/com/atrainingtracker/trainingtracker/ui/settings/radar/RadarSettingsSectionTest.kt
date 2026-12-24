@@ -42,9 +42,12 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
+import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
+import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
+import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.testing.GoldenScreenshotOutput
@@ -115,6 +118,30 @@ class RadarSettingsSectionTest {
         }
         coEvery { mockDataStore.updateRadarSpatialAudioEnabled(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarSpatialAudioEnabled = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarAudioAlertMode(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarAudioAlertMode = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarHapticAlert(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarHapticAlert = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarAlertVolume(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarAlertVolume = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarAudioRoute(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarAudioRoute = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarSpeakerBoost(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarSpeakerBoost = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarPelotonAudioSync(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarPelotonAudioSync = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarSmartUrbanMute(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarSmartUrbanMute = firstArg())
+        }
+        coEvery { mockDataStore.updateRadarSpeedPitchModulation(any()) } coAnswers {
+            configFlow.value = configFlow.value.copy(radarSpeedPitchModulation = firstArg())
         }
         coEvery { mockDataStore.updateRadarBrakeLightEnabled(any()) } coAnswers {
             configFlow.value = configFlow.value.copy(radarBrakeLightEnabled = firstArg())
@@ -227,15 +254,25 @@ class RadarSettingsSectionTest {
     }
 
     /**
-     * TST-PRO-132.4: Verifies spatial audio sub-controls appear only when radarSpatialAudioEnabled
-     * is true and toggling the switch persists the updated state.
+     * TST-PRO-132.4: Verifies spatial audio lives inside default-collapsed Advanced Audio Options,
+     * sub-controls appear only when radarSpatialAudioEnabled is true, and toggling persists state.
      */
     @Test
     fun testSpatialAudio_conditionalSubControls_andToggleCallback() {
         renderSection(TuningConfig(radarSpatialAudioEnabled = false))
 
+        val spatialTitle = context.getString(R.string.radar_spatial_audio_title)
         val orientationTitle = context.getString(R.string.radar_traffic_orientation_title)
         val laneChangeTitle = context.getString(R.string.radar_lane_change_tick_title)
+        composeTestRule.onNodeWithText(spatialTitle).assertDoesNotExist()
+        composeTestRule.onNodeWithText(orientationTitle).assertDoesNotExist()
+        composeTestRule.onNodeWithText(laneChangeTitle).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithText(orientationTitle).assertDoesNotExist()
         composeTestRule.onNodeWithText(laneChangeTitle).assertDoesNotExist()
 
@@ -1135,5 +1172,292 @@ class RadarSettingsSectionTest {
             trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10815/screenshots/$filename"
         )
         assertTrue("Captured ATT-10815 settings PNG must exist", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    /**
+     * TST-TRK-063.6 (ATT-10869): MUTED collapses all audio-only controls non-destructively while
+     * keeping Haptic Vibration directly below Audio Alert Mode and preserving DataStore values.
+     */
+    @Test
+    @Tst("TST-TRK-063.6")
+    fun audioAlerts_mutedModeCollapsesAudioControlsKeepsHapticAndPreservesPersistedValues_tstTrk063_6() {
+        renderSection(
+            TuningConfig(
+                radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS,
+                radarHapticAlert = true,
+                radarAlertVolume = 70,
+                radarAudioRoute = RadarAudioRoute.FORCE_SPEAKER,
+                radarSpeakerBoost = true,
+                radarPelotonAudioSync = false,
+                radarSmartUrbanMute = true,
+                radarSpatialAudioEnabled = true,
+                radarTrafficOrientation = RadarTrafficOrientation.LEFT_HAND,
+                radarLaneChangeTickEnabled = false,
+                radarSpeedPitchModulation = false
+            )
+        )
+
+        val alertModeBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_mode_title))
+            .performScrollTo().getBoundsInRoot()
+        val hapticBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_haptic_title))
+            .performScrollTo().getBoundsInRoot()
+        val volumeBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_volume_title))
+            .performScrollTo().getBoundsInRoot()
+        assertTrue("Haptic toggle must appear below Audio Alert Mode", hapticBounds.top >= alertModeBounds.bottom)
+        assertTrue("Haptic toggle must appear above Alert Volume", volumeBounds.top >= hapticBounds.bottom)
+
+        // Switch to MUTED -> audio-only controls collapse; haptic stays visible & interactive
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_mode_muted))
+            .performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        coVerify(exactly = 1) { mockDataStore.updateRadarAudioAlertMode(RadarAudioAlertMode.MUTED) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarAlertVolume(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarAudioRoute(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarSpeakerBoost(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarPelotonAudioSync(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarSmartUrbanMute(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarSpatialAudioEnabled(any()) }
+        coVerify(exactly = 0) { mockDataStore.updateRadarSpeedPitchModulation(any()) }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_mode_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_haptic_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_volume_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_route_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_peloton_audio_sync_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_urban_mute_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_spatial_audio_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title)).assertDoesNotExist()
+
+        toggleSwitchForTitle(R.string.radar_alert_haptic_title).assertIsOn().performClick()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { mockDataStore.updateRadarHapticAlert(false) }
+
+        // Switch back to ALL_ALERTS -> persisted values are intact and controls reappear
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_mode_all))
+            .performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("70%").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        toggleSwitchForTitle(R.string.radar_alert_speaker_boost).assertIsOn()
+        toggleSwitchForTitle(R.string.radar_peloton_audio_sync_title).assertIsOff()
+        toggleSwitchForTitle(R.string.radar_smart_urban_mute_title).assertIsOn()
+        toggleSwitchForTitle(R.string.radar_speed_pitch_title).assertIsOff()
+    }
+
+    /**
+     * TST-TRK-063.6 (ATT-10869): FAST_ONLY hides approach-only filters (Peloton Audio Sync &
+     * Smart Urban Congestion Filter) while keeping output route, speaker boost, 3D stereo, and speed-pitch.
+     */
+    @Test
+    @Tst("TST-TRK-063.6")
+    fun audioAlerts_fastOnlyModeHidesApproachOnlyFiltersAndRetainsOtherAdvancedControls_tstTrk063_6() {
+        renderSection(
+            TuningConfig(
+                radarAudioAlertMode = RadarAudioAlertMode.FAST_ONLY,
+                radarSpatialAudioEnabled = true
+            )
+        )
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_volume_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_peloton_audio_sync_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_urban_mute_title)).assertDoesNotExist()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_route_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_speaker_boost)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_spatial_audio_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title)).performScrollTo().assertIsDisplayed()
+
+        // Switching to APPROACH_AND_FAST reveals both approach-only filters
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_mode_approach_fast))
+            .performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_peloton_audio_sync_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_urban_mute_title)).performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * TST-TRK-063.6 (ATT-10869): Active audio modes default Advanced Audio Options to collapsed,
+     * toggle expand/collapse cleanly, and render Speed-Adaptive Pitch as a non-subordinate top-level toggle.
+     */
+    @Test
+    @Tst("TST-TRK-063.6")
+    fun audioAlerts_activeModesDefaultCollapsedExpandCollapseAndTopLevelSpeedPitch_tstTrk063_6() {
+        renderSection(
+            TuningConfig(
+                radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS,
+                radarSpatialAudioEnabled = true,
+                radarSpeedPitchModulation = true
+            )
+        )
+
+        // Default collapsed: essentials visible, secondary controls hidden
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_haptic_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_volume_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_route_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_peloton_audio_sync_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title)).assertDoesNotExist()
+
+        // Expand -> verify all secondary controls + top-level (non-indented) Speed-Adaptive Pitch
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_peloton_audio_sync_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_smart_urban_mute_title)).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_desc)).performScrollTo().assertIsDisplayed()
+
+        val spatialBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_spatial_audio_title))
+            .performScrollTo().getBoundsInRoot()
+        val laneTickBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_lane_change_tick_title))
+            .performScrollTo().getBoundsInRoot()
+        val speedPitchBounds = composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title))
+            .performScrollTo().getBoundsInRoot()
+        assertTrue(
+            "Speed-Pitch must align with top-level toggles (spatial=${spatialBounds.left}, pitch=${speedPitchBounds.left})",
+            kotlin.math.abs(speedPitchBounds.left.value - spatialBounds.left.value) < 2f
+        )
+        assertTrue(
+            "Subordinate Lane-Change Tick must be indented further than top-level Speed-Pitch",
+            laneTickBounds.left.value > speedPitchBounds.left.value + 10f
+        )
+
+        toggleSwitchForTitle(R.string.radar_speed_pitch_title).assertIsOn().performClick()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { mockDataStore.updateRadarSpeedPitchModulation(false) }
+
+        // Disabling 3D Stereo Audio keeps Speed-Pitch visible
+        toggleSwitchForTitle(R.string.radar_spatial_audio_title).assertIsOn().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title)).performScrollTo().assertIsDisplayed()
+
+        // Collapse -> secondary controls hidden again
+        composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_alert_route_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_speed_pitch_title)).assertDoesNotExist()
+    }
+
+    /**
+     * TST-TRK-063.7 (ATT-10869): Verifies Advanced Audio Options header string exists across all
+     * 9 supported locales without emojis and matches canonical EN/DE labels.
+     */
+    @Test
+    @Tst("TST-TRK-063.7")
+    fun audioAlerts_advancedAudioHeaderLocalizedAcrossAll9Locales_tstTrk063_7() {
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
+        assertEquals("Advanced Audio Options", getXmlString(File("src/main/res/values/strings_radar.xml"), "radar_advanced_audio_options_title"))
+        assertEquals("Erweiterte Audio-Optionen", getXmlString(File("src/main/res/values-de/strings_radar.xml"), "radar_advanced_audio_options_title"))
+        for (loc in locales) {
+            val text = getXmlString(File("src/main/res/$loc/strings_radar.xml"), "radar_advanced_audio_options_title")
+            assertNotNull("radar_advanced_audio_options_title missing in $loc", text)
+            assertTrue("Header '$text' in $loc must be non-blank and <= 32 chars", text!!.isNotBlank() && text.length <= 32)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1400dp-xhdpi")
+    fun audioAlerts_de360dpMuted_capturesPng_rule85_tstTrk063_6() {
+        captureAtt10869AudioSettingsPng(
+            config = TuningConfig(radarAudioAlertMode = RadarAudioAlertMode.MUTED, radarHapticAlert = true),
+            expandAdvanced = false,
+            rootTag = "Att10869AudioMutedDeRoot",
+            filename = "att10869_audio_muted_de.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1600dp-xhdpi")
+    fun audioAlerts_de360dpAllCollapsed_capturesPng_rule85_tstTrk063_6() {
+        captureAtt10869AudioSettingsPng(
+            config = TuningConfig(radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS, radarHapticAlert = true),
+            expandAdvanced = false,
+            rootTag = "Att10869AudioAllCollapsedDeRoot",
+            filename = "att10869_audio_all_collapsed_de.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h2400dp-xhdpi")
+    fun audioAlerts_de360dpAllExpanded_capturesPng_rule85_tstTrk063_6() {
+        captureAtt10869AudioSettingsPng(
+            config = TuningConfig(radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS, radarSpatialAudioEnabled = true),
+            expandAdvanced = true,
+            rootTag = "Att10869AudioAllExpandedDeRoot",
+            filename = "att10869_audio_all_expanded_de.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h2200dp-xhdpi")
+    fun audioAlerts_de360dpFastOnlyExpanded_capturesPng_rule85_tstTrk063_6() {
+        captureAtt10869AudioSettingsPng(
+            config = TuningConfig(radarAudioAlertMode = RadarAudioAlertMode.FAST_ONLY, radarSpatialAudioEnabled = true),
+            expandAdvanced = true,
+            rootTag = "Att10869AudioFastOnlyExpandedDeRoot",
+            filename = "att10869_audio_fast_only_expanded_de.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h2400dp-xhdpi")
+    fun audioAlerts_en360dpAllExpanded_capturesPng_rule85_tstTrk063_6() {
+        captureAtt10869AudioSettingsPng(
+            config = TuningConfig(radarAudioAlertMode = RadarAudioAlertMode.ALL_ALERTS, radarSpatialAudioEnabled = true),
+            expandAdvanced = true,
+            rootTag = "Att10869AudioAllExpandedEnRoot",
+            filename = "att10869_audio_all_expanded_en.png"
+        )
+    }
+
+    private fun captureAtt10869AudioSettingsPng(
+        config: TuningConfig,
+        expandAdvanced: Boolean,
+        rootTag: String,
+        filename: String
+    ) {
+        configFlow.value = config
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).testTag(rootTag)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        if (expandAdvanced) {
+            composeTestRule.onNodeWithTag(RADAR_ADVANCED_AUDIO_HEADER_TAG).performClick()
+            composeTestRule.waitForIdle()
+        }
+        val bmp = composeTestRule.onNodeWithTag(rootTag).captureToImage().asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10869/screenshots/$filename"
+        )
+        assertTrue("Captured ATT-10869 PNG must exist", outFile.exists() && outFile.length() > 1000L)
     }
 }

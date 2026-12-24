@@ -76,6 +76,7 @@
     <string name="radar_alert_route_speaker">Głośnik telefonu</string>
     <string name="radar_alert_haptic_title">Wibracje haptyczne</string>
     <string name="radar_alert_haptic_desc">Wibruj przy zbliżaniu się pojazdów i zmianie poziomu zagrożenia</string>
+    <string name="radar_advanced_audio_options_title">Zaawansowane opcje dźwięku</string>
 
     <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
     <string name="radar_light_settings_title">Sterowanie tylnym światłem</string>

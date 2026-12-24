@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9ec5f4095f5b86955e83f91393a1a59dce184eb0",
+  "files": {
+    "evidence_summary.json": "b4a2e4a6a9f6cebbc5787fce835434db5aacaf3322efcabda8bf47d5423bb4c6",
+    "junit_summary.json": "8b59879efe9af8e4a4b991fd8a6e5906cd5a11a22c2132554a5fca614e59a34d",
+    "screenshots/att10869_audio_all_collapsed_de.png": "4226ddf763074b614400f8bb60d7fac42183366fefd76be6172eec119ec426df",
+    "screenshots/att10869_audio_all_expanded_de.png": "86900e5f6c86dcd9e00b82f38e3346c4c8c7d8fc0dc46bc73ae9f7a3ba031f9c",
+    "screenshots/att10869_audio_all_expanded_en.png": "d6623bc222d07768ccf73fcfb37143b4ee93628154e1176384229d531e814d8b",
+    "screenshots/att10869_audio_fast_only_expanded_de.png": "017b8d0381f1ae7d293b397e40da33646b93849e70a580ba6803693eddab1b5f",
+    "screenshots/att10869_audio_muted_de.png": "81f6a076a9b26f3a9834f9750d0e909ed474fcf62842cddc5d587db9c4f4e8b6"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "65fb4187cd938dc0f13fc388dcb54e11281bed21",
+  "integrated_source_tree_sha": "c68eababe2ea9009e43411b25036e46293a2758533a3dae71fb3d146bafd151f",
+  "integrated_sprint": "sprint/2026-12-24_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "9ec5f4095f5b86955e83f91393a1a59dce184eb0",
+  "run_started_utc": "2026-12-24T11:47:21.752687+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10869"
+}

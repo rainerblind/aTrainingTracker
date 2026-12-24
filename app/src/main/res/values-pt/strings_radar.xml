@@ -76,6 +76,7 @@
     <string name="radar_alert_route_speaker">Alto-falante do celular</string>
     <string name="radar_alert_haptic_title">Vibração tátil</string>
     <string name="radar_alert_haptic_desc">Vibrar na aproximação de veículos e mudanças de ameaça</string>
+    <string name="radar_advanced_audio_options_title">Opções avançadas de áudio</string>
 
     <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
     <string name="radar_light_settings_title">Controlo da luz traseira</string>

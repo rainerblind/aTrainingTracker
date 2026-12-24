@@ -76,6 +76,7 @@
     <string name="radar_alert_route_speaker">Phone Speaker</string>
     <string name="radar_alert_haptic_title">Haptic Vibration</string>
     <string name="radar_alert_haptic_desc">Vibrate on vehicle approach and threat transitions</string>
+    <string name="radar_advanced_audio_options_title">Advanced Audio Options</string>
 
     <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
     <string name="radar_light_settings_title">Tail Light Control</string>
