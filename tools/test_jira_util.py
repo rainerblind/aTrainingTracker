@@ -4613,5 +4613,220 @@ class TestATT10510ActorAgentApiMetadata(unittest.TestCase):
         self.assertIn("conv_id=conv-rev-c", posted)
 
 
+class TestAtt10901PackBarrierSupport(unittest.TestCase):
+    """ATT-10901 / REQ-PRO-097.8 / TST-PRO-097.8: pack-barrier release-cut boundary enforcement in pack-sprint."""
+
+    mock_config = {"JIRA_URL": "https://mock.atlassian.net"}
+
+    @staticmethod
+    def _issue(
+        key,
+        *,
+        status="Zu erledigen",
+        epic="ATT-232",
+        labels=None,
+        sp=2.0,
+        itype="Verbesserung",
+        issuelinks=None,
+        description=None,
+    ):
+        fields = {
+            "summary": f"Ticket {key}",
+            "issuetype": {"name": itype},
+            "status": {"name": status},
+            "labels": list(labels if labels is not None else ["tier-c"]),
+            "parent": {"key": epic} if epic else None,
+            jira_util.STORY_POINTS_FIELD: sp,
+        }
+        if issuelinks is not None:
+            fields["issuelinks"] = issuelinks
+        if description is not None:
+            fields["description"] = description
+        return {"key": key, "fields": fields}
+
+    @tst("TST-PRO-097.8")
+    def test_ac1_higher_ranked_tickets_including_epic_collision_and_blocker_fence_barrier(self):
+        """AC1: Any eligible ticket above pack-barrier (selected, Epic-colliding, or upstream-blocked) blocks barrier & lower tickets."""
+        # 1a: Higher-ranked tickets exist (1 selected, 1 same-Epic skipped) -> barrier and lower-ranked V5.1.0 skipped
+        queue_1a = [
+            self._issue("ATT-5001", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-5002", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-166", labels=["tier-b"]),
+        ]
+        out_1a = io.StringIO()
+        with patch("sys.stdout", out_1a):
+            selected_1a = jira_util.select_greedy_bin_pack_tickets(
+                queue_1a, max_lanes=3, require_tier=True, sprint_has_non_ceremony=False
+            )
+        self.assertEqual([i["key"] for i in selected_1a], ["ATT-5001"])
+        self.assertIn("Stopping at pack-barrier ATT-10810", out_1a.getvalue())
+        self.assertIn("higher-ranked eligible ticket(s)", out_1a.getvalue())
+
+        # 1b: Higher-ranked ticket is skipped due to Epic collision with active sprint -> barrier still fenced
+        queue_1b = [
+            self._issue("ATT-5001", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-166", labels=["tier-b"]),
+        ]
+        out_1b = io.StringIO()
+        with patch("sys.stdout", out_1b):
+            selected_1b = jira_util.select_greedy_bin_pack_tickets(
+                queue_1b,
+                max_lanes=3,
+                require_tier=True,
+                active_epics={"ATT-68"},
+                occupied_lanes=1,
+                sprint_has_non_ceremony=True,
+            )
+        self.assertEqual(selected_1b, [])
+        self.assertIn("Stopping at pack-barrier ATT-10810", out_1b.getvalue())
+
+        # 1c: Higher-ranked ticket is skipped due to unresolved upstream blocker -> barrier still fenced even on clean sprint
+        blocked_link = [
+            {
+                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                "inwardIssue": {"key": "ATT-4999", "fields": {"status": {"name": "In Bearbeitung"}}},
+            }
+        ]
+        queue_1c = [
+            self._issue("ATT-5003", epic="ATT-68", labels=["tier-b"], issuelinks=blocked_link),
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-166", labels=["tier-b"]),
+        ]
+        out_1c = io.StringIO()
+        with patch("sys.stdout", out_1c):
+            selected_1c = jira_util.select_greedy_bin_pack_tickets(
+                queue_1c, max_lanes=3, require_tier=True, sprint_has_non_ceremony=False
+            )
+        self.assertEqual(selected_1c, [])
+        self.assertIn("Stopping at pack-barrier ATT-10810", out_1c.getvalue())
+
+        # 1d: Ineligible tickets above barrier (human-execution, >8 SP, Sub-task, weekly-retro) do NOT fence barrier
+        queue_1d = [
+            self._issue("ATT-HUMAN", epic="ATT-68", labels=["tier-c", "human-execution"]),
+            self._issue("ATT-BIG", epic="ATT-166", labels=["tier-a"], sp=13.0),
+            self._issue("ATT-SUB", epic="ATT-68", itype="Sub-task", labels=[]),
+            self._issue("ATT-RETRO", epic="ATT-232", labels=["weekly-retro"]),
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-166", labels=["tier-b"]),
+        ]
+        out_1d = io.StringIO()
+        with patch("sys.stdout", out_1d):
+            selected_1d = jira_util.select_greedy_bin_pack_tickets(
+                queue_1d, max_lanes=3, require_tier=True, sprint_has_non_ceremony=False
+            )
+        self.assertEqual([i["key"] for i in selected_1d], ["ATT-10810"])
+
+    @tst("TST-PRO-097.8")
+    def test_ac2_active_sprint_wip_or_final_review_human_blocks_barrier_and_lower(self):
+        """AC2: In-flight WIP OR Final Review (Human) non-ceremony tickets in target sprint block barrier & lower tickets."""
+        po_queue = [
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-5102", epic="ATT-166", labels=["tier-c"]),
+        ]
+
+        for blocking_status in ("Implementation", "Final Review (Human)"):
+            sprint_issues = [
+                self._issue("ATT-5001", status=blocking_status, epic="ATT-68", labels=["tier-b"]),
+            ]
+            out = io.StringIO()
+            with patch("jira_util.get_config", return_value=self.mock_config), \
+                 patch("jira_util.jira_request", return_value={"total": 1, "issues": sprint_issues}), \
+                 patch("jira_util.paged_jql_search", return_value=po_queue), \
+                 patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+                 patch("sys.stdout", out):
+                pulled = jira_util.pack_sprint_from_po_queue(601, max_lanes=3, role="coordinator")
+            self.assertEqual(pulled, [], msg=f"Expected empty pull when sprint has {blocking_status}")
+            mock_move.assert_not_called()
+            self.assertIn("Stopping at pack-barrier ATT-10810", out.getvalue())
+            self.assertIn("target sprint still contains non-ceremony ticket(s)", out.getvalue())
+
+    @tst("TST-PRO-097.8")
+    def test_ac3_clean_sprint_and_zero_above_pulls_only_barrier_ticket(self):
+        """AC3: Clean sprint (only ceremony/subtask items) + 0 eligible above barrier pulls ONLY the barrier ticket."""
+        sprint_issues = [
+            self._issue(
+                "ATT-9999",
+                status="Zu erledigen",
+                epic=None,
+                labels=[],
+                itype="Verbesserung",
+            ),
+            self._issue("ATT-9998", status="Zu erledigen", epic=None, labels=["weekly-retro"]),
+            self._issue("ATT-9997", status="Zu erledigen", epic=None, labels=["weekly-po-session"]),
+            self._issue("ATT-9996", status="Implementation", epic=None, labels=[], itype="Sub-task"),
+        ]
+        sprint_issues[0]["fields"]["summary"] = "Review & Retro - Schicht 2026-12-24_01_Früh"
+        po_queue = [
+            self._issue("ATT-10810", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-5101", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-5102", epic="ATT-166", labels=["tier-c"]),
+        ]
+        out = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+             patch("sys.stdout", out):
+            pulled = jira_util.pack_sprint_from_po_queue(602, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-10810"])
+        mock_move.assert_called_once_with(
+            602, ["ATT-10810"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+        self.assertIn("Pack-barrier ATT-10810: clean cut boundary reached", out.getvalue())
+
+    @tst("TST-PRO-097.8")
+    def test_ac4_active_sprint_barrier_lock_blocks_lower_tickets_until_terminal(self):
+        """AC4: Non-terminal pack-barrier ticket in target sprint locks pack-sprint to [] with diagnostic."""
+        po_queue = [
+            self._issue("ATT-5101", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-5102", epic="ATT-166", labels=["tier-c"]),
+        ]
+        for active_status in ("Zu erledigen", "Analysis", "Implementation", "Test", "Final Review (Agent)"):
+            sprint_issues = [
+                self._issue("ATT-10810", status=active_status, epic="ATT-232", labels=["tier-a", "pack-barrier"]),
+            ]
+            out = io.StringIO()
+            with patch("jira_util.get_config", return_value=self.mock_config), \
+                 patch("jira_util.jira_request", return_value={"total": 1, "issues": sprint_issues}), \
+                 patch("jira_util.paged_jql_search", return_value=po_queue) as mock_search, \
+                 patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+                 patch("sys.stdout", out):
+                pulled = jira_util.pack_sprint_from_po_queue(603, max_lanes=3, role="coordinator")
+            self.assertEqual(pulled, [], msg=f"Active barrier in {active_status} must block pack-sprint")
+            mock_search.assert_not_called()
+            mock_move.assert_not_called()
+            self.assertIn("Pack-barrier lock active in sprint 603", out.getvalue())
+            self.assertIn("ATT-10810", out.getvalue())
+
+    @tst("TST-PRO-097.8")
+    def test_ac5_post_barrier_unlock_resumes_three_lane_jit_pull(self):
+        """AC5: Once barrier ticket leaves 447 and target sprint, normal 3-lane JIT pull resumes immediately."""
+        sprint_issues = [
+            self._issue("ATT-9999", status="Zu erledigen", epic=None, labels=[]),
+        ]
+        sprint_issues[0]["fields"]["summary"] = "Review & Retro - Schicht 2026-12-24_01_Früh"
+        po_queue = [
+            self._issue("ATT-5101", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-5102", epic="ATT-166", labels=["tier-c"]),
+            self._issue("ATT-5103", epic="ATT-235", labels=["tier-a"]),
+            self._issue("ATT-5104", epic="ATT-68", labels=["tier-b"]),
+        ]
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 1, "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            pulled = jira_util.pack_sprint_from_po_queue(604, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-5101", "ATT-5102", "ATT-5103"])
+        mock_move.assert_called_once_with(
+            604,
+            ["ATT-5101", "ATT-5102", "ATT-5103"],
+            role="coordinator",
+            source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
