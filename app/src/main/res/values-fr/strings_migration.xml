@@ -39,10 +39,10 @@
     <string name="import_strava_archive_guide_button">Comment obtenir votre archive Strava ?</string>
     <string name="import_strava_archive_guide_title">Demander votre archive Strava</string>
     <string name="import_strava_archive_guide_intro">Strava propose l\'exportation en bloc uniquement sur son site web (pas dans l\'application Strava). Suivez ces étapes :</string>
-    <string name="import_strava_archive_guide_step1">Ouvrez les paramètres du compte Strava dans votre navigateur web (strava.com/settings/account) et connectez-vous si nécessaire.</string>
+    <string name="import_strava_archive_guide_step1">Ouvrez les paramètres du compte Strava dans votre navigateur web (strava.com/account) et connectez-vous si nécessaire.</string>
     <string name="import_strava_archive_guide_step2">Faites défiler jusqu\'à « Télécharger ou supprimer votre compte », appuyez sur « Commencer », puis sur « Demander votre archive ».</string>
     <string name="import_strava_archive_guide_reassurance">Remarque : Demander votre archive ne supprime pas votre compte Strava. Arrêtez-vous simplement après « Demander votre archive ».</string>
     <string name="import_strava_archive_guide_step3">Attendez l\'e-mail de Strava contenant le lien de téléchargement, enregistrez le fichier .zip sur votre appareil, puis sélectionnez-le ici via « Sélectionner une archive Strava (ZIP) ».</string>
     <string name="import_strava_archive_guide_open_browser">Ouvrir Strava dans le navigateur</string>
-    <string name="import_strava_archive_guide_no_browser_toast">Aucun navigateur web trouvé. Veuillez ouvrir https://www.strava.com/settings/account manuellement.</string>
+    <string name="import_strava_archive_guide_no_browser_toast">Aucun navigateur web trouvé. Veuillez ouvrir https://www.strava.com/account manuellement.</string>
 </resources>

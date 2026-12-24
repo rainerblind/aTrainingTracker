@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.133  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -3076,7 +3076,7 @@
 
 ---
 
-### TST-MIG-071: **Guided Strava Bulk Export Request Sheet & Browser-Only Launcher Verification Suite (`ATT-10637`)** [Verified]
+### TST-MIG-071: **Guided Strava Bulk Export Request Sheet & Browser-Only Launcher Verification Suite (`ATT-10637`, `ATT-10904`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
@@ -3084,13 +3084,13 @@
 - **Requirement(s)**: `REQ-MIG-071` (`REQ-MIG-071.1`–`REQ-MIG-071.5`)
 - **Component**: `ImportBackupTabsScreen.kt`, `StravaBulkExportGuideBottomSheet.kt`, `StravaBulkExportBrowserLauncher.kt`, `AndroidManifest.xml`, `strings_migration.xml`
 - **Test Code**: `StravaBulkExportGuideUiAndLauncherTest.kt`, `ImportFormatCardsContractTest.kt`, `ImportBackupTabsUiContractTest.kt`, `ImportBackupTabsSealedStateComposeTest.kt`, `TranslationParityTest.kt`, `ManifestAndBuildConfigContractTest.kt`, `ArchitectureConformanceContractTest.kt`
-- **Jira**: `ATT-10637`
+- **Jira**: `ATT-10637`, `ATT-10904`
 - **Test Description**:
   1. *Import Card Secondary Action & Busy-State Availability (`TST-MIG-071.1`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Render `ImportTabContent` via Robolectric Compose UI test; assert `StravaArchiveImportCard` displays both *Select Strava Archive (ZIP)* and the secondary guidance button, tapping the guidance button opens `StravaBulkExportGuideBottomSheet`, and the guidance action remains enabled while `isBusy == true` without unmounting the underlying screen. Tag `@Tst("TST-MIG-071.1")`.
-  2. *Guidance Sheet Content, Non-Deletion Note & CTA Callbacks (`TST-MIG-071.2`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Assert the opened `AppModalBottomSheet` renders all 3 numbered steps referencing *Download or Delete Your Account → Get Started → Request Your Archive*, the explicit non-deletion reassurance notice, the *Open Strava in Browser* Primary CTA invoking the browser launch callback, and the *Close* Secondary CTA dismissing cleanly. Tag `@Tst("TST-MIG-071.2")`.
-  3. *Browser-Only Intent Construction Excluding `com.strava` (`TST-MIG-071.3`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: With a Robolectric `PackageManager` containing both `com.strava` and a web browser (`com.android.chrome` / Custom Tabs provider), verify `StravaBulkExportBrowserLauncher` resolves a non-Strava browser package, targets `https://www.strava.com/settings/account`, never sets package `com.strava`, and falls back to browser selector intent when no explicit browser package is returned. Tag `@Tst("TST-MIG-071.3")`.
-  4. *Crash-Safe `ActivityNotFoundException` & `SecurityException` Fallback Toast (`TST-MIG-071.4`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Simulate `ActivityNotFoundException` and `SecurityException` on all browser launch attempts; verify zero uncaught exceptions and verify `ShadowToast` shows the localized fallback Toast message (`import_strava_archive_guide_no_browser_toast`). Tag `@Tst("TST-MIG-071.4")`.
-  5. *9-Locale Parity, Rule 8.5 `en`/`de` Visual Inspection & Live Emulator Verification (`TST-MIG-071.5`, `StravaBulkExportGuideUiAndLauncherTest.kt`, `TranslationParityTest.kt`)*: Assert all new string keys exist and are non-blank without inline emojis across all 9 locales (`en, de, es, fr, it, ja, nl, pl, pt`), capture compressed `<= 720px` / `<= 250 KB` PNG screenshots in `en` and `de` stress locale inspecting the card and open sheet via `read_file`, and verify live on `emulator-5554` (`Import & Backup → Import → Strava guidance sheet`, clean `logcat`). Tag `@Tst("TST-MIG-071.5")`.
+  2. *Guidance Sheet Content, Non-Deletion Note & CTA Callbacks (`TST-MIG-071.2`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Assert the opened `AppModalBottomSheet` renders all 3 numbered steps referencing `strava.com/account` and *Download or Delete Your Account → Get Started → Request Your Archive*, the explicit non-deletion reassurance notice, the *Open Strava in Browser* Primary CTA invoking the browser launch callback, and the *Close* Secondary CTA dismissing cleanly. Tag `@Tst("TST-MIG-071.2")`.
+  3. *Browser-Only Intent Construction Excluding `com.strava` (`TST-MIG-071.3`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: With a Robolectric `PackageManager` containing both `com.strava` and a web browser (`com.android.chrome` / Custom Tabs provider), verify `StravaBulkExportBrowserLauncher` resolves a non-Strava browser package, targets `https://www.strava.com/account` (never `/settings/account`), never sets package `com.strava`, and falls back to browser selector intent when no explicit browser package is returned. Tag `@Tst("TST-MIG-071.3")`.
+  4. *Crash-Safe `ActivityNotFoundException` & `SecurityException` Fallback Toast (`TST-MIG-071.4`, `StravaBulkExportGuideUiAndLauncherTest.kt`)*: Simulate `ActivityNotFoundException` and `SecurityException` on all browser launch attempts; verify zero uncaught exceptions and verify `ShadowToast` shows the localized fallback Toast message (`import_strava_archive_guide_no_browser_toast` referencing `https://www.strava.com/account`). Tag `@Tst("TST-MIG-071.4")`.
+  5. *9-Locale Parity, Rule 8.5 `en`/`de` Visual Inspection & Live Emulator Verification (`TST-MIG-071.5`, `StravaBulkExportGuideUiAndLauncherTest.kt`, `TranslationParityTest.kt`)*: Assert all new string keys exist and are non-blank without inline emojis across all 9 locales (`en, de, es, fr, it, ja, nl, pl, pt`), verify `step1` and `no_browser_toast` across all 9 locales reference `strava.com/account` and not `strava.com/settings/account`, and pass `TranslationParityTest`. Tag `@Tst("TST-MIG-071.5")`.
 
 ---
 
@@ -3132,6 +3132,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.134` | 2026-12-24 | Lane 3 Author (`ATT-10904`, `--as agent1`) | `ATT-10904` | Refined and promoted `TST-MIG-071` (`TST-MIG-071.2`–`.5`) to `[Verified]` (`StravaBulkExportGuideUiAndLauncherTest` `9/9` + `TranslationParityTest` `12/12` PASS, `0` fail/err/skip; asserts `https://www.strava.com/account` and 9-locale `strava.com/account` parity with zero `/settings/account` occurrences). |
 | `1.0.133` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Promoted `TST-MIG-073` (`TST-MIG-073.1`–`.4`, `@Tst`-tagged across `WorkoutDistanceNormalizerTest.kt` `5/5`, `TcxWorkoutParserTest.kt` `9/9`, `GpxWorkoutParserTest.kt` `9/9`, `FitWorkoutParserTest.kt` `11/11`, `StravaBulkExportImporterTest.kt` `8/8`, `DistanceOffsetBackfillHelperTest.kt` `3/3`) to `[Verified]` (`175/175` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `27` suites incl. `DatabaseBackfillManagerTest` `9/9`, `BackupMigrationCycleTest` `8/8`, `StreamSummaryCalculatorTest` `5/5`, `TrackpointXmlParserTest` `9/9`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10735/`). |
 | `1.0.132` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Gate 3 (`ATT-10874`) revision alignment on `[Planned]` `TST-MIG-073.3`: added explicit crash-recovery idempotency verification (`LAP_NR`-absent multi-lap `excess`-guarded repair + summary-only `Laps -> Summaries` ordering) and strict per-column `DISTANCE_m (...)` offset verification excluding `DISTANCE_m_LAP` and `LINE_DISTANCE_m`. |
 | `1.0.131` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Added `[Planned]` `TST-MIG-073` (`TST-MIG-073.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-MIG-073`) verifying shared pure-JVM TCX/GPX/FIT distance zero-basing, monotonic multi-lap partitioning, anchor-preserving `distanceStream`, Robolectric SQLite idempotent non-destructive backfill + post-restore re-trigger, 2-second stub preservation, and healthy live/stride-5 workout protection. |

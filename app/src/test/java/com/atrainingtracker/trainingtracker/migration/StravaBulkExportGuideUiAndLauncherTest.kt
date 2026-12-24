@@ -218,6 +218,10 @@ class StravaBulkExportGuideUiAndLauncherTest {
         assertTrue(StravaBulkExportBrowserLauncher.isExcludedPackage("com.strava"))
         assertTrue(StravaBulkExportBrowserLauncher.isExcludedPackage("com.strava.beta"))
         assertFalse(StravaBulkExportBrowserLauncher.isExcludedPackage("com.android.chrome"))
+        assertEquals(
+            "https://www.strava.com/account",
+            StravaBulkExportBrowserLauncher.STRAVA_ACCOUNT_SETTINGS_URL
+        )
 
         val shadowPm = Shadows.shadowOf(context.packageManager)
 
@@ -269,7 +273,7 @@ class StravaBulkExportGuideUiAndLauncherTest {
         assertEquals(StravaBulkExportBrowserLauncher.LaunchMode.CUSTOM_TAB, customTabMode)
         assertEquals("com.android.chrome", launchedCustomTabPkg)
         assertEquals(
-            StravaBulkExportBrowserLauncher.STRAVA_ACCOUNT_SETTINGS_URL,
+            "https://www.strava.com/account",
             launchedCustomTabUri?.toString()
         )
 
@@ -286,7 +290,7 @@ class StravaBulkExportGuideUiAndLauncherTest {
         assertNotEquals("com.strava", launchedExplicit.`package`)
         assertEquals(Intent.ACTION_VIEW, launchedExplicit.action)
         assertEquals(
-            StravaBulkExportBrowserLauncher.STRAVA_ACCOUNT_SETTINGS_URL,
+            "https://www.strava.com/account",
             launchedExplicit.dataString
         )
         assertTrue(launchedExplicit.hasCategory(Intent.CATEGORY_BROWSABLE))
@@ -314,7 +318,7 @@ class StravaBulkExportGuideUiAndLauncherTest {
         assertEquals(StravaBulkExportBrowserLauncher.LaunchMode.BROWSER_SELECTOR, selectorMode)
         val launchedSelector = requireNotNull(capturedSelectorIntent)
         assertEquals(
-            StravaBulkExportBrowserLauncher.STRAVA_ACCOUNT_SETTINGS_URL,
+            "https://www.strava.com/account",
             launchedSelector.dataString
         )
         val innerSelector = requireNotNull(launchedSelector.selector)
@@ -395,6 +399,18 @@ class StravaBulkExportGuideUiAndLauncherTest {
                     value.any { Character.isSurrogate(it) || it.code in 0x2600..0x27BF }
                 )
             }
+            val step1 = strings["import_strava_archive_guide_step1"].orEmpty()
+            assertTrue("step1 in $locale must point to strava.com/account", step1.contains("strava.com/account"))
+            assertFalse("step1 in $locale must not contain /settings/account", step1.contains("strava.com/settings/account"))
+            val noBrowserToast = strings["import_strava_archive_guide_no_browser_toast"].orEmpty()
+            assertTrue(
+                "no_browser_toast in $locale must point to https://www.strava.com/account",
+                noBrowserToast.contains("https://www.strava.com/account")
+            )
+            assertFalse(
+                "no_browser_toast in $locale must not contain /settings/account",
+                noBrowserToast.contains("strava.com/settings/account")
+            )
         }
     }
 

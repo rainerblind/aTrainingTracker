@@ -39,10 +39,10 @@
     <string name="import_strava_archive_guide_button">Jak uzyskać archiwum Strava?</string>
     <string name="import_strava_archive_guide_title">Poproś o archiwum Strava</string>
     <string name="import_strava_archive_guide_intro">Strava udostępnia zbiorczy eksport tylko na stronie internetowej (nie w aplikacji Strava). Wykonaj te kroki:</string>
-    <string name="import_strava_archive_guide_step1">Otwórz ustawienia konta Strava w przeglądarce internetowej (strava.com/settings/account) i zaloguj się, jeśli zostaniesz o to poproszony.</string>
+    <string name="import_strava_archive_guide_step1">Otwórz ustawienia konta Strava w przeglądarce internetowej (strava.com/account) i zaloguj się, jeśli zostaniesz o to poproszony.</string>
     <string name="import_strava_archive_guide_step2">Przewiń do „Pobierz lub usuń swoje konto”, kliknij „Rozpocznij”, a następnie „Poproś o archiwum”.</string>
     <string name="import_strava_archive_guide_reassurance">Uwaga: Wysłanie prośby o archiwum nie usuwa konta Strava. Po prostu zakończ po kliknięciu „Poproś o archiwum”.</string>
     <string name="import_strava_archive_guide_step3">Poczekaj na e-mail ze Stravy z linkiem do pobrania, zapisz plik .zip na urządzeniu i wybierz go tutaj przyciskiem „Wybierz archiwum Strava (ZIP)”.</string>
     <string name="import_strava_archive_guide_open_browser">Otwórz Strava w przeglądarce</string>
-    <string name="import_strava_archive_guide_no_browser_toast">Nie znaleziono przeglądarki internetowej. Otwórz ręcznie https://www.strava.com/settings/account.</string>
+    <string name="import_strava_archive_guide_no_browser_toast">Nie znaleziono przeglądarki internetowej. Otwórz ręcznie https://www.strava.com/account.</string>
 </resources>
