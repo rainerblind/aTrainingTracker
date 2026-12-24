@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -108,7 +109,10 @@ fun RadarSmartOverlayVehicleLayer(
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
     isNightOrTunnel: Boolean? = null
 ) {
-    if (!sessionState.isConnected || (!sessionState.hasActiveThreats && sessionState.passingExitTargets.isEmpty())) {
+    val hasVisibleMarkers = sessionState.hasActiveThreats ||
+        sessionState.hasStandstillHeldTargets ||
+        sessionState.passingExitTargets.isNotEmpty()
+    if (!sessionState.isConnected || !hasVisibleMarkers) {
         return
     }
     val engineNightOrTunnel by SmartRadarLightEngine.isDarkEnvironmentFlow.collectAsState()
@@ -125,6 +129,7 @@ fun RadarSmartOverlayVehicleLayer(
         coastFrameClockMsState = sessionState.coastFrameClockMsState,
         vehicleStyle = vehicleStyle,
         isNightOrTunnel = effectiveNightOrTunnel,
+        standstillHeldTargetIds = sessionState.standstillHeldTargetIds,
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -160,13 +165,15 @@ fun RadarEdgeOverlay(
     renderSmartOverlayVehicles: Boolean = true,
     sessionState: RadarOverlaySessionState? = null,
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
-    isNightOrTunnel: Boolean? = null
+    isNightOrTunnel: Boolean? = null,
+    isRiderStandstill: Boolean = false
 ) {
     val isSmartOverlay = overlayMode == RadarOverlayMode.SMART_OVERLAY || edgeSide == RadarEdgeSide.FULL_SCREEN
     val preferredEdgeSide = if (edgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
     val resolvedSession = sessionState ?: rememberRadarOverlaySessionState(
         radarState = radarState,
-        isSmartOverlay = isSmartOverlay
+        isSmartOverlay = isSmartOverlay,
+        isRiderStandstill = isRiderStandstill
     )
 
     if (!resolvedSession.isConnected) return
@@ -195,9 +202,20 @@ fun RadarEdgeOverlay(
             onBadgeClick = onBadgeClick,
             longitudinalCoastSession = resolvedSession.longitudinalCoastSession,
             coastFrameClockMsState = resolvedSession.coastFrameClockMsState,
+            standstillHeldTargetIds = resolvedSession.standstillHeldTargetIds,
+            hasStandstillHeldTargets = resolvedSession.hasStandstillHeldTargets,
             modifier = modifier
         )
     }
+}
+
+private fun badgeRadarStateForActiveThreats(
+    radarState: RadarState,
+    standstillHeldTargetIds: Set<Int>
+): RadarState = if (standstillHeldTargetIds.isEmpty()) {
+    radarState
+} else {
+    radarState.copy(targets = radarState.targets.filter { it.targetId !in standstillHeldTargetIds })
 }
 
 @Composable
@@ -213,13 +231,16 @@ private fun SmartRadarEdgeOverlayContent(
 ) {
     val fullScreenRadarState = sessionState.effectiveRadarState
     val hasActiveThreats = sessionState.hasActiveThreats
+    val hasVisibleVehicles = hasActiveThreats ||
+        sessionState.hasStandstillHeldTargets ||
+        sessionState.passingExitTargets.isNotEmpty()
     val has2DLateralData = sessionState.has2DLateralData
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("RadarEdgeOverlay")
     ) {
-        if (renderVehicles && (hasActiveThreats || sessionState.passingExitTargets.isNotEmpty())) {
+        if (renderVehicles && hasVisibleVehicles) {
             RadarFullScreenThreatOverlay(
                 radarState = fullScreenRadarState,
                 maxRangeMeters = sessionState.maxRangeMeters,
@@ -232,6 +253,7 @@ private fun SmartRadarEdgeOverlayContent(
                 coastFrameClockMsState = sessionState.coastFrameClockMsState,
                 vehicleStyle = vehicleStyle,
                 isNightOrTunnel = isNightOrTunnel,
+                standstillHeldTargetIds = sessionState.standstillHeldTargetIds,
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -241,7 +263,10 @@ private fun SmartRadarEdgeOverlayContent(
             // On 1D RIGHT edge, place pill at TopStart so right-edge capsules never collide (ATT-9815).
             val alignBadgeTopStart = !has2DLateralData && preferredEdgeSide == RadarEdgeSide.RIGHT
             RadarStatusBadgePill(
-                radarState = fullScreenRadarState,
+                radarState = badgeRadarStateForActiveThreats(
+                    fullScreenRadarState,
+                    sessionState.standstillHeldTargetIds
+                ),
                 isFullScreen = true,
                 pulseAlphaProvider = { 1.0f },
                 onClick = onBadgeClick,
@@ -290,9 +315,11 @@ private fun CompactStripRadarEdgeOverlayContent(
     onBadgeClick: () -> Unit,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
+    standstillHeldTargetIds: Set<Int> = emptySet(),
+    hasStandstillHeldTargets: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val railAlpha = rememberAutoHideRailAlpha(isClear)
+    val railAlpha = rememberAutoHideRailAlpha(isClear && !hasStandstillHeldTargets)
     val pulseAlphaState: State<Float> = rememberFastThreatPulseAlpha(radarState.overallThreatLevel)
     val has2DData = radarState.targets.any {
         it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
@@ -312,7 +339,7 @@ private fun CompactStripRadarEdgeOverlayContent(
             Spacer(modifier = Modifier.height(8.dp))
             Box(modifier = Modifier.widthIn(min = containerWidth), contentAlignment = Alignment.Center) {
                 RadarStatusBadgePill(
-                    radarState = radarState,
+                    radarState = badgeRadarStateForActiveThreats(radarState, standstillHeldTargetIds),
                     isFullScreen = false,
                     pulseAlphaProvider = { pulseAlphaState.value },
                     onClick = onBadgeClick
@@ -331,6 +358,8 @@ private fun CompactStripRadarEdgeOverlayContent(
                 trafficOrientation = trafficOrientation,
                 longitudinalCoastSession = longitudinalCoastSession,
                 coastFrameClockMsState = coastFrameClockMsState,
+                standstillHeldTargetIds = standstillHeldTargetIds,
+                hasStandstillHeldTargets = hasStandstillHeldTargets,
                 modifier = Modifier.width(containerWidth).weight(1f).alpha(railAlpha).padding(bottom = 12.dp)
             )
         } else {
@@ -374,6 +403,7 @@ private fun RadarFullScreenThreatOverlay(
     coastFrameClockMsState: State<Long>? = null,
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
     isNightOrTunnel: Boolean = false,
+    standstillHeldTargetIds: Set<Int> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(
@@ -401,7 +431,8 @@ private fun RadarFullScreenThreatOverlay(
                     longitudinalCoastSession = longitudinalCoastSession,
                     coastFrameClockMsState = coastFrameClockMsState,
                     vehicleStyle = vehicleStyle,
-                    isNightOrTunnel = isNightOrTunnel
+                    isNightOrTunnel = isNightOrTunnel,
+                    isStandstillHeld = target.targetId in standstillHeldTargetIds
                 )
             }
         }
@@ -674,6 +705,8 @@ private fun RadarVerticalRail(
     trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
+    standstillHeldTargetIds: Set<Int> = emptySet(),
+    hasStandstillHeldTargets: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val has2DData = radarState.targets.any {
@@ -685,7 +718,7 @@ private fun RadarVerticalRail(
         RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_1D_DP.dp
     }
     val trackColor = when {
-        isClear -> TTColor.RadarClearGreen.copy(alpha = 0.25f)
+        isClear || radarState.overallThreatLevel == ThreatLevel.NONE -> TTColor.RadarClearGreen.copy(alpha = 0.25f)
         radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING -> {
             TTColor.RadarThreatRed.copy(alpha = 0.35f * pulseAlpha)
         }
@@ -707,7 +740,7 @@ private fun RadarVerticalRail(
                 .background(trackColor)
                 .border(width = 1.dp, color = borderColor, shape = railShape)
         )
-        if (hasActiveThreats) {
+        if (hasActiveThreats || hasStandstillHeldTargets) {
             BoxWithConstraints(
                 modifier = Modifier.width(trackWidth).fillMaxHeight().padding(vertical = 4.dp)
             ) {
@@ -726,6 +759,7 @@ private fun RadarVerticalRail(
                             trafficOrientation = trafficOrientation,
                             longitudinalCoastSession = longitudinalCoastSession,
                             coastFrameClockMsState = coastFrameClockMsState,
+                            isStandstillHeld = target.targetId in standstillHeldTargetIds,
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }
@@ -758,6 +792,12 @@ private fun Modifier.verticalRailTargetPlacement(
     }
 }
 
+private fun resolveRailTargetGeometry(category: VehicleSizeCategory) = when (category) {
+    VehicleSizeCategory.UNKNOWN_OR_LIGHT -> Triple(10.dp, 10.dp, CircleShape)
+    VehicleSizeCategory.CAR -> Triple(14.dp, 14.dp, CircleShape)
+    VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
+}
+
 @Composable
 private fun RadarVerticalRailTargetDot(
     target: RadarTarget,
@@ -767,22 +807,15 @@ private fun RadarVerticalRailTargetDot(
     trafficOrientation: RadarTrafficOrientation,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
+    isStandstillHeld: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val (targetWidthDp, targetHeightDp, targetShape) = when (target.vehicleSizeCategory) {
-        VehicleSizeCategory.UNKNOWN_OR_LIGHT -> Triple(10.dp, 10.dp, CircleShape)
-        VehicleSizeCategory.CAR -> Triple(14.dp, 14.dp, CircleShape)
-        VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
-    }
+    val (targetWidthDp, targetHeightDp, targetShape) = resolveRailTargetGeometry(target.vehicleSizeCategory)
     val density = LocalDensity.current
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
     val animatedFractionState = rememberLongitudinalFractionState(
-        target = target,
-        normalizedY = normalizedY,
-        maxRangeMeters = maxRangeMeters,
-        label = "target_${target.targetId}_pos",
-        longitudinalCoastSession = longitudinalCoastSession,
-        coastFrameClockMsState = coastFrameClockMsState
+        target, normalizedY, maxRangeMeters, "target_${target.targetId}_pos",
+        longitudinalCoastSession, coastFrameClockMsState
     )
     val targetXOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
     val animatedXOffsetDpState = animateFloatAsState(
@@ -790,7 +823,13 @@ private fun RadarVerticalRailTargetDot(
         animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
         label = "target_${target.targetId}_x"
     )
-    val dotColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dotColor = if (isStandstillHeld) {
+        if (isDarkSurface) TTColor.RadarStandstillGrayDark else TTColor.RadarStandstillGrayLight
+    } else {
+        RadarOverlayMath.resolveThreatColor(target.threatLevel)
+    }
+    val dotAlpha = if (isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else 1.0f
     val vehicleDesc = when (target.vehicleSizeCategory) {
         VehicleSizeCategory.TRUCK_OR_BUS -> stringResource(R.string.radar_vehicle_size_truck)
         VehicleSizeCategory.CAR -> stringResource(R.string.radar_vehicle_size_car)
@@ -804,20 +843,17 @@ private fun RadarVerticalRailTargetDot(
     Box(
         modifier = modifier
             .verticalRailTargetPlacement(
-                usableHeightPx = usableHeightPx,
-                trackWidthDp = trackWidthDp,
-                densityPxPerDp = density.density,
-                animatedFractionState = animatedFractionState,
-                animatedXOffsetDpState = animatedXOffsetDpState
+                usableHeightPx, trackWidthDp, density.density, animatedFractionState, animatedXOffsetDpState
             )
-            .semantics { if (vehicleDesc != null) contentDescription = "$vehicleDesc, $targetDistanceLabel" }
+            .semantics {
+                if (vehicleDesc != null) contentDescription = "$vehicleDesc, $targetDistanceLabel"
+                radarMarkerStandstillHeld = isStandstillHeld
+            }
             .testTag("RadarRailTarget_${target.targetId}")
+            .alpha(dotAlpha)
             .scaledGraphicsLayout {
                 resolveCompactStripMarkerScale(
-                    normalizedFraction = animatedFractionState.value,
-                    maxRangeMeters = maxRangeMeters,
-                    baseWidthDp = targetWidthDp.value,
-                    trackWidthDp = trackWidthDp
+                    animatedFractionState.value, maxRangeMeters, targetWidthDp.value, trackWidthDp
                 )
             }
             .size(width = targetWidthDp, height = targetHeightDp)

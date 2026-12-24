@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.132  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 93
+**Total Requirements**: 94
 
 ---
 
@@ -822,6 +822,24 @@
   1. *Top-Anchored Prepend Retention (`REQ-WKO-046.1`)*: When `sortOrder == WorkoutSortOrder.DATE` and a new top workout (`newFirstId != prevTopId` with `prevTopId` shifted to `prevTopNewIndex > 0`) is prepended onto any Workout List tab (`All`, `Bike`, `Run`, `Other`) whose `LazyListState` is anchored on `prevTopId` at scroll offset `0` (`(firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0)` pre-layout or `(firstVisibleItemIndex == prevTopNewIndex && firstVisibleItemScrollOffset == 0)` with `prevTopId` at `prevTopNewIndex` in `visibleItemsInfo` post-layout), `WorkoutTabsScreen` SHALL scroll that tab's `LazyListState` to index `0` so the newly prepended workout stays visible at the top of the viewport.
   2. *Post-Tracking Edit Dismissal Scroll-to-Top (`REQ-WKO-046.2`)*: When `EditWorkoutScreen` was launched via post-tracking `WorkoutNavigationEvents.navigateToEdit` (`isPostTrackingEdit == true`) and closes while `sortOrder == WorkoutSortOrder.DATE`, `WorkoutSummariesTabbedScreen` SHALL scroll the active tab's `LazyListState` and `allListState` to index `0` (re-expanding a collapsed header if needed) while clearing the sticky navigation event.
   3. *Manual Mid-List Edit Scroll Preservation (`REQ-WKO-046.3`)*: When `EditWorkoutScreen` is opened manually from a workout card or detail view (`isPostTrackingEdit == false`), or when a user is scrolled past the top (`firstVisibleItemScrollOffset > 0` or `index > 0` below `prevTopId`), `WorkoutSummariesTabbedScreen` and `WorkoutTabsScreen` SHALL preserve the existing `LazyListState` scroll position upon prepend or `EditWorkoutScreen` dismissal.
+
+---
+
+### REQ-WKO-047: Multi-Sport Training Load with Source Indicator & Secondary HR Load in Workout Summary & Details (`ATT-10896`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-WKO-047`
+- **System Requirement(s)**: Derived (SW-only) refining `REQ-UI-401`, `REQ-UI-402`, and `REQ-UI-424` under `SYSREQ-TRK-006` (multi-sport post-workout Training Load projection and Compose presentation without external sensor, RF protocol, or SQLite schema changes)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `PowerPhysiologyCalculator.kt`, `TrainingLoadThresholdResolver.kt`, `BatchMetadataLoader.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `WorkoutDetailsData.kt`, `PowerMetricSlot.kt`, `WorkoutDetails.kt`, `TrainingLoadRow.kt`, `WorkoutCardUiState.kt`, `WorkoutSummaryCompact.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: training_load_source_power, training_load_source_hr, training_load_source_rpe, training_load_primary_format, training_load_secondary_hr_format; reuses existing R.string.tss across all 9 locales)`
+- **Rationale**: *Fitness & Ermüdung* (PMC) already evaluates every workout's load across all sports via the 4-tier hierarchy (stored Power TSS -> Power-derived TSS -> `hrTSS` -> Session-RPE), whereas `WorkoutDataMapper` only exposed power-only `WorkoutData.tss` and `WorkoutDetails` hid Training Load whenever Normalized Power or Coggan Power was absent (`ATT-10896`).
+- **Description**:
+  1. *Structured 4-Tier Multi-Sport Load & Secondary HR Resolution (`REQ-WKO-047.1`)*: `PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails()` SHALL resolve any workout sample into `ResolvedTrainingLoad(primaryLoad, primarySource: TrainingLoadSource, secondaryHrLoad)` using the identical 4-tier hierarchy (`POWER` stored -> `POWER` derived -> `HR` Banister `hrTSS` -> `RPE` Session-RPE), populating `secondaryHrLoad` strictly when `primarySource == POWER` and valid HR telemetry yields a positive `hrTSS`, returning `null` when resolved load is `<= 0.0`, while `resolveWorkoutTrainingLoad()` delegates to it for exact PMC numerical parity.
+  2. *Sport- and Date-Specific Threshold Hydration in `BatchMetadataLoader` & `WorkoutDataMapper` (`REQ-WKO-047.2`)*: `BatchMetadataLoader` and `WorkoutDataMapper` SHALL resolve historical sport- and timestamp-effective `FTP`, `HRrest`, sport-specific `HRmax`, and sport-specific `LTHR` (matching PMC threshold precedence and single-vs-batch cursor symmetry) to populate `WorkoutData.trainingLoad`, `WorkoutDetailsData.trainingLoad`, and `WorkoutCardUiState.trainingLoad` while preserving power-only `WorkoutData.tss` and FIT export behavior.
+  3. *Multi-Sport Training Load Presentation & Dual Power+HR Layout (`REQ-WKO-047.3`)*: `TrainingLoadRow` (inside `WorkoutDetails`, shared by `WorkoutSummary` list cards and `WorkoutDetailTabbedContent` overview) and `WorkoutSummaryCompact` SHALL display the localized `R.string.tss` label (never trademarked `"TSS"`) and rounded integer `primaryLoad` with its localized `primarySource` indicator whenever `primaryLoad > 0.0`, display `secondaryHrLoad` right beside the primary Power load in dimmed `onSurfaceVariant` secondary styling when both Power and HR loads exist, deduplicate `PowerMetricSlot.TSS` when `trainingLoad != null`, and cleanly omit the row when `trainingLoad == null`.
+  4. *9-Language Parity, 130% Font Scale & Zero Mid-Word Wrapping (`REQ-WKO-047.4`)*: All Training Load source and format strings SHALL maintain 100% parity across all 9 supported locales (`en, de, es, fr, it, ja, nl, pl, pt`) with positional format specifiers (`%1$d`, `%2$s`) and render cleanly on `360.dp` viewports at `130%` font scale in stress locales (`de`, `pl`) across Light, Dark, and AMOLED themes without clipping or mid-word wrapping.
 
 ---
 
@@ -1666,3 +1684,5 @@
 | `1.0.130` | 2026-12-23 | Lane 1 Author (`ATT-10871`, `--as agent1`) | `ATT-10871` | Promoted `REQ-WKO-046` (`.1`–`.3`) to `[Verified]` following implementation in `WorkoutTabsScreen.kt` (`405` LoC) & `WorkoutSummariesTabbedScreen.kt` (`540` LoC), `19/19` targeted Robolectric Compose UI tests PASS across 4 suites (`0` warnings on touched files), `Rule 8.5` PNG & live `emulator-5554` (`PID=16995`, `CRASH_LOG=0`) verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10871/`). |
 | `1.0.131` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Refined `REQ-WKO-039` (`REQ-WKO-039.1`, `[Planned]`, with 4-field Chesterton's Fence Audit): switched ACWR to standard `7d/28d` EWMA (`CHRONIC_ACWR_TAU_DAYS = 28.0`), raised chronic gate to `MIN_CHRONIC_LOAD_FOR_ACWR = 20.0`, and exposed `chronicLoad28d`, `rawAcwr` (`C28 > 0.5`), and `currentChronicLoad28d` while keeping Banister `CTL(42d)`/`ATL(7d)`/`TSB`, Gabbett zone cutoffs, and Tier-4 RPE-to-TSS untouched. |
 | `1.0.132` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `REQ-WKO-039` (`REQ-WKO-039.1`, symmetric with `TST-WKO-039` `v1.0.144`) to `[Verified]` following `PowerPhysiologyCalculatorTest` (`22/22` PASS within `78/78` targeted Tier-1 PASS across 6 suites), `:app:detekt` `0` issues, `0` touched compiler warnings, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10870/`). |
+| `1.0.133` | 2026-12-23 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Added `[Planned]` `REQ-WKO-047` (`.1`–`.4`, Derived SW-only refining `REQ-UI-401`/`REQ-UI-402`/`REQ-UI-424` under `SYSREQ-TRK-006`) for structured 4-tier multi-sport Training Load + secondary HR resolution, sport/date-specific threshold hydration in `BatchMetadataLoader`/`WorkoutDataMapper`, unified `WorkoutDetails` + `WorkoutSummaryCompact` display, and 9-locale parity. |
+| `1.0.134` | 2026-12-24 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Promoted `REQ-WKO-047` (`.1`–`.4`, symmetric with `TST-WKO-047` `v1.0.146`) to `[Verified]` following `88/88` targeted unit, Compose UI & `TranslationParityTest` PASS across 10 suites, `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark, `360.dp @ 130%`), and live `emulator-5554` verification (`APP_PID=3863`, `CRASH_LINES=0`). |

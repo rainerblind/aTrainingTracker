@@ -1,9 +1,9 @@
 # Living Test Specification: UI Components & Design System (Part 1 of 3)
 
 **Document ID**: `DOC-TST-UI-P1`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Reviewed (delta since d05af810)  
 
@@ -1084,12 +1084,14 @@
 
 ### TST-UI-111: **Retired Equipment Isolation in Pickers, Visual Identification & Equipment Lifecycle Management Test** [Verified]
 - **Requirement(s)**: `REQ-UI-158`
-- **Component**: **Retired Equipment Isolation in Pickers, Visual Identification & Equipment Lifecycle Management Test**
-- **Jira**: ``ATT-1118``
+- **Component**: **Retired Equipment Isolation in Pickers, Visual Identification & Equipment Lifecycle Management Test** (`RawDeviceDataProviderBatchTest`, `EditDeviceEquipmentWheelPositionTest`, `EditDeviceEquipmentExclusionUiTest`, `EquipmentDbHelperRetiredTest`, `DeviceDataRepositoryEquipmentSyncTest`, `EditDeviceViewModelTest`)
+- **Verification Evidence**: Verified (`ATT-10686`, Tier 1 Targeted: `36/36` PASS across `6` suites, `0` fail/err/skip; live `emulator-5554` `FoodPod 2` `On shoes` sheet + unlink/save + reopen verified with `CRASH_EXIT=0`; `Rule 8.5` PNGs `docs/engineering/test_evidence/tickets/ATT-10686/screenshots/01_emulator_footpod_linked_retired_sheet.png` and `02_emulator_footpod_active_only_after_unlink.png` inspected via `read_file`): `EquipmentDbHelperRetiredTest#testGetEquipment_activeOnly_filtersRetiredForRunBikeAndUnknown` (`7/7`), `RawDeviceDataProviderBatchTest#testAvailableEquipment_batchAndSingleCursor_excludeUnlinkedRetiredAndRetainLinkedRetiredAcrossRunBikeUnknown` (`3/3`), `EditDeviceEquipmentWheelPositionTest#testEquipmentSheet_excludesUnlinkedRetiredAndAllowsUncheckingLinkedRetiredShoeAndBike` & `EditDeviceEquipmentWheelPositionTest#testEquipmentSheetListContent_retainsSelectedItemsOmittedFromAvailableEquipmentUntilUnchecked` (`7/7`), `EditDeviceEquipmentExclusionUiTest` (`4/4`), `DeviceDataRepositoryEquipmentSyncTest` (`8/8`), `EditDeviceViewModelTest` (`7/7`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10686/`.
+- **Jira**: `ATT-1118`, `ATT-10686`
 - **Test Description**:
   1. *Unit Test `EquipmentData` and `EquipmentDbHelper`*:
   • Verify `getEquipmentItems()` maps `isRetired` from the `Retired` column.
   • Verify `updateEquipment` and `setEquipmentRetired` persist changes to `Retired`.
+  • Verify `getEquipment(sportType, activeOnly = true)` excludes retired items across `BSportType.RUN`, `BSportType.BIKE`, and `BSportType.UNKNOWN`.
   2. *Unit Test `EditWorkoutViewModel`*:
   • Verify active equipment list filters out retired items for workouts without equipment or with active equipment.
   • Verify when workout has an existing retired equipment assigned, that specific retired equipment is retained in `_equipmentNames` alongside active items.
@@ -1106,6 +1108,9 @@
   • Verify `EquipmentTabsScreen` renders retired badge and handles sectioning/collapsible state.
   7. *Clean-Room Regression Verification*:
   • Execute full clean-room unit test suite (`./gradlew testDebugUnitTest`) to ensure zero regressions across all modules.
+  8. *Sensor Equipment Linking Active-Only & Already-Linked Retired Verification (`ATT-10686`, `RawDeviceDataProviderBatchTest`, `EditDeviceEquipmentWheelPositionTest`)*:
+  • Verify `RawDeviceDataProvider` (both `createBatchSnapshot()` and single-cursor paths) excludes unlinked retired shoes (`BSportType.RUN`), retired bikes (`BSportType.BIKE`), and retired shared gear (`BSportType.UNKNOWN`) while keeping already-linked retired items in `availableEquipment`.
+  • Render `EquipmentSheetListContent` / `EquipmentSectionContent` via Robolectric `createComposeRule()` verifying active-only filtering and that an already-linked retired shoe/bike remains visible, checked, and uncheckable with zero ghost links left in `selectedItems`.
 
 ### TST-UI-112: **Equipment ViewModel Automated Initialization & Reactive Sync Test** [Verified]
 - **Requirement(s)**: `REQ-UI-160`
@@ -3943,3 +3948,4 @@
 | `1.0.6` | 2026-12-14 | Lane 3 Author (`ATT-10485`, `--as agent1`) | `ATT-10485` | Extended `TST-UI-011` (`[Verified]`) covering 9-locale `GROUND_CONTACT_BALANCE` `[% <L>]` unit badges, single-line 1-decimal numeric extrema values, and zero-wrap/zero-overlap rendering at `360.dp` / `130%` font scale (`32/32` PASS across 6 suites, `:app:detekt` `0` findings, `docs/engineering/test_evidence/tickets/ATT-10485/`). |
 | `1.0.7` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Refined `TST-UI-209` (`[Planned]`, symmetric with `REQ-UI-250` `v1.0.9`): added `CollapsingTabHeaderScaffoldTest` scrolled status-bar translucent fade scrim verification (`appBarOffsetPx < 0` gating, `surface`-to-transparent blend over scrolled cards, zero pinned `primaryContainer`, Quick Return preserved). |
 | `1.0.8` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `TST-UI-209` to `[Verified]` (symmetric with `REQ-UI-250` `v1.0.10`): `CollapsingTabHeaderScaffoldTest` `3/3` PASS, `:app:detekt` `0` findings, live `emulator-5554` scrolled status-bar scrim & Quick Return visual verification (`read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |
+| `1.0.9` | 2026-12-23 | Lane 1 Author (`ATT-10686`, `--as agent1`) | `ATT-10686` | Extended & promoted `TST-UI-111` to `[Verified]` with verbatim passing test methods (`36/36` PASS across 6 targeted suites), live `emulator-5554` verification (`CRASH_EXIT=0`), `Rule 8.5` PNGs inspected via `read_file`, and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10686/`. |

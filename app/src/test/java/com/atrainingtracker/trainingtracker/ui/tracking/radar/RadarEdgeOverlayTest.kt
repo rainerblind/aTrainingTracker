@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.radar.LaneState
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeMode
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
@@ -75,10 +77,14 @@ import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -5456,6 +5462,589 @@ class RadarEdgeOverlayTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-10851 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-TRK-110.4")
+    fun standstillHold_smartOverlayAndCompactStrip_renderDimmedMarkersHideBadgeSurvive90sAndClearOnResume_tstTrk110_4() {
+        val stoppedTruck46 = RadarTarget(
+            targetId = 46,
+            rangeMeters = 11.7f,
+            approachSpeedMps = 1.2f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+        )
+        val stoppedCar126 = RadarTarget(
+            targetId = 126,
+            rangeMeters = 23.9f,
+            approachSpeedMps = 1.5f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.2f,
+            laneState = LaneState.CHANGING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var liveState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck46, stoppedCar126),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var isStandstill by mutableStateOf(true)
+        var mode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).height(540.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = liveState,
+                        edgeSide = if (mode == RadarOverlayMode.SMART_OVERLAY) RadarEdgeSide.FULL_SCREEN else RadarEdgeSide.RIGHT,
+                        overlayMode = mode,
+                        isRiderStandstill = isStandstill
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+
+        // While active threats are present, status badge is visible and markers are NOT standstill-held
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        assertEquals(
+            false,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_46").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+
+        // AC1: Doppler cutoff drops targets -> markers remain visible dimmed gray, status badge disappears
+        composeTestRule.runOnIdle {
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(95_000L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_46").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_126").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        assertEquals(
+            true,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_46").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+
+        // AC4: Live reappearance of tid=46 restores active status badge & non-standstill semantics immediately
+        composeTestRule.runOnIdle {
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck46.copy(rangeMeters = 10.5f, approachSpeedMps = 3.0f)),
+                lastUpdateRealtimeMs = 97_000L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(
+            false,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_46").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+        assertEquals(
+            true,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_126").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+
+        // AC2: Rider resumes riding -> held tid=126 clears immediately
+        composeTestRule.runOnIdle {
+            isStandstill = false
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 98_000L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_126").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+
+        // Compact Strip parity: stopped dot stays visible past 3 s clear auto-hide and clears on resume
+        composeTestRule.runOnIdle {
+            mode = RadarOverlayMode.COMPACT_STRIP
+            isStandstill = true
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedCar126),
+                lastUpdateRealtimeMs = 100_000L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 100_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(10_000L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarVerticalRail").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarRailTarget_126").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        assertEquals(
+            true,
+            composeTestRule.onNodeWithTag("RadarRailTarget_126").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+    }
+
+    /**
+     * TST-TRK-110.1 / REQ-TRK-110.1 / REQ-UI-2800.4 (ATT-10894 Stage 6 Bounce 1/5):
+     * Verifies `rememberRiderStandstillState()` incurs zero extra parent recompositions across
+     * 1-Hz moving speed ticks (`distinctUntilChanged`), flips cleanly on standstill threshold
+     * crossing (`<= threshold` -> `true`, `> threshold` -> `false` even while `isAutoPaused == true`),
+     * and stays inactive (`false`, zero speed-tick recompositions) when `isRadarActive == false`.
+     */
+    @Test
+    @Tst("TST-TRK-110.1")
+    fun rememberRiderStandstillState_distinctUntilChangedZeroMovingRecompositionsAndThresholdTransitions_tstTrk110_1() {
+        val speedFlow = MutableStateFlow<Double?>(6.5) // ~23.4 km/h (moving)
+        val sportFlow = MutableStateFlow(BSportType.BIKE)
+        val bikeConfig = TuningConfig(autoPauseBikeEnabled = true, autoPauseBikeSpeedThreshold = 5) // 5 km/h ~= 1.389 m/s
+        var isRadarActive by mutableStateOf(true)
+        var isAutoPaused by mutableStateOf(false)
+        var latestStandstill = false
+        var hostRecompositions = 0
+
+        composeTestRule.setContent {
+            hostRecompositions++
+            latestStandstill = rememberRiderStandstillState(
+                isRadarActive = isRadarActive,
+                currentSpeedFlow = speedFlow,
+                sportTypeFlow = sportFlow,
+                tuningConfig = bikeConfig,
+                isAutoPaused = isAutoPaused,
+                unitProvider = { MyUnits.METRIC }
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertFalse("Moving cyclist must not be in standstill", latestStandstill)
+        val baselineRecompositions = hostRecompositions
+
+        // Emit 10 consecutive 1-Hz moving speed ticks above threshold -> ZERO extra recompositions
+        listOf(6.2, 6.8, 5.9, 7.1, 6.4, 5.5, 4.2, 3.1, 2.5, 1.9).forEach { speedMps ->
+            speedFlow.value = speedMps
+            composeTestRule.waitForIdle()
+        }
+        assertFalse(latestStandstill)
+        assertEquals(
+            "1-Hz moving speed ticks must cause 0 extra host recompositions (REQ-UI-2800.4)",
+            baselineRecompositions,
+            hostRecompositions
+        )
+
+        // Drop below 5 km/h (<= 1.388 m/s) -> flips to standstill (+1 recomposition)
+        speedFlow.value = 0.5
+        composeTestRule.waitForIdle()
+        assertTrue("Speed <= auto-pause threshold must enter standstill", latestStandstill)
+        val standstillRecompositions = hostRecompositions
+        assertEquals(baselineRecompositions + 1, standstillRecompositions)
+
+        // Further stationary speed fluctuations below threshold -> ZERO extra recompositions
+        listOf(0.2, 0.0, 0.8, 1.0, 0.0).forEach { speedMps ->
+            speedFlow.value = speedMps
+            composeTestRule.waitForIdle()
+        }
+        assertTrue(latestStandstill)
+        assertEquals(
+            "Stationary speed fluctuations below threshold must cause 0 extra recompositions",
+            standstillRecompositions,
+            hostRecompositions
+        )
+
+        // Auto-pause activates while stopped, then rider accelerates above 5 km/h -> clears immediately even while isAutoPaused == true
+        composeTestRule.runOnIdle { isAutoPaused = true }
+        composeTestRule.waitForIdle()
+        assertTrue(latestStandstill)
+
+        speedFlow.value = 2.0 // 7.2 km/h > 5 km/h threshold
+        composeTestRule.waitForIdle()
+        assertFalse(
+            "Speed > auto-pause threshold must clear standstill immediately even during isAutoPaused resume debounce",
+            latestStandstill
+        )
+
+        // Inactive radar overlay disables collection and forces standstill = false
+        speedFlow.value = 0.0
+        composeTestRule.waitForIdle()
+        assertTrue(latestStandstill)
+        composeTestRule.runOnIdle { isRadarActive = false }
+        composeTestRule.waitForIdle()
+        assertFalse("Inactive radar overlay must force standstill = false", latestStandstill)
+        val inactiveRecompositions = hostRecompositions
+        listOf(0.0, 5.0, 0.2).forEach { speedMps ->
+            speedFlow.value = speedMps
+            composeTestRule.waitForIdle()
+        }
+        assertEquals("Inactive radar must not recompose on speed ticks", inactiveRecompositions, hostRecompositions)
+    }
+
+    /**
+     * TST-TRK-110.4 / REQ-TRK-110.4 (ATT-10894 Stage 6 Bounce 1/5):
+     * Verifies `resolveNeonWireframeColor(..., isStandstillHeld = true)` always returns
+     * `TTColor.RadarStandstillGrayDark`, and verifies `RadarSmartOverlayVehicleStyle.RETRO_PIXEL`
+     * renders dimmed gray standstill markers across Light and Dark/AMOLED Night modes with
+     * night headlight beams suppressed compared to live approaching Retro 8-bit vehicles.
+     */
+    @Test
+    @Tst("TST-TRK-110.4")
+    fun standstillHold_retroPixelAndNeonWireframe_renderDesaturatedGrayAndSuppressNightBeams_tstTrk110_4() {
+        assertEquals(
+            TTColor.RadarStandstillGrayDark,
+            resolveNeonWireframeColor(ThreatLevel.FAST_APPROACHING, TTColor.RadarThreatRed, isStandstillHeld = true)
+        )
+        assertEquals(
+            TTColor.RadarStandstillGrayDark,
+            resolveNeonWireframeColor(ThreatLevel.APPROACHING, TTColor.RadarThreatAmber, isStandstillHeld = true)
+        )
+        assertEquals(
+            TTColor.RadarNeonRed,
+            resolveNeonWireframeColor(ThreatLevel.FAST_APPROACHING, TTColor.RadarThreatRed, isStandstillHeld = false)
+        )
+
+        val carTarget = RadarTarget(
+            targetId = 88,
+            rangeMeters = 18.0f,
+            approachSpeedMps = 1.2f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var darkTheme by mutableStateOf(false)
+        var state by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(carTarget),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = darkTheme) {
+                Surface(
+                    color = if (darkTheme) Color.Black else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.width(240.dp).height(360.dp).testTag("RetroStandstillBox")
+                ) {
+                    RadarEdgeOverlay(
+                        radarState = state,
+                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                        isNightOrTunnel = true,
+                        isRiderStandstill = true
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val liveLightBmp = composeTestRule.onNodeWithTag("RetroStandstillBox").captureToImage().asAndroidBitmap()
+
+        // Drop target into standstill hold in Light Retro 8-bit mode -> dimmed gray pixels, 0 status badge
+        composeTestRule.runOnIdle {
+            state = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_88").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        assertEquals(
+            true,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_88").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
+        )
+        val stoppedLightBmp = composeTestRule.onNodeWithTag("RetroStandstillBox").captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Light Retro 8-bit stopped bitmap must visibly differ (dimmed gray vs vivid amber)",
+            bitmapsDiffer(liveLightBmp, stoppedLightBmp)
+        )
+
+        // Switch to Dark/AMOLED Night Retro 8-bit: live (with bright headlight beam above marker) vs stopped (beams suppressed)
+        composeTestRule.runOnIdle {
+            darkTheme = true
+            state = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(carTarget.copy(rangeMeters = 18.0f, approachSpeedMps = 1.2f)),
+                lastUpdateRealtimeMs = 2_000L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        val liveDarkNightBmp = composeTestRule.onNodeWithTag("RetroStandstillBox").captureToImage().asAndroidBitmap()
+
+        composeTestRule.runOnIdle {
+            state = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 2_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_88").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        val stoppedDarkNightBmp = composeTestRule.onNodeWithTag("RetroStandstillBox").captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Dark/AMOLED Night Retro 8-bit stopped bitmap must visibly differ from live (gray + night beams suppressed)",
+            bitmapsDiffer(liveDarkNightBmp, stoppedDarkNightBmp)
+        )
+
+        // Verify zero bright yellow/amber pixels in the Retro 8-bit stopped Dark/AMOLED Night frame
+        var brightAmberOrBeamPixels = 0
+        for (y in 0 until stoppedDarkNightBmp.height step 2) {
+            for (x in 0 until stoppedDarkNightBmp.width step 2) {
+                val px = stoppedDarkNightBmp.getPixel(x, y)
+                val r = android.graphics.Color.red(px)
+                val g = android.graphics.Color.green(px)
+                val b = android.graphics.Color.blue(px)
+                // Bright yellow/amber or luminous white beam pixels have high R/G and large chroma or >200 luminance
+                if ((r > 180 && g > 140 && b < 80) || (r > 200 && g > 200 && b > 180)) {
+                    brightAmberOrBeamPixels++
+                }
+            }
+        }
+        assertEquals(
+            "Dark/AMOLED Night Retro 8-bit standstill frame must contain 0 bright amber/beam pixels",
+            0,
+            brightAmberOrBeamPixels
+        )
+    }
+
+    /**
+     * TST-TRK-110.4 / Rule 8.5 (ATT-10894): Captures 4-panel Light / Dark / AMOLED composite PNG
+     * (720x432 px, <= 250 KB) comparing dimmed gray standstill-held vehicles (zero badge / clear glow)
+     * across (1) Smart Overlay Top-Down Light, (2) Dark Neon Wireframe Night (stopped gray truck with
+     * beams suppressed + active amber car with beams), (3) AMOLED Retro 8-bit Night (stopped gray truck
+     * with beams suppressed + active amber car with pixel beams), and (4) AMOLED Compact Strip right-edge rail.
+     */
+    @Test
+    @Tst("TST-TRK-110.4")
+    fun captureAtt10894StandstillHoldEvidenceCompositePng_tstTrk110_4() {
+        composeTestRule.mainClock.autoAdvance = false
+        val stoppedTruck = RadarTarget(
+            targetId = 46,
+            rangeMeters = 11.7f,
+            approachSpeedMps = 1.2f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+        )
+        val stoppedCar = RadarTarget(
+            targetId = 126,
+            rangeMeters = 23.9f,
+            approachSpeedMps = 1.5f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.5f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val liveApproachingCar = RadarTarget(
+            targetId = 206,
+            rangeMeters = 48.0f,
+            approachSpeedMps = 12.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.6f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var panel1State by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck, stoppedCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var panel2State by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck, liveApproachingCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var panel3RetroState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck, liveApproachingCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var panel4RailState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(stoppedTruck, stoppedCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(432.dp)
+                    .testTag("Att10894StandstillComposite")
+            ) {
+                // Panel 1: Light — Smart Overlay Top-Down (2 stopped dimmed gray vehicles, 0 badge)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Light: Stopped", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panel1State,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    isRiderStandstill = true
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark — Neon Wireframe Night (stopped gray truck no beam + live amber car w/ beam)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Dark: Neon Mix", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panel2State,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    isNightOrTunnel = true,
+                                    isRiderStandstill = true
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED — Retro 8-Bit Night (stopped gray truck no beam + live amber car w/ pixel beams)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("AMOLED: Retro", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panel3RetroState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                                    isNightOrTunnel = true,
+                                    isRiderStandstill = true
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 4: AMOLED — Compact Strip (dimmed gray dots on clear green rail, 0 badge, no auto-hide)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("AMOLED: Rail", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                RadarEdgeOverlay(
+                                    radarState = panel4RailState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                    isRiderStandstill = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+
+        // Drop stopped targets into standstill hold while keeping liveApproachingCar live in Panels 2 & 3
+        composeTestRule.runOnIdle {
+            panel1State = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+            panel2State = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(liveApproachingCar.copy(rangeMeters = 42.0f)),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+            panel3RetroState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(liveApproachingCar.copy(rangeMeters = 42.0f)),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+            panel4RailState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(5_000L)
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10894StandstillComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10894/screenshots/att10894_standstill_hold_light_dark_amoled.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10894 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

@@ -85,9 +85,9 @@ class RawDeviceDataProviderBatchTest {
         every { mockEqDb.allLinkedEquipmentByDeviceId } returns linkedEquipment
         every { mockEqDb.allEquipmentIdByName } returns equipmentIdByName
         every { mockEqDb.allDeviceWheelPositionsByEquipmentId } returns wheelPositionsByEq
-        every { mockEqDb.getEquipment(BSportType.BIKE) } returns listOf("Road Bike", "Gravel Bike")
-        every { mockEqDb.getEquipment(BSportType.RUN) } returns listOf("Running Shoes")
-        every { mockEqDb.getEquipment(BSportType.UNKNOWN) } returns emptyList()
+        every { mockEqDb.getEquipment(BSportType.BIKE, true) } returns listOf("Road Bike", "Gravel Bike")
+        every { mockEqDb.getEquipment(BSportType.RUN, true) } returns listOf("Running Shoes")
+        every { mockEqDb.getEquipment(BSportType.UNKNOWN, true) } returns emptyList()
         every { mockDiscovery.getLinkedSportTypeNamesByEquipmentId() } returns sportNamesByEq
 
         // Non-batch single-row mocks (for parity comparison)
@@ -234,6 +234,100 @@ class RawDeviceDataProviderBatchTest {
             assertEquals("Batch and single-row DTOs must match 100% with retired equipment", singleRows, batchRows)
             assertEquals(listOf(sportAName), batchRows[0].linkedSportTypes)
             assertEquals(emptyList<String>(), batchRows[1].linkedSportTypes)
+            cursor.close()
+        } finally {
+            eqDb.close()
+            com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.resetForTesting()
+        }
+    }
+
+    @Test
+    @Tst("TST-UI-111")
+    fun testAvailableEquipment_batchAndSingleCursor_excludeUnlinkedRetiredAndRetainLinkedRetiredAcrossRunBikeUnknown() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val eqDb = EquipmentDbHelper(context)
+        val sportDb = com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.getInstance(context)
+        val linkMgr = com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.getInstance(context)
+        val mockDevicesDb = mockk<DevicesDatabaseManager>(relaxed = true)
+        every { mockDevicesDb.allBikePowerSensorFlags } returns emptyMap()
+        every { mockDevicesDb.allDeviceNames } returns mapOf(
+            201L to "FoodPod Linked Retired",
+            202L to "Wheel Speed Linked Retired",
+            203L to "Tempe Unlinked",
+            204L to "FoodPod Unlinked",
+            205L to "Tempe Linked Retired"
+        )
+
+        try {
+            eqDb.addEquipment("Brooks DIVIDE 4", 0, emptyList())
+            val retiredUnlinkedShoeId = eqDb.addEquipment("Brooks Green Silence", 0, emptyList())
+            eqDb.setEquipmentRetired(retiredUnlinkedShoeId, true)
+            val retiredLinkedShoeId = eqDb.addEquipment("Old Linked Shoe", 0, listOf(201L, 205L))
+            eqDb.setEquipmentRetired(retiredLinkedShoeId, true)
+
+            eqDb.addEquipment("Active Road Bike", 3, emptyList())
+            val retiredUnlinkedBikeId = eqDb.addEquipment("Retired MTB", 1, emptyList())
+            eqDb.setEquipmentRetired(retiredUnlinkedBikeId, true)
+            val retiredLinkedBikeId = eqDb.addEquipment("Retired Gravel Bike", 2, listOf(202L))
+            eqDb.setEquipmentRetired(retiredLinkedBikeId, true)
+
+            val discovery = EquipmentAndSportTypeDiscoveryManager(
+                context = context,
+                sportTypeManager = sportDb,
+                equipmentDbHelper = eqDb,
+                sportTypeEquipmentLinkHelper = linkMgr
+            )
+            val provider = RawDeviceDataProvider(mockDevicesDb, eqDb, discovery)
+
+            val cols = arrayOf(
+                DevicesDatabaseManager.DevicesDbHelper.C_ID,
+                DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE,
+                DevicesDatabaseManager.DevicesDbHelper.PROTOCOL,
+                DevicesDatabaseManager.DevicesDbHelper.LAST_ACTIVE,
+                DevicesDatabaseManager.DevicesDbHelper.LAST_BATTERY_PERCENTAGE,
+                DevicesDatabaseManager.DevicesDbHelper.MANUFACTURER_NAME,
+                DevicesDatabaseManager.DevicesDbHelper.NAME,
+                DevicesDatabaseManager.DevicesDbHelper.PAIRED
+            )
+            val cursor = MatrixCursor(cols).apply {
+                addRow(arrayOf<Any?>(201L, DeviceType.RUN_SPEED.name, Protocol.BLUETOOTH_LE.name, "2026-12-23", 90, "Garmin", "FoodPod Linked Retired", 1))
+                addRow(arrayOf<Any?>(202L, DeviceType.BIKE_SPEED.name, Protocol.BLUETOOTH_LE.name, "2026-12-23", 90, "Garmin", "Wheel Speed Linked Retired", 1))
+                addRow(arrayOf<Any?>(203L, DeviceType.ENVIRONMENT.name, Protocol.ANT_PLUS.name, "2026-12-23", 90, "Garmin", "Tempe Unlinked", 1))
+                addRow(arrayOf<Any?>(204L, DeviceType.RUN_SPEED.name, Protocol.BLUETOOTH_LE.name, "2026-12-23", 90, "Garmin", "FoodPod Unlinked", 1))
+                addRow(arrayOf<Any?>(205L, DeviceType.ENVIRONMENT.name, Protocol.ANT_PLUS.name, "2026-12-23", 90, "Garmin", "Tempe Linked Retired", 1))
+            }
+
+            val snapshot = provider.createBatchSnapshot()
+            val batchRows = mutableListOf<DeviceRawData>()
+            cursor.moveToPosition(-1)
+            while (cursor.moveToNext()) batchRows.add(provider.getDeviceData(cursor, snapshot))
+
+            val singleRows = mutableListOf<DeviceRawData>()
+            cursor.moveToPosition(-1)
+            while (cursor.moveToNext()) singleRows.add(provider.getDeviceData(cursor, null))
+
+            assertEquals("Batch and single-cursor paths must yield identical availableEquipment", singleRows, batchRows)
+
+            // 201L RUN_SPEED linked to retired shoe: active shoe + linked retired shoe only
+            assertEquals(listOf("Old Linked Shoe"), batchRows[0].linkedEquipment)
+            assertEquals(listOf("Brooks DIVIDE 4", "Old Linked Shoe"), batchRows[0].availableEquipment)
+
+            // 202L BIKE_SPEED linked to retired bike: active bike + linked retired bike only
+            assertEquals(listOf("Retired Gravel Bike"), batchRows[1].linkedEquipment)
+            assertEquals(listOf("Active Road Bike", "Retired Gravel Bike"), batchRows[1].availableEquipment)
+
+            // 203L ENVIRONMENT unlinked (UNKNOWN): active shoes + active bikes across all sports, zero retired gear
+            assertEquals(emptyList<String>(), batchRows[2].linkedEquipment)
+            assertEquals(listOf("Brooks DIVIDE 4", "Active Road Bike"), batchRows[2].availableEquipment)
+
+            // 204L RUN_SPEED unlinked: active shoes only
+            assertEquals(emptyList<String>(), batchRows[3].linkedEquipment)
+            assertEquals(listOf("Brooks DIVIDE 4"), batchRows[3].availableEquipment)
+
+            // 205L ENVIRONMENT linked to retired shoe: active shoes + active bikes + linked retired shoe
+            assertEquals(listOf("Old Linked Shoe"), batchRows[4].linkedEquipment)
+            assertEquals(listOf("Brooks DIVIDE 4", "Active Road Bike", "Old Linked Shoe"), batchRows[4].availableEquipment)
+
             cursor.close()
         } finally {
             eqDb.close()

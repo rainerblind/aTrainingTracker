@@ -63,7 +63,7 @@ class RawDeviceDataProvider(
         }.getOrDefault(emptyMap())
         val availableBySport = buildMap<BSportType, List<String>> {
             for (sport in listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)) {
-                put(sport, runCatching { equipmentDbHelper.getEquipment(sport) }.getOrDefault(emptyList()))
+                put(sport, runCatching { equipmentDbHelper.getEquipment(sport, true) }.getOrDefault(emptyList()))
             }
         }
         val sportNamesByEq = runCatching {
@@ -84,7 +84,7 @@ class RawDeviceDataProvider(
         val protocol = safeEnumValueOf(rawProto, Protocol.ALL, "RawDeviceDataProvider")
         val canLink = DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)
         val linkedEquip = resolveLinkedEquipment(id, canLink, snapshot)
-        val availEquip = resolveAvailableEquipment(deviceType, canLink, snapshot)
+        val availEquip = resolveAvailableEquipment(deviceType, canLink, linkedEquip, snapshot)
         val (wheelPos, wheelConflicts) = resolveWheelData(id, deviceType, canLink, linkedEquip, availEquip, snapshot)
         val rawMfr = getSafeString(cursor, DevicesDbHelper.MANUFACTURER_NAME)
         return DeviceRawData(
@@ -125,12 +125,19 @@ class RawDeviceDataProvider(
     }
 
     private fun resolveAvailableEquipment(
-        deviceType: DeviceType, canLink: Boolean, snapshot: DeviceBatchSnapshot?
-    ): List<String> = if (!canLink) {
-        emptyList()
-    } else {
-        snapshot?.availableEquipmentBySport?.get(deviceType.sportType)
-            ?: runCatching { equipmentDbHelper.getEquipment(deviceType.sportType) }.getOrDefault(emptyList())
+        deviceType: DeviceType,
+        canLink: Boolean,
+        linkedEquipment: List<String>,
+        snapshot: DeviceBatchSnapshot?
+    ): List<String> {
+        if (!canLink) return emptyList()
+        val activeEquipment = snapshot?.availableEquipmentBySport?.get(deviceType.sportType)
+            ?: runCatching { equipmentDbHelper.getEquipment(deviceType.sportType, true) }.getOrDefault(emptyList())
+        return if (linkedEquipment.isEmpty()) {
+            activeEquipment
+        } else {
+            (activeEquipment + linkedEquipment).filter { it.isNotBlank() }.distinct()
+        }
     }
 
     private fun resolveLinkedSportTypes(

@@ -153,4 +153,11 @@
     <string name="running_dynamics_summary_range_format">%1$s – %2$s</string>
     <string name="running_dynamics_expand_cd">Rozwiń dynamikę biegu</string>
     <string name="running_dynamics_collapse_cd">Zwiń dynamikę biegu</string>
+
+    <!-- Multi-Sport Training Load & Source Indicator (REQ-WKO-047 / ATT-10896) -->
+    <string name="training_load_source_power">Moc</string>
+    <string name="training_load_source_hr">Tętno</string>
+    <string name="training_load_source_rpe">RPE</string>
+    <string name="training_load_primary_format">%1$d&#160;(%2$s)</string>
+    <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
 </resources>

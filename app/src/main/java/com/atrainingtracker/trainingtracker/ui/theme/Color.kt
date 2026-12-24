@@ -584,6 +584,14 @@ object TTColor {
     val RadarRetroGlassGleam = Color(0xFFE2F1FF)
     val RadarRetroTire = Color(0xFF111317)
 
+    // Traffic-Light Standstill Dimmed Stopped Vehicle Tokens (REQ-TRK-110.4, ATT-10894)
+    val RadarStandstillGrayLight = Color(0xFF64748B)      // Cool Slate-500 for Light mode dimmed stopped markers
+    val RadarStandstillGrayDark = Color(0xFF94A3B8)       // Cool Slate-400 for Dark/AMOLED dimmed stopped markers
+    val RadarStandstillDarkShade = Color(0xFF475569)      // Desaturated Slate-600 shade for Retro 8-bit bevels
+    val RadarStandstillHighlight = Color(0xFFCBD5E1)      // Desaturated Slate-300 highlight for Retro 8-bit roof/hood
+    val RadarStandstillHeadlight = Color(0xFFE2E8F0)      // Muted neutral gray lamp for stopped vehicle headlights
+    val RadarStandstillTaillight = Color(0xFF94A3B8)      // Muted neutral gray lamp (non-red) for stopped taillights
+
     /**
      * Resolves the authoritative threat color token for a given [ThreatLevel] (REQ-TRK-062.2).
      */

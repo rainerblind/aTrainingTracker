@@ -377,4 +377,187 @@ class RadarDisplayDropoutHoldTest {
         assertEquals("Real overtake id=150 must immediately trigger pass-out exit glide", 1, lastExits.size)
         assertEquals(150, lastExits.single().target.targetId)
     }
+
+    @Test
+    @Tst("TST-TRK-110.2")
+    fun standstillHold_retainsP6TrafficLightStopFor90PlusSecondsAndClearsImmediatelyOnResume_tstTrk110_2() {
+        val holdSession = RadarDisplayDropoutHoldSession()
+        val latchSession = RadarRangeLatchSession()
+        val hysteresisSession = RadarThreatHysteresisSession()
+        val passOutSession = RadarPassOutExitSession()
+        val coastSession = RadarLongitudinalCoastSession()
+
+        // Field evidence 2026-12-23_144346 P6 (25 s red light): 4 vehicles slow behind stopped rider + 3.0 m close stopped car
+        val p6Targets = listOf(
+            RadarTarget(
+                targetId = 46,
+                rangeMeters = 11.7f,
+                approachSpeedMps = 1.2f,
+                threatLevel = ThreatLevel.APPROACHING,
+                lateralOffsetMeters = 0.0f,
+                vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS,
+                laneState = LaneState.IN_RIDER_LANE
+            ),
+            carTarget(126, 23.9f, 1.5f, ThreatLevel.APPROACHING, 0.0f),
+            carTarget(182, 25.2f, 0.8f, ThreatLevel.APPROACHING, -1.6f),
+            carTarget(206, 32.6f, 2.0f, ThreatLevel.APPROACHING, 0.0f),
+            carTarget(299, 3.0f, 0.5f, ThreatLevel.APPROACHING, 0.0f)
+        )
+        val t0 = 20_000L
+        val r0 = holdSession.stabilize(connectedState(p6Targets, t0), t0, isActive = true, isRiderStandstill = true)
+        assertTrue(r0.standstillHeldTargetIds.isEmpty())
+        val m0 = latchSession.resolve(r0.radarState)
+        val h0 = hysteresisSession.stabilize(r0.radarState, r0.standstillHeldTargetIds)
+        passOutSession.update(h0, m0, true, isConnected = true, isSmartOverlay = true, standstillHeldTargetIds = r0.standstillHeldTargetIds)
+
+        // AC1: RearVue Doppler zero-velocity cutoff drops all tracks (targetCount = 0)
+        val empty1 = connectedState(emptyList(), t0 + 200L)
+        val rHeld = holdSession.stabilize(empty1, t0 + 200L, isActive = true, isRiderStandstill = true)
+        assertEquals(setOf(46, 126, 182, 206, 299), rHeld.standstillHeldTargetIds)
+        assertEquals(ThreatLevel.NONE, rHeld.radarState.overallThreatLevel)
+        assertNull("Standstill hold must not arm a 500 ms expiry timer", rHeld.nextExpiryAtMs)
+        assertTrue("Standstill targets must not enter moving RF dropout heldTargetIds", rHeld.heldTargetIds.isEmpty())
+        assertTrue(rHeld.radarState.targets.all { it.threatLevel == ThreatLevel.NONE && it.approachSpeedMps == 0.0f })
+
+        val hHeld = hysteresisSession.stabilize(rHeld.radarState, rHeld.standstillHeldTargetIds)
+        assertEquals(ThreatLevel.NONE, hHeld.overallThreatLevel)
+        val heldExits = passOutSession.update(
+            hHeld,
+            latchSession.resolve(hHeld),
+            true,
+            isConnected = true,
+            isSmartOverlay = true,
+            standstillHeldTargetIds = rHeld.standstillHeldTargetIds
+        )
+        assertTrue("Entering standstill hold (including 3.0 m) must NOT fire PASS_OUT_TOP", heldExits.isEmpty())
+        assertNull(
+            "Zero 60 fps coasting loop ticks while only standstill targets are held",
+            coastSession.ingest(hHeld.targets, rHeld.heldTargetIds, nowMs = t0 + 200L, isConnectedAndActive = true)
+        )
+
+        // AC2: Still held 120 seconds (90+ s) later while rider remains stopped
+        val emptyAfter120s = connectedState(emptyList(), t0 + 120_000L)
+        val rHeld120s = holdSession.stabilize(emptyAfter120s, t0 + 120_000L, isActive = true, isRiderStandstill = true)
+        assertEquals(setOf(46, 126, 182, 206, 299), rHeld120s.standstillHeldTargetIds)
+        assertEquals(ThreatLevel.NONE, rHeld120s.radarState.overallThreatLevel)
+
+        // AC2: Rider resumes riding (riderSpeed > autoPauseThreshold -> isRiderStandstill = false) -> clears immediately with 0 pass-out glides!
+        val rResumed = holdSession.stabilize(connectedState(emptyList(), t0 + 120_500L), t0 + 120_500L, isActive = true, isRiderStandstill = false)
+        assertTrue("All standstill targets must clear immediately on rider resume", rResumed.radarState.targets.isEmpty())
+        assertTrue(rResumed.standstillHeldTargetIds.isEmpty())
+        val resumeExits = passOutSession.update(
+            rResumed.radarState,
+            latchSession.resolve(rResumed.radarState),
+            false,
+            isConnected = true,
+            isSmartOverlay = true,
+            standstillHeldTargetIds = rResumed.standstillHeldTargetIds
+        )
+        assertTrue("Clearing stopped cars (including 3.0 m) on rider resume must NOT fire PASS_OUT_TOP", resumeExits.isEmpty())
+
+        // Path 2: Tracked vehicle slowing down and dropping to ThreatLevel.NONE while stopped -> retained dimmed
+        val rSlow = holdSession.stabilize(connectedState(listOf(carTarget(77, 15.0f, 1.5f, ThreatLevel.APPROACHING)), 200_000L), 200_000L, isRiderStandstill = true)
+        assertTrue(rSlow.standstillHeldTargetIds.isEmpty())
+        val rDropNone = holdSession.stabilize(
+            connectedState(listOf(carTarget(77, 14.8f, 0.0f, ThreatLevel.NONE)), 200_200L, overall = ThreatLevel.NONE),
+            200_200L,
+            isRiderStandstill = true
+        )
+        assertEquals(setOf(77), rDropNone.standstillHeldTargetIds)
+        assertEquals(ThreatLevel.NONE, rDropNone.radarState.overallThreatLevel)
+    }
+
+    @Test
+    @Tst("TST-TRK-110.3")
+    fun standstillHold_excludesCloseFastDistantTargetsAndEvictsOnDisconnectOrLiveOverlap_tstTrk110_3() {
+        // AC3: Eligibility boundary matrix
+        assertFalse("range == 2.0 m excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(1, 2.0f, 1.0f)))
+        assertFalse("range < 2.0 m excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(2, 1.5f, 0.0f)))
+        assertTrue("range == 2.01 m, speed 4.0 m/s eligible", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(3, 2.01f, 4.0f)))
+        assertTrue("range == 40.0 m, speed 0.0 m/s eligible", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(4, 40.0f, 0.0f)))
+        assertFalse("range > 40.0 m excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(5, 40.1f, 1.0f)))
+        assertFalse("approachSpeed > 4.0 m/s excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(6, 15.0f, 4.1f)))
+        assertFalse("NaN range excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(7, Float.NaN, 1.0f)))
+        assertFalse("NaN speed excluded", RadarDisplayDropoutHoldSession.isStandstillHoldEligible(carTarget(8, 15.0f, Float.NaN)))
+
+        val holdSession = RadarDisplayDropoutHoldSession()
+        val hysteresisSession = RadarThreatHysteresisSession()
+        // Close overtake (1.8 m, 3.0 m/s) + fast passing car (18 m, 12.0 m/s) + distant car (45 m, 1.5 m/s)
+        holdSession.stabilize(
+            connectedState(
+                listOf(
+                    carTarget(10, 1.8f, 3.0f),
+                    carTarget(11, 18.0f, 12.0f),
+                    carTarget(12, 45.0f, 1.5f)
+                ),
+                1_000L
+            ),
+            1_000L,
+            isRiderStandstill = true
+        )
+        val afterExit = holdSession.stabilize(connectedState(emptyList(), 1_600L), 1_600L, isRiderStandstill = true)
+        assertTrue("Close/fast/distant cars must NEVER become standstill ghosts", afterExit.standstillHeldTargetIds.isEmpty())
+        assertTrue(afterExit.radarState.targets.isEmpty())
+
+        // AC4: Disconnect clears standstill-held targets immediately and reconnect does not resurrect them
+        holdSession.stabilize(connectedState(listOf(carTarget(46, 12.0f, 1.0f, lateralM = 0.0f)), 5_000L), 5_000L, isRiderStandstill = true)
+        assertEquals(setOf(46), holdSession.stabilize(connectedState(emptyList(), 5_200L), 5_200L, isRiderStandstill = true).standstillHeldTargetIds)
+        val disconnected = holdSession.stabilize(
+            RadarState(connectionState = RadarConnectionState.DISCONNECTED_ERROR, targets = emptyList(), lastUpdateRealtimeMs = 5_400L),
+            5_400L,
+            isRiderStandstill = true
+        )
+        assertTrue(disconnected.standstillHeldTargetIds.isEmpty())
+        assertTrue(disconnected.radarState.targets.isEmpty())
+        assertTrue(holdSession.stabilize(connectedState(emptyList(), 5_600L), 5_600L, isRiderStandstill = true).standstillHeldTargetIds.isEmpty())
+
+        // AC4: Inactive overlay clears standstill-held targets immediately
+        holdSession.stabilize(connectedState(listOf(carTarget(47, 14.0f, 1.0f, lateralM = 0.0f)), 6_000L), 6_000L, isRiderStandstill = true)
+        assertEquals(setOf(47), holdSession.stabilize(connectedState(emptyList(), 6_200L), 6_200L, isRiderStandstill = true).standstillHeldTargetIds)
+        val inactive = holdSession.stabilize(connectedState(emptyList(), 6_400L), 6_400L, isActive = false, isRiderStandstill = true)
+        assertTrue(inactive.standstillHeldTargetIds.isEmpty())
+
+        // AC4: Same-targetId live reappearance immediately replaces dimmed marker with Frame-1 live threat (0 hysteresis lag)
+        holdSession.stabilize(
+            connectedState(
+                listOf(
+                    carTarget(46, 12.0f, 1.0f, ThreatLevel.APPROACHING, lateralM = 0.0f),
+                    carTarget(206, 32.0f, 1.0f, ThreatLevel.APPROACHING, lateralM = 0.0f)
+                ),
+                7_000L
+            ),
+            7_000L,
+            isRiderStandstill = true
+        )
+        val bothHeld = holdSession.stabilize(connectedState(emptyList(), 7_200L), 7_200L, isRiderStandstill = true)
+        assertEquals(setOf(46, 206), bothHeld.standstillHeldTargetIds)
+        hysteresisSession.stabilize(bothHeld.radarState, bothHeld.standstillHeldTargetIds)
+
+        val liveSameId = holdSession.stabilize(
+            connectedState(listOf(carTarget(46, 11.5f, 4.5f, ThreatLevel.APPROACHING, lateralM = 0.0f)), 8_000L),
+            8_000L,
+            isRiderStandstill = true
+        )
+        assertEquals(setOf(206), liveSameId.standstillHeldTargetIds)
+        assertEquals(ThreatLevel.APPROACHING, liveSameId.radarState.overallThreatLevel)
+        val hLive = hysteresisSession.stabilize(liveSameId.radarState, liveSameId.standstillHeldTargetIds)
+        assertEquals("Frame-1 live reappearance must adopt APPROACHING with 0 lag", ThreatLevel.APPROACHING, hLive.targets.first { it.targetId == 46 }.threatLevel)
+        assertEquals(ThreatLevel.NONE, hLive.targets.first { it.targetId == 206 }.threatLevel)
+
+        // AC4: Reassigned different targetId overlapping tid=206 (32.0 m, lat 0.0 m) evicts tid=206; passing-lane car does NOT evict rider-lane ghost
+        // (tid=46 had speed 4.5 m/s > 4.0 m/s so it accelerated away and is not re-held when absent)
+        val passingLaneCar = holdSession.stabilize(
+            connectedState(listOf(carTarget(301, 31.5f, 6.0f, ThreatLevel.APPROACHING, lateralM = -2.2f)), 8_500L),
+            8_500L,
+            isRiderStandstill = true
+        )
+        assertEquals("Adjacent passing lane (|dLat|=2.2m > 1.8m) keeps rider-lane stopped car held", setOf(206), passingLaneCar.standstillHeldTargetIds)
+
+        val sameLaneOverlap = holdSession.stabilize(
+            connectedState(listOf(carTarget(302, 30.5f, 4.0f, ThreatLevel.APPROACHING, lateralM = 0.2f)), 9_000L),
+            9_000L,
+            isRiderStandstill = true
+        )
+        assertTrue("Overlapping live vehicle in same lane must evict stopped ghost tid=206", sameLaneOverlap.standstillHeldTargetIds.isEmpty())
+    }
 }

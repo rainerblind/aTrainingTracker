@@ -49,6 +49,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.RawDeviceDataProv
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.every
 import io.mockk.mockk
@@ -295,7 +296,7 @@ class EditDeviceEquipmentWheelPositionTest {
         cursor.moveToFirst()
 
         every { mockEqDb.getLinkedEquipmentFromDeviceId(42L) } returns listOf("Gravel Bike")
-        every { mockEqDb.getEquipment(any<com.atrainingtracker.banalservice.BSportType>()) } returns listOf("Gravel Bike", "Road Bike")
+        every { mockEqDb.getEquipment(any<com.atrainingtracker.banalservice.BSportType>(), true) } returns listOf("Gravel Bike", "Road Bike")
         every { mockEqDb.getEquipmentId("Gravel Bike") } returns 10L
         every { mockEqDb.getEquipmentId("Road Bike") } returns 20L
         every { mockEqDb.getWheelPosition(10L, 42L) } returns WheelPosition.FRONT
@@ -410,5 +411,83 @@ class EditDeviceEquipmentWheelPositionTest {
         }
 
         assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-UI-111")
+    fun testEquipmentSheet_excludesUnlinkedRetiredAndAllowsUncheckingLinkedRetiredShoeAndBike() {
+        var committedEquipment: List<String>? = null
+        val footPod = sampleDevice(
+            deviceType = DeviceType.RUN_SPEED,
+            linkedEquipment = listOf("Old Linked Shoe"),
+            availableEquipment = listOf("Brooks DIVIDE 4", "Old Linked Shoe"),
+            linkedWheelPositions = emptyMap(),
+            onEquipmentResId = R.string.devices_on_shoes_text
+        ).copy(deviceName = "FootPod 2", linkedSportTypes = listOf("Running"))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                EquipmentSectionContent(
+                    data = footPod,
+                    onEquipmentChanged = { eq, _ -> committedEquipment = eq },
+                    initialShowSheet = true
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Brooks DIVIDE 4").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Brooks Green Silence").assertDoesNotExist()
+
+        // Uncheck already-linked retired shoe, check active shoe, and confirm OK
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").performClick()
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Brooks DIVIDE 4").performClick()
+        composeTestRule.onNodeWithTag("equipment_sheet_ok").performClick()
+
+        assertEquals(listOf("Brooks DIVIDE 4"), committedEquipment)
+    }
+
+    @Test
+    @Tst("TST-UI-111")
+    fun testEquipmentSheetListContent_retainsSelectedItemsOmittedFromAvailableEquipmentUntilUnchecked() {
+        val selectedItems = androidx.compose.runtime.mutableStateListOf("Old Linked Shoe")
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.testTag("Att10686SheetPreviewRoot")) {
+                    EquipmentSheetListContent(
+                        availableEquipment = listOf("Brooks DIVIDE 4"),
+                        selectedItems = selectedItems,
+                        draftPositions = emptyMap(),
+                        isWheelSensor = false,
+                        onSimpleToggle = { eq ->
+                            if (selectedItems.contains(eq)) selectedItems.remove(eq) else selectedItems.add(eq)
+                        },
+                        onWheelBikeClick = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Brooks DIVIDE 4").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").assertIsDisplayed()
+        assertEquals(listOf("Old Linked Shoe"), selectedItems.toList())
+
+        val bmp = composeTestRule.onNodeWithTag("Att10686SheetPreviewRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        val previewOut = File("/tmp/att-10686/compose_footpod_sheet.png")
+        previewOut.parentFile?.mkdirs()
+        FileOutputStream(previewOut).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue(previewOut.exists() && previewOut.length() > 0L)
+
+        // Unchecking removes the retired shoe cleanly from selectedItems while keeping the row visible
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(emptyList<String>(), selectedItems.toList())
+        composeTestRule.onNodeWithTag("equipment_sheet_row_Old Linked Shoe").assertIsDisplayed()
     }
 }

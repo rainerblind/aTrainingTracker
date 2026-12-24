@@ -94,6 +94,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.repositories.TrainingLoadThresholdResolver as LoadResolver
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutDeletionNotificationManager
@@ -4726,7 +4727,6 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
 
         // Launch a coroutine in the IO dispatcher to perform database operations off the main thread.
         launch(ioDispatcher) {
-
             // 1. Update the Database first (strict happens-before edge for deferred export SQLite reload)
             summariesManager.updateWorkoutData(userEditedWorkout)
             if (deleteRaceResult) {
@@ -4766,6 +4766,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             // 3. Update memory surgically - perform the merge ATOMICALLY inside update
             Log.i(TAG, "update from saveWorkout")
             val oldWorkout = _allWorkouts.value.find { it.id == workoutId }
+            val newLoad = LoadResolver.resolveAfterEdit(application, summariesManager, oldWorkout, userEditedWorkout)
             _allWorkouts.update { currentList ->
                 currentList.map { current ->
                     if (current.id == workoutId) {
@@ -4783,6 +4784,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                             method = userEditedWorkout.method,
                             rpe = userEditedWorkout.rpe,
                             feel = userEditedWorkout.feel,
+                            trainingLoad = newLoad,
                             commute = userEditedWorkout.commute,
                             trainer = userEditedWorkout.trainer,
                             race = userEditedWorkout.race,

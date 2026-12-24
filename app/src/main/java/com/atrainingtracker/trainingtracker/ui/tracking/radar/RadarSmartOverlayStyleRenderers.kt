@@ -249,23 +249,31 @@ private val RETRO_TRUCK_GRID = arrayOf(
 )
 
 /**
- * Pure render configuration for Smart Overlay vehicle Canvas artwork (`REQ-TRK-098.2`/`.3`, `ATT-10692`).
+ * Pure render configuration for Smart Overlay vehicle Canvas artwork (`REQ-TRK-098.2`/`.3`,
+ * `REQ-TRK-110.4`, `ATT-10692`, `ATT-10894`).
  */
 internal data class SmartOverlayVehicleRenderSpec(
     val silhouette: TopDownSilhouetteKind,
     val threatLevel: ThreatLevel,
     val baseThreatColor: Color,
     val isDarkSurface: Boolean,
-    val isNightOrTunnel: Boolean
+    val isNightOrTunnel: Boolean,
+    val isStandstillHeld: Boolean = false
 )
 
 /**
- * Resolves the luminous neon outline color for Dark/AMOLED Neon Wireframe rendering (`REQ-TRK-098.2`).
+ * Resolves the luminous neon outline color for Dark/AMOLED Neon Wireframe rendering (`REQ-TRK-098.2`,
+ * `REQ-TRK-110.4`). Standstill-held stopped vehicles always resolve to desaturated gray.
  */
-internal fun resolveNeonWireframeColor(threatLevel: ThreatLevel, fallback: Color): Color = when (threatLevel) {
-    ThreatLevel.FAST_APPROACHING -> TTColor.RadarNeonRed
-    ThreatLevel.APPROACHING -> TTColor.RadarNeonAmber
-    ThreatLevel.NONE -> fallback
+internal fun resolveNeonWireframeColor(
+    threatLevel: ThreatLevel,
+    fallback: Color,
+    isStandstillHeld: Boolean = false
+): Color = when {
+    isStandstillHeld -> TTColor.RadarStandstillGrayDark
+    threatLevel == ThreatLevel.FAST_APPROACHING -> TTColor.RadarNeonRed
+    threatLevel == ThreatLevel.APPROACHING -> TTColor.RadarNeonAmber
+    else -> fallback
 }
 
 private data class RetroPixelPalette(
@@ -540,11 +548,37 @@ private val RETRO_PALETTE_FAST_DARK = RetroPixelPalette(
     taillight = TTColor.RadarNeonTaillight
 )
 
+private val RETRO_PALETTE_STANDSTILL_LIGHT = RetroPixelPalette(
+    outline = TTColor.RadarRetroOutlineLight,
+    body = TTColor.RadarStandstillGrayLight,
+    dark = TTColor.RadarStandstillDarkShade,
+    highlight = TTColor.RadarStandstillHighlight,
+    glass = TTColor.RadarRetroGlass,
+    gleam = TTColor.RadarStandstillHighlight,
+    tire = TTColor.RadarRetroTire,
+    headlight = TTColor.RadarStandstillHeadlight,
+    taillight = TTColor.RadarStandstillTaillight
+)
+private val RETRO_PALETTE_STANDSTILL_DARK = RetroPixelPalette(
+    outline = TTColor.RadarRetroOutlineDark,
+    body = TTColor.RadarStandstillGrayDark,
+    dark = TTColor.RadarStandstillDarkShade,
+    highlight = TTColor.RadarStandstillHighlight,
+    glass = TTColor.RadarRetroGlass,
+    gleam = TTColor.RadarStandstillHighlight,
+    tire = TTColor.RadarRetroTire,
+    headlight = TTColor.RadarStandstillHeadlight,
+    taillight = TTColor.RadarStandstillTaillight
+)
+
 private fun resolveRetroPixelPalette(
     threatLevel: ThreatLevel,
     baseThreatColor: Color,
-    isDarkSurface: Boolean
+    isDarkSurface: Boolean,
+    isStandstillHeld: Boolean = false
 ): RetroPixelPalette = when {
+    isStandstillHeld && isDarkSurface -> RETRO_PALETTE_STANDSTILL_DARK
+    isStandstillHeld -> RETRO_PALETTE_STANDSTILL_LIGHT
     threatLevel == ThreatLevel.FAST_APPROACHING && isDarkSurface -> RETRO_PALETTE_FAST_DARK
     threatLevel == ThreatLevel.FAST_APPROACHING -> RETRO_PALETTE_FAST_LIGHT
     threatLevel == ThreatLevel.APPROACHING && isDarkSurface -> RETRO_PALETTE_APPROACHING_DARK
@@ -574,17 +608,18 @@ internal fun DrawScope.drawNeonWireframeVehicle(
 ) {
     cache.ensureStrokes(density)
     val geometry = cache.getOrCreateGeometry(size.width, size.height, spec.silhouette)
-    val neonColor = resolveNeonWireframeColor(spec.threatLevel, spec.baseThreatColor)
-    if (spec.isNightOrTunnel) {
+    val neonColor = resolveNeonWireframeColor(spec.threatLevel, spec.baseThreatColor, spec.isStandstillHeld)
+    val showNightBeams = spec.isNightOrTunnel && !spec.isStandstillHeld
+    if (showNightBeams) {
         drawNeonHeadlightBeams(cache.reusablePath, geometry)
     }
     when (spec.silhouette) {
         TopDownSilhouetteKind.COMPACT_VEHICLE ->
-            drawNeonCompactVehicle(neonColor, spec.isNightOrTunnel, cache, geometry)
+            drawNeonCompactVehicle(neonColor, showNightBeams, spec.isStandstillHeld, cache, geometry)
         TopDownSilhouetteKind.SEDAN ->
-            drawNeonSedanVehicle(neonColor, spec.isNightOrTunnel, cache, geometry)
+            drawNeonSedanVehicle(neonColor, showNightBeams, spec.isStandstillHeld, cache, geometry)
         TopDownSilhouetteKind.TRUCK_OR_BUS ->
-            drawNeonTruckVehicle(neonColor, spec.isNightOrTunnel, cache, geometry)
+            drawNeonTruckVehicle(neonColor, showNightBeams, spec.isStandstillHeld, cache, geometry)
     }
 }
 
@@ -711,11 +746,12 @@ private fun DrawScope.drawNeonHeadlamp(
     lampSize: Size,
     corner: CornerRadius,
     headGlowPad: Float,
-    isNightOrTunnel: Boolean
+    isNightOrTunnel: Boolean,
+    lampColor: Color
 ) {
     if (isNightOrTunnel) {
         drawRoundRect(
-            color = TTColor.RadarNeonHeadlightCore.copy(alpha = NEON_HEADLAMP_GLOW_ALPHA),
+            color = lampColor.copy(alpha = NEON_HEADLAMP_GLOW_ALPHA),
             topLeft = Offset(lampX - headGlowPad, headY - headGlowPad),
             size = Size(
                 lampSize.width + headGlowPad * DOUBLE_FACTOR,
@@ -725,7 +761,7 @@ private fun DrawScope.drawNeonHeadlamp(
         )
     }
     drawRoundRect(
-        color = TTColor.RadarNeonHeadlightCore,
+        color = lampColor,
         topLeft = Offset(lampX, headY),
         size = lampSize,
         cornerRadius = corner
@@ -738,26 +774,33 @@ private fun DrawScope.drawNeonHeadAndTailBars(
     headY: Float,
     tailY: Float,
     lampHeight: Float,
-    isNightOrTunnel: Boolean
+    isNightOrTunnel: Boolean,
+    isStandstillHeld: Boolean
 ) {
     val lampW = bodyWidth * LAMP_WIDTH_RATIO
     val inset = bodyWidth * LAMP_INSET_RATIO
     val corner = CornerRadius(lampHeight * HALF, lampHeight * HALF)
     val headGlowPad = NEON_HEADLAMP_GLOW_PAD.toPx()
     val lampSize = Size(lampW, lampHeight)
-    drawNeonHeadlamp(bodyLeft + inset, headY, lampSize, corner, headGlowPad, isNightOrTunnel)
-    drawNeonHeadlamp(bodyLeft + bodyWidth - inset - lampW, headY, lampSize, corner, headGlowPad, isNightOrTunnel)
+    val headColor = if (isStandstillHeld) TTColor.RadarStandstillHeadlight else TTColor.RadarNeonHeadlightCore
+    val tailColor = if (isStandstillHeld) TTColor.RadarStandstillTaillight else TTColor.RadarNeonTaillight
+    drawNeonHeadlamp(bodyLeft + inset, headY, lampSize, corner, headGlowPad, isNightOrTunnel, headColor)
+    drawNeonHeadlamp(
+        bodyLeft + bodyWidth - inset - lampW, headY, lampSize, corner, headGlowPad, isNightOrTunnel, headColor
+    )
     val tailBarLeft = bodyLeft + inset
     val tailBarWidth = bodyWidth - inset * DOUBLE_FACTOR
     val tailGlowPad = NEON_TAILLIGHT_GLOW_PAD.toPx()
+    if (!isStandstillHeld) {
+        drawRoundRect(
+            color = tailColor.copy(alpha = NEON_TAILLIGHT_GLOW_ALPHA),
+            topLeft = Offset(tailBarLeft - tailGlowPad, tailY - tailGlowPad),
+            size = Size(tailBarWidth + tailGlowPad * DOUBLE_FACTOR, lampHeight + tailGlowPad * DOUBLE_FACTOR),
+            cornerRadius = corner
+        )
+    }
     drawRoundRect(
-        color = TTColor.RadarNeonTaillight.copy(alpha = NEON_TAILLIGHT_GLOW_ALPHA),
-        topLeft = Offset(tailBarLeft - tailGlowPad, tailY - tailGlowPad),
-        size = Size(tailBarWidth + tailGlowPad * DOUBLE_FACTOR, lampHeight + tailGlowPad * DOUBLE_FACTOR),
-        cornerRadius = corner
-    )
-    drawRoundRect(
-        color = TTColor.RadarNeonTaillight,
+        color = tailColor,
         topLeft = Offset(tailBarLeft, tailY),
         size = Size(tailBarWidth, lampHeight),
         cornerRadius = corner
@@ -767,6 +810,7 @@ private fun DrawScope.drawNeonHeadAndTailBars(
 private fun DrawScope.drawNeonCompactVehicle(
     neonColor: Color,
     isNightOrTunnel: Boolean,
+    isStandstillHeld: Boolean,
     cache: NeonVehicleDrawCache,
     geometry: NeonVehicleGeometryCache
 ) {
@@ -795,13 +839,15 @@ private fun DrawScope.drawNeonCompactVehicle(
         drawNeonWindshield(cache.reusablePath, rear, neonColor, cache.detailStroke)
     }
     drawNeonHeadAndTailBars(
-        bodyLeft, bodyWidth, h * COMPACT_HEAD_Y, h * COMPACT_TAIL_Y, h * COMPACT_LAMP_H, isNightOrTunnel
+        bodyLeft, bodyWidth, h * COMPACT_HEAD_Y, h * COMPACT_TAIL_Y, h * COMPACT_LAMP_H,
+        isNightOrTunnel, isStandstillHeld
     )
 }
 
 private fun DrawScope.drawNeonSedanVehicle(
     neonColor: Color,
     isNightOrTunnel: Boolean,
+    isStandstillHeld: Boolean,
     cache: NeonVehicleDrawCache,
     geometry: NeonVehicleGeometryCache
 ) {
@@ -824,7 +870,8 @@ private fun DrawScope.drawNeonSedanVehicle(
         drawNeonWindshield(cache.reusablePath, rear, neonColor, cache.detailStroke)
     }
     drawNeonHeadAndTailBars(
-        bodyLeft, bodyWidth, h * SEDAN_HEAD_Y, h * SEDAN_TAIL_Y, h * SEDAN_LAMP_H, isNightOrTunnel
+        bodyLeft, bodyWidth, h * SEDAN_HEAD_Y, h * SEDAN_TAIL_Y, h * SEDAN_LAMP_H,
+        isNightOrTunnel, isStandstillHeld
     )
 }
 
@@ -861,6 +908,7 @@ private fun DrawScope.drawNeonSedanHoodAndRoof(
 private fun DrawScope.drawNeonTruckVehicle(
     neonColor: Color,
     isNightOrTunnel: Boolean,
+    isStandstillHeld: Boolean,
     cache: NeonVehicleDrawCache,
     geometry: NeonVehicleGeometryCache
 ) {
@@ -907,7 +955,8 @@ private fun DrawScope.drawNeonTruckVehicle(
         )
     }
     drawNeonHeadAndTailBars(
-        cabLeft, cabWidth, h * TRUCK_HEAD_Y, h * TRUCK_TAIL_Y, h * TRUCK_LAMP_H, isNightOrTunnel
+        cabLeft, cabWidth, h * TRUCK_HEAD_Y, h * TRUCK_TAIL_Y, h * TRUCK_LAMP_H,
+        isNightOrTunnel, isStandstillHeld
     )
 }
 
@@ -949,11 +998,13 @@ internal fun DrawScope.drawRetroPixelVehicle(
     val cellW = size.width / cols.toFloat()
     val cellH = size.height / rows.toFloat()
 
-    if (spec.isDarkSurface && spec.isNightOrTunnel) {
+    if (spec.isDarkSurface && spec.isNightOrTunnel && !spec.isStandstillHeld) {
         drawRetroPixelHeadlightBeams(cols = cols, cellW = cellW, cellH = cellH)
     }
 
-    val palette = resolveRetroPixelPalette(spec.threatLevel, spec.baseThreatColor, spec.isDarkSurface)
+    val palette = resolveRetroPixelPalette(
+        spec.threatLevel, spec.baseThreatColor, spec.isDarkSurface, spec.isStandstillHeld
+    )
     val tileSize = Size(cellW + PIXEL_OVERLAP_PX, cellH + PIXEL_OVERLAP_PX)
     val cellSize = Size(cellW, cellH)
     val darkTireRim = if (spec.isDarkSurface) {

@@ -502,4 +502,84 @@ class BatchMetadataLoaderTest {
         }
         assertTrue("Throwable/Error must not be swallowed by safeCall", errorPropagated)
     }
+
+    @Test
+    @Tst("TST-WKO-047.2")
+    fun testResolveAthleteMetrics_hydratesSportAndDateSpecificHrThresholdsSymmetrically_TST_WKO_047_2() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val summariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val sportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
+        val equipDb = mockk<EquipmentDbHelper>(relaxed = true)
+        val stravaDb = mockk<StravaUploadDbHelper>(relaxed = true)
+        val metricsDb = mockk<AthleteMetricsDatabaseManager>(relaxed = true)
+
+        every { sportDb.getBSportType(1L) } returns BSportType.BIKE
+        every { sportDb.getUIName(1L) } returns "Road Bike"
+        every { sportDb.getBSportType(2L) } returns BSportType.RUN
+        every { sportDb.getUIName(2L) } returns "Running"
+        every { sportDb.getBSportType(3L) } returns BSportType.UNKNOWN
+        every { sportDb.getUIName(3L) } returns "Hike"
+
+        every { metricsDb.getEntriesByType(AthleteMetricType.HR_REST_BPM) } returns listOf(
+            AthleteMetricEntry(2L, 2_000_000L, AthleteMetricType.HR_REST_BPM, 48.0),
+            AthleteMetricEntry(1L, 1_000_000L, AthleteMetricType.HR_REST_BPM, 52.0)
+        )
+        every { metricsDb.getEntriesByType(AthleteMetricType.HR_MAX_BIKE_BPM) } returns listOf(
+            AthleteMetricEntry(3L, 1_000_000L, AthleteMetricType.HR_MAX_BIKE_BPM, 184.0)
+        )
+        every { metricsDb.getEntriesByType(AthleteMetricType.HR_MAX_RUN_BPM) } returns listOf(
+            AthleteMetricEntry(4L, 1_000_000L, AthleteMetricType.HR_MAX_RUN_BPM, 192.0)
+        )
+        every { metricsDb.getEntriesByType(AthleteMetricType.LTHR_BIKE_BPM) } returns listOf(
+            AthleteMetricEntry(5L, 1_000_000L, AthleteMetricType.LTHR_BIKE_BPM, 166.0)
+        )
+        every { metricsDb.getEntriesByType(AthleteMetricType.LTHR_RUN_BPM) } returns listOf(
+            AthleteMetricEntry(6L, 1_000_000L, AthleteMetricType.LTHR_RUN_BPM, 174.0)
+        )
+
+        var fallbackReads = 0
+        val loader = BatchMetadataLoader(
+            context = context,
+            summariesManagerProvider = { summariesDb },
+            sportTypeDbProvider = { sportDb },
+            equipmentDbProvider = { equipDb },
+            stravaUploadDbProvider = { stravaDb },
+            athleteMetricsDbProvider = { metricsDb },
+            fallbackFtpProvider = { 260.0 },
+            fallbackWeightKgProvider = { 72.0 },
+            fallbackHrThresholdsProvider = {
+                fallbackReads++
+                HrThresholdFallbacks(hrRestBpm = 60.0, hrMaxBpm = 190.0)
+            }
+        )
+
+        val bikeSnap = snapshot(10L, startTimeS = 1_500L, sportId = 1L)
+        val runSnap = snapshot(20L, startTimeS = 2_500L, sportId = 2L)
+        val otherSnap = snapshot(30L, startTimeS = 2_500L, sportId = 3L)
+
+        val batch = loader.loadForSnapshots(listOf(bikeSnap, runSnap, otherSnap))
+        assertEquals("HR settings fallbacks must be read strictly once per batch", 1, fallbackReads)
+
+        // Bike at 1_500_000ms -> historical HRrest 52, Bike HRmax 184, Bike LTHR 166
+        val bikeMetrics = batch.athleteMetrics[10L]!!
+        assertEquals(52.0, bikeMetrics.effectiveHrRestBpm!!, 1e-6)
+        assertEquals(184.0, bikeMetrics.effectiveHrMaxBpm!!, 1e-6)
+        assertEquals(166.0, bikeMetrics.effectiveLthrBpm!!, 1e-6)
+
+        // Run at 2_500_000ms -> historical HRrest 48, Run HRmax 192, Run LTHR 174
+        val runMetrics = batch.athleteMetrics[20L]!!
+        assertEquals(48.0, runMetrics.effectiveHrRestBpm!!, 1e-6)
+        assertEquals(192.0, runMetrics.effectiveHrMaxBpm!!, 1e-6)
+        assertEquals(174.0, runMetrics.effectiveLthrBpm!!, 1e-6)
+
+        // Other at 2_500_000ms -> HRrest 48, max(Run, Bike) HRmax 192, LTHR null
+        val otherMetrics = batch.athleteMetrics[30L]!!
+        assertEquals(48.0, otherMetrics.effectiveHrRestBpm!!, 1e-6)
+        assertEquals(192.0, otherMetrics.effectiveHrMaxBpm!!, 1e-6)
+        org.junit.Assert.assertNull(otherMetrics.effectiveLthrBpm)
+
+        // Single-workout symmetry check
+        val singleBike = loader.loadForSingleWorkout(bikeSnap)
+        assertEquals(bikeMetrics, singleBike.athleteMetrics[10L])
+    }
 }

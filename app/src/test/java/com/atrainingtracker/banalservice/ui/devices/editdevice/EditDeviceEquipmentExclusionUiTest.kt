@@ -234,7 +234,7 @@ class EditDeviceEquipmentExclusionUiTest {
         val mockEqDb = mockk<EquipmentDbHelper>(relaxed = true)
         val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
         every { mockEqDb.getLinkedEquipmentFromDeviceId(any()) } returns listOf("Stale Legacy Bike")
-        every { mockEqDb.getEquipment(any<com.atrainingtracker.banalservice.BSportType>()) } returns listOf("Stale Legacy Bike", "Stale Shoe")
+        every { mockEqDb.getEquipment(any<com.atrainingtracker.banalservice.BSportType>(), true) } returns listOf("Stale Legacy Bike", "Stale Shoe")
         every { mockDiscovery.getLinkedSportTypeNames(any<Set<Long>>()) } returns setOf("Cycling")
 
         val provider = RawDeviceDataProvider(mockDevicesDb, mockEqDb, mockDiscovery)

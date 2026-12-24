@@ -150,6 +150,30 @@ data class WorkoutThresholds(
 )
 
 /**
+ * Derivation source for a workout's primary Training Load (`REQ-WKO-047.1`, `ATT-10896`).
+ */
+enum class TrainingLoadSource {
+    POWER,
+    HR,
+    RPE
+}
+
+/**
+ * Structured multi-sport workout Training Load with source attribution and optional secondary
+ * heart-rate load (`REQ-WKO-047.1`, `ATT-10896`).
+ *
+ * @property primaryLoad Resolved primary training load (`> 0.0`) matching PMC (`resolveWorkoutTrainingLoad`).
+ * @property primarySource Derivation source (`POWER`, `HR`, or `RPE`).
+ * @property secondaryHrLoad Optional positive heart-rate load (`hrTSS > 0.0`), populated strictly when
+ *           [primarySource] is [TrainingLoadSource.POWER] and valid HR telemetry also yields positive `hrTSS`.
+ */
+data class ResolvedTrainingLoad(
+    val primaryLoad: Double,
+    val primarySource: TrainingLoadSource,
+    val secondaryHrLoad: Double? = null
+)
+
+/**
  * Single calendar-day state in the Performance Management Chart (`REQ-UI-401.1`, `REQ-WKO-039.1`).
  */
 data class PmcDailyPoint(
@@ -1183,6 +1207,75 @@ object PowerPhysiologyCalculator {
     }
 
     /**
+     * Resolves a workout's effective multi-sport Training Load together with its derivation source
+     * (`POWER`, `HR`, or `RPE`) and optional secondary HR load using the canonical 4-tier hierarchy
+     * (`REQ-WKO-047.1`, `REQ-UI-401.1`, `REQ-SET-135.3`):
+     * 1. Stored `powerTss` (`> 0.0`) -> `POWER` (+ optional `secondaryHrLoad` when HR telemetry yields `hrTSS > 0.0`).
+     * 2. Power-derived TSS from `normalizedPowerWatts` (or `avgPowerWatts`), `activeTimeSeconds`, and `ftpWatts` -> `POWER` (+ optional `secondaryHrLoad`).
+     * 3. Multi-sport Heart-Rate fallback (`hrTSS`) from `avgHrBpm`, `activeTimeSeconds`, `hrRestBpm`, `hrMaxBpm`, and optional sport-specific `lthrBpm` -> `HR`.
+     * 4. TSS-normalized Session-RPE fallback -> `RPE`.
+     *
+     * Returns `null` when no tier yields a strictly positive finite load (`<= 0.0`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun resolveWorkoutTrainingLoadDetails(
+        sample: WorkoutTrainingLoadSample,
+        ftpWatts: Double? = null,
+        hrRestBpm: Double? = null,
+        hrMaxBpm: Double? = null,
+        lthrBpm: Double? = null
+    ): ResolvedTrainingLoad? {
+        val activeSec = sample.activeTimeSeconds.toDouble()
+        val computedHrTss = computeValidHrTss(activeSec, sample.avgHrBpm, hrRestBpm, hrMaxBpm, lthrBpm)
+        val powerLoad = resolveValidPowerLoad(sample, activeSec, ftpWatts)
+        return when {
+            powerLoad != null -> ResolvedTrainingLoad(powerLoad, TrainingLoadSource.POWER, computedHrTss)
+            computedHrTss != null -> ResolvedTrainingLoad(computedHrTss, TrainingLoadSource.HR, null)
+            else -> computeValidRpeLoad(sample.rpe, activeSec)?.let {
+                ResolvedTrainingLoad(it, TrainingLoadSource.RPE, null)
+            }
+        }
+    }
+
+    private fun computeValidHrTss(
+        activeSec: Double,
+        avgHr: Double?,
+        hrRestBpm: Double?,
+        hrMaxBpm: Double?,
+        lthrBpm: Double?
+    ): Double? {
+        val validHr = avgHr?.takeIf { activeSec > 0.0 && it.isFinite() && it > 0.0 } ?: return null
+        return calculateHrTss(
+            activeTimeSeconds = activeSec,
+            avgHrBpm = validHr,
+            hrRestBpm = hrRestBpm ?: DEFAULT_HR_REST_BPM,
+            hrMaxBpm = hrMaxBpm ?: DEFAULT_HR_MAX_BPM,
+            lthrBpm = lthrBpm
+        )?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun resolveValidPowerLoad(
+        sample: WorkoutTrainingLoadSample,
+        activeSec: Double,
+        ftpWatts: Double?
+    ): Double? = sample.powerTss?.takeIf { it.isFinite() && it > 0.0 }
+        ?: ftpWatts?.takeIf { activeSec > 0.0 && it.isFinite() && it > 0.0 }?.let { effectiveFtp ->
+            val effectivePower = sample.normalizedPowerWatts?.takeIf { it.isFinite() && it > 0.0 }
+                ?: sample.avgPowerWatts?.takeIf { it.isFinite() && it > 0.0 }
+            effectivePower?.let { power ->
+                calculateIntensityFactor(power, effectiveFtp)?.let { ifVal ->
+                    calculateTss(activeSec, power, ifVal, effectiveFtp)?.takeIf { it.isFinite() && it > 0.0 }
+                }
+            }
+        }
+
+    private fun computeValidRpeLoad(rpe: Int?, activeSec: Double): Double? {
+        val validRpe = rpe?.takeIf { activeSec > 0.0 && it in 1..10 } ?: return null
+        return calculateRpeTss(validRpe, activeSec).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    /**
      * Resolves a workout's effective training stress score ($\text{TSS}$ or $\text{hrTSS}$) using the 4-tier hierarchy (`REQ-UI-401.1`, `REQ-SET-135.3`):
      * 1. Stored `powerTss` ($> 0.0$).
      * 2. Power-derived $\text{TSS}$ from `normalizedPowerWatts` (or `avgPowerWatts`), `activeTimeSeconds`, and `ftpWatts`.
@@ -1197,49 +1290,13 @@ object PowerPhysiologyCalculator {
         hrRestBpm: Double? = null,
         hrMaxBpm: Double? = null,
         lthrBpm: Double? = null
-    ): Double {
-        val directTss = sample.powerTss
-        if (directTss != null && directTss.isFinite() && directTss > 0.0) {
-            return directTss
-        }
-
-        val activeSec = sample.activeTimeSeconds.toDouble()
-        val effectiveFtp = ftpWatts?.takeIf { it.isFinite() && it > 0.0 }
-        val effectivePower = (sample.normalizedPowerWatts?.takeIf { it.isFinite() && it > 0.0 })
-            ?: (sample.avgPowerWatts?.takeIf { it.isFinite() && it > 0.0 })
-        if (activeSec > 0.0 && effectivePower != null && effectiveFtp != null) {
-            val ifVal = calculateIntensityFactor(effectivePower, effectiveFtp)
-            val derivedTss = if (ifVal != null) calculateTss(activeSec, effectivePower, ifVal, effectiveFtp) else null
-            if (derivedTss != null && derivedTss > 0.0) {
-                return derivedTss
-            }
-        }
-
-        val avgHr = sample.avgHrBpm
-        if (activeSec > 0.0 && avgHr != null && avgHr.isFinite() && avgHr > 0.0) {
-            val hrTss = calculateHrTss(
-                activeTimeSeconds = activeSec,
-                avgHrBpm = avgHr,
-                hrRestBpm = hrRestBpm ?: DEFAULT_HR_REST_BPM,
-                hrMaxBpm = hrMaxBpm ?: DEFAULT_HR_MAX_BPM,
-                lthrBpm = lthrBpm
-            )
-            if (hrTss != null && hrTss > 0.0) {
-                return hrTss
-            }
-        }
-
-        // Tier 4: TSS-normalized Session-RPE fallback (REQ-WKO-039 / ATT-6879, ATT-9360)
-        val rpe = sample.rpe
-        if (activeSec > 0.0 && rpe != null && rpe in 1..10) {
-            val rpeTss = calculateRpeTss(rpe, activeSec)
-            if (rpeTss > 0.0) {
-                return rpeTss
-            }
-        }
-
-        return 0.0
-    }
+    ): Double = resolveWorkoutTrainingLoadDetails(
+        sample = sample,
+        ftpWatts = ftpWatts,
+        hrRestBpm = hrRestBpm,
+        hrMaxBpm = hrMaxBpm,
+        lthrBpm = lthrBpm
+    )?.primaryLoad ?: 0.0
 
     /**
      * Converts a Borg CR10 perceived exertion rating (`1..10`) and active duration into a

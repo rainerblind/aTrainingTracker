@@ -1,9 +1,9 @@
 # Living Requirements: UI Components & Design System (Part 1 of 5)
 
 **Document ID**: `DOC-REQ-UI-P1`  
-**Version**: 1.0.5  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.6  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Clean  
 
@@ -2401,8 +2401,8 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `EditWorkoutViewModel.kt`, `EquipmentTabsScreen.kt`, `EditEquipmentDialog.kt`, `EquipmentDbHelper.java`, `EquipmentViewModel.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`
-- **Rationale**: The system SHALL isolate retired equipment from active selection interfaces while maintaining historical workout attribution and providing clear equipment lifecycle controls.
+- **Implementation**: `EditWorkoutViewModel.kt`, `EquipmentTabsScreen.kt`, `EditEquipmentDialog.kt`, `EquipmentDbHelper.java`, `EquipmentViewModel.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `RawDeviceDataProvider.kt`, `EditDeviceDialog.kt`
+- **Rationale**: The system SHALL isolate retired equipment from active selection interfaces while maintaining historical workout attribution, allowing users to unlink already-linked retired gear from sensors, and providing clear equipment lifecycle controls.
 - **Description**:
   1. *Active Workout Equipment Picker Isolation (`EditWorkoutViewModel.kt`) (`REQ-UI-158.1`)*: When presenting equipment options in `EditWorkoutBottomSheet` (`updateEquipmentNames`), the system SHALL filter out all equipment marked as retired (`isRetired == true`).
   2. *Active Workout Equipment Picker Isolation (`EditWorkoutViewModel.kt`) (`REQ-UI-158.2`)*: *Current Assignment Invariant*: If the workout currently being edited is already assigned to a retired equipment (`equipmentId == it.id` or `equipmentName == it.name`), the system SHALL retain that specific retired equipment in the options list, ensuring existing historical assignments remain visible, selectable, and not inadvertently cleared or reset.
@@ -2417,6 +2417,8 @@
   11. *Manual Equipment Retirement Lifecycle (`EditEquipmentDialog.kt`, `EquipmentDbHelper.java`) (`REQ-UI-158.11`)*: `EquipmentDbHelper` SHALL persist retirement changes via `updateEquipment` / `setEquipmentRetired` to SQLite `Equipment.db`.
   12. *Historical Workout Display Fidelity (`WorkoutDataMapper.kt`, `WorkoutFilterBottomSheet.kt`) (`REQ-UI-158.12`)*: Display of historical workouts in compact summaries, expanded headers, and extrema tables SHALL continue to resolve equipment name and frame/sport icons by equipment ID regardless of retirement status.
   13. *Historical Workout Display Fidelity (`WorkoutDataMapper.kt`, `WorkoutFilterBottomSheet.kt`) (`REQ-UI-158.13`)*: Workout list filtering in `WorkoutFilterBottomSheet` SHALL continue to dynamically derive available equipment from historical workouts, ensuring past activities on retired gear remain filterable.
+  14. *Sensor Equipment Linking Active-Only Isolation (`RawDeviceDataProvider.kt`, `EquipmentDbHelper.java`) (`REQ-UI-158.14`)*: When loading selectable equipment options for running (`BSportType.RUN`), cycling (`BSportType.BIKE`), or shared (`BSportType.UNKNOWN`) sensors, the sensor equipment linking picker SHALL exclude unlinked retired equipment (`Retired = 1`).
+  15. *Sensor Equipment Linking Currently-Linked Retired Retention (`RawDeviceDataProvider.kt`, `EditDeviceDialog.kt`) (`REQ-UI-158.15`)*: When a sensor is already linked to a shoe or bike that was subsequently retired, the sensor equipment linking sheet SHALL keep that currently linked retired item visible and checked so the athlete can uncheck and unlink it without leaving residual links.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an active equipment "Road Bike" and a retired equipment "Old Mountain Bike" in `Equipment.db`,
@@ -2425,6 +2427,9 @@
 • *Given* a historical workout already assigned to "Old Mountain Bike" (which is retired),
 • *When* opening `EditWorkoutBottomSheet` for this workout,
 • *Then* the equipment selector SHALL display "Old Mountain Bike" as the selected option, and "Old Mountain Bike" SHALL be present in the available options.
+• *Given* active and retired shoes/bikes exist in `Equipment.db`,
+• *When* opening the equipment linking sheet for a FootPod (`BSportType.RUN`), cycling sensor (`BSportType.BIKE`), or shared sensor (`BSportType.UNKNOWN`),
+• *Then* unlinked retired gear SHALL be excluded while any retired shoe or bike already linked to that sensor remains visible, checked, and uncheckable.
 • *Given* a sensor linked to a retired bike,
 • *When* `EquipmentAndSportTypeDiscoveryManager.resolveIdentity` executes for a new tracking session,
 • *Then* the retired bike SHALL NOT be inferred as the workout's `equipmentId`.
@@ -2435,7 +2440,13 @@
 • *When* saving changes,
 • *Then* `Equipment.db` SHALL update `Retired = 1`, and the bike SHALL move to the retired section.
 
-**Invariants**: Existing SQLite schema (v2) and data in `Equipment.db` MUST NOT be dropped or corrupted; historical workout summaries and TCX/GPX exports MUST NOT lose equipment names or frame types.
+**Invariants**: Existing SQLite schema (v2/v7) and data in `Equipment.db` MUST NOT be dropped or corrupted; historical workout summaries and TCX/GPX exports MUST NOT lose equipment names or frame types.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-UI-158` (`ATT-1118`, `REQ-UI-158.1`–`.13`) onto `RawDeviceDataProvider.kt`, `EquipmentDbHelper.java`, and `EditDeviceDialog.kt` (`ATT-10686`).
+  2. *Historical Origin & Commit Trace*: Introduced in `ATT-1118` and restructured under Wave 4 in `f6904a7b` (`ATT-10447`); `RawDeviceDataProvider` batch hydration was added in `ATT-10115`.
+  3. *Root Reason for Existing Formulation*: `REQ-UI-158` originally isolated retired equipment in `EditWorkoutViewModel`, `EquipmentAndSportTypeDiscoveryManager`, and `SportTypeViewModel`, while `RawDeviceDataProvider` still called unfiltered `EquipmentDbHelper.getEquipment(sport)`.
+  4. *Preservation of Core Invariants*: Existing `REQ-UI-158.1`–`.13` pickers/discovery/history behavior, `REQ-SEN-031` wheel mounting positions & draft `Save`/`Cancel` isolation, `REQ-UI-2808` `SMARTPHONE`/`HRM` exclusions, and `REQ-SET-147.5` `O(1)` batch vs single-cursor parity remain intact.
 
 ### REQ-UI-161: ModalNavigationDrawer Edge-Swipe Restriction & Touch Conflict Resolution [Verified]
 - **Tests**: `TST-UI-113`
@@ -3862,3 +3873,4 @@
 | `1.0.3` | 2026-12-01 | Lane 1 Author (`ATT-9931`, `--as agent1`) | `ATT-9931` | Updated `REQ-UI-149` citation from retired `KeepTwoSensorsBottomSheet.kt` to `KeepExternalSensorBottomSheet.kt` (`actions = null`, single-select `RadioButton`, Rule 73 stacked CTAs, 1 active external sensor). |
 | `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10485`, `--as agent1`) | `ATT-10485` | Refined `REQ-UI-011` (`WorkoutExtrema.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutRepository.kt`, `GroundContactBalanceFormatter.kt`) so `GROUND_CONTACT_BALANCE` extrema rows emit localized `[% <L>]` unit badges across all 9 locales and single-line 1-decimal numeric values without wrapping or column collision at `360.dp` / `130%` font scale, while preserving dual-side formatting elsewhere. |
 | `1.0.5` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 148 requirements into 4 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), and removed `Q3`/`Q4` leakage. |
+| `1.0.6` | 2026-12-23 | Lane 1 Author (`ATT-10686`, `--as agent1`) | `ATT-10686` | Extended `REQ-UI-158` (`[Verified]`, `.14`–`.15`) with 4-field Chesterton's Fence archaeology: exclude unlinked retired shoes/bikes/shared gear from sensor equipment linking (`RawDeviceDataProvider.kt`, `EquipmentDbHelper.java`) while keeping already-linked retired gear visible, checked, and uncheckable (`EditDeviceDialog.kt`; `36/36` targeted PASS, live `emulator-5554` + `Rule 8.5` PNGs verified). |
