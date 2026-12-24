@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.146  
+**Version**: 1.0.148  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1887,27 +1887,29 @@
 
 ---
 
-### TST-WKO-047: **Multi-Sport Training Load, Source Indicator & Secondary HR Load Verification Suite** (`ATT-10896`) [Verified]
+### TST-WKO-047: **Multi-Sport Training Load, Flame Icon, Hourly Rate & Secondary HR Load Verification Suite** (`ATT-10896`, `ATT-10906`) [Verified]
 - **Target Release**: `V5.0.0`
-- **Requirement(s)**: `REQ-WKO-047` (`REQ-WKO-047.1`–`REQ-WKO-047.4`)
+- **Requirement(s)**: `REQ-WKO-047` (`REQ-WKO-047.1`–`REQ-WKO-047.5`)
 - **Component**: `PowerPhysiologyCalculator.kt`, `TrainingLoadThresholdResolver.kt`, `BatchMetadataLoader.kt`, `WorkoutDataMapper.kt`, `WorkoutDetails.kt`, `TrainingLoadRow.kt`, `WorkoutSummaryCompact.kt`, `PowerPhysiologyCalculatorTest.kt`, `BatchMetadataLoaderTest.kt`, `WorkoutDataMapperTrainingLoadTest.kt`, `TrainingLoadWorkoutDetailsUiTest.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-10896`
+- **Jira**: `ATT-10896`, `ATT-10906`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, On-Device Manual
-- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: training_load_source_power, training_load_source_hr, training_load_source_rpe, training_load_primary_format, training_load_secondary_hr_format)`
+- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: training_load_source_power, training_load_source_hr, training_load_source_rpe, training_load_primary_format, training_load_secondary_hr_format, training_load_per_hour_label, training_load_per_hour_format)`
 - **Verification Evidence**:
-  - `PowerPhysiologyCalculatorTest#resolveWorkoutTrainingLoadDetails_coversAll4TiersSecondaryHrAndExactPmcParity_TST_WKO_047_1`, `BatchMetadataLoaderTest#testResolveAthleteMetrics_hydratesSportAndDateSpecificHrThresholdsSymmetrically_TST_WKO_047_2`, `WorkoutDataMapperTrainingLoadTest` (`3/3`), `PowerMetricSlotResolutionTest#TST-WKO-047_3 Deduplicates PowerMetricSlot TSS when unified trainingLoad is populated`, `TrainingLoadWorkoutDetailsUiTest` (`4/4`), `WorkoutDataMappingSymmetryTest`, `WorkoutDetailsLayoutTest`, `WorkoutDetailsAndMetricUiTest`, `WorkoutUiStateMappingTest`, `TranslationParityTest` — `88/88` PASS (`0` fail, `0` skip)
-  - 4 `Rule 8.5` PNGs (`01_en_light_workout_details_and_compact.png`, `02_de_dark_130pct_360dp_dual_and_hr.png`, `03_pl_light_130pct_360dp_dual_power_hr.png`, `04_emulator_live.png`, all `720px`, `103–163 KB`) audited via `read_file`; live `emulator-5554` (`APP_PID=3863`, `CRASH_LINES=0`)
+  - `TrainingLoadWorkoutDetailsUiTest` (`7/7`: `computeTrainingLoadPerHour_coversPowerHrRpeAndDurationGuards_TST_WKO_047_4`, `workoutDetailsAndCompactCard_renderDualPowerHrSingleHrRpeAndOmitZeroLoad_TST_WKO_047_3`, `shortOrZeroDuration_gracefullyOmitsLoadPerHourColumn_TST_WKO_047_4`, `zeroLoadWorkout_cleanlyOmitsTrainingLoadRow_TST_WKO_047_3`, `stressLocaleDeDarkAndLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_5`, `stressLocalePlLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_5`, `allNineLocales_dualLoadAndLoadPerHourRenderWithoutClippingOrMidWordWrap_TST_WKO_047_5`), `WorkoutDetailsLayoutTest` (`9/9`), `WorkoutDetailsAndMetricUiTest` (`1/1`), `PowerMetricSlotResolutionTest` (`8/8`), `TranslationParityTest` (`12/12`) — `37/37` PASS (`0` fail, `0` skip); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10906/`
+  - 3 `Rule 8.5` PNGs (`01_en_light_workout_details_and_compact.png`, `02_de_dark_130pct_360dp_dual_and_hr.png`, `03_pl_light_130pct_360dp_dual_power_hr.png`, all `<= 720px`, `141–202 KB`) audited via `read_file` against the 4-point Visual Self-Inspection Checklist.
 - **Test Description**:
   1. *4-Tier Structured Load & Secondary HR Resolution (`TST-WKO-047.1` — `PowerPhysiologyCalculatorTest`)*:
      • Verify `resolveWorkoutTrainingLoadDetails()` across all 4 tiers (stored Power TSS, derived Power TSS, Banister `hrTSS` incl. 1h58m @ 142.2 bpm bike ride matching PMC, Session-RPE fallback), verifying `secondaryHrLoad` is populated strictly when `primarySource == POWER` with positive `hrTSS`, omitted when HR is absent or non-positive, returns `null` when resolved load is `<= 0.0`, and matches `resolveWorkoutTrainingLoad()` scalar output across every tier.
   2. *Sport- & Date-Specific Threshold Hydration & Single-vs-Batch Parity (`TST-WKO-047.2` — `BatchMetadataLoaderTest`, `WorkoutDataMapperTrainingLoadTest`)*:
      • Verify `BatchMetadataLoader` resolves historical sport-specific `HRmax`/`LTHR` + `HRrest` + `FTP` symmetrically between `loadForSingleWorkout` and `loadForSnapshots`, and `WorkoutDataMapper.fromSnapshot()` populates `WorkoutData.trainingLoad` for non-power bike rides, runs, dual Power+HR rides, RPE-only workouts, and omits it (`null`) for zero-load workouts while keeping `WorkoutData.tss` power-only.
-  3. *Workout Summary, Compact Card & Workout Details UI Rendering (`TST-WKO-047.3` — `TrainingLoadWorkoutDetailsUiTest`, `PowerMetricSlotResolutionTest`)*:
-     • Verify `WorkoutDetails` (`TrainingLoadRow`) and `WorkoutSummaryCompact` display localized `R.string.tss` (never `"TSS"`), primary load + localized source (`93 (HR)`, `112 (Power)`, `60 (RPE)`), dimmed secondary HR load alongside primary Power (`· (98 HR)`), deduplicate `PowerMetricSlot.TSS` when `trainingLoad != null`, and omit Training Load when `null`.
-  4. *9-Locale Parity, `de`/`pl` `360.dp @ 130%` Stress Check & Live Emulator Verification (`TST-WKO-047.4` — `TranslationParityTest`, `TrainingLoadWorkoutDetailsUiTest`, live `emulator-5554`)*:
-     • Verify `TranslationParityTest` passes across all 9 locales, capture & visually inspect via `read_file` Light/Dark/`de`/`en`/`pl` `360.dp @ 130%` PNGs (`<= 720px`, `<= 250 KB`) with zero clipping or mid-word wraps, and verify live rendering on `emulator-5554` with zero crashes in `logcat`.
+  3. *Workout Summary, Compact Card, Flame Icon & Workout Details UI Rendering (`TST-WKO-047.3` — `TrainingLoadWorkoutDetailsUiTest`, `PowerMetricSlotResolutionTest`)*:
+     • Verify `WorkoutDetails` (`TrainingLoadRow`) and `WorkoutSummaryCompact` render the outlined flame icon (`LocalFireDepartment`) visually distinct from the `Effizienz` heart icon, display localized `R.string.tss` (never `"TSS"`), primary load + localized source (`93 (HR)`, `112 (Power)`, `60 (RPE)`), dimmed secondary HR load alongside primary Power (`· (98 HR)`), deduplicate `PowerMetricSlot.TSS` when `trainingLoad != null`, and omit Training Load when `null`.
+  4. *Hourly Training Load Rate Math, Guards & Balanced 2-Column Layout (`TST-WKO-047.4` — `TrainingLoadWorkoutDetailsUiTest`)*:
+     • Verify `computeTrainingLoadPerHour(primaryLoad, activeTimeSec)` across Power, HR, and RPE sources (`95` / `7102 s` -> `48`, `112.4` / `7080 s` -> `57`, `100.0` / `3600 s` -> `100`, boundary `60 s` valid), verify omission for `activeTimeSec <= 0`, `< 60 s` (`59 s`), non-finite load, or `<= 0` rounded rate, and verify the right-hand `Load / h` column renders top-aligned beside Training Load in `WorkoutDetails` and is omitted when active duration is invalid.
+  5. *9-Locale Parity, `de`/`pl` `360.dp @ 130%` Stress Check & Visual Verification (`TST-WKO-047.5` — `TranslationParityTest`, `TrainingLoadWorkoutDetailsUiTest`)*:
+     • Verify `TranslationParityTest` passes across all 9 locales including `training_load_per_hour_label` & `training_load_per_hour_format`, and capture & visually inspect via `read_file` Light/Dark/`en`/`de`/`pl` `360.dp @ 130%` PNGs (`<= 720px`, `<= 250 KB`) showing `TrainingLoadRow` alongside sibling rows (`Zeit aktiv | Distanz`, `Hoch | Runter`, `Effizienz`) with zero clipping or mid-word wraps.
 
 ---
 
@@ -2160,3 +2162,5 @@
 | `1.0.144` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `TST-WKO-039` (`TST-WKO-039.1`, symmetric with `REQ-WKO-039` `v1.0.132`) to `[Verified]` with verbatim passing `PowerPhysiologyCalculatorTest` citations (`22/22` PASS within `78/78` targeted Tier-1 PASS), `:app:detekt` `0` issues, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10870/`). |
 | `1.0.145` | 2026-12-23 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Added `[Planned]` `TST-WKO-047` (`.1`–`.4`, symmetric with `REQ-WKO-047`) covering 4-tier structured load + secondary HR math, sport/date-specific threshold batch hydration, WorkoutDetails/WorkoutSummaryCompact Compose UI rendering, 9-locale parity, `de`/`pl` `360.dp @ 130%` screenshots, and live `emulator-5554` verification. |
 | `1.0.146` | 2026-12-24 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Promoted `TST-WKO-047` (`.1`–`.4`, symmetric with `REQ-WKO-047` `v1.0.134`) to `[Verified]` with verbatim passing citations (`88/88` PASS across 10 suites incl. `TranslationParityTest`), 4 `Rule 8.5` PNGs audited via `read_file`, and live `emulator-5554` verification (`APP_PID=3863`, `CRASH_LINES=0`). |
+| `1.0.147` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Refined `TST-WKO-047` (`.1`–`.5`, `[Planned]`, symmetric with `REQ-WKO-047` `v1.0.135`): added `TST-WKO-047.4` covering `computeTrainingLoadPerHour` rate math/guards (`< 60 s`, `<= 0`, non-finite, Power/HR/RPE) and balanced 2-column `Load / h` layout, and updated `TST-WKO-047.3` & `.5` for `LocalFireDepartment` icon contrast and 9-locale `360.dp @ 130%` visual verification. |
+| `1.0.148` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Promoted `TST-WKO-047` (`.1`–`.5`, symmetric with `REQ-WKO-047` `v1.0.136`) to `[Verified]` with verbatim passing citations (`37/37` PASS across 5 suites incl. 9-locale `360.dp @ 130%` checks & `TranslationParityTest`), 3 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10906/`). |

@@ -48,6 +48,7 @@ import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateSt
 import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
+import com.atrainingtracker.trainingtracker.ui.components.workoutdetails.TRAINING_LOAD_ICON
 import com.atrainingtracker.trainingtracker.ui.components.workoutdetails.formatTrainingLoadAnnotatedString
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import kotlin.math.roundToInt
@@ -304,9 +305,11 @@ private fun CompactTrainingLoadRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            painter = painterResource(id = R.drawable.ic_cardio_load),
+            imageVector = TRAINING_LOAD_ICON,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier
+                .size(16.dp)
+                .testTag("workout_compact_training_load_icon"),
             tint = mutedColor
         )
         Spacer(modifier = Modifier.width(8.dp))

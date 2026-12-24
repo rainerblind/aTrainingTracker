@@ -160,4 +160,6 @@
     <string name="training_load_source_rpe">RPE</string>
     <string name="training_load_primary_format">%1$d&#160;(%2$s)</string>
     <string name="training_load_secondary_hr_format">(%1$d&#160;%2$s)</string>
+    <string name="training_load_per_hour_label">負荷 / h</string>
+    <string name="training_load_per_hour_format">%1$d&#160;/h</string>
 </resources>
