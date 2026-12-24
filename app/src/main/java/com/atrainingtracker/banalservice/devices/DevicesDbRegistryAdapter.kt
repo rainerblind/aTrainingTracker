@@ -21,7 +21,7 @@ package com.atrainingtracker.banalservice.devices
 import android.content.Context
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
-import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+import com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV21Helper
 
 /**
  * Default `banalservice/`-resident [DeviceRegistryGateway] backed directly by
@@ -94,13 +94,14 @@ class DevicesDbRegistryAdapter(context: Context) : DeviceRegistryGateway {
     override fun getBluetoothMACAddress(deviceId: Long): String? = db().getBluetoothMACAddress(deviceId)
     override fun hasPairedRemoteDevices(): Boolean = db().hasPairedRemoteDevices()
 
-    override fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean {
-        val manager = db()
-        if (!manager.isPolarLiveImuEnabled(deviceId)) return false
-        val name = manager.getDeviceName(deviceId) ?: ""
-        val manufacturer = manager.getManufacturerName(deviceId) ?: ""
-        return PolarOfflineGattCoordinator.isPolarOfflineCapableDevice(appContext, name, manufacturer, btAddress)
-    }
+    override fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean =
+        DevicesDatabaseMigrationV21Helper.isPolarBridgeEligible(appContext, db(), deviceId, btAddress)
+
+    override fun isPolarLiveImuEnabled(deviceId: Long): Boolean =
+        db().isPolarLiveImuEnabled(deviceId)
+
+    override fun isPolarPpiEnabled(deviceId: Long): Boolean =
+        DevicesDatabaseMigrationV21Helper.isPolarPpiEnabled(db(), deviceId)
 
     override fun getPairedRemoteDeviceRecords(protocol: Protocol): List<PairedRemoteDeviceRecord> =
         db().getPairedRemoteDevices(protocol)

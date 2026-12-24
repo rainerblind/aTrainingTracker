@@ -6746,4 +6746,117 @@ class PolarOnlineStreamingBridgeTest {
             bridge.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-SET-155.3")
+    fun veritySensePpiOnlyMode_streamsPpiWithoutAccGyroOrCadence_andStopsPpiInTracking_tstSet155_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:81"
+        val polarId = "9900AA81"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        every { mockApi.isFeatureReady(any(), PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) } returns true
+        coEvery { mockApi.getAvailableOnlineStreamDataTypes(any()) } returns setOf(PolarBleApi.PolarDeviceDataType.PPI)
+        val ppiFlow = kotlinx.coroutines.flow.MutableSharedFlow<com.polar.sdk.api.model.PolarPpiData>()
+        every { mockApi.startHrStreaming(any()) } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        every { mockApi.startPpiStreaming(any()) } returns ppiFlow
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = mac,
+            dispatcher = Dispatchers.Unconfined,
+            sdkIntProvider = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            liveImuEnabled = false,
+            ppiEnabled = true
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+        try {
+            bridge.startSearching()
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+
+            assertTrue("matchesStreamConfig must reflect (false, true)", bridge.matchesStreamConfig(false, true))
+            assertFalse(bridge.matchesStreamConfig(true, true))
+            verify(atLeast = 1) { mockApi.startPpiStreaming(any()) }
+            verify(exactly = 0) { mockApi.startAccStreaming(any(), any()) }
+            verify(exactly = 0) { mockApi.startGyroStreaming(any(), any()) }
+            assertNull("PPI-only mode must NOT register CADENCE in RUN", bridge.getSensor(SensorType.CADENCE))
+            assertNull("PPI-only mode must NOT register STRIDES in RUN", bridge.getSensor(SensorType.STRIDES))
+
+            // Entering TRACKING stops optical PPI while HR stays active (REQ-SET-126.1)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.syncVerityPpiForTrackingModeForTesting()
+            verify(atLeast = 1) { mockApi.stopStreaming(any(), PmdMeasurementType.PPI) }
+        } finally {
+            bridge.shutDown()
+        }
+        verify(exactly = 0) { mockApi.stopStreaming(any(), PmdMeasurementType.ACC) }
+        verify(exactly = 0) { mockApi.stopStreaming(any(), PmdMeasurementType.GYRO) }
+    }
+
+    @Test
+    @Tst("TST-SET-155.3")
+    fun veritySenseImuOnlyMode_streamsAccGyroAndNeverProbesStartsOrStopsPpi_tstSet155_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:82"
+        val polarId = "9900AA82"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val accSetting = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        every { mockApi.isFeatureReady(any(), PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) } returns true
+        coEvery { mockApi.requestStreamSettings(any(), any()) } returns accSetting
+        every { mockApi.startHrStreaming(any()) } returns kotlinx.coroutines.flow.emptyFlow()
+        every { mockApi.startAccStreaming(any(), any()) } returns kotlinx.coroutines.flow.emptyFlow()
+        every { mockApi.startGyroStreaming(any(), any()) } returns kotlinx.coroutines.flow.emptyFlow()
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = mac,
+            dispatcher = Dispatchers.Unconfined,
+            sdkIntProvider = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            liveImuEnabled = true,
+            ppiEnabled = false
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+        try {
+            bridge.startSearching()
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+            bridge.getSdkCallbackForTesting().bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+
+            verify(atLeast = 1) { mockApi.startAccStreaming(any(), any()) }
+            verify(atLeast = 1) { mockApi.startGyroStreaming(any(), any()) }
+            coVerify(exactly = 0) { mockApi.getAvailableOnlineStreamDataTypes(any()) }
+            verify(exactly = 0) { mockApi.startPpiStreaming(any()) }
+            assertNotNull("IMU-only mode must register CADENCE in RUN", bridge.getSensor(SensorType.CADENCE))
+
+            // Transitioning to TRACKING and back to READY + staleness recovery must never touch PPI (Gate 3 Note 3)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.syncVerityPpiForTrackingModeForTesting()
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.syncVerityPpiForTrackingModeForTesting()
+            verify(exactly = 0) { mockApi.startPpiStreaming(any()) }
+            verify(exactly = 0) { mockApi.stopStreaming(any(), PmdMeasurementType.PPI) }
+        } finally {
+            bridge.shutDown()
+        }
+        verify(exactly = 0) { mockApi.stopStreaming(any(), PmdMeasurementType.PPI) }
+    }
 }

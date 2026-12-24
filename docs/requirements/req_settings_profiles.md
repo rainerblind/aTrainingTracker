@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.155  
+**Version**: 1.0.157  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 153
+**Total Requirements**: 154
 
 ---
 
@@ -2218,8 +2218,8 @@
 
 **Invariants**: Zero `WorkoutRr.db` / `HrvPostWorkoutRecomputer` writes; zero `WorkoutSummaries.db` schema bumps; automatic exports held until backfill commits; idempotent `ensureSwimSportTypeExists()`; zero emojis in strings.
 
-### REQ-SET-112: Polar Live IMU Streaming Bridge, Session Arbitration & Cadence Priority (`ATT-8016`) [Verified]
-- **Tests**: `TST-SET-114`, `TST-CON-049`, `TST-CON-050`
+### REQ-SET-112: Polar Live IMU Streaming Bridge, Session Arbitration & Cadence Priority (`ATT-8016`, refined `ATT-10903`) [Verified]
+- **Tests**: `TST-SET-114`, `TST-CON-049`, `TST-CON-050`, `TST-SET-155`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit / Integration / On-Device Manual
@@ -2228,10 +2228,10 @@
 - **Description**:
   1. *Devices.db v14 Opt-In & `@RequiresApi(33)` UI Toggle (`REQ-SET-112.1`)*: `DevicesDatabaseManager.DevicesDbHelper` SHALL increment `DB_VERSION` to `14`, adding an opt-in live IMU column (`DEFAULT 0`) across both `onCreate` and `onUpgrade` (`13 -> 14`), tracked automatically by `DatabaseSchemaRegistry`.
   2. *Devices.db v14 Opt-In & `@RequiresApi(33)` UI Toggle (`REQ-SET-112.2`)*: `RawDeviceDataProvider`, `DeviceRawData`, `DeviceUiData`, `DeviceDataRepository`, `EditDeviceViewModel`, and `EditDeviceDialog` SHALL expose the `@RequiresApi(33)` live IMU streaming toggle exclusively for Polar H10 and Verity Sense BLE HRM devices (disabled with Android 13+ hint below API 33) with 9-locale parity in `strings_devices.xml` (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) and zero emojis.
-  3. *Persistent Single-GATT Session & Live HR/RR + ACC/GYRO Streaming (`REQ-SET-112.3`)*: When live IMU is enabled on Android 13+, `DeviceManager.createNewBluetoothLEDevice()` SHALL instantiate `PolarOnlineStreamingBridge` instead of `BTLEHeartRateDevice` (`0x180D`) on the same MAC address, maintaining one persistent `PolarBleApi` session with `setAutomaticReconnection(true)`
-  4. *Disabled & Legacy-API BTLE Fallback (`REQ-SET-112.4`)*: When live Polar IMU streaming is disabled or the device runs `< API 33`, standard `BTLEHeartRateDevice` behavior SHALL remain unchanged.
+  3. *Persistent Single-GATT Session & Live HR/RR + ACC/GYRO Streaming (`REQ-SET-112.3`)*: On Android 13 and newer, `DeviceManager.createNewBluetoothLEDevice()` SHALL instantiate `PolarOnlineStreamingBridge` instead of `BTLEHeartRateDevice` (`0x180D`) on the same MAC address whenever `polarLiveImuEnabled` is `true` (Polar H10 or Verity Sense) or `polarPpiEnabled` is `true` (Verity Sense), maintaining one persistent `PolarBleApi` session with `setAutomaticReconnection(true)`.
+  4. *Disabled & Legacy-API BTLE Fallback (`REQ-SET-112.4`)*: When both `polarLiveImuEnabled` and `polarPpiEnabled` are `false` (or the device runs `< API 33`), standard `BTLEHeartRateDevice` behavior SHALL remain unchanged.
   5. *Persistent Single-GATT Session & Live HR/RR + ACC/GYRO Streaming (`REQ-SET-112.5`)*: `PolarOnlineStreamingBridge` SHALL stream `PolarOnlineStreamingApi.startHrStreaming()` (`hr`, `rrsMs`, `rrAvailable`) into `SensorType.HR`, `SensorType.RR_INTERVAL`, and `RrBeatSource` -> `HRVMetricsDevice` with cumulative beat timestamping parity to `BTLEHeartRateDevice`.
-  6. *Persistent Single-GATT Session & Live HR/RR + ACC/GYRO Streaming (`REQ-SET-112.6`)*: `PolarOnlineStreamingBridge` SHALL acquire `startAccStreaming()` (H10: 50/100/200 Hz; Verity Sense: 52 Hz) and `startGyroStreaming()` (Verity Sense Blue Sensor Mode: 52 Hz) without dual-GATT disconnects.
+  6. *Persistent Single-GATT Session & Live HR/RR + ACC/GYRO Streaming (`REQ-SET-112.6`)*: Strictly when `polarLiveImuEnabled` is `true`, `PolarOnlineStreamingBridge` SHALL acquire `startAccStreaming()` (H10: 50/100/200 Hz; Verity Sense: 52 Hz) and `startGyroStreaming()` (Verity Sense Blue Sensor Mode: 52 Hz) without dual-GATT disconnects.
   7. *Offline Session Coexistence & Per-Channel `ACC` Mutual Exclusion (`REQ-SET-112.7`)*: `PolarOfflineGattCoordinator` SHALL support active `PolarBleApi` session reuse/handoff so `PolarH10OfflineController` and `PolarVeritySenseOfflineController` share the persistent `PolarBleApi` connection for PFTP start/stop/backfill without opening a competing GATT client.
   8. *Offline Session Coexistence & Per-Channel `ACC` Mutual Exclusion (`REQ-SET-112.8`)*: `PolarOnlineStreamingBridge` and `PolarVeritySenseOfflineController` SHALL enforce per-channel `ACC` mutual exclusion on Verity Sense, never starting `PolarOfflineRecordingApi` and `PolarOnlineStreamingApi` concurrently on `ACC`.
   9. *`BSportType.RUN` Gating & Dedicated Cadence Priority Arbitration (`REQ-SET-112.9`)*: `PolarOnlineStreamingBridge` SHALL register/publish IMU-derived `SensorType.CADENCE` / `SensorType.STRIDES` ONLY when the active sport maps to `BSportType.RUN` (including `TTSportType.WALK`).
@@ -2523,9 +2523,9 @@
 
 **Invariants**: `PolarRetrySyncCoordinator` non-composition scope (`REQ-SET-119.1`) intact; sibling Polar isolation (`REQ-SET-118.3`) preserved; `Dismiss` enabled whenever `!isSyncing` (`REQ-SET-106.4`); `DevicesDatabaseManager.java` (`1,669/1,671`) and `WorkoutRepository.kt` (`4,986/5,117`) untouched; `0` direct DB calls in `ui/aftermath/`; `0` DB schema bumps; `9/9` locale parity (`TranslationParityTest`).
 
-### REQ-SET-126: Polar Verity Sense Workout PPI Gating, Stale/Flatline HR & RR Clearing & Health-Aware Primary HR Arbitration (`ATT-9345`) [Verified]
+### REQ-SET-126: Polar Verity Sense Workout PPI Gating, Stale/Flatline HR & RR Clearing & Health-Aware Primary HR Arbitration (`ATT-9345`, refined `ATT-10903`) [Verified]
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-SET-128`
+- **Tests**: `TST-SET-128`, `TST-SET-155`
 - **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-012`
 - **Priority**: Critical
 - **Type**: Functional
@@ -2533,7 +2533,7 @@
 - **Implementation**: `PolarHrStreamHealthMonitor.kt`, `PrimaryHrSensorArbitrator.kt`, `HrSensorHealthProvider.kt`, `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`, `MySensorManager.java`, `BTLEHeartRateDevice.java`, `my_btle_device.md`
 - **Rationale**: On Pixel 10 (`ATT-9345`, run `_id = 2422`, Polar H10 + Polar Verity Sense both with `polarLiveImuEnabled = 1`), unconditional Verity Sense `startPpiStreaming()` during active running caused Verity Sense optical HR to freeze identically at `79 bpm` (`2,738/2,742 s`) and `RR_INTERVAL` to latch at `659 ms` (`919 s`, `100%` HRV artifact rate), while `MySensorManager`'s first-connected-wins `peekFirst()` bound canonical `SensorType.HR` to frozen Verity Sense over healthy Polar H10 (`95–159 bpm`, avg `146.5 bpm`), corrupting workout HR summaries, zones, and `EFFICIENCY_FACTOR`.
 - **Description**:
-  1. *Verity Sense Workout PPI Gating & Explicit Firmware Stop (`REQ-SET-126.1`)*: `PolarOnlineStreamingBridge` SHALL gate Polar Verity Sense `startPpiStreaming()` strictly to non-workout resting modes (`mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED`), preserving resting `READY` / `MorningHrvCheck` optical PPI streaming (`REQ-HRV-051`) while preventing optical PPG pipeline contention during active workouts (`TRACKING`/`PAUSED`).
+  1. *Verity Sense Workout PPI Gating & Explicit Firmware Stop (`REQ-SET-126.1`)*: `PolarOnlineStreamingBridge` SHALL gate Polar Verity Sense `startPpiStreaming()` strictly to `polarPpiEnabled == true` and non-workout resting modes (`mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED`), preserving resting `READY` / `MorningHrvCheck` optical PPI streaming (`REQ-HRV-051`) while preventing optical PPG pipeline contention during active workouts (`TRACKING`/`PAUSED`).
   2. *Verity Sense Workout PPI Gating & Explicit Firmware Stop (`REQ-SET-126.2`)*: Upon receiving `TrainingApplication.TRACKING_STATE_CHANGED` entering `TRACKING` or `PAUSED`, the bridge SHALL cancel `StreamSlot.PPI` and explicitly invoke `api.stopStreaming(sessionId, PmdMeasurementType.PPI)` without interrupting `HR`, `ACC`, or `GYRO` streams; upon returning to `READY` (while connected and not yielded), Verity Sense MAY cleanly resume resting PPI streaming.
   3. *Stale/Flatline HR & RR Clearing & Recovery (`REQ-SET-126.3`)*: Pure-JVM `PolarHrStreamHealthMonitor` (integrated into `PolarOnlineStreamingBridge` and `BTLEHeartRateDevice`) SHALL ensure `silentHrWatchdog` is NEVER disarmed by `sample.hr <= 0` or lost contact (`contactStatusSupported && !contactStatus`).
   4. *Stale/Flatline HR & RR Clearing & Recovery (`REQ-SET-126.4`)*: On `hr <= 0` or lost contact persistence (`>= 10 s`) or HR packet silence (`>= 15 s`), the sensor SHALL clear `mHeartRateSensor.newValue(null)` and `mRrIntervalSensor?.newValue(null)` (preventing infinite last-value latching of `79 bpm` / `659 ms`).
@@ -2880,6 +2880,35 @@
   • *Given* a workout with continuous live `SensorType.HR` after `1–5` leading warm-up null rows (`<= 5 s` elapsed, `0` mid-workout or trailing gaps), *When* `hasMissingHeartRateSamples()` / `shouldBackfill()` runs at workout stop or retry, *Then* it returns `false` so zero-gap cleanup runs without unnecessary PFTP download or stranded retry banners, whereas `0` valid HR rows, `>= 6` leading rows, `> 5 s` leading span, or any single missing HR row after the first valid HR returns `true`.
   • *Given* a White Swimming Mode pool-swim workout on Verity Sense where raw offline HR listing has no match and synchronous `isFeatureReady` reports `FEATURE_POLAR_FILE_TRANSFER` or `FEATURE_POLAR_TRAINING_DATA` ready after `FEATURE_POLAR_OFFLINE_RECORDING`, *When* stop-time or Aftermath sync runs, *Then* `getTrainingSessionReferences()` / `getTrainingSession()` / `deleteTrainingSession()` import swim HR, laps, and distance without blocking on `bleSdkFeatureReady(FEATURE_POLAR_TRAINING_DATA)`.
 - **Invariants**: `PolarOfflineGattCoordinator.ALL_POLAR_FEATURES` keeps `FEATURE_POLAR_TRAINING_DATA`; `WorkoutRr.db` stays untouched by Verity Sense; post-commit-only flash deletion; `PolarOnlineStreamingBridge.kt` & `PolarH10OfflineController.kt` untouched; exact 1-arg `hasMissingHeartRateSamples(String)` JVM signature preserved; `0` UI/string/DB schema changes.
+
+### REQ-SET-155: Independent Polar Verity Sense Optical PPI Toggle, Bridge Selection & Consolidated Notice (`ATT-10903`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-155`
+- **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-012`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `DevicesDatabaseManager.java`, `DevicesDatabaseMigrationV21Helper.kt`, `DatabaseSchemaRegistry.kt`, `DeviceRegistryGateway.kt`, `DevicesDbRegistryAdapter.kt`, `DeviceData.kt`, `RawDeviceDataProvider.kt`, `DeviceDataRepository.kt`, `BANALService.java`, `DeviceManager.java`, `PolarOnlineStreamingBridge.kt`, `PolarBridgeStreamPolicy.kt`, `EditDeviceViewModel.kt`, `EditDeviceDialog.kt`, `EditDevicePolarSection.kt`, `res/values*/strings_devices.xml`
+- **Localization Parity**: `9/9` locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) in `strings_devices.xml`
+- **Rationale**: Decouples Polar Verity Sense resting optical PPI streaming (needed for Morning HRV Check) from Live IMU (`ACC`/`GYRO`) opt-in by persisting an independent `polarPpiEnabled` flag (defaulting `true` for Verity Sense on Android 13+) and presenting the optical PPI switch above the Live IMU switch with one consolidated notice (`ATT-10903`).
+- **Description**:
+  1. *`Devices.db` v20 -> v21 Persistence & Backup Parity (`REQ-SET-155.1`)*: `DevicesDatabaseManager` SHALL upgrade `Devices.db` from version `20` to `21` by adding `polarPpiEnabled` (`int DEFAULT 0`) symmetrically across fresh creation and upgrade, backfilling `1` once for existing Bluetooth LE Polar Verity Sense rows and defaulting new Verity Sense inserts to `1` while keeping Polar H10 and all other devices at `0` with `DatabaseSchemaRegistry` parity.
+  2. *Android 13+ Polar Bridge Selection Matrix (`REQ-SET-155.2`)*: On Android 13 (`API 33`) and newer, `DeviceManager` SHALL instantiate `PolarOnlineStreamingBridge` for an eligible Polar HRM when `polarLiveImuEnabled` is `true` or when the sensor is a Verity Sense with `polarPpiEnabled` set to `true`, falling back to `BTLEHeartRateDevice` when both flags are `false` or on `< API 33`.
+  3. *Independent Optical PPI vs. Live IMU Stream Gating (`REQ-SET-155.3`)*: `PolarOnlineStreamingBridge` SHALL gate `ACC`/`GYRO` streams and IMU-derived cadence, stride, and running-dynamics sensor registration strictly on `polarLiveImuEnabled == true` while gating optical `PPI` streaming strictly on `isVeritySense == true`, `polarPpiEnabled == true`, and non-workout resting modes (`REQ-SET-126.1`), never probing `PPI` on Polar H10.
+  4. *Atomic Broadcast & Ordered Live Toggle Reconfiguration (`REQ-SET-155.4`)*: On saving a change to `polarPpiEnabled` or `polarLiveImuEnabled` for a paired Bluetooth LE Polar HRM, `DeviceDataRepository` and `DeviceManager` SHALL dispatch a single change broadcast and execute ordered teardown and recreation whenever the active handler class or `(polarLiveImuEnabled, polarPpiEnabled)` stream configuration diverges from persisted state without leaking sensors.
+  5. *Verity-Only Optical PPI Card Placement & Single Notice (`REQ-SET-155.5`)*: In `EditDeviceDialog`, Polar Verity Sense BLE devices SHALL render the optical PPI switch card above `PolarLiveImuCard` behind the Android 13+ gate with a single consolidated notice instead of duplicate notices across both cards, while keeping the optical PPI toggle hidden for Polar H10 and non-BLE devices.
+  6. *9-Locale Localization & Architectural Parity (`REQ-SET-155.6`)*: All new optical PPI and shared notice string resources SHALL maintain 100% key and zero-emoji parity across all 9 locales in `values*/strings_devices.xml` while preserving monolith LoC ceilings, public JVM signatures, and SWE.3 detailed-design parity.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-HRV-051.2`, `REQ-SET-112.3`/`.4`/`.6`, `REQ-SET-126.1`, and `REQ-CON-050.1.1`/`.1.2` across `DevicesDatabaseManager.java`, `DeviceManager.java`, `PolarOnlineStreamingBridge.kt`, `DeviceDataRepository.kt`, `EditDeviceViewModel.kt`, and `EditDeviceDialog.kt`.
+  2. *Historical Origin & Commit Trace*: `f4bef44c` (`ATT-8016`), `1e7a2f0b` (`ATT-8714`), `32ca4857` (`ATT-9176`), `b899a864` (`ATT-9177`), `36e2f833` (`ATT-9345`).
+  3. *Root Reason for Existing Formulation*: `ATT-8016` introduced `PolarOnlineStreamingBridge` exclusively behind `polarLiveImuEnabled` (`DEFAULT 0`); `ATT-9176` later added Verity optical PPI onto that bridge without an independent opt-in, and `ATT-9345` gated PPI to resting modes to stop workout HR freezing.
+  4. *Preservation of Core Invariants*: Preserves Polar H10 `0x180D` RR & unchanged H10 UI, Android 13+ gate, resting-only Verity PPI gating (`REQ-SET-126.1`), workout `DFA alpha-1` & `WorkoutRr.db` optical exclusion (`REQ-HRV-051.3`/`.4`), `HrmSensorCapabilityHelper` IMU-only gating, offline PFTP yield & `ACC` mutex (`REQ-SET-112.7`/`.8`), and the 5-level acyclic lock DAG (`REQ-SET-144`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a Verity Sense on Android 13+ with default `(polarPpiEnabled = true, polarLiveImuEnabled = false)`, *When* connected in `READY`/Morning HRV mode, *Then* `PolarOnlineStreamingBridge` starts optical `PPI` without `ACC`/`GYRO` or IMU cadence sensors, and stops `PPI` in `TRACKING`/`PAUSED` while `HR` continues.
+  • *Given* a Verity Sense with `(false, true)` vs. `(false, false)` vs. API `< 33`, *When* connected, *Then* `(false, true)` runs `ACC`/`GYRO` without `PPI`, while `(false, false)` and API `< 33` use `BTLEHeartRateDevice`.
+  • *Given* a Verity Sense vs. Polar H10 opened in `EditDeviceDialog`, *When* viewed, *Then* Verity Sense renders the optical PPI toggle above `PolarLiveImuCard` with one consolidated notice (disabled on API `< 33`), while H10 hides the optical PPI toggle.
+  • *Given* an active Verity Sense on Android 13+ toggling `polarPpiEnabled` (or both flags) and saving, *When* broadcast arrives, *Then* `DeviceManager` tears down and recreates the handler to match the new `(polarLiveImuEnabled, polarPpiEnabled)` state without sensor leaks.
+- **Invariants**: `Devices.db` v20->v21 `onCreate == onUpgrade` & idempotent user-opt-out preservation; H10 never probes/starts `PPI`; `HrmSensorCapabilityHelper` remains strictly IMU-gated; net-new helpers grounded (`DevicesDatabaseMigrationV21Helper.kt`, `PolarBridgeStreamPolicy.kt`, `EditDevicePolarSection.kt`).
 
 ## 6. Privacy, Permissions, Health Connect & Localization
 
@@ -3881,3 +3910,5 @@
 | `1.0.153` | 2026-12-22 | Lane 2 Author (`ATT-10858`, `--as agent1`) | `ATT-10858` | Promoted `REQ-SET-154` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction & verification (`PolarVeritySenseOfflineController.kt` `1,494/1,500` LoC, `PolarOfflineGattCoordinator.kt` `1,480/1,485` LoC, `WorkoutSamplesDatabaseManager.java` `1,484/1,500` LoC, `WorkoutSamplesHrRrBackfillHelper.kt` `399/1,500` LoC; `134/134 PASS` across 8 targeted Polar/SQLite/contract suites + `:app:detekt` `0` issues; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10858/`). |
 | `1.0.154` | 2026-12-24 | Lane 1 Author (`ATT-10841`, `--as agent1`) | `ATT-10841` | Refined `REQ-SET-085` (`[Planned]`, added `REQ-SET-085.12`, grounded `SupporterComponents.kt`, with Chesterton's Fence audit): expose `hydratedIsPermanentPioneer` / `isPermanentPioneer` (`resolveIsPermanentPioneer`) in `ProFeatureManager` with Frame-0 anti-flash safety & `FORCE_FREE` preservation, and display 9-locale `pioneer_pre_cutoff_body` (track >= 1 workout before `2027-01-31`) on 0-workout pre-cutoff `PioneerStatusBanner` while preserving `pioneer_thank_you_body` for permanent Pioneers. |
 | `1.0.155` | 2026-12-24 | Lane 1 Author (`ATT-10841`, `--as agent1`) | `ATT-10841` | Promoted `REQ-SET-085` (`REQ-SET-085.12`–`.13`, Q1–Q5 atomic) to `[Verified]` following Stage 4/5 construction & verification (`ProFeatureManager.kt` `427/440` LoC, `SupporterScreen.kt` `348/360` LoC, `SupporterComponents.kt` `810/820` LoC, 9/9 `values*/strings.xml`; `72/72 PASS` across 5 targeted unit/Compose/contract/9-locale parity suites: `ProFeatureManagerTest` `19/19`, `SupporterScreenLayoutUiTest` `23/23`, `SupporterTrialUiTest` `6/6`, `SupporterCopyContractTest` `12/12`, `TranslationParityTest` `12/12`; 4 Robolectric `de`/`en` Light/Dark `360dp` + 1 live `emulator-5554` PNG visually inspected via `read_file` with `CRASH_LOGCAT_COUNT=0`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10841/`). |
+| `1.0.156` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Added `REQ-SET-155` (`[Planned]`, `.1`–`.6`, Q1–Q5 atomic `SHALL`, `SYSREQ-TRK-002`/`SYSREQ-TRK-012`) and refined `REQ-SET-112` (`.3`/`.4`/`.6`) and `REQ-SET-126` (`.1`) to `[Planned]` for independent Polar Verity Sense optical PPI opt-in (`Devices.db` v20->v21, Verity default `1`), Android 13+ bridge selection matrix, independent PPI vs. ACC/GYRO stream gating, live toggle teardown/recreate, Verity-only UI placement above Live IMU with one consolidated notice, and 9-locale `strings_devices.xml` parity (`Rule 8.7`: net-new Stage 4 helper filenames deferred). |
+| `1.0.157` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-SET-155` (`.1`–`.6`), `REQ-SET-112`, and `REQ-SET-126` to `[Verified]` (grounding `DevicesDatabaseMigrationV21Helper.kt`, `PolarBridgeStreamPolicy.kt`, `EditDevicePolarSection.kt` per `Rule 8.7`) following `230/230` targeted unit, migration, Compose UI, 9-locale parity, and architectural contract tests PASS across 16 suites, `Rule 8.5` PNG audit (`en` Light/Dark API 33+/`<13`/H10 & `de-rDE-w360dp @ 130%`), SWE.3 design sync (`banal_service.md` `v1.0.60`, `my_btle_device.md` `v1.0.63`, `persistence_managers.md` `v1.0.29`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10903/`). |

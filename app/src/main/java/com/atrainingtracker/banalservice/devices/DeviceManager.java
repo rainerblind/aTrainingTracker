@@ -215,12 +215,8 @@ public class DeviceManager {
     private final BroadcastReceiver mPolarLiveImuChangedReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (!intent.hasExtra(BANALService.DEVICE_ID)) {
-                return;
-            }
-            long deviceId = intent.getLongExtra(BANALService.DEVICE_ID, -1);
-            boolean enabled = intent.getBooleanExtra(BANALService.POLAR_LIVE_IMU_ENABLED, false);
-            polarLiveImuChanged(deviceId, enabled);
+            if (!intent.hasExtra(BANALService.DEVICE_ID)) return;
+            polarLiveImuChanged(intent.getLongExtra(BANALService.DEVICE_ID, -1));
         }
     };
 
@@ -1271,32 +1267,27 @@ public class DeviceManager {
         return myAccumulatorSensorList;
     }
 
-    /**
-     * Handles live {@code polarLiveImuEnabled} toggles by cleanly tearing down the active Polar HRM
-     * instance before creating and searching for its replacement ({@code REQ-CON-050.1}).
-     */
-    private void polarLiveImuChanged(final long deviceId, final boolean enabled) {
+    /** Handles live Polar IMU/PPI toggles via ordered teardown and recreation ({@code REQ-CON-050.1}, {@code REQ-SET-155.4}). */
+    private void polarLiveImuChanged(final long deviceId) {
         if (mIsShutDown || deviceId <= 0) return;
         runOnDbExecutor(() -> {
             if (mIsShutDown || !mDeviceRegistry.isPaired(deviceId)) return;
-            Protocol protocol = mDeviceRegistry.getProtocol(deviceId);
-            DeviceType deviceType = mDeviceRegistry.getDeviceType(deviceId);
-            if (protocol != Protocol.BLUETOOTH_LE || deviceType != DeviceType.HRM) return;
+            if (mDeviceRegistry.getProtocol(deviceId) != Protocol.BLUETOOTH_LE || mDeviceRegistry.getDeviceType(deviceId) != DeviceType.HRM) return;
             String address = mDeviceRegistry.getBluetoothMACAddress(deviceId);
-            boolean wantsBridge = mSdkInt >= Build.VERSION_CODES.TIRAMISU
-                    && enabled
-                    && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceId, address);
+            boolean wantsBridge = mSdkInt >= Build.VERSION_CODES.TIRAMISU && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceId, address);
+            boolean liveImu = mDeviceRegistry.isPolarLiveImuEnabled(deviceId);
+            boolean ppi = mDeviceRegistry.isPolarPpiEnabled(deviceId);
+            if (wantsBridge && !liveImu && !ppi) liveImu = true;
             MyRemoteDevice current = mMyRemoteDevices.get(deviceId);
             if (current != null && !mPendingTeardownDeviceIds.contains(deviceId)) {
-                boolean alreadyMatching = wantsBridge ? (current instanceof PolarOnlineStreamingBridge) : (current instanceof BTLEHeartRateDevice);
+                boolean alreadyMatching = wantsBridge
+                        ? (current instanceof PolarOnlineStreamingBridge && ((PolarOnlineStreamingBridge) current).matchesStreamConfig(liveImu, ppi))
+                        : (current instanceof BTLEHeartRateDevice);
                 if (alreadyMatching) return;
             }
             if (!mPendingTeardownDeviceIds.add(deviceId)) return;
-            if (current != null) {
-                removeAndStopRemoteDevice(deviceId, () -> onLiveImuTeardownComplete(deviceId));
-            } else {
-                onLiveImuTeardownComplete(deviceId);
-            }
+            if (current != null) removeAndStopRemoteDevice(deviceId, () -> onLiveImuTeardownComplete(deviceId));
+            else onLiveImuTeardownComplete(deviceId);
         });
     }
 
@@ -1440,10 +1431,11 @@ public class DeviceManager {
 
         switch (deviceType) {
             case HRM:
-                if (DEBUG) Log.d(TAG, "create new HR device");
-                if (mSdkInt >= Build.VERSION_CODES.TIRAMISU
-                        && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceID, address)) {
-                    polarBridgeDevice = new PolarOnlineStreamingBridge(mContext, mSensorManager, deviceID, address);
+                if (mSdkInt >= Build.VERSION_CODES.TIRAMISU && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceID, address)) {
+                    boolean liveImu = mDeviceRegistry.isPolarLiveImuEnabled(deviceID);
+                    boolean ppi = mDeviceRegistry.isPolarPpiEnabled(deviceID);
+                    if (!liveImu && !ppi) liveImu = true;
+                    polarBridgeDevice = new PolarOnlineStreamingBridge(mContext, mSensorManager, deviceID, address, liveImu, ppi);
                 } else {
                     myBTLEDevice = new BTLEHeartRateDevice(mContext, mSensorManager, deviceID, address);
                 }

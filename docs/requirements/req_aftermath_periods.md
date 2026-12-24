@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.136  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1372,10 +1372,10 @@
 
 ---
 
-### REQ-HRV-051: Polar Verity Sense Optical PPI Streaming & Workout DFA alpha 1 Isolation (`ATT-9176`) [Verified]
+### REQ-HRV-051: Polar Verity Sense Optical PPI Streaming & Workout DFA alpha 1 Isolation (`ATT-9176`, refined `ATT-10903`) [Verified]
 - **System Requirement(s)**: `SYSREQ-TRK-012` (Live HRV / RR-Interval Streaming & DFA Alpha-1 Threshold Estimation — Polar BLE SDK PMD optical PPI acquisition on `SYS-EL-02` and strict isolation of optical PPI from workout `DFA alpha-1`)
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-HRV-051`
+- **Tests**: `TST-HRV-051`, `TST-SET-155`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -1384,7 +1384,7 @@
 - **Rationale**: Streams optical PPI intervals from Polar Verity Sense via Polar BLE SDK (`8.6.0`) for Morning HRV Check while shielding exercise `DFA alpha-1` thresholds and `WorkoutRr.db` from PPG damping/motion artifacts (`ATT-9176`).
 - **Description**:
   1. *Pure-JVM Optical PPI Processing & Artifact Gating (`REQ-HRV-051.1`)*: `PolarPpiStreamProcessor` SHALL drop `ppi <= 0` samples, preserve monotonic timestamps while stamping hardware blocker or missing-skin-contact samples as `ARTIFACT_GAP` (`isOpticalPpi = true`), and emit clean beats only to `mRrIntervalSensor`, resetting state cleanly on unregister and accumulator resets (`Rule 51`).
-  2. *Decoupled Verity Sense PPI Lifecycle (`REQ-HRV-051.2`)*: `PolarOnlineStreamingBridge` SHALL launch optical PPI collection exclusively for Verity Sense across all readiness hooks (independently of ACC/GYRO streams, guarded against duplicate concurrent launches and cancelled cleanly on disconnect/BT-off/shutdown) without ever probing PPI on Polar H10.
+  2. *Decoupled Verity Sense PPI Lifecycle (`REQ-HRV-051.2`)*: `PolarOnlineStreamingBridge` SHALL launch optical PPI collection exclusively for Verity Sense when `polarPpiEnabled` is `true` across all readiness hooks (independently of `polarLiveImuEnabled` and ACC/GYRO streams, guarded against duplicate concurrent launches and cancelled on disconnect/BT-off/shutdown) without ever probing PPI on Polar H10.
   3. *Live Workout `DFA alpha-1` Non-Sticky Isolation (`REQ-HRV-051.3`)*: `HrvRollingEngine` SHALL suppress live `HRV_DFA_A1` to `null` and evaluate `HrvSignalQualityAnalyzer` in optical mode whenever active `120 s` window beats contain `isOpticalPpi == true`, automatically resuming `HRV_DFA_A1` once pure ECG beats fill the window.
   4. *`WorkoutRr.db` & Post-Workout Optical Exclusion (`REQ-HRV-051.4`)*: `TrackerService.mRrBeatListener` SHALL ignore optical PPI beats (`!event.isOpticalPpi()`) so optical beats never persist to `WorkoutRr.db` or trigger `HrvPostWorkoutRecomputer` exercise `DFA alpha-1` curves.
 
@@ -1689,3 +1689,5 @@
 | `1.0.134` | 2026-12-24 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Promoted `REQ-WKO-047` (`.1`–`.4`, symmetric with `TST-WKO-047` `v1.0.146`) to `[Verified]` following `88/88` targeted unit, Compose UI & `TranslationParityTest` PASS across 10 suites, `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark, `360.dp @ 130%`), and live `emulator-5554` verification (`APP_PID=3863`, `CRASH_LINES=0`). |
 | `1.0.135` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Refined `REQ-WKO-047` (`.1`–`.5`, `[Planned]`, Q1–Q5 atomic `SHALL` without implementation leakage): replaced duplicate heart icon with distinct outlined flame icon in `TrainingLoadRow` & `WorkoutSummaryCompact`, added balanced right-hand `Load / h` (`Belastung / h`) hourly rate column (`activeTimeSec >= 60 s` guard), and expanded 9-locale parity (`training_load_per_hour_label`, `training_load_per_hour_format`). |
 | `1.0.136` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Promoted `REQ-WKO-047` (`.1`–`.5`, symmetric with `TST-WKO-047` `v1.0.148`) to `[Verified]` following `37/37` targeted unit, Compose UI & `TranslationParityTest` PASS across 5 suites (incl. all 9 locales at `360.dp @ 130%`), `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10906/`). |
+| `1.0.137` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Refined `REQ-HRV-051` (`REQ-HRV-051.2`, `[Planned]`, linked `TST-SET-155`): gated Verity Sense optical PPI launch explicitly on `polarPpiEnabled == true` independently of `polarLiveImuEnabled` (`REQ-SET-155`). |
+| `1.0.138` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-HRV-051` (`REQ-HRV-051.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |

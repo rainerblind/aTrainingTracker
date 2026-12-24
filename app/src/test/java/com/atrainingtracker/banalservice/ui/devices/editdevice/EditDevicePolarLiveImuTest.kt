@@ -20,7 +20,7 @@ package com.atrainingtracker.banalservice.ui.devices.editdevice
 
 import android.app.Application
 import android.content.Context
-import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,8 +82,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Unit, repository persistence, and Rule 8.5 Compose screenshot verification for the
@@ -298,12 +296,10 @@ class EditDevicePolarLiveImuTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8016_polar_live_imu_toggle.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bmp,
+            "docs/engineering/walkthroughs/img/ATT-8016_polar_live_imu_toggle.png"
+        )
 
         assertTrue("Screenshot file must exist", outFile.exists())
         assertTrue("Screenshot file size must be > 0", outFile.length() > 0L)
@@ -569,10 +565,10 @@ class EditDevicePolarLiveImuTest {
         val bmp = composeTestRule.onNodeWithTag("att8949_polar_detection_gallery")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8949_edit_device_polar_detection.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bmp,
+            "docs/engineering/walkthroughs/img/ATT-8949_edit_device_polar_detection.png"
+        )
         assertTrue("ATT-8949 PNG screenshot must exist", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -741,5 +737,245 @@ class EditDevicePolarLiveImuTest {
             cardTag = "polar_live_imu_card",
             switchTag = "polar_live_imu_switch"
         )
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.2")
+    fun testPolarBridgeEligibilityMatrix_andHrmCapabilityImuOnlyInvariant_tstSet155_2() {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "AA:BB:CC:DD:EE:91"
+        val h10Mac = "AA:BB:CC:DD:EE:92"
+        val verityId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, verityMac, "Polar Sense 11223344", "Polar Electro", 90, true)
+        val h10Id = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, h10Mac, "Polar H10 55667788", "Polar Electro", 90, true)
+
+        val repo = DeviceDataRepository(context, Dispatchers.Unconfined, Dispatchers.Unconfined)
+        // Verity defaults to (ppi=true, imu=false) -> bridge eligible!
+        assertTrue(repo.isPolarPpiEnabled(verityId))
+        assertFalse(repo.isPolarLiveImuEnabled(verityId))
+        assertTrue(repo.isPolarLiveImuBridgeEligible(verityId, verityMac))
+
+        // Verity (ppi=false, imu=false) -> NOT bridge eligible
+        com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV21Helper.setPolarPpiEnabled(db, verityId, false)
+        assertFalse(repo.isPolarLiveImuBridgeEligible(verityId, verityMac))
+
+        // Verity (ppi=false, imu=true) -> bridge eligible
+        db.setPolarLiveImuEnabled(verityId, true)
+        assertTrue(repo.isPolarLiveImuBridgeEligible(verityId, verityMac))
+
+        // Polar H10 ignores polarPpiEnabled even if corrupted to 1 while imu=false
+        com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV21Helper.setPolarPpiEnabled(db, h10Id, true)
+        assertFalse(repo.isPolarLiveImuBridgeEligible(h10Id, h10Mac))
+
+        // HrmSensorCapabilityHelper keeps CADENCE/STRIDES gated strictly on polarLiveImuEnabled (never PPI-only)
+        assertFalse(
+            com.atrainingtracker.banalservice.devices.HrmSensorCapabilityHelper.isSensorSupported(
+                context, com.atrainingtracker.banalservice.sensor.SensorType.CADENCE,
+                Protocol.BLUETOOTH_LE, "Polar Sense 11223344", "Polar Electro", verityMac,
+                polarLiveImuEnabled = false, sdkInt = 34
+            )
+        )
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.4")
+    fun testUpdateDevice_polarPpiAndDualToggleEmitSingleAtomicBroadcast_tstSet155_4() = runBlocking {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "AA:BB:CC:DD:EE:93"
+        val verityId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, verityMac, "Polar Sense 44332211", "Polar Electro", 90, true)
+        val app = context.applicationContext as Application
+        val shadowApp = Shadows.shadowOf(app)
+        val repo = DeviceDataRepository(app, Dispatchers.Unconfined, Dispatchers.Unconfined)
+
+        // 1. PPI-only toggle true -> false emits 1 broadcast carrying both extras
+        shadowApp.clearBroadcastIntents()
+        val initial = repo.getDeviceSnapshotById(verityId)!!
+        assertTrue(initial.polarPpiEnabled)
+        repo.updateDevice(initial.copy(polarPpiEnabled = false))
+        val ppiOnlyBroadcast = shadowApp.broadcastIntents.single {
+            it.action == com.atrainingtracker.banalservice.BANALService.POLAR_LIVE_IMU_CHANGED
+        }
+        assertEquals(verityId, ppiOnlyBroadcast.getLongExtra(com.atrainingtracker.banalservice.BANALService.DEVICE_ID, -1L))
+        assertFalse(ppiOnlyBroadcast.getBooleanExtra(com.atrainingtracker.banalservice.BANALService.POLAR_LIVE_IMU_ENABLED, true))
+        assertFalse(ppiOnlyBroadcast.getBooleanExtra(com.atrainingtracker.banalservice.BANALService.POLAR_PPI_ENABLED, true))
+
+        // 2. Simultaneous dual toggle (ppi=true, imu=true) emits strictly 1 atomic broadcast
+        shadowApp.clearBroadcastIntents()
+        val afterDisable = repo.getDeviceSnapshotById(verityId)!!
+        repo.updateDevice(afterDisable.copy(polarPpiEnabled = true, polarLiveImuEnabled = true))
+        val dualBroadcast = shadowApp.broadcastIntents.single {
+            it.action == com.atrainingtracker.banalservice.BANALService.POLAR_LIVE_IMU_CHANGED
+        }
+        assertTrue(dualBroadcast.getBooleanExtra(com.atrainingtracker.banalservice.BANALService.POLAR_LIVE_IMU_ENABLED, false))
+        assertTrue(dualBroadcast.getBooleanExtra(com.atrainingtracker.banalservice.BANALService.POLAR_PPI_ENABLED, false))
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.5")
+    fun testVeritySection_ppiAboveLiveImuWithSingleConsolidatedNotice_andH10HidesPpi_tstSet155_5() {
+        val verityMac = "AA:BB:CC:DD:EE:94"
+        val h10Mac = "AA:BB:CC:DD:EE:95"
+        PolarOfflineCapabilityStore.recordDisMetadata(context, verityMac, modelNumber = "Verity Sense", serialNumber = "AA112233")
+        PolarOfflineCapabilityStore.recordDisMetadata(context, h10Mac, modelNumber = "H10", serialNumber = "BB445566")
+
+        val verityData = DeviceUiData(
+            id = 201L, protocol = Protocol.BLUETOOTH_LE, deviceType = DeviceType.HRM, lastSeen = "now",
+            manufacturer = "Polar Electro", deviceName = "Polar Sense AA112233", isPaired = true,
+            linkedEquipment = emptyList(), availableEquipment = emptyList(), powerFeaturesFlags = null,
+            batteryPercentage = 90, linkedSportTypes = emptyList(), deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0, onEquipmentResId = 0, wheelCircumference = null,
+            calibrationFactor = null, powerFeatures = null, baselineCircumference = null,
+            polarH10OfflineRecording = true, polarLiveImuEnabled = false, polarPpiEnabled = true,
+            isConnected = true, mainValue = "60 bpm", allValues = null
+        )
+        val h10Data = verityData.copy(id = 202L, deviceName = "Polar H10 BB445566", polarPpiEnabled = false)
+
+        var activeData by mutableStateOf(verityData)
+        var activeMac by mutableStateOf(verityMac)
+        var api33Plus by mutableStateOf(true)
+        var ppiToggledTo by mutableStateOf<Boolean?>(null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                PolarOfflineDeviceSectionContent(
+                    data = activeData,
+                    persistedIdentity = activeData,
+                    polarMac = activeMac,
+                    onOfflineRecordingChanged = {},
+                    onLiveImuEnabledChanged = {},
+                    onPpiEnabledChanged = { ppiToggledTo = it },
+                    isAndroid13PlusOverride = api33Plus
+                )
+            }
+        }
+
+        // 1. Verity Sense API 33+: PPI strictly above Live IMU + single consolidated notice
+        val ppiBounds = composeTestRule.onNodeWithTag("polar_optical_ppi_card").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val imuBounds = composeTestRule.onNodeWithTag("polar_live_imu_card").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Optical PPI card (${ppiBounds.bottom}) must appear strictly above Live IMU card (${imuBounds.top})",
+            ppiBounds.bottom <= imuBounds.top
+        )
+        composeTestRule.onNodeWithTag("polar_optical_ppi_switch").assertIsEnabled().assertIsOn().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(false, ppiToggledTo)
+        composeTestRule.onNodeWithTag("polar_verity_streaming_notice").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_verity_streaming_notice)).assertIsDisplayed()
+
+        // 2. Verity Sense Android < 13: switches disabled + strictly ONE Android 13+ notice (no duplicate on cards)
+        composeTestRule.runOnIdle { api33Plus = false }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("polar_optical_ppi_switch").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("polar_live_imu_switch").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("polar_verity_streaming_notice").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_live_imu_requires_android_13)).assertIsDisplayed()
+
+        // 3. Polar H10 API 33+: NO optical PPI card and NO Verity notice
+        composeTestRule.runOnIdle { activeData = h10Data; activeMac = h10Mac; api33Plus = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("polar_optical_ppi_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("polar_verity_streaming_notice").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("polar_live_imu_card").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w720dp-h900dp-mdpi")
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.5")
+    fun testCaptureAtt10903PolarVerityAndH10Screenshots_enLightDark_tstSet155_5() {
+        val verityMac = "AA:BB:CC:DD:EE:96"
+        val h10Mac = "AA:BB:CC:DD:EE:97"
+        PolarOfflineCapabilityStore.recordDisMetadata(context, verityMac, modelNumber = "Verity Sense", serialNumber = "AA112296")
+        PolarOfflineCapabilityStore.recordDisMetadata(context, h10Mac, modelNumber = "H10", serialNumber = "BB445597")
+        val verityData = DeviceUiData(
+            id = 211L, protocol = Protocol.BLUETOOTH_LE, deviceType = DeviceType.HRM, lastSeen = "now",
+            manufacturer = "Polar Electro", deviceName = "Polar Sense AA112296", isPaired = true,
+            linkedEquipment = emptyList(), availableEquipment = emptyList(), powerFeaturesFlags = null,
+            batteryPercentage = 90, linkedSportTypes = emptyList(), deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0, onEquipmentResId = 0, wheelCircumference = null,
+            calibrationFactor = null, powerFeatures = null, baselineCircumference = null,
+            polarH10OfflineRecording = true, polarLiveImuEnabled = false, polarPpiEnabled = true,
+            isConnected = true, mainValue = "60 bpm", allValues = null
+        )
+        val h10Data = verityData.copy(id = 212L, deviceName = "Polar H10 BB445597", polarPpiEnabled = false)
+
+        composeTestRule.setContent {
+            Row(modifier = Modifier.fillMaxWidth().testTag("att10903_en_gallery")) {
+                listOf(false to "Light — Verity Sense (API 33+)", true to "Dark — Verity (<13) & H10").forEach { (dark, title) ->
+                    ATrainingTrackerTheme(darkTheme = dark) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(text = title, style = MaterialTheme.typography.titleSmall)
+                                if (!dark) {
+                                    PolarOfflineDeviceSectionContent(
+                                        data = verityData, persistedIdentity = verityData, polarMac = verityMac,
+                                        onOfflineRecordingChanged = {}, onLiveImuEnabledChanged = {}, onPpiEnabledChanged = {},
+                                        isAndroid13PlusOverride = true
+                                    )
+                                } else {
+                                    PolarOfflineDeviceSectionContent(
+                                        data = verityData, persistedIdentity = verityData, polarMac = verityMac,
+                                        onOfflineRecordingChanged = {}, onLiveImuEnabledChanged = {}, onPpiEnabledChanged = {},
+                                        isAndroid13PlusOverride = false
+                                    )
+                                    Text(text = "Polar H10 (No PPI Toggle)", style = MaterialTheme.typography.titleSmall)
+                                    PolarOfflineDeviceSectionContent(
+                                        data = h10Data, persistedIdentity = h10Data, polarMac = h10Mac,
+                                        onOfflineRecordingChanged = {}, onLiveImuEnabledChanged = {}, onPpiEnabledChanged = {},
+                                        isAndroid13PlusOverride = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val bmp = composeTestRule.onNodeWithTag("att10903_en_gallery").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bmp,
+            "docs/engineering/walkthroughs/img/ATT-10903_polar_ppi_en_light_dark.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-mdpi")
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.5")
+    fun testCaptureAtt10903PolarVerityGerman130FontScale_zeroOverlap_tstSet155_5() {
+        val verityMac = "AA:BB:CC:DD:EE:98"
+        PolarOfflineCapabilityStore.recordDisMetadata(context, verityMac, modelNumber = "Verity Sense", serialNumber = "AA112298")
+        val verityData = DeviceUiData(
+            id = 213L, protocol = Protocol.BLUETOOTH_LE, deviceType = DeviceType.HRM, lastSeen = "now",
+            manufacturer = "Polar Electro", deviceName = "Polar Sense AA112298", isPaired = true,
+            linkedEquipment = emptyList(), availableEquipment = emptyList(), powerFeaturesFlags = null,
+            batteryPercentage = 90, linkedSportTypes = emptyList(), deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0, onEquipmentResId = 0, wheelCircumference = null,
+            calibrationFactor = null, powerFeatures = null, baselineCircumference = null,
+            polarH10OfflineRecording = true, polarLiveImuEnabled = false, polarPpiEnabled = true,
+            isConnected = true, mainValue = "60 bpm", allValues = null
+        )
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("att10903_de_stress")) {
+                        PolarOfflineDeviceSectionContent(
+                            data = verityData, persistedIdentity = verityData, polarMac = verityMac,
+                            onOfflineRecordingChanged = {}, onLiveImuEnabledChanged = {}, onPpiEnabledChanged = {},
+                            isAndroid13PlusOverride = true
+                        )
+                    }
+                }
+            }
+        }
+        val ppiTitle = composeTestRule.onNodeWithText(context.getString(R.string.device_polar_verity_optical_ppi_title)).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val ppiSwitch = composeTestRule.onNodeWithTag("polar_optical_ppi_switch").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("DE 130% PPI title must stay strictly left of switch", ppiTitle.right < ppiSwitch.left)
+
+        val bmp = composeTestRule.onNodeWithTag("att10903_de_stress").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bmp,
+            "docs/engineering/walkthroughs/img/ATT-10903_polar_ppi_de_360dp_130pct.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0L)
     }
 }

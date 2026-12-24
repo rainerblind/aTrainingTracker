@@ -742,6 +742,13 @@ class EditDeviceViewModel internal constructor(
     }
 
     /**
+     * Updates the draft opt-in state for Polar Verity Sense optical PPI streaming (`REQ-SET-155.5`, `ATT-10903`).
+     */
+    fun onPolarPpiEnabledChanged(enabled: Boolean) {
+        updateState { it.copy(polarPpiEnabled = enabled) }
+    }
+
+    /**
      * Stages a draft toggle change for ATT Odometry Fusion without writing to [AttFusedPreferences]
      * until [saveChanges] is invoked (`REQ-UI-2799.2`, `ATT-8125`).
      */

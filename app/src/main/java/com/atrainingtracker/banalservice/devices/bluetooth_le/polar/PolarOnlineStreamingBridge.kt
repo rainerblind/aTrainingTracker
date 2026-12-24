@@ -98,11 +98,32 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
     private val sportTypeProvider: () -> BSportType = { BANALService.getActiveBSportType() },
     private val apiFactory: ((Context, Set<PolarBleApi.PolarBleSdkFeature>) -> PolarBleApi)? = null,
-    private val searchTimeoutMsProvider: () -> Long = { TrainingApplication.getBtleSearchPeriodMs() }
+    private val searchTimeoutMsProvider: () -> Long = { TrainingApplication.getBtleSearchPeriodMs() },
+    internal val liveImuEnabled: Boolean = true,
+    internal val ppiEnabled: Boolean = true
 ) : MyRemoteDevice(context, mySensorManager, DeviceType.HRM, deviceId),
     RrBeatSource,
     HrvTelemetryProvider,
     HrSensorHealthProvider {
+
+    /** Java convenience constructor for [DeviceManager] specifying independent IMU and PPI flags (`REQ-SET-155.2`). */
+    constructor(
+        context: Context,
+        mySensorManager: MySensorManager?,
+        deviceId: Long,
+        macAddress: String,
+        liveImuEnabled: Boolean,
+        ppiEnabled: Boolean
+    ) : this(
+        context = context, mySensorManager = mySensorManager, deviceId = deviceId, macAddress = macAddress,
+        dispatcher = Dispatchers.IO, liveImuEnabled = liveImuEnabled, ppiEnabled = ppiEnabled
+    )
+
+    private val streamConfig = PolarBridgeStreamConfig(liveImuEnabled = liveImuEnabled, ppiEnabled = ppiEnabled)
+
+    /** Returns true iff this bridge matches the requested `(liveImuEnabled, ppiEnabled)` config (`REQ-SET-155.4`). */
+    fun matchesStreamConfig(liveImuEnabled: Boolean, ppiEnabled: Boolean): Boolean =
+        streamConfig.matches(liveImuEnabled, ppiEnabled)
 
     /**
      * Listener interface for raw live 3-axis accelerometer and gyroscope frames from Polar PMD streams.
@@ -212,34 +233,13 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private var lastNormalRrMs = RrBeatNormalization.DEFAULT_REFERENCE_RR_MS
     private var packetCounter = 0
 
-    private val cadenceEstimatorLock = Any()
-    private var cadenceEstimatorInstance: PolarLiveRunningCadenceEstimator? = null
-    private var cadenceEstimatorMode: PolarLiveRunningCadenceEstimator.Mode? = null
-    private var lastEstimatorStrides = 0
-
-    private fun getCadenceEstimator(): PolarLiveRunningCadenceEstimator {
-        val desiredMode = if (isVeritySense) PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM
-        else PolarLiveRunningCadenceEstimator.Mode.H10_CHEST
-        val current = cadenceEstimatorInstance
-        if (current != null && cadenceEstimatorMode == desiredMode) return current
-        lastEstimatorStrides = 0
-        return PolarLiveRunningCadenceEstimator(
-            mode = desiredMode,
-            onCadence = { cadenceSpm -> mCadenceSensor?.newValue(cadenceSpm) },
-            onStride = { cumulative ->
-                val delta = if (cumulative >= lastEstimatorStrides) cumulative - lastEstimatorStrides else cumulative
-                lastEstimatorStrides = cumulative
-                if (delta > 0) mStridesSensor?.increment(delta)
-            }
-        ).also { cadenceEstimatorInstance = it; cadenceEstimatorMode = desiredMode }
-    }
-    private val runningDynamicsEstimator: PolarH10RunningDynamicsEstimator by lazy {
-        PolarH10RunningDynamicsEstimator(
-            onVerticalOscillation = { voCm -> mVerticalOscillationSensor?.newValue(voCm) },
-            onGroundContactTime = { gctMs -> mGroundContactTimeSensor?.newValue(gctMs) },
-            onGroundContactBalance = { pct -> mGroundContactBalanceSensor?.newValue(pct) }
-        )
-    }
+    private val cadenceController = PolarBridgeCadenceController(
+        onCadence = { cadenceSpm -> mCadenceSensor?.newValue(cadenceSpm) },
+        onStrideDelta = { delta -> mStridesSensor?.increment(delta) },
+        onVerticalOscillation = { voCm -> mVerticalOscillationSensor?.newValue(voCm) },
+        onGroundContactTime = { gctMs -> mGroundContactTimeSensor?.newValue(gctMs) },
+        onGroundContactBalance = { pct -> mGroundContactBalanceSensor?.newValue(pct) }
+    )
 
     private val deviceNameStr: String by lazy { getName() ?: macAddress }
     private val manufacturerStr: String by lazy { getManufacturerName() ?: "" }
@@ -348,10 +348,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         if (!canResumeDeferredPmd() || !isStreamingDemanded()) return
         val api = polarApi ?: return
         val deferred = streamCoordinator.consumeDeferredForYield()
-        if (StreamSlot.ACC in deferred && !streamCoordinator.isActive(StreamSlot.ACC)) startAccCollection(api)
-        else if (StreamSlot.ACC in deferred) syncCadenceSensorRegistration()
-        if (StreamSlot.GYRO in deferred && isVeritySense) startGyroCollection(api)
-        if (StreamSlot.PPI in deferred && isVeritySense) startPpiCollection(api)
+        if (StreamSlot.ACC in deferred && streamConfig.shouldStartAcc()) {
+            if (streamCoordinator.isActive(StreamSlot.ACC)) syncCadenceSensorRegistration()
+            else startAccCollection(api)
+        }
+        if (StreamSlot.GYRO in deferred && streamConfig.shouldStartGyro(isVeritySense)) startGyroCollection(api)
+        if (StreamSlot.PPI in deferred && streamConfig.shouldStartPpi(isVeritySense)) startPpiCollection(api)
     }
 
     private fun resumeConnectedTimers(forceWatchdog: Boolean) {
@@ -412,31 +414,27 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private fun cancelHrStalenessTimer() = hrStalenessTimer.cancel()
 
     private fun effectiveOpticalArtifactRatePercent(mode: TrackingMode): Double? =
-        if (isVeritySense && !PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, mode)) null else latestArtifactRatePercent
+        if (isVeritySense && !streamConfig.shouldStreamPpi(true, mode)) null else latestArtifactRatePercent
 
     private fun evaluateHrStaleness(nowMs: Long) {
         if (isShutDown.get() || !isConnectedFlag.get() || isOfflineGattYielded()) return
         val mode = TrainingApplication.getTrackingMode()
         val decision = hrHealthMonitor.evaluateStaleness(
-            nowMs = nowMs,
-            isWorkoutActive = PolarHrStreamHealthMonitor.isWorkoutActive(mode),
-            opticalArtifactRatePercent = effectiveOpticalArtifactRatePercent(mode)
+            nowMs, PolarHrStreamHealthMonitor.isWorkoutActive(mode), effectiveOpticalArtifactRatePercent(mode)
         )
         if (decision.shouldClearHr) mHeartRateSensor.newValue(null)
         if (decision.shouldClearRr) mRrIntervalSensor?.newValue(null)
         if (decision.healthTierChanged) mMySensorManager?.reevaluatePrimaryHrSensor()
         if (decision.shouldTriggerRecovery) recoverHrStream()
-        if (!isShutDown.get() && isConnectedFlag.get() && !isOfflineGattYielded()) {
-            scheduleNextHrStalenessCheck(nowMs)
-        }
+        if (!isShutDown.get() && isConnectedFlag.get() && !isOfflineGattYielded()) scheduleNextHrStalenessCheck(nowMs)
     }
 
     private fun isOnlineStreamingReady(): Boolean = polarApi?.let { api ->
         onlineStreamingReady.get() || findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING) != null
     } ?: false
 
-    private fun canRestartVerityPpi(): Boolean = !isShutDown.get() && isConnectedFlag.get() && isVeritySense &&
-        PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode()) && isOnlineStreamingReady()
+    private fun canRestartVerityPpi(): Boolean = !isShutDown.get() && isConnectedFlag.get() &&
+        streamConfig.shouldStreamPpi(isVeritySense, TrainingApplication.getTrackingMode()) && isOnlineStreamingReady()
 
     private fun restartVerityPpiAfterRecovery() {
         if (canRestartVerityPpi() && !isOfflineGattYielded()) polarApi?.let(::startPpiCollection)
@@ -445,7 +443,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private fun recoverHrStream() {
         if (isShutDown.get() || !isConnectedFlag.get() || isOfflineGattYielded()) return
         Log.w(TAG, "Recovering degraded/stale Polar HR stream on $sdkSessionId")
-        if (isVeritySense) stopVerityPpiAndClearLatchedRr(forceStopFirmwarePpi = true)
+        if (streamConfig.shouldStartPpi(isVeritySense)) stopVerityPpiAndClearLatchedRr(forceStopFirmwarePpi = true)
         streamCoordinator.cancelSlot(PolarPmdStreamCoordinator.StreamSlot.HR)
         if (isShutDown.get() || !isConnectedFlag.get() || isOfflineGattYielded()) return
         startHrCollection()
@@ -783,23 +781,16 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             }
         }
 
-        override fun bleSdkFeatureReady(
-            identifier: String,
-            feature: PolarBleApi.PolarBleSdkFeature
-        ) {
+        override fun bleSdkFeatureReady(identifier: String, feature: PolarBleApi.PolarBleSdkFeature) {
             if (!matchesBridgeIdentifier(identifier)) return
             if (!isConnectedFlag.get() && sessionOpenPendingFeatures.get()) {
-                val currentStreamId = activeSdkStreamId
-                if (currentStreamId == null ||
-                    (!currentStreamId.equals(identifier, ignoreCase = true) &&
-                        isFeatureReadySafe(polarApi, identifier, feature) &&
-                        !isFeatureReadySafe(polarApi, currentStreamId, feature))
-                ) {
+                val cur = activeSdkStreamId
+                val newReady = !cur.equals(identifier, true) && isFeatureReadySafe(polarApi, identifier, feature)
+                if (cur == null || (newReady && !isFeatureReadySafe(polarApi, cur, feature))) {
                     activeSdkStreamId = identifier
                     PolarOfflineGattCoordinator.registerDeviceAliases(identifier, macAddress)
                 }
-                markBridgeConnected(notifySearchSuccess = true)
-                hydrateBatteryLevel(polarApi, identifier)
+                markBridgeConnected(notifySearchSuccess = true); hydrateBatteryLevel(polarApi, identifier)
             }
             when (feature) {
                 PolarBleApi.PolarBleSdkFeature.FEATURE_HR -> startHrCollection()
@@ -819,10 +810,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                 }
                 PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING -> {
                     recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.VERITY_SENSE, identifier)
-                    if (isConnectedFlag.get()) {
-                        syncCadenceSensorRegistration()
-                        maybeStartVerityStreamsIfReady()
-                    }
+                    if (isConnectedFlag.get()) { syncCadenceSensorRegistration(); maybeStartVerityStreamsIfReady() }
                 }
                 else -> Unit
             }
@@ -997,31 +985,22 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         bridgeSessionIdentifiers().firstOrNull { isFeatureReadySafe(api, it, feature) }
     private fun syncAlreadyOpenSessionIfReady(api: PolarBleApi) {
         if (isShutDown.get()) return
-        val hrReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
-        val streamingReadyId = findReadySessionIdentifier(
-            api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING
-        )
-        val h10OfflineReadyId = findReadySessionIdentifier(
-            api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING
-        )
-        val verityOfflineReadyId = findReadySessionIdentifier(
-            api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING
-        )
-        val batteryReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO)
-        val resolvedReadyId = hrReadyId ?: streamingReadyId ?: h10OfflineReadyId
-            ?: verityOfflineReadyId ?: batteryReadyId
-        val coordinatorConnected = PolarOfflineGattCoordinator.isDeviceConnected(coordinatorSessionKey) ||
-            PolarOfflineGattCoordinator.isDeviceConnected(polarId) ||
-            PolarOfflineGattCoordinator.isDeviceConnected(macAddress)
+        fun readyId(f: PolarBleApi.PolarBleSdkFeature) = findReadySessionIdentifier(api, f)
+        val hrReadyId = readyId(PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+        val streamingReadyId = readyId(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+        val h10ReadyId = readyId(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING)
+        val verityReadyId = readyId(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+        val batteryReadyId = readyId(PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO)
+        val resolvedReadyId = hrReadyId ?: streamingReadyId ?: h10ReadyId ?: verityReadyId ?: batteryReadyId
+        val coord = PolarOfflineGattCoordinator
+        val coordinatorConnected = coord.isDeviceConnected(coordinatorSessionKey) ||
+            coord.isDeviceConnected(polarId) || coord.isDeviceConnected(macAddress)
         if (resolvedReadyId == null && !coordinatorConnected) return
         if (resolvedReadyId != null && !resolvedReadyId.equals(activeSdkStreamId, ignoreCase = true)) {
-            activeSdkStreamId = resolvedReadyId
-            PolarOfflineGattCoordinator.registerDeviceAliases(resolvedReadyId, macAddress)
+            activeSdkStreamId = resolvedReadyId; coord.registerDeviceAliases(resolvedReadyId, macAddress)
         }
-        h10OfflineReadyId?.let { recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.H10, it) }
-        verityOfflineReadyId?.let {
-            recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.VERITY_SENSE, it)
-        }
+        h10ReadyId?.let { recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.H10, it) }
+        verityReadyId?.let { recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.VERITY_SENSE, it) }
         markBridgeConnected(notifySearchSuccess = true)
         hydrateBatteryLevel(api, batteryReadyId, allowApiFallback = batteryReadyId != null)
         if (hrReadyId != null) startHrCollection()
@@ -1033,7 +1012,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
     private fun startHrCollection() {
         val api = polarApi ?: return; val sessionId = sdkSessionId
-        streamCoordinator.launchStream(PolarPmdStreamCoordinator.StreamSlot.HR) {
+        streamCoordinator.launchStream(StreamSlot.HR) {
             streamCoordinator.collectBounded(api.startHrStreaming(sessionId)) {
                 processHrData(it, System.currentTimeMillis())
             }
@@ -1049,23 +1028,24 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private fun maybeStartVerityStreamsIfReady() {
         val api = polarApi ?: return; val online = PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING
         if (isShutDown.get() || !isVeritySense || findReadySessionIdentifier(api, online) == null) return
-        startGyroCollection(api); startPpiCollection(api)
+        if (streamConfig.shouldStartGyro(true)) startGyroCollection(api)
+        if (streamConfig.shouldStartPpi(true)) startPpiCollection(api)
     }
     private fun startImuCollection() {
         val api = polarApi ?: return; if (isShutDown.get()) return
-        startAccCollection(api); if (isVeritySense) { startGyroCollection(api); startPpiCollection(api) }
+        if (streamConfig.shouldStartAcc()) startAccCollection(api)
+        if (streamConfig.shouldStartGyro(isVeritySense)) startGyroCollection(api)
+        if (streamConfig.shouldStartPpi(isVeritySense)) startPpiCollection(api)
     }
-
-    /** Starts Verity optical PPI only in resting modes (`REQ-HRV-051.2`, `REQ-HRV-053`, `REQ-SET-148.1`). */
+    /** Starts Verity optical PPI when opted in and resting (`REQ-SET-155.3`, `REQ-SET-126.1`). */
     private fun startPpiCollection(api: PolarBleApi) {
-        if (!isVeritySense) return
+        if (!streamConfig.shouldStartPpi(isVeritySense)) return
         if (!PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode())) {
             stopVerityPpiAndClearLatchedRr(forceStopFirmwarePpi = !isOfflineGattYielded()); return
         }
         val sessionId = sdkSessionId
         val shouldStreamPpi = {
-            canResumeDeferredPmd() &&
-                PolarHrStreamHealthMonitor.shouldStreamVerityPpi(isVeritySense, TrainingApplication.getTrackingMode())
+            canResumeDeferredPmd() && streamConfig.shouldStreamPpi(isVeritySense, TrainingApplication.getTrackingMode())
         }
         streamCoordinator.launchYieldAwarePmdStream(StreamSlot.PPI, ::isOfflineGattYielded, shouldStreamPpi) {
             val hasPpi = api.getAvailableOnlineStreamDataTypes(sessionId).contains(PolarBleApi.PolarDeviceDataType.PPI)
@@ -1078,7 +1058,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun syncVerityPpiForTrackingMode() {
-        if (isShutDown.get() || !isConnectedFlag.get() || !isVeritySense) return
+        if (isShutDown.get() || !isConnectedFlag.get() || !streamConfig.shouldStartPpi(isVeritySense)) return
         if (PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode())) {
             if (!isOfflineGattYielded()) maybeStartVerityStreamsIfReady()
         } else {
@@ -1109,6 +1089,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun startAccCollection(api: PolarBleApi) {
+        if (!streamConfig.shouldStartAcc()) return
         val accOwnerKey = polarId; val sessionId = sdkSessionId
         streamCoordinator.launchYieldAwarePmdStream(
             StreamSlot.ACC, ::isOfflineGattYielded,
@@ -1128,6 +1109,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
 
     private fun startGyroCollection(api: PolarBleApi) {
+        if (!streamConfig.shouldStartGyro(isVeritySense)) return
         val sessionId = sdkSessionId
         streamCoordinator.launchYieldAwarePmdStream(
             StreamSlot.GYRO, ::isOfflineGattYielded, { !isShutDown.get() && isConnectedFlag.get() },
@@ -1164,36 +1146,30 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         val mode = TrainingApplication.getTrackingMode()
         val isWorkoutActive = PolarHrStreamHealthMonitor.isWorkoutActive(mode)
         val artifactRate = effectiveOpticalArtifactRatePercent(mode)
+        val ts = packetArrivalMs
         for (sample in data.samples) {
             val decision = hrHealthMonitor.onHrSample(
-                hrBpm = sample.hr,
-                contactSupported = sample.contactStatusSupported,
-                contactStatus = sample.contactStatus,
-                nowMs = packetArrivalMs,
-                isWorkoutActive = isWorkoutActive,
-                opticalArtifactRatePercent = artifactRate
+                sample.hr, sample.contactStatusSupported, sample.contactStatus, ts, isWorkoutActive, artifactRate
             )
             if (decision.acceptForSensor) {
                 if (silentHrWatchdog.onHrPacketReceived()) cancelSilentHrWatchdog(resetState = false)
                 mHeartRateSensor.newValue(sample.hr)
-                notifyImuListeners("onHrSample") { it.onHrSample(polarId, sample.hr, packetArrivalMs * NS_PER_MS) }
+                notifyImuListeners("onHrSample") { it.onHrSample(polarId, sample.hr, ts * NS_PER_MS) }
             } else {
                 if (decision.shouldClearHr) mHeartRateSensor.newValue(null)
                 if (decision.shouldClearRr) mRrIntervalSensor?.newValue(null)
             }
-            scheduleNextHrStalenessCheck(packetArrivalMs)
+            scheduleNextHrStalenessCheck(ts)
             if (decision.healthTierChanged) mMySensorManager?.reevaluatePrimaryHrSensor()
             if (decision.shouldTriggerRecovery) recoverHrStream()
-            if (decision.acceptForSensor && sample.rrAvailable && sample.rrsMs.isNotEmpty()) {
-                dispatchRrSamples(sample.rrsMs, packetArrivalMs)
-            }
+            if (decision.acceptForSensor && sample.rrAvailable && sample.rrsMs.isNotEmpty())
+                dispatchRrSamples(sample.rrsMs, ts)
         }
     }
 
     private fun isSensorDispatchBlocked(): Boolean = isShutDown.get() || sensorsDetached
     private fun canProcessPpi(): Boolean = !isSensorDispatchBlocked() &&
-        PolarHrStreamHealthMonitor.shouldStreamVerityPpi(true, TrainingApplication.getTrackingMode())
-
+        streamConfig.shouldStreamPpi(isVeritySense, TrainingApplication.getTrackingMode())
     private fun dispatchRrSamples(rrListMs: List<Int>, packetArrivalMs: Long) {
         if (rrListMs.isEmpty()) return
         var sensorAdded = false
@@ -1258,24 +1234,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
      * IMU-derived `CADENCE`/`STRIDES` strictly when [BSportType.RUN] is active (`REQ-SET-112.4`).
      */
     fun processAccData(data: PolarAccelerometerData) {
-        if (isShutDown.get()) return
+        if (isShutDown.get() || !streamConfig.shouldStartAcc()) return
         notifyImuListeners("onAccFrame") { it.onAccFrame(polarId, data) }
         val isRunSport = isRunSportActive()
         syncCadenceSensorRegistration(isRunSport)
         if (!isRunSport) return
-
-        synchronized(cadenceEstimatorLock) {
-            val estimator = getCadenceEstimator()
-            for (sample in data.samples) {
-                val timestampMs = if (sample.timeStamp > 0L) sample.timeStamp / NS_PER_MS else 0L
-                estimator.onAccSample(sample.x, sample.y, sample.z, timestampMs)
-                if (!isVeritySense) {
-                    val cadenceStepsPerMin = estimator.latestCadenceStridesPerMin * 2.0
-                    runningDynamicsEstimator.setCurrentCadenceStepsPerMin(cadenceStepsPerMin)
-                    runningDynamicsEstimator.onAccSample(sample.x, sample.y, sample.z, timestampMs)
-                }
-            }
-        }
+        cadenceController.processAccSamples(data, isVeritySense)
     }
 
     /**
@@ -1284,33 +1248,27 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
      * is active (`REQ-SET-114.3`).
      */
     fun processGyroData(data: PolarGyroData) {
-        if (isShutDown.get()) return
+        if (isShutDown.get() || !streamConfig.shouldStartGyro(isVeritySense)) return
         notifyImuListeners("onGyroFrame") { it.onGyroFrame(polarId, data) }
         val isRunSport = isRunSportActive()
         syncCadenceSensorRegistration(isRunSport)
         if (!isRunSport || !isVeritySense) return
-
-        synchronized(cadenceEstimatorLock) {
-            val estimator = getCadenceEstimator()
-            for (sample in data.samples) {
-                val timestampMs = if (sample.timeStamp > 0L) sample.timeStamp / NS_PER_MS else 0L
-                estimator.onGyroSample(sample.x, sample.y, sample.z, timestampMs)
-            }
-        }
+        cadenceController.processGyroSamples(data)
     }
 
     /**
      * Synchronizes registration of IMU-derived [SensorType.CADENCE] and [SensorType.STRIDES]
-     * strictly to [BSportType.RUN] (which covers both running and walking).
+     * strictly to [BSportType.RUN] when live IMU streaming is enabled (`REQ-SET-155.3`).
      */
     fun syncCadenceSensorRegistration(runActive: Boolean = isRunSportActive()) {
         if (isShutDown.get()) return
+        val effectiveRun = runActive && streamConfig.shouldRegisterImuCadence()
         val verity = isVeritySense
-        highRateRunningDynamicsActive = !verity && runActive
+        highRateRunningDynamicsActive = !verity && effectiveRun
         var changed = false; var shouldResetEstimator = false
         synchronized(sensorStateLock) {
-            if (isShutDown.get() || (runActive && sensorsDetached)) return
-            if (runActive) {
+            if (isShutDown.get() || (effectiveRun && sensorsDetached)) return
+            if (effectiveRun) {
                 val prevCad = mCadenceSensor
                 mCadenceSensor = ensureDoubleDynLocked(prevCad, SensorType.CADENCE)
                 changed = ensureStridesSensorRegisteredLocked() || (prevCad == null) || changed
@@ -1319,7 +1277,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
         if (changed) notifySensorsChanged()
         if (shouldResetEstimator) resetCadenceEstimators()
-        maybeRenegotiateAccRate(runActive)
+        maybeRenegotiateAccRate(effectiveRun)
     }
 
     private fun ensureH10DynamicsLocked(): Boolean {
@@ -1350,7 +1308,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     private fun maybeRenegotiateAccRate(runActive: Boolean) {
         val api = polarApi ?: return
-        if (isVeritySense || !isConnectedFlag.get() || isOfflineGattYielded() || !streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.ACC)) return
+        if (!streamConfig.shouldStartAcc() || isVeritySense || !isConnectedFlag.get()) return
+        if (isOfflineGattYielded() || !streamCoordinator.isActive(StreamSlot.ACC)) return
         val currentRate = activeAccSampleRateHz ?: return
         val desiredRate = PolarPmdStreamCoordinator.computeDesiredAccRateHz(availableAccRates, isVeritySense = false, highRateRunningDynamicsActive = runActive) ?: return
         if (desiredRate == currentRate) return
@@ -1360,7 +1319,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             isAllowedToRelaunch = { !isShutDown.get() && isConnectedFlag.get() && !isOfflineGattYielded() },
             onOldSlotCancelled = { activeAccSampleRateHz = null; releaseOnlineAccChannels() },
             stopStreaming = { api.stopStreaming(sessionId, PmdMeasurementType.ACC) },
-            beforeRelaunch = { synchronized(cadenceEstimatorLock) { runningDynamicsEstimator.reset() } },
+            beforeRelaunch = { cadenceController.resetRunningDynamics() },
             onAborted = { onAccRenegotiationAborted() },
             relaunch = { startAccCollection(api) }
         )
@@ -1369,7 +1328,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         streamCoordinator.onRenegotiationFinallyForTesting = listener?.let { f -> { _ -> f() } }
     }
     private fun onAccRenegotiationAborted() {
-        if (isShutDown.get() || !isConnectedFlag.get()) return
+        if (isShutDown.get() || !isConnectedFlag.get() || !streamConfig.shouldStartAcc()) return
         if (isOfflineGattYielded()) {
             streamCoordinator.markDeferredForYield(PolarPmdStreamCoordinator.StreamSlot.ACC)
             if (isOfflineGattYielded()) return
@@ -1398,9 +1357,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         unregisterAndRemoveSensor(gct, SensorType.GROUND_CONTACT_TIME)
         unregisterAndRemoveSensor(bal, SensorType.GROUND_CONTACT_BALANCE)
     }
-    private fun resetCadenceEstimators() = synchronized(cadenceEstimatorLock) {
-        cadenceEstimatorInstance?.reset(); lastEstimatorStrides = 0; runningDynamicsEstimator.reset()
-    }
+    private fun resetCadenceEstimators() = cadenceController.resetAll()
     private fun isRunSportActive(): Boolean = sportTypeProvider() == BSportType.RUN
     fun addImuFrameListener(listener: ImuFrameListener) { imuFrameListeners.addIfAbsent(listener) }
     fun removeImuFrameListener(listener: ImuFrameListener) { imuFrameListeners.remove(listener) }
@@ -1482,10 +1439,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         val api = synchronized(gattActionLock) { polarApi.also { polarApi = null } }
         if (api != null) {
             if (!isOfflineGattYielded()) {
-                PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, PmdMeasurementType.ACC)
-                if (isVeritySense) PolarPmdStreamCoordinator.stopPmdStreamsQuietly(
-                    api, streamId, PmdMeasurementType.GYRO, PmdMeasurementType.PPI
-                )
+                streamConfig.stopTypesOnShutdown(isVeritySense)
+                    .forEach { PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, it) }
             }
             PolarOfflineGattCoordinator.registerDeviceAliases(coordKey, streamId, polarId, macAddress)
             PolarOfflineGattCoordinator.unregisterActiveSession(coordKey, api, macAddress, sdkCallback)

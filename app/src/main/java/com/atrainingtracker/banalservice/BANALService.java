@@ -107,8 +107,6 @@ public class BANALService
 
     // TODO: rename them because they have nothing to do with tracking???
     // public static final String START_TRACKING_INTENT             = "com.atrainingtracker.banalservice.START_TRACKING_INTENT";
-    // public static final String PAUSE_TRACKING_INTENT             = "com.atrainingtracker.banalservice.PAUSE_TRACKING_INTENT";
-    // public static final String RESUME_TRACKING_INTENT            = "com.atrainingtracker.banalservice.RESUME_TRACKING_INTENT";
     public static final String SPORT_TYPE_CHANGED_BY_USER_INTENT = "com.atrainingtracker.banalservice.SPORT_TYPE_CHANGED_BY_USER_INTENT";
     public static final String MULTISPORT_TRANSITION_INTENT = "com.atrainingtracker.banalservice.MULTISPORT_TRANSITION_INTENT";
     public static final String COLD_START_SPORT_ESTABLISHED_INTENT = "com.atrainingtracker.banalservice.COLD_START_SPORT_ESTABLISHED_INTENT";
@@ -136,6 +134,7 @@ public class BANALService
     public static final String PAIRED = "com.atrainingtracker.banalservice.PAIRED";
     public static final String POLAR_LIVE_IMU_CHANGED = "com.atrainingtracker.banalservice.POLAR_LIVE_IMU_CHANGED";
     public static final String POLAR_LIVE_IMU_ENABLED = "com.atrainingtracker.banalservice.POLAR_LIVE_IMU_ENABLED";
+    public static final String POLAR_PPI_ENABLED = "com.atrainingtracker.banalservice.POLAR_PPI_ENABLED";
 
     public static final String SENSORS_CHANGED = "com.atrainingtracker.banalservice.SENSORS_CHANGED";
 

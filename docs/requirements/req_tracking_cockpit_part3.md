@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.267  
+**Version**: 1.0.270  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -57,9 +57,9 @@
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a GATT-confirmed non-Polar HRM or ANT+ HRM renamed `"Polar H10"`, vs. a pre-metadata Polar H10 renamed `"Brustgurt"`, vs. a hardware-confirmed `"Sense"` with `""` name, *When* classified or edited, *Then* non-Polar/ANT+ hide Polar cards, renamed H10 retains H10 metadata until GATT supersedes, and empty-name Verity Sense stays visible.
 
-### REQ-CON-050: Live Polar-IMU Toggle Handoff & Shared-Session HR/Raw Telemetry Continuity [Verified]
+### REQ-CON-050: Live Polar-IMU & Optical-PPI Toggle Handoff & Shared-Session HR/Raw Telemetry Continuity (`ATT-8714`, refined `ATT-10903`) [Verified]
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-CON-050`
+- **Tests**: `TST-CON-050`, `TST-SET-155`
 - **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007`
 - **Priority**: High
 - **Type**: Functional
@@ -67,8 +67,8 @@
 - **Implementation**: `BANALService.java`, `DeviceDataRepository.kt`, `DeviceManager.java`, `MyBTLEDevice.java`, `PolarOnlineStreamingBridge.kt`, `PolarOfflineGattCoordinator.kt`, `PolarRawTelemetryRecorder.kt`
 - **Rationale**: Toggling `polarLiveImuEnabled` mid-session requires ordered GATT/SDK handoff, already-open `SESSION_OPEN` synchronization on the shared `PolarBleApi` singleton, consistent `polarBleSessionId` lookup, and coroutine teardown so `HR`/`RR_INTERVAL` and `raw_sensor/` sidecars continue uninterrupted (`ATT-8714`, refining `REQ-SET-112.1/.2`, `REQ-CON-045.2`, `REQ-CON-049.4`).
 - **Description**:
-  - **REQ-CON-050.1.1** (*Live-IMU Toggle Broadcast*): `DeviceDataRepository.updateDevice()` SHALL broadcast `BANALService` Live-IMU changes with `deviceId` and `polarLiveImuEnabled` whenever `polarLiveImuEnabled` changes, both idle and during active workouts.
-  - **REQ-CON-050.1.2** (*Ordered Device Replacement Handoff*): On Live-IMU toggle for paired BLE HRMs (`API >= 33`), `DeviceManager` SHALL detach `RrBeatSource`, wait for prior GATT/SDK session teardown on the active HRM instance, create the replacement driver, and re-attach `RrBeatSource`, filters, and search queue.
+  - **REQ-CON-050.1.1** (*Live-IMU & Optical-PPI Toggle Broadcast*): `DeviceDataRepository.updateDevice()` SHALL broadcast a single `BANALService` Polar streaming change intent with `deviceId`, `polarLiveImuEnabled`, and `polarPpiEnabled` whenever either `polarLiveImuEnabled` or `polarPpiEnabled` changes, both idle and during active workouts.
+  - **REQ-CON-050.1.2** (*Ordered Device Replacement Handoff*): On `polarLiveImuEnabled` or `polarPpiEnabled` toggle for paired BLE HRMs (`API >= 33`), `DeviceManager` SHALL detach `RrBeatSource`, wait for prior GATT/SDK session teardown on the active HRM instance whenever the handler class or `(polarLiveImuEnabled, polarPpiEnabled)` stream config changes, create the replacement driver, and re-attach `RrBeatSource`, filters, and search queue.
   - **REQ-CON-050.2** (*Shared `SESSION_OPEN` & Ready-Feature Synchronization*): When `PolarOnlineStreamingBridge.connectPersistentSession()` attaches to an already-open shared `PolarBleApi` session without fresh connect/ready callbacks, it SHALL synchronize connected state, register sensors, attach `PolarRawTelemetryRecorder`, signal `notifyStopSearching(true)`, and start already-ready HR/IMU streams.
   - **REQ-CON-050.3.1** (*Consistent In-Session `polarBleSessionId`*): `PolarOnlineStreamingBridge` SHALL retain the exact `polarBleSessionId` used to open `connectToDevice(...)` across all in-session stream control and disconnect calls regardless of dynamic `macAddress`/8-hex flips.
   - **REQ-CON-050.3.2** (*Disconnect Stream Job Cancellation*): `PolarOnlineStreamingBridge.sdkCallback.deviceDisconnected()` SHALL cancel active `HR`, `ACC`, and `GYRO` streaming jobs and clear streaming flags prior to reconnect.
@@ -2770,3 +2770,5 @@ No requirements in `req_tracking_cockpit_part3.md` are marked `[Retired]` or `[S
 | `1.0.266` | 2026-12-23 | Lane 3 Author (`ATT-10687`, `--as agent1`) | `ATT-10687` | Amended `REQ-CON-061` (`[Planned]`, symmetric with `TST-CON-061` `v1.0.303`, `REQ-PRO-161` `Q1`–`Q4` + Chesterton's Fence audited): added `REQ-CON-061.1.3` (`BOND_BONDING -> BOND_NONE` asynchronous pairing failure detection), `REQ-CON-061.1.4` (authoritative `BOND_BONDED`/V2/bonded-reconnect recovery clearing), `REQ-CON-061.3.3` (session-scoped reconnect-loop suppression preserving `EditDeviceDialog` manual retry), and `REQ-CON-061.3.4` (localized Material 3 error pairing-failure feedback + pairing-mode hint + direct Android Bluetooth Settings fallback surviving transient ACL drops), updating `REQ-CON-061.2` and `REQ-CON-061.4` (`10` `radar_v2_bonding_*` keys across 9 locales). |
 | `1.0.267` | 2026-12-23 | Lane 3 Author (`ATT-10687`, `--as agent1`) | `ATT-10687` | Promoted `REQ-CON-061` (`.1`–`.4`, symmetric with `TST-CON-061` `v1.0.304`) to `[Verified]` following Gate 3 (`ATT-10885`) PASS, Stage 4/5 implementation (`BTLERadarDevice.java 1,486/1,500`, `RadarState.kt 165/1,500`, `RadarStateRepository.kt <= 660/1,500`, `RadarBluetoothBondingHelper.kt 158/1,500`, `RadarV2BondingPromptOverlay.kt <= 400/1,500`, `RadarV2BondingHintCard.kt <= 280/1,500`, `EditDeviceDialog.kt 1,419/2,004`, SWE.3 `my_btle_device.md` `v1.0.62`), `161/161` Tier-1 targeted & contract PASS across `8` suites (`6` `@Tst("TST-CON-061.5")` methods incl. Robolectric `ACTION_BOND_STATE_CHANGED` intent delivery), `TranslationParityTest 12/12` (10 keys x 9 locales), `ThemeColorCentralizationAuditTest 7/7`, live `emulator-5554` smoke (`APP_PID=10078`, `CRASH_LINES=0`), `Rule 8.5` DE `360dp @ 130%` Light/Dark/AMOLED PNG inspection, `docs/engineering/walkthroughs/ATT-10687_walkthrough.md`, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10687/`. |
 | `1.0.268` | 2026-12-23 | Lane 3 Author (`ATT-10689`, `--as agent1`) | `ATT-10689` | Refined & re-verified `REQ-TRK-089` (`.1`, `.3`) and `REQ-TRK-098.5` (`[Verified]`, `tier-c`, symmetric with `TST-TRK-089` & `TST-TRK-098` `v1.0.305`): removed `RadarFullScreenLaneGuides` vertical dotted lane guide lines from full-screen Smart Overlay (`RadarEdgeOverlay.kt`) and retired unused `TTColor.RadarFullScreenLaneGuideLight`/`Dark` tokens (`Color.kt`) while preserving 2D lateral positioning, `RadarStatusBadgePill`, touch pass-through, and `LEFT`/`RIGHT` rail overlays (`N/A - 0 string changes`). |
+| `1.0.269` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Refined `REQ-CON-050` (`.1.1`/`.1.2`, `[Planned]`, linked `TST-SET-155`): extended single Polar streaming toggle broadcast and ordered teardown/recreate handoff to cover both `polarLiveImuEnabled` and `polarPpiEnabled`, including bridge-to-bridge stream configuration changes (`REQ-SET-155`). |
+| `1.0.270` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-CON-050` (`.1.1`/`.1.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |
