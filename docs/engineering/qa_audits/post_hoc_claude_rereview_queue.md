@@ -205,6 +205,7 @@
 | P2 | `ATT-10687` | `Pending merge` | 2026-12-23 | `tier-a` · Surface pairing-failure feedback and prevent looping Radar V2 bonding prompt when BLE bonding fails | `claude_quota_exhausted` (rev `ed6d9903-877d-46c9-8da4-a7e795a4113a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10895` | `a25ec9d8` | 2026-12-24 | `tier-a` · Make auto-pause start and end non-causal by retroactively trimming pause debounce and backfilling resume debounce | `claude_quota_exhausted` (rev `cffbd229-aa38-4acd-b0c0-d49b53455350`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10903` | `4d88c7ed` | 2026-12-24 | `tier-a` · Add separate optical PPI toggle above Live IMU switch for Polar Verity Sense | `claude_quota_exhausted` (rev `291ad297-8a17-42c9-a10d-e0793dcae9c6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10889` | `d6713bd7` | 2026-12-24 | `tier-a` · Fix RadarWindowAggregator missing rng=0.0 post-pass lateral clearance and sharp-turn close-pass artifact | `claude_quota_exhausted` (rev `447bf084-942f-4136-8cde-37af40e79e85`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
