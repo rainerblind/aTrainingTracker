@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.21  
+**Version**: 1.0.22  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -3008,25 +3008,23 @@
   4. *Same-Mode Tab Addition/Deletion Stability (`TST-UI-435.4`)*:
   • Unit test verifying `lastKnownPage` is preserved and clamped within valid page bounds when mode is unchanged.
 
-### TST-UI-436: **Active Training Zone Segment Height Emphasis & Bar-Only Sizing Test Suite** [Verified]
+### TST-UI-436: **Active Training Zone Segment Height Emphasis, ViewSize-Coupled Bar Scaling & Prominent Live Markers Test Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-436`
-- **Component**: `SensorFieldZoneGaugeTest.kt`, `ZoneGaugeBar.kt`, `SensorFieldView.kt`, `WPrimeBatteryGaugeBarLayoutTest.kt`
-- **Jira**: `ATT-4860`, `ATT-4928`
+- **Component**: `SensorFieldZoneGaugeTest.kt`, `CockpitGaugeBarScalingAndMarkerUiTest.kt`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `GroundContactBalanceBar.kt`, `SensorFieldView.kt`, `WPrimeBatteryGaugeBarLayoutTest.kt`
+- **Jira**: `ATT-4860`, `ATT-4928`, `ATT-10893`
 - **Test Description**:
-  1. *Active Segment Height Elevation & Inactive Uniformity Test (`TST-UI-436.1`)*:
-  • Unit test in `SensorFieldZoneGaugeTest.kt` verifying reserved active segment height calculation (`calculateReservedActiveTrackHeight(trackHeight) = trackHeight * 1.6f`).
-  • Verify that outer container height `totalBarHeight` is 100% identical between live (`needleFraction != null`, `activeZoneIndex != null`) and stale/null (`needleFraction == null`, `activeZoneIndex == null`) telemetry across `trackHeight` values (`6.dp`, `10.dp`, `14.dp`, `18.dp`, `22.dp`) (ATT-4928).
-  • Verify that when `activeZoneIndex == null` or `isStale == true`, all segments render at base `trackHeight` with `0.35f` opacity without changing outer container height.
-  2. *Dynamic Height Scaling in Bar-Only Mode Test (`TST-UI-436.2`)*:
-  • Unit test in `SensorFieldZoneGaugeTest.kt` verifying track height resolution across `ViewSize.SMALL`, `NORMAL`, `LARGE`, `EXTRA_LARGE` for `ZoneGaugeBar`, `PedalPowerBalanceBar`, and `WPrimeBatteryGaugeBar` when `!fieldState.showValue && fieldState.showBar`.
-  3. *Needle Span Overlay Geometry & Sibling Height Contract Test (`TST-UI-436.3`)*:
-  • Verify `ZoneGaugeBar` needle container height accommodates elevated active segment (`calculateReservedActiveTrackHeight(trackHeight) + 4.dp`) in both live and stale states.
-  • Verify `PedalPowerBalanceBar` and `WPrimeBatteryGaugeBar` maintain invariant container heights across live and stale states.
-  4. *Clean-Room Full Suite Regression Execution (`TST-UI-436.4`)*:
-  • Execute targeted unit tests and verify 100% pass rate with zero regressions.
+  1. *Active Segment Height Elevation & Live-vs-Stale Height Invariance Test (`TST-UI-436.1`)*:
+  • Unit & Compose layout tests in `SensorFieldZoneGaugeTest.kt` and `CockpitGaugeBarScalingAndMarkerUiTest.kt` verifying `calculateReservedActiveTrackHeight(trackHeight) = trackHeight * 1.6f` and `calculateZoneGaugeTotalHeight(trackHeight) = reservedActive + verticalOverhang * 2`.
+  • Verify that measured outer container heights (`zone_gauge_bar_container`, `pedal_balance_bar_container`, `gct_balance_bar_container`, `w_prime_battery_container`) are 100% identical between live and stale/null telemetry across all `ViewSize` tiers (`ATT-4928`, `ATT-10893`).
+  2. *Monotonic ViewSize Scaling in Value+Bar and Bar-Only Modes Test (`TST-UI-436.2`)*:
+  • Unit tests in `SensorFieldZoneGaugeTest.kt` verifying exact monotonic track heights across `XSMALL`, `SMALL`, `NORMAL`, `LARGE`, `XLARGE`, `HUGE`, `XHUGE`, `XXHUGE`, `XXXHUGE` for `resolveZoneGaugeTrackHeight` (`6/8/11/14.dp` Value+Bar vs `12/16/20/24.dp` Bar-Only), `resolvePedalBalanceTrackHeight` (`8/10/13/16.dp` Value+Bar vs `12/16/20/24.dp` Bar-Only), and `resolveWPrimeBatteryHeight` (`12/14/18/22.dp` Value+Bar vs `16/20/26/32.dp` Bar-Only), asserting Bar-Only > Value+Bar at every `ViewSize`.
+  3. *Proportional Needle Geometry, Theme Polarity & Compact 130% Font-Scale Safety Test (`TST-UI-436.3`)*:
+  • Unit tests verifying `resolveGaugeNeedleGeometry(trackHeight)` scales width (`5.dp..8.dp`), vertical overhang (`3.dp..4.dp`), and halo stroke (`1.5.dp..2.dp`) monotonically with `trackHeight` (strictly exceeding legacy `4.dp / 2.dp / 1.dp`) and `resolveGaugeNeedleColors(isDarkSurface)` switches high-contrast core/halo polarity cleanly between Light and Dark/AMOLED via centralized `TTColor` tokens.
+  • Robolectric Compose UI tests in `CockpitGaugeBarScalingAndMarkerUiTest.kt` verifying zero clipping or overlap on compact 2-column and 3-column tiles at `130%` font scale and capturing `Rule 8.5` Light, Dark, and AMOLED screenshots (including `Z1+Z2` canonical palette parity).
+  4. *Clean-Room Regression & Theme Audit Execution (`TST-UI-436.4`)*:
+  • Execute targeted gauge, balance, W' battery, resilience, and `ThemeColorCentralizationAuditTest` suites and verify 100% pass rate with zero regressions.
   5. *Code & Test Hygiene Verification (`TST-UI-436.5`)*:
-  • Verify removal of unused `calculateActiveTrackHeight(baseTrackHeight: Dp, isActive: Boolean)` overload in `ZoneGaugeBar.kt`.
-  • Verify `WPrimeBatteryGaugeBarLayoutTest.kt` asserts `.height(barHeight)` without relying on commented-out code.
+  • Verify obsolete `calculateActiveTrackHeight(baseTrackHeight: Dp, isActive: Boolean)` overload remains absent and `WPrimeBatteryGaugeBarLayoutTest.kt` passes without regressions.
 
 ### TST-UI-437: **User-Configurable Horizontal Width Ratios & Split Presets in Cockpit Sensor Grid Test Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-437`
@@ -3208,3 +3206,4 @@
 | `1.0.19` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Updated `TST-UI-336` (`.3`, `.5`, linked to `REQ-UI-373` & `REQ-SET-136`): corrected `validatePowerZoneStack` boundary to `< 2500 W` (`>= 2500 W` throws) and `ZoneNumberParser` decimal rounding + thousands-grouping (`"1,200"`/`"1.200"`/`"250,5"`/`"1,234.5"`/`"250.9"`) via `LocaleNumberParser`. |
 | `1.0.20` | 2026-12-21 | Lane 2 Author (`ATT-10754`, `--as agent1`) | `ATT-10754` | Updated & verified `TST-UI-316` (`[Verified]`) with behavioral Robolectric Compose UI suite (`WorkoutSummariesLowBatteryAlertUiTest.kt`, `8/8` PASS) covering modal-deferred post-workout low-battery snackbar presentation (`> 15 s`), Save/Cancel close, cancellation-safe non-consumption, CRITICAL preemption, tab switch resilience, and `Rule 8.5` DE screenshot verification (`docs/engineering/test_evidence/tickets/ATT-10754/screenshots/ATT-10754_post_modal_low_battery_snackbar_de.png`). |
 | `1.0.21` | 2026-12-21 | Lane 2 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Updated & promoted `TST-UI-379` (`.1`, `.3`, `[Verified]`, symmetric with `REQ-UI-416` `v1.0.14`) verifying canonical `TTColor.Zone1..Zone5` (`TelemetryZoneMath.ZONE_COLORS`) parity across Light/Dark/AMOLED via `TTColor.resolveCanonicalZoneColor` (`WPrimeBatteryMathTest 7/7`, `WPrimeBatteryGaugeBarLayoutTest 6/6`, `ZonesSettingsWPrimeDisplayTest 6/6`, `ThemeColorCentralizationAuditTest 7/7` within `77/77` Tier-1 PASS; Light/Dark/AMOLED `Rule 8.5` PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10831/`). |
+| `1.0.22` | 2026-12-24 | Lane 2 Author (`ATT-10893`, `--as agent1`) | `ATT-10893` | Updated & promoted `TST-UI-436` (`.1`–`.5`, `[Verified]`, symmetric with `REQ-UI-436` `v1.0.50`) covering monotonic Value+Bar & Bar-Only `ViewSize` scaling across all 4 cockpit bars, proportional live marker geometry & Light/Dark/AMOLED core/halo polarity, live-vs-stale height invariance, compact 2/3-column `130%` font-scale layout safety, and `Rule 8.5` PNG screenshots (`78/78` Tier-1 PASS across 12 suites; `ATT-10893_gauge_bars_viewsize_light_dark_amoled.png` & `ATT-10893_compact_tiles_130pct_light_dark_amoled.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10893/`). |

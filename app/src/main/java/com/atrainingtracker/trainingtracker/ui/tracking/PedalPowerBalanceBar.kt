@@ -41,10 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -60,11 +58,9 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import kotlin.math.abs
 import kotlin.math.min
-
-private val NEEDLE_OVERHANG_DP: Dp = 2.dp
-private val NEEDLE_TOTAL_EXTRA_HEIGHT: Dp = NEEDLE_OVERHANG_DP * 2
 
 /**
  * Compact, high-visibility visual pedal power balance indicator bar (REQ-UI-377).
@@ -90,12 +86,21 @@ fun PedalPowerBalanceBar(
     val finiteIndicatorFraction = state.indicatorFraction?.takeIf { !state.isStale && it.isFinite() }
     val isStale = finiteIndicatorFraction == null
     val trackAlpha = if (isStale) 0.35f else 1.0f
+    val colorScheme = MaterialTheme.colorScheme
+    val isDarkSurface = TelemetryGraphColor.isDarkSurface(colorScheme)
+    val needleGeometry = remember(trackHeight) { resolveGaugeNeedleGeometry(trackHeight) }
+    val needleColors = remember(isDarkSurface) { resolveGaugeNeedleColors(isDarkSurface) }
     val barShape = remember(trackHeight) { RoundedCornerShape(trackHeight / 2) }
-    val outlineBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val outlineBorderColor = colorScheme.outlineVariant.copy(alpha = 0.6f)
     val outlineBorder = remember(outlineBorderColor) {
         BorderStroke(width = 0.5.dp, color = outlineBorderColor)
     }
-    val totalBarHeight = trackHeight + NEEDLE_TOTAL_EXTRA_HEIGHT
+    val centerAnchorColor = if (isDarkSurface) {
+        TTColor.BalanceGaugeNeedle.copy(alpha = 0.85f * trackAlpha)
+    } else {
+        colorScheme.onSurface.copy(alpha = 0.75f * trackAlpha)
+    }
+    val totalBarHeight = calculateBalanceGaugeTotalHeight(trackHeight)
     val typography = MaterialTheme.typography
     val sideLabelStyle = remember(typography) {
         typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -162,7 +167,7 @@ fun PedalPowerBalanceBar(
                         // Center 50/50 anchor divider
                         val dividerWidthPx = 1.5.dp.toPx()
                         drawLine(
-                            color = TTColor.BalanceGaugeNeedle.copy(alpha = 0.7f * trackAlpha),
+                            color = centerAnchorColor,
                             start = Offset(centerX, 0f),
                             end = Offset(centerX, height),
                             strokeWidth = dividerWidthPx
@@ -170,36 +175,17 @@ fun PedalPowerBalanceBar(
                     }
                 }
 
-                // 2. High-Contrast Needle Overlay (REQ-STB-041.3)
+                // 2. High-Contrast Proportionally Scaled Live Needle Overlay (REQ-UI-436.6, REQ-STB-041.3, ATT-10893)
                 if (finiteIndicatorFraction != null) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
                             .semantics { if (hasPositiveTrackWidth) testTag = "pedal_balance_needle" }
                     ) {
-                        if (size.width <= 0f) return@Canvas
-                        val effectiveNeedleWidthPx = 3.dp.toPx().coerceIn(0f, size.width)
-                        val clampedCenterX = calculateClampedNeedleCenterX(
+                        drawProminentGaugeNeedle(
                             fraction = finiteIndicatorFraction,
-                            totalWidthPx = size.width,
-                            needleWidthPx = effectiveNeedleWidthPx
-                        ) ?: return@Canvas
-                        val needleLeft = clampedCenterX - effectiveNeedleWidthPx / 2f
-                        val needleHeight = size.height
-                        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-
-                        drawRoundRect(
-                            color = TTColor.BalanceGaugeTrack,
-                            topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
-                            size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), needleHeight),
-                            cornerRadius = cornerRadius,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = TTColor.BalanceGaugeNeedle,
-                            topLeft = Offset(needleLeft, 0f),
-                            size = Size(effectiveNeedleWidthPx, needleHeight),
-                            cornerRadius = cornerRadius
+                            geometry = needleGeometry,
+                            colors = needleColors
                         )
                     }
                 }

@@ -446,6 +446,11 @@ object TTColor {
     val SwatchCheckDark = Color(0xFF000000)    // Dark check glyph on high-luminance graph color swatches
     val SwatchCheckLight = Color(0xFFFFFFFF)   // Light check glyph on low-luminance graph color swatches
     val ZoneGaugeTrack = Color(0xFF1B1B1F)
+    // High-contrast inverted core/halo live gauge needle tokens (REQ-UI-436.6, REQ-UI-390.8, ATT-10893)
+    val ZoneGaugeNeedleCoreLight = Color(0xFF111318) // Deep obsidian ink (>18:1 on Light surface & bright zones)
+    val ZoneGaugeNeedleHaloLight = Color(0xFFFFFFFF) // Pure white halo separating needle from dark zones (Z2/Z5/Z6/Z7)
+    val ZoneGaugeNeedleCoreDark = Color(0xFFFFFFFF)  // Pure white core (21:1 on AMOLED & Dark tiles/dark zones)
+    val ZoneGaugeNeedleHaloDark = Color(0xFF0D1117)  // Deep obsidian halo separating needle from bright zones (Z1/Z3)
     // Physiological threshold marker tick tokens for ZoneGaugeBar & ZoneThresholdOverviewBar (REQ-SET-137, ATT-9626)
     val ZoneThresholdMarkerHalo = Color(0xE6000000)
     val ZoneThresholdMarkerPrimary = Color(0xFFFFFFFF)
