@@ -32,6 +32,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -142,20 +143,26 @@ internal fun RadarTopDownVehicleMarker(
     coastFrameClockMsState: State<Long>? = null,
     overrideStartRangeMeters: Float? = null,
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
-    isNightOrTunnel: Boolean = false
+    isNightOrTunnel: Boolean = false,
+    isStandstillHeld: Boolean = false
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
     val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
     val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
-    val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val baseThreatColor = if (isStandstillHeld) {
+        if (isDarkSurface) TTColor.RadarStandstillGrayDark else TTColor.RadarStandstillGrayLight
+    } else {
+        RadarOverlayMath.resolveThreatColor(target.threatLevel)
+    }
     val renderSpec = SmartOverlayVehicleRenderSpec(
         silhouette = spec.silhouette,
         threatLevel = target.threatLevel,
         baseThreatColor = baseThreatColor,
         isDarkSurface = isDarkSurface,
-        isNightOrTunnel = isNightOrTunnel
+        isNightOrTunnel = isNightOrTunnel,
+        isStandstillHeld = isStandstillHeld
     )
     val motionState = rememberSmartOverlayMarkerMotionState(
         target = target,
@@ -174,7 +181,10 @@ internal fun RadarTopDownVehicleMarker(
 
     Box(
         modifier = placementModifier
-            .semantics(mergeDescendants = true) { contentDescription = "$vehicleDesc, $distanceLabel" }
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$vehicleDesc, $distanceLabel"
+                radarMarkerStandstillHeld = isStandstillHeld
+            }
             .testTag("RadarFullScreenMarker_${target.targetId}"),
         contentAlignment = Alignment.Center
     ) {
@@ -191,9 +201,11 @@ private fun RadarTopDownSilhouetteCanvas(
     motionState: SmartOverlayMarkerMotionState
 ) {
     val drawCache = remember { NeonVehicleDrawCache() }
+    val markerAlpha = if (renderSpec.isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else 1.0f
     Canvas(
         modifier = Modifier
             .testTag("RadarTopDownCanvas_$targetId")
+            .alpha(markerAlpha)
             .scaledGraphicsLayout {
                 RadarOverlayMath.resolveTopDownSilhouetteScale(
                     motionState.animatedFractionState.value,
@@ -213,11 +225,11 @@ private fun RadarTopDownSilhouetteCanvas(
                 } else {
                     when (spec.silhouette) {
                         TopDownSilhouetteKind.COMPACT_VEHICLE ->
-                            drawCompactVehicleOverhead(renderSpec.baseThreatColor)
+                            drawCompactVehicleOverhead(renderSpec.baseThreatColor, renderSpec.isStandstillHeld)
                         TopDownSilhouetteKind.SEDAN ->
-                            drawSedanOverhead(renderSpec.baseThreatColor)
+                            drawSedanOverhead(renderSpec.baseThreatColor, renderSpec.isStandstillHeld)
                         TopDownSilhouetteKind.TRUCK_OR_BUS ->
-                            drawTruckOverhead(renderSpec.baseThreatColor)
+                            drawTruckOverhead(renderSpec.baseThreatColor, renderSpec.isStandstillHeld)
                     }
                 }
             }
@@ -323,20 +335,23 @@ private fun DrawScope.drawHeadAndTailLights(
     bodyWidth: Float,
     headY: Float,
     tailY: Float,
-    lampHeight: Float
+    lampHeight: Float,
+    isStandstillHeld: Boolean = false
 ) {
     val lampW = bodyWidth * 0.22f
     val inset = bodyWidth * 0.11f
     val corner = CornerRadius(lampHeight * 0.5f, lampHeight * 0.5f)
+    val headlightColor = if (isStandstillHeld) TTColor.RadarStandstillHeadlight else TTColor.RadarTopDownHeadlight
+    val taillightColor = if (isStandstillHeld) TTColor.RadarStandstillTaillight else TTColor.RadarTopDownTaillight
     // Headlights (front / top)
     drawRoundRect(
-        color = TTColor.RadarTopDownHeadlight,
+        color = headlightColor,
         topLeft = Offset(bodyLeft + inset, headY),
         size = Size(lampW, lampHeight),
         cornerRadius = corner
     )
     drawRoundRect(
-        color = TTColor.RadarTopDownHeadlight,
+        color = headlightColor,
         topLeft = Offset(bodyLeft + bodyWidth - inset - lampW, headY),
         size = Size(lampW, lampHeight),
         cornerRadius = corner
@@ -351,7 +366,7 @@ private fun DrawScope.drawHeadAndTailLights(
             cornerRadius = corner
         )
         drawRoundRect(
-            color = TTColor.RadarTopDownTaillight,
+            color = taillightColor,
             topLeft = Offset(lampX, tailY),
             size = Size(lampW, lampHeight),
             cornerRadius = corner
@@ -359,7 +374,7 @@ private fun DrawScope.drawHeadAndTailLights(
     }
 }
 
-private fun DrawScope.drawCompactVehicleOverhead(bodyColor: Color) {
+private fun DrawScope.drawCompactVehicleOverhead(bodyColor: Color, isStandstillHeld: Boolean = false) {
     val w = size.width
     val h = size.height
     val bodyLeft = w * 0.13f
@@ -412,19 +427,17 @@ private fun DrawScope.drawCompactVehicleOverhead(bodyColor: Color) {
         bodyWidth = bodyWidth,
         headY = h * 0.065f,
         tailY = h * 0.895f,
-        lampHeight = h * 0.045f
+        lampHeight = h * 0.045f,
+        isStandstillHeld = isStandstillHeld
     )
 }
 
-private fun DrawScope.drawSedanOverhead(bodyColor: Color) {
+private fun DrawScope.drawSedanOverhead(bodyColor: Color, isStandstillHeld: Boolean = false) {
     val w = size.width
     val h = size.height
     val bodyLeft = w * 0.12f
     val bodyRight = w * 0.88f
     val bodyWidth = bodyRight - bodyLeft
-    val bodyTop = h * 0.035f
-    val bodyHeight = h * 0.93f
-
     drawTiresAndMirrors(
         bodyLeft = bodyLeft,
         bodyRight = bodyRight,
@@ -432,20 +445,29 @@ private fun DrawScope.drawSedanOverhead(bodyColor: Color) {
         mirrorTopFraction = 0.29f
     )
     drawChassisWithDualRim(
-        topLeft = Offset(bodyLeft, bodyTop),
-        bodySize = Size(bodyWidth, bodyHeight),
+        topLeft = Offset(bodyLeft, h * 0.035f),
+        bodySize = Size(bodyWidth, h * 0.93f),
         cornerRadius = CornerRadius(bodyWidth * 0.26f, bodyWidth * 0.26f),
         bodyColor = bodyColor
     )
+    drawSedanCabinDetails(bodyLeft, bodyRight, bodyWidth, h)
+    drawHeadAndTailLights(
+        bodyLeft = bodyLeft,
+        bodyWidth = bodyWidth,
+        headY = h * 0.055f,
+        tailY = h * 0.905f,
+        lampHeight = h * 0.042f,
+        isStandstillHeld = isStandstillHeld
+    )
+}
 
-    // Hood highlight bevel
+private fun DrawScope.drawSedanCabinDetails(bodyLeft: Float, bodyRight: Float, bodyWidth: Float, h: Float) {
     drawRoundRect(
         color = TTColor.RadarTopDownRoofHighlight,
         topLeft = Offset(bodyLeft + bodyWidth * 0.20f, h * 0.10f),
         size = Size(bodyWidth * 0.60f, h * 0.14f),
         cornerRadius = CornerRadius(bodyWidth * 0.10f, bodyWidth * 0.10f)
     )
-    // Raked front windshield
     drawWindshieldTrapezoid(
         topLeftX = bodyLeft + bodyWidth * 0.13f,
         topRightX = bodyRight - bodyWidth * 0.13f,
@@ -454,7 +476,6 @@ private fun DrawScope.drawSedanOverhead(bodyColor: Color) {
         topY = h * 0.26f,
         bottomY = h * 0.43f
     )
-    // Side cabin windows
     val sideWindowW = bodyWidth * 0.08f
     val sideWindowTop = h * 0.44f
     val sideWindowH = h * 0.23f
@@ -470,14 +491,12 @@ private fun DrawScope.drawSedanOverhead(bodyColor: Color) {
         size = Size(sideWindowW, sideWindowH),
         cornerRadius = CornerRadius(sideWindowW * 0.4f, sideWindowW * 0.4f)
     )
-    // Cabin roof panel
     drawRoundRect(
         color = TTColor.RadarTopDownRoofHighlight,
         topLeft = Offset(bodyLeft + bodyWidth * 0.22f, h * 0.45f),
         size = Size(bodyWidth * 0.56f, h * 0.22f),
         cornerRadius = CornerRadius(bodyWidth * 0.10f, bodyWidth * 0.10f)
     )
-    // Rear window + rear trunk deck below
     drawWindshieldTrapezoid(
         topLeftX = bodyLeft + bodyWidth * 0.21f,
         topRightX = bodyRight - bodyWidth * 0.21f,
@@ -486,17 +505,9 @@ private fun DrawScope.drawSedanOverhead(bodyColor: Color) {
         topY = h * 0.69f,
         bottomY = h * 0.80f
     )
-
-    drawHeadAndTailLights(
-        bodyLeft = bodyLeft,
-        bodyWidth = bodyWidth,
-        headY = h * 0.055f,
-        tailY = h * 0.905f,
-        lampHeight = h * 0.042f
-    )
 }
 
-private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
+private fun DrawScope.drawTruckOverhead(bodyColor: Color, isStandstillHeld: Boolean = false) {
     val w = size.width
     val h = size.height
     val trailerLeft = w * 0.11f
@@ -507,47 +518,39 @@ private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
     val cabRight = trailerRight - cabInset
     val cabWidth = cabRight - cabLeft
 
-    // Steer tires on tractor cab + tandem dual rear tires on cargo trailer
     drawTiresAndMirrors(
         bodyLeft = cabLeft,
         bodyRight = cabRight,
         tireTopFractions = listOf(0.08f to 0.19f),
         mirrorTopFraction = 0.095f
     )
-    val tireW = w * 0.10f
-    val tireCorner = CornerRadius(tireW * 0.35f, tireW * 0.35f)
-    for ((startFrac, endFrac) in listOf(0.68f to 0.78f, 0.81f to 0.91f)) {
-        val top = h * startFrac
-        val tireH = h * (endFrac - startFrac)
-        drawRoundRect(
-            color = TTColor.RadarTopDownTire,
-            topLeft = Offset(trailerLeft - tireW * 0.50f, top),
-            size = Size(tireW, tireH),
-            cornerRadius = tireCorner
-        )
-        drawRoundRect(
-            color = TTColor.RadarTopDownTire,
-            topLeft = Offset(trailerRight - tireW * 0.50f, top),
-            size = Size(tireW, tireH),
-            cornerRadius = tireCorner
-        )
-    }
-
-    // Dark fifth-wheel articulation hitch between cab and trailer
-    drawRect(
-        color = TTColor.RadarTopDownTire,
-        topLeft = Offset(trailerLeft + trailerWidth * 0.24f, h * 0.24f),
-        size = Size(trailerWidth * 0.52f, h * 0.10f)
+    // Paint rear tires, fifth-wheel hitch (y = 0.24h..0.34h), and trailer before cab so the cab's
+    // bottom dual-rim border stays cleanly on top of the hitch (ATT-10894 Stage 6 Bounce 1/5).
+    drawTruckTrailer(trailerLeft, trailerRight, trailerWidth, w, h, bodyColor)
+    drawTruckCab(cabLeft, cabRight, cabWidth, h, bodyColor)
+    drawHeadAndTailLights(
+        bodyLeft = cabLeft,
+        bodyWidth = cabWidth,
+        headY = h * 0.042f,
+        tailY = h * 0.918f,
+        lampHeight = h * 0.030f,
+        isStandstillHeld = isStandstillHeld
     )
+}
 
-    // Tractor Cab (front / top)
+private fun DrawScope.drawTruckCab(
+    cabLeft: Float,
+    cabRight: Float,
+    cabWidth: Float,
+    h: Float,
+    bodyColor: Color
+) {
     drawChassisWithDualRim(
         topLeft = Offset(cabLeft, h * 0.03f),
         bodySize = Size(cabWidth, h * 0.23f),
         cornerRadius = CornerRadius(cabWidth * 0.20f, cabWidth * 0.20f),
         bodyColor = bodyColor
     )
-    // Wide panoramic cab windshield
     drawWindshieldTrapezoid(
         topLeftX = cabLeft + cabWidth * 0.11f,
         topRightX = cabRight - cabWidth * 0.11f,
@@ -556,15 +559,35 @@ private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
         topY = h * 0.09f,
         bottomY = h * 0.175f
     )
-    // Cab roof highlight
     drawRoundRect(
         color = TTColor.RadarTopDownRoofHighlight,
         topLeft = Offset(cabLeft + cabWidth * 0.16f, h * 0.185f),
         size = Size(cabWidth * 0.68f, h * 0.055f),
         cornerRadius = CornerRadius(cabWidth * 0.08f, cabWidth * 0.08f)
     )
+}
 
-    // Long Cargo Trailer (rear / bottom)
+private fun DrawScope.drawTruckTrailer(
+    trailerLeft: Float,
+    trailerRight: Float,
+    trailerWidth: Float,
+    w: Float,
+    h: Float,
+    bodyColor: Color
+) {
+    val tireW = w * 0.10f
+    val tireCorner = CornerRadius(tireW * 0.35f, tireW * 0.35f)
+    for ((startFrac, endFrac) in listOf(0.68f to 0.78f, 0.81f to 0.91f)) {
+        val top = h * startFrac
+        val tireSize = Size(tireW, h * (endFrac - startFrac))
+        drawRoundRect(TTColor.RadarTopDownTire, Offset(trailerLeft - tireW * 0.50f, top), tireSize, tireCorner)
+        drawRoundRect(TTColor.RadarTopDownTire, Offset(trailerRight - tireW * 0.50f, top), tireSize, tireCorner)
+    }
+    drawRect(
+        color = TTColor.RadarTopDownTire,
+        topLeft = Offset(trailerLeft + trailerWidth * 0.24f, h * 0.24f),
+        size = Size(trailerWidth * 0.52f, h * 0.10f)
+    )
     val trailerTop = h * 0.30f
     val trailerHeight = h * 0.66f
     drawChassisWithDualRim(
@@ -573,14 +596,12 @@ private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
         cornerRadius = CornerRadius(trailerWidth * 0.10f, trailerWidth * 0.10f),
         bodyColor = bodyColor
     )
-    // Subtle sunlit cargo roof inner panel
     drawRoundRect(
         color = TTColor.RadarTopDownRoofHighlight,
         topLeft = Offset(trailerLeft + trailerWidth * 0.10f, trailerTop + trailerHeight * 0.05f),
         size = Size(trailerWidth * 0.80f, trailerHeight * 0.86f),
         cornerRadius = CornerRadius(trailerWidth * 0.05f, trailerWidth * 0.05f)
     )
-    // Transverse cargo roof ribs
     val ribStroke = 1.25.dp.toPx()
     for (ribFrac in listOf(0.22f, 0.42f, 0.62f, 0.80f)) {
         val ribY = trailerTop + trailerHeight * ribFrac
@@ -591,14 +612,6 @@ private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
             strokeWidth = ribStroke
         )
     }
-
-    drawHeadAndTailLights(
-        bodyLeft = cabLeft,
-        bodyWidth = cabWidth,
-        headY = h * 0.042f,
-        tailY = h * 0.918f,
-        lampHeight = h * 0.030f
-    )
 }
 
 @Preview(name = "Radar FullScreen TopDown - Multi-Range Light (5/20/60/150m)", showBackground = true)

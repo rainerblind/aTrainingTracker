@@ -67,8 +67,9 @@ data class RadarPassingExitTarget(
 /**
  * Stabilized overlay session snapshot shared between below-header Smart Overlay chrome
  * (`RadarStatusBadgePill`) and the root-level vehicle travel layer so monotonic
- * 140m/175m range latching, threat-level hysteresis, longitudinal coasting, and pass-out exit
- * animations stay synchronized (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`).
+ * 140m/175m range latching, threat-level hysteresis, longitudinal coasting, pass-out exit
+ * animations, and traffic-light standstill dimmed-gray holds stay synchronized
+ * (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`).
  */
 data class RadarOverlaySessionState(
     val effectiveRadarState: RadarState,
@@ -80,14 +81,17 @@ data class RadarOverlaySessionState(
     val passingExitTargets: List<RadarPassingExitTarget> = emptyList(),
     val onPassingExitFinished: (Long) -> Unit = {},
     val longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
-    val coastFrameClockMsState: State<Long>? = null
+    val coastFrameClockMsState: State<Long>? = null,
+    val standstillHeldTargetIds: Set<Int> = emptySet(),
+    val hasStandstillHeldTargets: Boolean = standstillHeldTargetIds.isNotEmpty()
 )
 
 /**
- * Remembers plain non-Compose display dropout-hold, range-latch, threat-hysteresis, pass-out
- * exit, and 60 fps longitudinal coasting sessions and computes the current
- * [RadarOverlaySessionState] without writing Compose snapshot state during composition
- * (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `REQ-TRK-107`, `REQ-TRK-108`).
+ * Remembers plain non-Compose display dropout-hold, standstill dimmed-hold, range-latch,
+ * threat-hysteresis, pass-out exit, and 60 fps longitudinal coasting sessions and computes the
+ * current [RadarOverlaySessionState] without writing Compose snapshot state during composition
+ * (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`, `REQ-TRK-107`, `REQ-TRK-108`,
+ * `REQ-TRK-110`).
  */
 @Composable
 fun rememberRadarOverlaySessionState(
@@ -95,43 +99,38 @@ fun rememberRadarOverlaySessionState(
     isSmartOverlay: Boolean,
     isActive: Boolean = true,
     nowMsProvider: () -> Long = { SystemClock.elapsedRealtime() },
-    onCoastFrameTick: (() -> Unit)? = null
+    onCoastFrameTick: (() -> Unit)? = null,
+    isRiderStandstill: Boolean = false
 ): RadarOverlaySessionState {
     val isConnected = radarState.connectionState == RadarConnectionState.CONNECTED
     val isConnectedAndActive = isConnected && isActive
-    val holdResult = rememberDropoutHeldRadarState(radarState, isConnectedAndActive, isActive, nowMsProvider)
+    val holdResult = rememberDropoutHeldRadarState(
+        radarState = radarState,
+        isConnectedAndActive = isConnectedAndActive,
+        isActive = isActive,
+        isRiderStandstill = isRiderStandstill,
+        nowMsProvider = nowMsProvider
+    )
+    val standstillHeldIds = holdResult.standstillHeldTargetIds
     val (maxRangeMeters, effectiveRadarState) = rememberLatchedAndHysteresisState(
         heldRadarState = holdResult.radarState,
+        standstillHeldTargetIds = standstillHeldIds,
         isActive = isActive,
         isConnectedAndActive = isConnectedAndActive
     )
-    val hasActiveThreats = isConnectedAndActive &&
-        (effectiveRadarState.targets.isNotEmpty() || effectiveRadarState.overallThreatLevel != ThreatLevel.NONE)
+    val hasActiveThreats = isConnectedAndActive && (
+        effectiveRadarState.overallThreatLevel != ThreatLevel.NONE ||
+            effectiveRadarState.targets.any { it.targetId !in standstillHeldIds }
+        )
+    val hasStandstillHeldTargets = isConnectedAndActive && standstillHeldIds.isNotEmpty()
     val has2DLateralData = remember(effectiveRadarState, isSmartOverlay) {
         isSmartOverlay && RadarOverlayMath.hasFullScreen2DLateralData(effectiveRadarState)
     }
     val coastSession = remember { RadarLongitudinalCoastSession() }
-    val passOutSession = remember { RadarPassOutExitSession() }
-    var passOutRevision by remember { mutableLongStateOf(0L) }
-    val passingExitTargets = remember(
-        effectiveRadarState, maxRangeMeters, has2DLateralData, isConnectedAndActive, isSmartOverlay, passOutRevision
-    ) {
-        val nowMs = effectiveRadarState.lastUpdateRealtimeMs.takeIf { it > 0L } ?: nowMsProvider()
-        val isSharpTurn = RadarOverlayExitMath.isSharpRiderTurn(
-            RadarPoseTrailStore.buffer.queryRecentTurnSnapshot(nowMs)
-        )
-        passOutSession.update(
-            effectiveRadarState,
-            maxRangeMeters,
-            has2DLateralData,
-            isConnectedAndActive,
-            isSmartOverlay,
-            isSharpRiderTurn = isSharpTurn
-        ) { targetId, fallbackRange -> coastSession.evaluateRangeMeters(targetId, fallbackRange) }
-    }
-    val onPassingExitFinished = remember(passOutSession) {
-        { exitId: Long -> if (passOutSession.completeExit(exitId)) passOutRevision++ }
-    }
+    val (passingExitTargets, onPassingExitFinished) = rememberPassingExitState(
+        effectiveRadarState, standstillHeldIds, maxRangeMeters, has2DLateralData,
+        isConnectedAndActive, isSmartOverlay, coastSession, nowMsProvider
+    )
     val coastFrameClockMsState = rememberLongitudinalCoastLoop(
         effectiveRadarState, holdResult.heldTargetIds, isConnectedAndActive, coastSession, onCoastFrameTick
     )
@@ -145,13 +144,58 @@ fun rememberRadarOverlaySessionState(
         passingExitTargets = passingExitTargets,
         onPassingExitFinished = onPassingExitFinished,
         longitudinalCoastSession = coastSession,
-        coastFrameClockMsState = coastFrameClockMsState
+        coastFrameClockMsState = coastFrameClockMsState,
+        standstillHeldTargetIds = standstillHeldIds,
+        hasStandstillHeldTargets = hasStandstillHeldTargets
     )
+}
+
+@Composable
+private fun rememberPassingExitState(
+    effectiveRadarState: RadarState,
+    standstillHeldIds: Set<Int>,
+    maxRangeMeters: Float,
+    has2DLateralData: Boolean,
+    isConnectedAndActive: Boolean,
+    isSmartOverlay: Boolean,
+    coastSession: RadarLongitudinalCoastSession,
+    nowMsProvider: () -> Long
+): Pair<List<RadarPassingExitTarget>, (Long) -> Unit> {
+    val passOutSession = remember { RadarPassOutExitSession() }
+    var passOutRevision by remember { mutableLongStateOf(0L) }
+    val passingExitTargets = remember(
+        effectiveRadarState,
+        standstillHeldIds,
+        maxRangeMeters,
+        has2DLateralData,
+        isConnectedAndActive,
+        isSmartOverlay,
+        passOutRevision
+    ) {
+        val nowMs = effectiveRadarState.lastUpdateRealtimeMs.takeIf { it > 0L } ?: nowMsProvider()
+        val isSharpTurn = RadarOverlayExitMath.isSharpRiderTurn(
+            RadarPoseTrailStore.buffer.queryRecentTurnSnapshot(nowMs)
+        )
+        passOutSession.update(
+            effectiveRadarState,
+            maxRangeMeters,
+            has2DLateralData,
+            isConnectedAndActive,
+            isSmartOverlay,
+            isSharpRiderTurn = isSharpTurn,
+            standstillHeldTargetIds = standstillHeldIds
+        ) { targetId, fallbackRange -> coastSession.evaluateRangeMeters(targetId, fallbackRange) }
+    }
+    val onPassingExitFinished = remember(passOutSession) {
+        { exitId: Long -> if (passOutSession.completeExit(exitId)) passOutRevision++ }
+    }
+    return passingExitTargets to onPassingExitFinished
 }
 
 @Composable
 private fun rememberLatchedAndHysteresisState(
     heldRadarState: RadarState,
+    standstillHeldTargetIds: Set<Int>,
     isActive: Boolean,
     isConnectedAndActive: Boolean
 ): Pair<Float, RadarState> {
@@ -165,9 +209,9 @@ private fun rememberLatchedAndHysteresisState(
         }
     }
     val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
-    val effectiveRadarState = remember(heldRadarState, isConnectedAndActive) {
+    val effectiveRadarState = remember(heldRadarState, standstillHeldTargetIds, isConnectedAndActive) {
         if (isConnectedAndActive) {
-            threatHysteresisSession.stabilize(heldRadarState)
+            threatHysteresisSession.stabilize(heldRadarState, standstillHeldTargetIds)
         } else {
             threatHysteresisSession.reset()
             heldRadarState
@@ -232,16 +276,22 @@ private fun rememberDropoutHeldRadarState(
     radarState: RadarState,
     isConnectedAndActive: Boolean,
     isActive: Boolean,
+    isRiderStandstill: Boolean,
     nowMsProvider: () -> Long
 ): RadarDisplayDropoutHoldResult {
     val dropoutHoldSession = remember { RadarDisplayDropoutHoldSession() }
     val clockState = remember { OverlayMonotonicClock() }
     var holdExpiryRevision by remember { mutableLongStateOf(0L) }
 
-    val holdResult = remember(radarState, isConnectedAndActive, holdExpiryRevision) {
+    val holdResult = remember(radarState, isConnectedAndActive, isRiderStandstill, holdExpiryRevision) {
         if (!isConnectedAndActive) clockState.reset()
         val nowMs = clockState.resolveNowMs(radarState = radarState, nowMsProvider = nowMsProvider)
-        dropoutHoldSession.stabilize(radarState = radarState, nowMs = nowMs, isActive = isActive)
+        dropoutHoldSession.stabilize(
+            radarState = radarState,
+            nowMs = nowMs,
+            isActive = isActive,
+            isRiderStandstill = isRiderStandstill
+        )
     }
     val nextExpiryAtMs = holdResult.nextExpiryAtMs
     LaunchedEffect(nextExpiryAtMs) {
@@ -377,7 +427,10 @@ internal class RadarThreatHysteresisSession {
         states = emptyMap()
     }
 
-    fun stabilize(radarState: RadarState): RadarState {
+    fun stabilize(
+        radarState: RadarState,
+        standstillHeldTargetIds: Set<Int> = emptySet()
+    ): RadarState {
         if (radarState.targets.isEmpty()) {
             states = emptyMap()
             return radarState
@@ -385,25 +438,30 @@ internal class RadarThreatHysteresisSession {
         val nextStates = HashMap<Int, RadarOverlayMath.ThreatHysteresisState>(radarState.targets.size)
         var anyTargetChanged = false
         val stabilizedTargets = radarState.targets.map { target ->
-            val stepped = RadarOverlayMath.stepThreatHysteresis(
-                previous = states[target.targetId],
-                incoming = target.threatLevel
-            )
-            nextStates[target.targetId] = stepped
-            if (stepped.displayed == target.threatLevel) {
-                target
+            if (target.targetId in standstillHeldTargetIds) {
+                if (target.threatLevel == ThreatLevel.NONE) {
+                    target
+                } else {
+                    anyTargetChanged = true
+                    target.copy(threatLevel = ThreatLevel.NONE)
+                }
             } else {
-                anyTargetChanged = true
-                target.copy(threatLevel = stepped.displayed)
+                val stepped = RadarOverlayMath.stepThreatHysteresis(
+                    previous = states[target.targetId],
+                    incoming = target.threatLevel
+                )
+                nextStates[target.targetId] = stepped
+                if (stepped.displayed == target.threatLevel) {
+                    target
+                } else {
+                    anyTargetChanged = true
+                    target.copy(threatLevel = stepped.displayed)
+                }
             }
         }
         states = nextStates
 
-        val stabilizedOverall = when {
-            stabilizedTargets.any { it.threatLevel == ThreatLevel.FAST_APPROACHING } -> ThreatLevel.FAST_APPROACHING
-            stabilizedTargets.any { it.threatLevel == ThreatLevel.APPROACHING } -> ThreatLevel.APPROACHING
-            else -> ThreatLevel.NONE
-        }
+        val stabilizedOverall = resolveStabilizedOverallThreat(stabilizedTargets, standstillHeldTargetIds)
         return if (!anyTargetChanged && stabilizedOverall == radarState.overallThreatLevel) {
             radarState
         } else {
@@ -412,6 +470,19 @@ internal class RadarThreatHysteresisSession {
                 targets = stabilizedTargets
             )
         }
+    }
+
+    private fun resolveStabilizedOverallThreat(
+        targets: List<RadarTarget>,
+        standstillHeldTargetIds: Set<Int>
+    ): ThreatLevel = when {
+        targets.any {
+            it.targetId !in standstillHeldTargetIds && it.threatLevel == ThreatLevel.FAST_APPROACHING
+        } -> ThreatLevel.FAST_APPROACHING
+        targets.any {
+            it.targetId !in standstillHeldTargetIds && it.threatLevel == ThreatLevel.APPROACHING
+        } -> ThreatLevel.APPROACHING
+        else -> ThreatLevel.NONE
     }
 }
 
@@ -447,6 +518,7 @@ internal class RadarPassOutExitSession {
         isConnected: Boolean,
         isSmartOverlay: Boolean,
         isSharpRiderTurn: Boolean = false,
+        standstillHeldTargetIds: Set<Int> = emptySet(),
         rangeResolver: (targetId: Int, fallbackRangeMeters: Float) -> Float = { _, fallback -> fallback }
     ): List<RadarPassingExitTarget> {
         if (!isConnected || !isSmartOverlay) {
@@ -455,11 +527,13 @@ internal class RadarPassOutExitSession {
         }
         val currentById = LinkedHashMap<Int, RadarTarget>(radarState.targets.size)
         for (target in radarState.targets) {
-            currentById[target.targetId] = target
             activeExits.remove(target.targetId)
+            if (target.targetId !in standstillHeldTargetIds) {
+                currentById[target.targetId] = target
+            }
         }
         for ((prevId, prevTarget) in previousActiveTargets) {
-            if (!currentById.containsKey(prevId)) {
+            if (!currentById.containsKey(prevId) && prevId !in standstillHeldTargetIds) {
                 val exitStyle = RadarOverlayExitMath.resolveSmartOverlayExitStyle(prevTarget, isSharpRiderTurn)
                 if (exitStyle != RadarExitStyle.NONE) {
                     activeExits[prevId] = RadarPassingExitTarget(

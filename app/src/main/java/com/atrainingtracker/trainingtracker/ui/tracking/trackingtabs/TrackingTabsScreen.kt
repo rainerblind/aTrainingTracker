@@ -141,6 +141,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwi
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarSmartOverlayVehicleLayer
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.isSmartRadarOverlayEnabled
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRadarOverlaySessionState
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRiderStandstillState
 import com.atrainingtracker.trainingtracker.ui.tracking.radar.resolvePreferredRadarEdgeSide
 import com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
@@ -669,10 +670,18 @@ fun TrackingTabsScreen(
             val isRadarActive = isRadarOverlayVisible(screenMode, radarState.connectionState)
             val isSmartOverlay = isSmartRadarOverlayEnabled(tuningConfig)
             val preferredEdgeSide = resolvePreferredRadarEdgeSide(tuningConfig)
+            val isRiderStandstill = rememberRiderStandstillState(
+                isRadarActive = isRadarActive,
+                currentSpeedFlow = controlViewModel.banalServiceRepository.currentSpeed,
+                sportTypeFlow = controlViewModel.bSportType,
+                tuningConfig = tuningConfig,
+                isAutoPaused = isAutoPaused
+            )
             val radarSessionState = rememberRadarOverlaySessionState(
                 radarState = radarState,
                 isSmartOverlay = isRadarActive && isSmartOverlay,
-                isActive = isRadarActive
+                isActive = isRadarActive,
+                isRiderStandstill = isRiderStandstill
             )
 
             Column {
