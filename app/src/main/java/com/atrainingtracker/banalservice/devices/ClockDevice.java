@@ -220,6 +220,36 @@ public class ClockDevice extends MyDevice {
     }
 
     /**
+     * Atomically adjusts {@code TIME_ACTIVE} and {@code TIME_LAP} by {@code deltaSeconds}
+     * (negative to rewind pause debounce, positive to backfill resume debounce), clamping each
+     * to {@code >= 0} while leaving monotonic {@code TIME_TOTAL} strictly untouched
+     * ({@code REQ-TRK-111.3}, {@code ATT-10895}).
+     *
+     * @param deltaSeconds Signed adjustment in seconds.
+     * @return Two-element array {@code [newActiveTimeSeconds, newLapTimeSeconds]}.
+     */
+    public int[] adjustActiveAndLapTimeSeconds(int deltaSeconds) {
+        int newActive = mActiveTimeSensor_s.adjustByClamped(deltaSeconds, 0);
+        int newLap = mLapTimeSensor_s.adjustByClamped(deltaSeconds, 0);
+        ClockTickSnapshot latest = mLatestClockTickSnapshot;
+        if (latest != null) {
+            mLatestClockTickSnapshot = new ClockTickSnapshot(
+                    latest.getTickSequence(),
+                    latest.getTimeTotalSeconds(),
+                    newActive,
+                    newLap,
+                    latest.getLapNr(),
+                    latest.getActiveAtTick(),
+                    latest.getTimeOfDayFormatted(),
+                    latest.getSampleUtcTimestamp(),
+                    latest.getTickWallTimeMs(),
+                    latest.getTickElapsedRealtimeMs()
+            );
+        }
+        return new int[]{newActive, newLap};
+    }
+
+    /**
      * Returns the number of caught transient exceptions during the 1 Hz clock timer loop ({@code REQ-TRK-027.3}, {@code ATT-3981}).
      */
     @VisibleForTesting

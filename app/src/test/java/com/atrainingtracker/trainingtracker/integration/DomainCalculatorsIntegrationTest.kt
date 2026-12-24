@@ -142,9 +142,10 @@ class DomainCalculatorsIntegrationTest {
         assertTrue(slow2.triggerPause)
         assertEquals(listOf(SoundCue.AUTO_PAUSE), notifier.tones)
 
-        // Two fast ticks (7.0 m/s) -> stays AUTO_PAUSED during debounce -> TRACKING
+        // Two fast ticks (7.0 m/s) -> RESUME_DEBOUNCE_PENDING (isPaused == true) -> TRACKING (REQ-TRK-111.2)
         val fast1 = manager.evaluateTick(7.0, t0 + 3000L, t0 + 3000L, BSportType.BIKE, config, false)
-        assertEquals(AutoPauseState.AUTO_PAUSED, fast1.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, fast1.newState)
+        assertTrue(fast1.newState.isPaused())
         assertFalse(fast1.triggerResume)
 
         val fast2 = manager.evaluateTick(7.0, t0 + 4000L, t0 + 4000L, BSportType.BIKE, config, false)

@@ -33,6 +33,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -273,5 +274,57 @@ class WorkoutPauseRecorderTest {
         every { comm.getBestSensorData(SensorType.DISTANCE_m) } returns nanDist
         val snapNan = WorkoutPauseRecorder.captureTick(comm, distanceTotalM = Double.NaN, nowMs = 13_000L)
         assertNull(snapNan.distanceM)
+    }
+
+    @Test
+    @Tst("TST-TRK-111.3")
+    fun testRetroactiveAutoPauseOpenAndClose_preservesTimestampsGeoAndRecovery_tstTrk111_3() {
+        val recorder = WorkoutPauseRecorder(storeFactory = { store })
+        val wid = 42L
+
+        // Retroactive AUTO pause open anchored at pre-debounce T_100 (100_000 ms) with sanitized geo & distance
+        val preDebounceAnchor = WorkoutPauseRecorder.TickSnapshot(
+            latitude = 48.137154,
+            longitude = 11.576124,
+            distanceM = 1_234.5,
+            isAutoPaused = true,
+            isManualPauseLocked = false,
+            timestampMs = 100_000L,
+            isTracking = true
+        )
+        recorder.onAutoPauseConfirmed(context, wid, preDebounceAnchor)
+        // Idempotent second call must not insert a duplicate row
+        recorder.onAutoPauseConfirmed(context, wid, preDebounceAnchor.copy(timestampMs = 130_000L))
+        val openPause = store.findOpenPause(wid)
+        assertNotNull(openPause)
+        assertEquals(WorkoutPauseType.AUTO, openPause!!.pauseType)
+        assertEquals(100_000L, openPause.startTimeMs)
+        assertEquals(48.137154, openPause.latitude!!, 1e-6)
+        assertEquals(11.576124, openPause.longitude!!, 1e-6)
+        assertEquals(1_234.5, openPause.distanceM!!, 1e-6)
+
+        // Steady-state paused ticks during AUTO_PAUSED remain O(1) without modifying startTimeMs
+        recorder.onTick(context, wid, isPaused = true, snap(200_000L, isAuto = true))
+        assertEquals(100_000L, store.findOpenPause(wid)!!.startTimeMs)
+
+        // Retroactive AUTO resume closes open row at resumeDebounceStartWallMs = T_300 (300_000 ms)
+        recorder.onAutoResumeConfirmed(context, wid, 300_000L)
+        assertNull(store.findOpenPause(wid))
+        val closed = store.getClosedPausesForWorkout(wid)
+        assertEquals(1, closed.size)
+        assertEquals(WorkoutPauseType.AUTO, closed[0].pauseType)
+        assertEquals(100_000L, closed[0].startTimeMs)
+        assertEquals(300_000L, closed[0].endTimeMs)
+        assertEquals(200L, closed[0].durationSec)
+
+        // MANUAL pause lock must NEVER be overwritten or closed by onAutoPauseConfirmed / onAutoResumeConfirmed
+        val widManual = 43L
+        recorder.onTick(context, widManual, isPaused = true, snap(500_000L, isManual = true))
+        recorder.onAutoPauseConfirmed(context, widManual, preDebounceAnchor.copy(timestampMs = 490_000L))
+        recorder.onAutoResumeConfirmed(context, widManual, 520_000L)
+        val stillOpenManual = store.findOpenPause(widManual)
+        assertNotNull("MANUAL pause must remain open despite auto-pause/auto-resume calls", stillOpenManual)
+        assertEquals(WorkoutPauseType.MANUAL, stillOpenManual!!.pauseType)
+        assertEquals(500_000L, stillOpenManual.startTimeMs)
     }
 }

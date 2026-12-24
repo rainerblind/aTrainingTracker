@@ -729,14 +729,15 @@ class TrackerServiceStateMachineCharacterisationTest {
             service.sentBroadcasts.none { it.action == TrainingApplication.REQUEST_PAUSE_TRACKING }
         )
 
-        // 2. Tick N+1 arrives with 6.0 m/s while mDbExecutor is still delayed -> must NOT reset to TRACKING!
+        // 2. Tick N+1 arrives with 6.0 m/s while mDbExecutor is still delayed -> enters RESUME_DEBOUNCE_PENDING (isAutoPaused == true), must NOT reset to TRACKING!
         every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 6.0, "21.6", "gps")
         sampleMethod.invoke(service, mockBanalComm)
         assertEquals(
             "In-flight pause broadcast must NOT cause evaluateAutoPauseTick to falsely call onManualResume",
-            AutoPauseState.AUTO_PAUSED,
+            AutoPauseState.RESUME_DEBOUNCE_PENDING,
             service.autoPauseManager.currentState
         )
+        assertTrue(service.autoPauseManager.isAutoPaused())
 
         // 3. mDbExecutor now drains (delayed 1.3s) and delivers REQUEST_PAUSE_TRACKING -> TrainingApplication becomes PAUSED
         while (queuedTasks.isNotEmpty()) queuedTasks.removeFirst().run()
@@ -791,9 +792,10 @@ class TrackerServiceStateMachineCharacterisationTest {
         val sampleMethod = TrackerService::class.java.getDeclaredMethod("sampleAndWriteToDb", BANALServiceComm::class.java)
         sampleMethod.isAccessible = true
 
-        // Tick 1: reconciles TRACKING -> AUTO_PAUSED and counts resumeDebounceCounter = 1
+        // Tick 1: reconciles TRACKING -> AUTO_PAUSED and counts resumeDebounceCounter = 1 (RESUME_DEBOUNCE_PENDING, REQ-TRK-111.2)
         sampleMethod.invoke(service, mockBanalComm)
-        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, service.autoPauseManager.currentState)
+        assertTrue(service.autoPauseManager.isAutoPaused())
         assertEquals(0, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
 
         // Tick 2: completes 2-tick resume debounce and emits REQUEST_RESUME_FROM_PAUSED
@@ -808,7 +810,8 @@ class TrackerServiceStateMachineCharacterisationTest {
 
         // Tick 4 & 5 (if broadcast was truly lost and isAutoPaused stays stuck true) -> self-heals & re-emits resume!
         sampleMethod.invoke(service, mockBanalComm)
-        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, service.autoPauseManager.currentState)
+        assertTrue(service.autoPauseManager.isAutoPaused())
         sampleMethod.invoke(service, mockBanalComm)
         assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
         assertEquals(2, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })

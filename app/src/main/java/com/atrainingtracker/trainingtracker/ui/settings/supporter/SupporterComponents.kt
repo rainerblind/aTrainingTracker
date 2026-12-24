@@ -201,7 +201,10 @@ internal fun openGitHubSponsorsPage(
 }
 
 @Composable
-internal fun PioneerStatusBanner(sinceYear: Int? = null) {
+internal fun PioneerStatusBanner(
+    sinceYear: Int? = null,
+    isPermanentPioneer: Boolean? = true
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -242,13 +245,20 @@ internal fun PioneerStatusBanner(sinceYear: Int? = null) {
                         .testTag("pioneer_banner_title")
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.pioneer_thank_you_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                modifier = Modifier.testTag("pioneer_banner_body")
-            )
+            val bodyRes = when (isPermanentPioneer) {
+                true -> R.string.pioneer_thank_you_body
+                false -> R.string.pioneer_pre_cutoff_body
+                null -> null
+            }
+            if (bodyRes != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(bodyRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.testTag("pioneer_banner_body")
+                )
+            }
         }
     }
 }
@@ -757,7 +767,23 @@ private fun SupporterPlanCardUpgradeTierPreview() {
 @Composable
 private fun PioneerStatusBannerPreview() {
     ATrainingTrackerTheme {
-        PioneerStatusBanner(sinceYear = 2018)
+        PioneerStatusBanner(sinceYear = 2018, isPermanentPioneer = true)
+    }
+}
+
+@Preview(name = "PioneerStatusBanner - Pre-Cutoff 0-Workout Light")
+@Composable
+private fun PioneerStatusBannerPreCutoffLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        PioneerStatusBanner(sinceYear = null, isPermanentPioneer = false)
+    }
+}
+
+@Preview(name = "PioneerStatusBanner - Pre-Cutoff 0-Workout Dark")
+@Composable
+private fun PioneerStatusBannerPreCutoffDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        PioneerStatusBanner(sinceYear = null, isPermanentPioneer = false)
     }
 }
 

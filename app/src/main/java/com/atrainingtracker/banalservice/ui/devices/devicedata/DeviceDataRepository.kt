@@ -616,8 +616,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             }
             sendPairingChangedBroadcast(finalState.id, finalState.isPaired)
         }
-        if (originalState.polarLiveImuEnabled != finalState.polarLiveImuEnabled) {
-            sendPolarLiveImuChangedBroadcast(finalState.id, finalState.polarLiveImuEnabled)
+        val polarChanged = originalState.polarLiveImuEnabled != finalState.polarLiveImuEnabled ||
+            originalState.polarPpiEnabled != finalState.polarPpiEnabled
+        if (polarChanged) {
+            sendPolarLiveImuChangedBroadcast(finalState.id, finalState.polarLiveImuEnabled, finalState.polarPpiEnabled)
         }
         if (originalState.baselineCircumference != finalState.baselineCircumference) {
             notifyBaselineCircumferenceChanged(finalState.id)
@@ -696,6 +698,11 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             DevicesDatabaseManager.DevicesDbHelper.POLAR_LIVE_IMU_ENABLED,
             original.polarLiveImuEnabled,
             final.polarLiveImuEnabled
+        )
+        putBoolIfChanged(
+            DevicesDatabaseManager.DevicesDbHelper.POLAR_PPI_ENABLED,
+            original.polarPpiEnabled,
+            final.polarPpiEnabled
         )
         putBoolIfChanged(
             DevicesDatabaseManager.DevicesDbHelper.FOOT_POD_AUTO_CALIBRATE,
@@ -877,13 +884,19 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     }
 
     /**
-     * Notifies [DeviceManager] that [DeviceUiData.polarLiveImuEnabled] changed so an active
-     * Polar HRM session can perform an ordered live handoff (`REQ-CON-050.1`).
+     * Notifies [DeviceManager] that [DeviceUiData.polarLiveImuEnabled] or
+     * [DeviceUiData.polarPpiEnabled] changed so an active Polar HRM session can perform an
+     * ordered live handoff (`REQ-CON-050.1`, `REQ-SET-155.4`).
      */
-    fun sendPolarLiveImuChangedBroadcast(deviceId: Long, enabled: Boolean) {
+    fun sendPolarLiveImuChangedBroadcast(
+        deviceId: Long,
+        enabled: Boolean,
+        ppiEnabled: Boolean = false
+    ) {
         val intent = Intent(BANALService.POLAR_LIVE_IMU_CHANGED)
             .putExtra(BANALService.DEVICE_ID, deviceId)
             .putExtra(BANALService.POLAR_LIVE_IMU_ENABLED, enabled)
+            .putExtra(BANALService.POLAR_PPI_ENABLED, ppiEnabled)
             .setPackage(application.getPackageName())
         application.sendBroadcast(intent)
     }
@@ -981,17 +994,19 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         devicesDatabaseManager.getBluetoothMACAddress(deviceId)
 
     /**
-     * Returns true when [deviceId] is a Polar H10 or Verity Sense opted in for live IMU streaming (`REQ-SET-112.1`).
+     * Returns true when [deviceId] requires [PolarOnlineStreamingBridge] on Android 13+
+     * (`polarLiveImuEnabled` for H10/Verity Sense, or `polarPpiEnabled` for Verity Sense; `REQ-SET-155.2`).
      */
-    override fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean {
-        if (!devicesDatabaseManager.isPolarLiveImuEnabled(deviceId)) {
-            return false
-        }
-        val name = devicesDatabaseManager.getDeviceName(deviceId) ?: ""
-        val manufacturer = devicesDatabaseManager.getManufacturerName(deviceId) ?: ""
-        return PolarOfflineGattCoordinator
-            .isPolarOfflineCapableDevice(application, name, manufacturer, btAddress)
-    }
+    override fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean =
+        com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV21Helper
+            .isPolarBridgeEligible(application, devicesDatabaseManager, deviceId, btAddress)
+
+    override fun isPolarLiveImuEnabled(deviceId: Long): Boolean =
+        devicesDatabaseManager.isPolarLiveImuEnabled(deviceId)
+
+    override fun isPolarPpiEnabled(deviceId: Long): Boolean =
+        com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV21Helper
+            .isPolarPpiEnabled(devicesDatabaseManager, deviceId)
 
     /**
      * Checks live persistence in `Devices.db` to determine whether the target Polar sensor for an

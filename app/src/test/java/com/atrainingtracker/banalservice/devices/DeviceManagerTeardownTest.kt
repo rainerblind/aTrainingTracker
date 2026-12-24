@@ -433,4 +433,100 @@ class DeviceManagerTeardownTest {
         verify(exactly = 0) { mockRepo.insertNewBluetoothDeviceIntoDB(any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { mockRepo.insertNewAntDeviceIntoDB(any(), any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.2")
+    fun testCreateNewBluetoothLEDevice_verityPpiAndImuBridgeSelectionMatrix_tstSet155_2() {
+        val mac = "24:AC:AC:25:10:01"
+        val mockRepo = mockk<DeviceDataRepository>(relaxed = true)
+        mockkConstructor(PolarOnlineStreamingBridge::class)
+        mockkConstructor(BTLEHeartRateDevice::class)
+        every { anyConstructed<PolarOnlineStreamingBridge>().deviceId } returns 501L
+        every { anyConstructed<PolarOnlineStreamingBridge>().deviceType } returns DeviceType.HRM
+        every { anyConstructed<PolarOnlineStreamingBridge>().shutDown() } just Runs
+        every { anyConstructed<PolarOnlineStreamingBridge>().shutDown(any()) } just Runs
+        every { anyConstructed<BTLEHeartRateDevice>().deviceId } returns 502L
+        every { anyConstructed<BTLEHeartRateDevice>().deviceType } returns DeviceType.HRM
+        every { anyConstructed<BTLEHeartRateDevice>().shutDown() } just Runs
+
+        val dm = DeviceManager(mockBanalService, mockSensorManager, mockRepo)
+        dm.setSdkIntForTesting(34)
+
+        // 1. Verity default (ppi=true, imu=false) on API 34 -> PolarOnlineStreamingBridge
+        every { mockRepo.isPolarLiveImuBridgeEligible(501L, mac) } returns true
+        every { mockRepo.isPolarLiveImuEnabled(501L) } returns false
+        every { mockRepo.isPolarPpiEnabled(501L) } returns true
+        assertTrue(dm.createNewBluetoothLEDevice(501L, DeviceType.HRM, mac) is PolarOnlineStreamingBridge)
+
+        // 2. Verity both off (ppi=false, imu=false) on API 34 -> BTLEHeartRateDevice
+        every { mockRepo.isPolarLiveImuBridgeEligible(502L, mac) } returns false
+        every { mockRepo.isPolarLiveImuEnabled(502L) } returns false
+        every { mockRepo.isPolarPpiEnabled(502L) } returns false
+        assertTrue(dm.createNewBluetoothLEDevice(502L, DeviceType.HRM, mac) is BTLEHeartRateDevice)
+
+        // 3. Verity on API 32 even with ppi=true -> BTLEHeartRateDevice
+        dm.setSdkIntForTesting(32)
+        every { mockRepo.isPolarLiveImuBridgeEligible(503L, mac) } returns true
+        every { mockRepo.isPolarPpiEnabled(503L) } returns true
+        assertTrue(dm.createNewBluetoothLEDevice(503L, DeviceType.HRM, mac) is BTLEHeartRateDevice)
+
+        dm.shutDown()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.4")
+    fun testPolarToggle_bridgeToBridgeConfigFlipTearsDownAndRecreates_whileMatchingConfigIsNoOp_tstSet155_4() {
+        val deviceId = 510L
+        val mac = "24:AC:AC:25:10:02"
+        val mockRepo = mockk<DeviceDataRepository>(relaxed = true)
+        every { mockRepo.isPaired(deviceId) } returns true
+        every { mockRepo.getProtocol(deviceId) } returns Protocol.BLUETOOTH_LE
+        every { mockRepo.getDeviceType(deviceId) } returns DeviceType.HRM
+        every { mockRepo.getBluetoothMACAddress(deviceId) } returns mac
+        every { mockRepo.isPolarLiveImuBridgeEligible(deviceId, mac) } returns true
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+
+        mockkConstructor(PolarOnlineStreamingBridge::class)
+        every { anyConstructed<PolarOnlineStreamingBridge>().deviceId } returns deviceId
+        every { anyConstructed<PolarOnlineStreamingBridge>().deviceType } returns DeviceType.HRM
+        every { anyConstructed<PolarOnlineStreamingBridge>().startSearching() } just Runs
+        every { anyConstructed<PolarOnlineStreamingBridge>().shutDown() } just Runs
+        every { anyConstructed<PolarOnlineStreamingBridge>().shutDown(any()) } just Runs
+
+        val dm = DeviceManager(mockBanalService, mockSensorManager, mockRepo)
+        dm.setSdkIntForTesting(34)
+
+        val currentBridge = mockk<PolarOnlineStreamingBridge>(relaxed = true)
+        every { currentBridge.deviceId } returns deviceId
+        every { currentBridge.matchesStreamConfig(false, true) } returns true
+        every { currentBridge.matchesStreamConfig(true, true) } returns false
+        val teardownSlot = slot<Runnable>()
+        every { currentBridge.shutDown(capture(teardownSlot)) } just Runs
+        dm.mMyRemoteDevices[deviceId] = currentBridge
+
+        val intent = mockk<Intent>(relaxed = true)
+        every { intent.hasExtra(BANALService.DEVICE_ID) } returns true
+        every { intent.getLongExtra(BANALService.DEVICE_ID, -1) } returns deviceId
+
+        // 1. Matching config (imu=false, ppi=true) -> no-op, zero teardown
+        every { mockRepo.isPolarLiveImuEnabled(deviceId) } returns false
+        every { mockRepo.isPolarPpiEnabled(deviceId) } returns true
+        dm.polarLiveImuChangedReceiverForTesting.onReceive(mockBanalService, intent)
+        verify(exactly = 0) { currentBridge.shutDown(any()) }
+        assertSame(currentBridge, dm.mMyRemoteDevices[deviceId])
+
+        // 2. Flip to (imu=true, ppi=true) -> tears down active bridge and recreates after callback
+        every { mockRepo.isPolarLiveImuEnabled(deviceId) } returns true
+        every { mockRepo.isPolarPpiEnabled(deviceId) } returns true
+        dm.polarLiveImuChangedReceiverForTesting.onReceive(mockBanalService, intent)
+        verify(exactly = 1) { currentBridge.shutDown(any()) }
+        assertFalse(dm.mMyRemoteDevices.containsKey(deviceId))
+
+        teardownSlot.captured.run()
+        assertTrue(dm.mMyRemoteDevices[deviceId] is PolarOnlineStreamingBridge)
+        assertTrue(dm.mMyRemoteDevices[deviceId] !== currentBridge)
+        verify(exactly = 1) { anyConstructed<PolarOnlineStreamingBridge>().startSearching() }
+
+        dm.shutDown()
+    }
 }

@@ -193,6 +193,11 @@
     <string name="device_polar_live_imu_requires_android_13">Nécessite Android 13 ou version ultérieure.</string>
     <string name="polar_live_imu_stream_blocked_warning">%1$s : IMU en direct (%2$s) bloqué par une autre appli (ex. Polar Flow) ou un état obsolète du capteur. Fermez Polar Flow ou redémarrez le capteur.</string>
 
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">Diffusion optique PPI (VFC matinale)</string>
+    <string name="device_polar_verity_optical_ppi_desc">Diffuse les intervalles optiques battement par battement au repos pour la VFC matinale sans activer l\'IMU en direct.</string>
+    <string name="device_polar_verity_streaming_notice">La diffusion Polar SDK utilise le mode capteur bleu sous Android 13+. Fermez Polar Flow si les flux sont bloqués ; le PPI optique ne fonctionne qu\'au repos.</string>
+
     <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
     <string name="vertical_oscillation">Oscillation verticale</string>
     <string name="vertical_oscillation_short">Osc. vert.</string>

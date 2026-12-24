@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -425,9 +426,11 @@ fun HrvZoneBandCard(
     guidance: String,
     containerColor: androidx.compose.ui.graphics.Color
 ) {
+    val tintAlpha = TTColor.resolveZoneBackgroundTintAlpha(MaterialTheme.colorScheme)
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = containerColor.copy(alpha = 0.12f)
+            containerColor = containerColor.copy(alpha = tintAlpha)
+                .compositeOver(MaterialTheme.colorScheme.surface)
         ),
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium

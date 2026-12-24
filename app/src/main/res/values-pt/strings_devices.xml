@@ -193,6 +193,11 @@
     <string name="device_polar_live_imu_requires_android_13">Requer Android 13 ou mais recente.</string>
     <string name="polar_live_imu_stream_blocked_warning">%1$s: IMU ao vivo (%2$s) bloqueado por outro app (ex.: Polar Flow) ou estado antigo do sensor. Feche o Polar Flow ou reinicie o sensor.</string>
 
+    <!-- Polar Verity Sense Optical PPI Toggle (ATT-10903, REQ-SET-155) -->
+    <string name="device_polar_verity_optical_ppi_title">Streaming óptico de PPI (HRV matinal)</string>
+    <string name="device_polar_verity_optical_ppi_desc">Transmite intervalos ópticos batimento a batimento em repouso para o check-in matinal de HRV sem ativar o IMU ao vivo.</string>
+    <string name="device_polar_verity_streaming_notice">O streaming do Polar SDK usa o modo sensor azul no Android 13+. Feche o Polar Flow se os fluxos forem bloqueados; o PPI óptico funciona apenas em repouso.</string>
+
     <!-- Polar H10 Running Dynamics (ATT-8018, REQ-SET-116) -->
     <string name="vertical_oscillation">Oscilação vertical</string>
     <string name="vertical_oscillation_short">Osc. vert.</string>

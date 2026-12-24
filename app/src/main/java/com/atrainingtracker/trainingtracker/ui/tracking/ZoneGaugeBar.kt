@@ -49,7 +49,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,13 +72,17 @@ import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
  *
  * Partitions the bar into proportionally weighted contiguous segments (`state.segmentWeights`)
  * corresponding to the athlete's zone model (5-zone HR or 7-zone Power) with 10% clipped outer zones.
- * Renders a 4.dp high-contrast theme Primary Blue (`MaterialTheme.colorScheme.primary`) needle indicator
- * with contrasting halo outline centered vertically over the track, and centers the active zone label
- * (`"Z1"`..`"Z7"`) directly beneath the active zone segment using `MaterialTheme.colorScheme.onSurface`.
+ * Renders a proportionally scaled high-contrast live needle indicator (`5.dp..8.dp` core width,
+ * `3.dp..4.dp` top/bottom vertical overhang, `1.5.dp..2.dp` halo outline) with inverted Light vs.
+ * Dark/AMOLED core/halo polarity (`REQ-UI-436.6`, `REQ-UI-390.8`, `ATT-10893`), and centers the
+ * active zone label (`"Z1"`..`"Z7"`) directly beneath the active zone segment using
+ * `MaterialTheme.colorScheme.onSurface`.
  * The currently active zone segment is rendered vertically elevated (1.6x track height) with rounded corners
- * for glance-based peripheral vision legibility (REQ-UI-436).
- * The outer container height unconditionally reserves the elevated active track height (1.6x track height + needle overhang)
- * to guarantee layout height invariance across live and stale states (ATT-4928).
+ * for glance-based peripheral vision legibility (`REQ-UI-436`) while preserving canonical
+ * `TTColor.Zone1..Zone6` verbatim (`ATT-10831`).
+ * The outer container height unconditionally reserves the elevated active track height plus twice
+ * the scaled needle overhang (`calculateZoneGaugeTotalHeight(trackHeight)`) to guarantee layout
+ * height invariance across live and stale states (`ATT-4928`).
  * When telemetry is stale or null, dims track opacity to 0.35 alpha, hides the needle, and keeps segments uniform.
  *
  * Adheres strictly to True-Black AMOLED contrast guidelines (REQ-UI-190, REQ-UI-220, Rule 23).
@@ -112,14 +117,15 @@ fun ZoneGaugeBar(
     val isStale = state.needleFraction == null || !state.needleFraction.isFinite()
     val trackAlpha = if (isStale) 0.35f else 1.0f
     val reservedActiveTrackHeight = calculateReservedActiveTrackHeight(trackHeight)
+    val needleGeometry = remember(trackHeight) { resolveGaugeNeedleGeometry(trackHeight) }
+    val needleColors = remember(isDarkSurface) { resolveGaugeNeedleColors(isDarkSurface) }
     val barShape = remember(trackHeight) { RoundedCornerShape(trackHeight / 2) }
     val activeShape = remember(reservedActiveTrackHeight) { RoundedCornerShape(reservedActiveTrackHeight / 4) }
     val outlineBorderColor = colorScheme.outlineVariant.copy(alpha = 0.6f)
     val outlineBorder = remember(outlineBorderColor) {
         BorderStroke(width = 0.5.dp, color = outlineBorderColor)
     }
-    val totalBarHeight = reservedActiveTrackHeight + 4.dp // 2dp needle overhang top & bottom
-    val primaryNeedleColor = colorScheme.primary
+    val totalBarHeight = calculateZoneGaugeTotalHeight(trackHeight)
     val badgeTextStyle = remember(typography) {
         typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
@@ -286,7 +292,7 @@ fun ZoneGaugeBar(
                 }
             }
 
-            // High-Contrast Primary Blue Needle Overlay (4.dp width + contrasting halo outline, REQ-STB-041.3)
+            // High-Contrast Proportionally Scaled Live Needle Overlay (REQ-UI-436.6, REQ-STB-041.3, ATT-10893)
             val needleFraction = state.needleFraction?.takeIf { it.isFinite() }
             if (needleFraction != null) {
                 Canvas(
@@ -294,27 +300,10 @@ fun ZoneGaugeBar(
                         .fillMaxSize()
                         .semantics { if (hasPositiveTrackWidth) testTag = "zone_gauge_needle" }
                 ) {
-                    if (size.width <= 0f) return@Canvas
-                    val effectiveNeedleWidthPx = 4.dp.toPx().coerceIn(0f, size.width)
-                    val clampedCenterX = calculateClampedNeedleCenterX(
-                        needleFraction,
-                        size.width,
-                        effectiveNeedleWidthPx
-                    ) ?: return@Canvas
-                    val needleLeft = clampedCenterX - effectiveNeedleWidthPx / 2f
-                    val cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    drawRoundRect(
-                        color = TTColor.ZoneGaugeTrack,
-                        topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
-                        size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), size.height),
-                        cornerRadius = cornerRadius,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = primaryNeedleColor,
-                        topLeft = Offset(needleLeft, 0f),
-                        size = Size(effectiveNeedleWidthPx, size.height),
-                        cornerRadius = cornerRadius
+                    drawProminentGaugeNeedle(
+                        fraction = needleFraction,
+                        geometry = needleGeometry,
+                        colors = needleColors
                     )
                 }
             }
@@ -343,32 +332,32 @@ fun ZoneGaugeBar(
                     )
                 }
             } else {
-                Row(
+                val activeCenterFraction = calculateSegmentCenterFraction(
+                    segmentWeights = state.segmentWeights,
+                    segmentCount = resolvedSegmentColors.size,
+                    activeIndex = activeIndex
+                )
+                Layout(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    resolvedSegmentColors.indices.forEach { index ->
-                        val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
-                        Box(
-                            modifier = Modifier.weight(segmentWeight),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (index == activeIndex) {
-                                Text(
-                                    text = badgeLabel,
-                                    style = badgeTextStyle,
-                                    color = colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.testTag("zone_gauge_badge")
-                                )
-                            }
-                        }
-                        if (index < resolvedSegmentColors.lastIndex) {
-                            Spacer(modifier = Modifier.width(1.dp))
-                        }
+                    content = {
+                        Text(
+                            text = badgeLabel,
+                            style = badgeTextStyle,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("zone_gauge_badge")
+                        )
+                    }
+                ) { measurables, constraints ->
+                    val placeable = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    val totalWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+                    val desiredLeft = (activeCenterFraction * totalWidth - placeable.width / 2f).toInt()
+                    val clampedLeft = desiredLeft.coerceIn(0, (totalWidth - placeable.width).coerceAtLeast(0))
+                    layout(totalWidth, placeable.height) {
+                        placeable.placeRelative(clampedLeft, 0)
                     }
                 }
             }
@@ -377,15 +366,133 @@ fun ZoneGaugeBar(
 }
 
 /**
+ * Proportional live marker geometry for cockpit zone and balance gauges (`REQ-UI-436.6`, `ATT-10893`).
+ */
+data class GaugeNeedleGeometry(
+    val needleWidth: Dp,
+    val verticalOverhang: Dp,
+    val haloStrokeWidth: Dp
+)
+
+/**
+ * Theme-adaptive high-contrast core/halo polarity for live gauge needles (`REQ-UI-436.6`, `ATT-10893`).
+ */
+data class GaugeNeedleColors(
+    val coreColor: Color,
+    val haloColor: Color
+)
+
+private const val NEEDLE_MIN_TRACK_HEIGHT_DP = 6f
+private const val NEEDLE_TRACK_HEIGHT_SPAN_DP = 10f
+private const val NEEDLE_MIN_WIDTH_DP = 5f
+private const val NEEDLE_WIDTH_SPAN_DP = 3f
+private const val NEEDLE_MIN_OVERHANG_DP = 3f
+private const val NEEDLE_OVERHANG_SPAN_DP = 1f
+private const val NEEDLE_MIN_HALO_DP = 1.5f
+private const val NEEDLE_HALO_SPAN_DP = 0.5f
+private const val DEFAULT_BADGE_CENTER_FRACTION = 0.5f
+
+/**
+ * Resolves proportionally scaled live marker dimensions from [trackHeight] (`REQ-UI-436.6`, `ATT-10893`):
+ * - `needleWidth`: `5.0.dp` at `6.dp` track up to `8.0.dp` at `>= 16.dp` track
+ * - `verticalOverhang`: `3.0.dp` at `6.dp` track up to `4.0.dp` at `>= 16.dp` track (top & bottom)
+ * - `haloStrokeWidth`: `1.5.dp` at `6.dp` track up to `2.0.dp` at `>= 16.dp` track
+ */
+fun resolveGaugeNeedleGeometry(trackHeight: Dp): GaugeNeedleGeometry {
+    val safeHeight = if (trackHeight.value.isFinite()) trackHeight.value else NEEDLE_MIN_TRACK_HEIGHT_DP
+    val t = ((safeHeight - NEEDLE_MIN_TRACK_HEIGHT_DP) / NEEDLE_TRACK_HEIGHT_SPAN_DP).coerceIn(0f, 1f)
+    return GaugeNeedleGeometry(
+        needleWidth = (NEEDLE_MIN_WIDTH_DP + NEEDLE_WIDTH_SPAN_DP * t).dp,
+        verticalOverhang = (NEEDLE_MIN_OVERHANG_DP + NEEDLE_OVERHANG_SPAN_DP * t).dp,
+        haloStrokeWidth = (NEEDLE_MIN_HALO_DP + NEEDLE_HALO_SPAN_DP * t).dp
+    )
+}
+
+/**
+ * Resolves inverted high-contrast live marker polarity for Light vs. Dark/AMOLED surfaces (`ATT-10893`):
+ * - Light surface: deep obsidian ink core + pure white halo moat
+ * - Dark / AMOLED surface: pure white core + deep obsidian halo moat
+ */
+fun resolveGaugeNeedleColors(isDarkSurface: Boolean): GaugeNeedleColors =
+    if (isDarkSurface) {
+        GaugeNeedleColors(
+            coreColor = TTColor.ZoneGaugeNeedleCoreDark,
+            haloColor = TTColor.ZoneGaugeNeedleHaloDark
+        )
+    } else {
+        GaugeNeedleColors(
+            coreColor = TTColor.ZoneGaugeNeedleCoreLight,
+            haloColor = TTColor.ZoneGaugeNeedleHaloLight
+        )
+    }
+
+/**
  * Computes the reserved elevated active zone track height (1.6x track height) for outer container sizing (REQ-UI-436, ATT-4928).
  */
 fun calculateReservedActiveTrackHeight(trackHeight: Dp): Dp = trackHeight * 1.6f
+
+/**
+ * Computes the invariant outer container height for [ZoneGaugeBar] across live and stale states
+ * (`calculateReservedActiveTrackHeight(trackHeight) + verticalOverhang * 2`, `REQ-UI-436.1`, `ATT-4928`, `ATT-10893`).
+ */
+fun calculateZoneGaugeTotalHeight(trackHeight: Dp): Dp =
+    calculateReservedActiveTrackHeight(trackHeight) + resolveGaugeNeedleGeometry(trackHeight).verticalOverhang * 2
+
+/**
+ * Computes the invariant outer container height for balance bars ([PedalPowerBalanceBar],
+ * [GroundContactBalanceBar]) across live and stale states (`trackHeight + verticalOverhang * 2`,
+ * `REQ-UI-436.8`, `ATT-4928`, `ATT-10893`).
+ */
+fun calculateBalanceGaugeTotalHeight(trackHeight: Dp): Dp =
+    trackHeight + resolveGaugeNeedleGeometry(trackHeight).verticalOverhang * 2
 
 /**
  * Computes the elevated active zone segment height given base track height, activeZoneIndex, and stale flag (REQ-UI-436).
  */
 fun calculateActiveTrackHeight(trackHeight: Dp, activeZoneIndex: Int?, isStale: Boolean): Dp =
     if (!isStale && activeZoneIndex != null) calculateReservedActiveTrackHeight(trackHeight) else trackHeight
+
+/**
+ * Draws a prominent, unclipped concentric double-capsule live needle (outer contrasting halo fill +
+ * inner high-contrast core fill) clamped strictly inside `[0, size.width]` and `[0, size.height]`
+ * (`REQ-UI-436.6`, `REQ-STB-041.3`, `ATT-10893`).
+ */
+internal fun DrawScope.drawProminentGaugeNeedle(
+    fraction: Float,
+    geometry: GaugeNeedleGeometry,
+    colors: GaugeNeedleColors
+) {
+    if (size.width <= 0f || size.height <= 0f) return
+    val haloPx = geometry.haloStrokeWidth.toPx().coerceAtLeast(0f)
+    val desiredOuterWidthPx = geometry.needleWidth.toPx() + haloPx * 2f
+    val effectiveOuterWidthPx = desiredOuterWidthPx.coerceIn(0f, size.width)
+    val clampedCenterX = calculateClampedNeedleCenterX(
+        fraction = fraction,
+        totalWidthPx = size.width,
+        needleWidthPx = effectiveOuterWidthPx
+    ) ?: return
+    val outerLeft = clampedCenterX - effectiveOuterWidthPx / 2f
+    val outerRadius = (effectiveOuterWidthPx / 2f).coerceAtMost(size.height / 2f)
+
+    drawRoundRect(
+        color = colors.haloColor,
+        topLeft = Offset(outerLeft, 0f),
+        size = Size(effectiveOuterWidthPx, size.height),
+        cornerRadius = CornerRadius(outerRadius, outerRadius)
+    )
+
+    val effectiveHaloPx = haloPx.coerceAtMost((effectiveOuterWidthPx - 1f).coerceAtLeast(0f) / 2f)
+    val innerWidthPx = (effectiveOuterWidthPx - effectiveHaloPx * 2f).coerceAtLeast(1f)
+    val innerHeightPx = (size.height - effectiveHaloPx * 2f).coerceAtLeast(1f)
+    val innerRadius = (outerRadius - effectiveHaloPx).coerceAtLeast(0.5.dp.toPx())
+
+    drawRoundRect(
+        color = colors.coreColor,
+        topLeft = Offset(outerLeft + effectiveHaloPx, effectiveHaloPx),
+        size = Size(innerWidthPx, innerHeightPx),
+        cornerRadius = CornerRadius(innerRadius, innerRadius)
+    )
+}
 
 /**
  * Safely clamps needle center X inside `[halfNeedleWidth, totalWidthPx - halfNeedleWidth]`,
@@ -404,6 +511,28 @@ internal fun calculateClampedNeedleCenterX(fraction: Float, totalWidthPx: Float,
 
 private fun sanitizeSegmentWeight(weight: Float): Float =
     if (weight.isFinite()) weight.coerceAtLeast(0.001f) else 1f
+
+private fun calculateSegmentCenterFraction(
+    segmentWeights: List<Float>,
+    segmentCount: Int,
+    activeIndex: Int
+): Float {
+    if (segmentCount <= 0) return DEFAULT_BADGE_CENTER_FRACTION
+    var totalWeight = 0f
+    var beforeWeight = 0f
+    var activeWeight = 1f
+    for (i in 0 until segmentCount) {
+        val w = sanitizeSegmentWeight(segmentWeights.getOrElse(i) { 1f })
+        if (i < activeIndex) beforeWeight += w
+        if (i == activeIndex) activeWeight = w
+        totalWeight += w
+    }
+    return if (totalWeight > 0f) {
+        ((beforeWeight + activeWeight / 2f) / totalWeight).coerceIn(0f, 1f)
+    } else {
+        DEFAULT_BADGE_CENTER_FRACTION
+    }
+}
 
 // ==========================================
 // Previews

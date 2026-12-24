@@ -327,4 +327,83 @@ class EditDeviceViewModelTest {
         )
         com.atrainingtracker.banalservice.devices.radar.RadarLightController.reset()
     }
+
+    /**
+     * REQ-SET-155.5 / TST-SET-155.5 / ATT-10903: Verify EditDeviceViewModel stages Polar optical PPI
+     * toggle edits strictly in draft state (zero repository writes until saveChanges()) and discards
+     * them cleanly on discardDraft().
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-155.5")
+    fun testEditDeviceViewModel_stagesPolarPpiInDraftSaveAndDiscardsOnCancel_tstSet155_5() {
+        val testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+
+        val mockRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        val mockEquipmentRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockBanalRepo.allActiveDevicesTelemetry } returns MutableStateFlow(emptyList())
+        every { mockBanalRepo.newlyFoundDevicesIds } returns MutableStateFlow(emptyList())
+        every { mockRepo.allDevices } returns MutableStateFlow(emptyList())
+
+        val verityDevice = DeviceUiData(
+            id = 99L,
+            protocol = Protocol.BLUETOOTH_LE,
+            deviceType = DeviceType.HRM,
+            lastSeen = "Now",
+            manufacturer = "Polar Electro",
+            deviceName = "Polar Sense 99887766",
+            isPaired = true,
+            linkedEquipment = emptyList(),
+            availableEquipment = emptyList(),
+            powerFeaturesFlags = null,
+            batteryPercentage = 95,
+            linkedSportTypes = emptyList(),
+            deviceTypeIconRes = 0,
+            batteryStatusIconRes = 0,
+            onEquipmentResId = 0,
+            wheelCircumference = null,
+            calibrationFactor = null,
+            powerFeatures = null,
+            polarH10OfflineRecording = false,
+            polarLiveImuEnabled = false,
+            polarPpiEnabled = true,
+            isConnected = false,
+            mainValue = null,
+            allValues = null
+        )
+        every { mockRepo.getDeviceSnapshotById(99L) } returns verityDevice
+
+        val viewModel = EditDeviceViewModel(
+            application = mockApplication,
+            devicesRepository = mockRepo,
+            banalServiceRepository = mockBanalRepo,
+            discoveryManager = mockDiscovery,
+            equipmentRepository = mockEquipmentRepo,
+            ioDispatcher = testDispatcher
+        )
+        viewModel.loadInitialDeviceData(99L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(true, viewModel.deviceSnapshot.value?.polarPpiEnabled)
+
+        // Stage PPI toggle false in draft: zero updateDevice calls before Save
+        viewModel.onPolarPpiEnabledChanged(false)
+        assertEquals(false, viewModel.deviceSnapshot.value?.polarPpiEnabled)
+        coVerify(exactly = 0) { mockRepo.updateDevice(any()) }
+
+        // Cancel discards draft without persisting
+        viewModel.discardDraft()
+        assertEquals(null, viewModel.deviceSnapshot.value)
+        coVerify(exactly = 0) { mockRepo.updateDevice(any()) }
+
+        // Reload, toggle PPI false, and Save -> persists updated polarPpiEnabled = false
+        viewModel.loadInitialDeviceData(99L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.onPolarPpiEnabledChanged(false)
+        viewModel.saveChanges()
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { mockRepo.updateDevice(match { it.id == 99L && !it.polarPpiEnabled }) }
+    }
 }

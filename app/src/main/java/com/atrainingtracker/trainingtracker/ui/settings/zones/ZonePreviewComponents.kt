@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -199,10 +200,12 @@ fun ZoneRow(
     maxAllowed: Int? = null,
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface
 ) {
+    val tintAlpha = TTColor.resolveZoneBackgroundTintAlpha(MaterialTheme.colorScheme)
     Card(
-        // We use the containerColor with low alpha for the card body
+        // Theme-aware zone background tint alpha (0.12f Light, 0.28f Dark/AMOLED; REQ-UI-172.2, ATT-10892)
         colors = CardDefaults.cardColors(
-            containerColor = containerColor.copy(alpha = 0.12f)
+            containerColor = containerColor.copy(alpha = tintAlpha)
+                .compositeOver(MaterialTheme.colorScheme.surface)
         ),
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium

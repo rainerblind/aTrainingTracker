@@ -175,23 +175,31 @@ fun getSensorUnitTextStyle(
 }
 
 /**
- * Resolves the ZoneGaugeBar track height dynamically based on tile [ViewSize] and display mode (REQ-UI-436).
- * In bar-only mode (!showValue && showBar), expands track height to fill vertical tile space cleanly.
+ * Resolves the ZoneGaugeBar track height dynamically based on tile [ViewSize] and display mode
+ * (`REQ-UI-436.7`, `ATT-10893`). Scales monotonically in both Value+Bar and Bar-Only modes while
+ * keeping Bar-Only strictly taller than Value+Bar at every [ViewSize].
  */
 fun resolveZoneGaugeTrackHeight(viewSize: ViewSize, isBarOnly: Boolean): Dp =
     if (isBarOnly) {
         when {
-            viewSize <= ViewSize.SMALL -> 10.dp
-            viewSize == ViewSize.NORMAL -> 14.dp
-            viewSize == ViewSize.LARGE -> 18.dp
-            else -> 22.dp
+            viewSize <= ViewSize.SMALL -> 12.dp
+            viewSize == ViewSize.NORMAL -> 16.dp
+            viewSize == ViewSize.LARGE -> 20.dp
+            else -> 24.dp
         }
     } else {
-        6.dp
+        when {
+            viewSize <= ViewSize.SMALL -> 6.dp
+            viewSize == ViewSize.NORMAL -> 8.dp
+            viewSize == ViewSize.LARGE -> 11.dp
+            else -> 14.dp
+        }
     }
 
 /**
- * Resolves the PedalPowerBalanceBar track height dynamically based on tile [ViewSize] and display mode (REQ-UI-436).
+ * Resolves the PedalPowerBalanceBar and GroundContactBalanceBar track height dynamically based on
+ * tile [ViewSize] and display mode (`REQ-UI-436.7`, `ATT-10893`). Scales monotonically in both
+ * Value+Bar and Bar-Only modes while keeping Bar-Only strictly taller than Value+Bar at every [ViewSize].
  */
 fun resolvePedalBalanceTrackHeight(viewSize: ViewSize, isBarOnly: Boolean): Dp =
     if (isBarOnly) {
@@ -202,22 +210,34 @@ fun resolvePedalBalanceTrackHeight(viewSize: ViewSize, isBarOnly: Boolean): Dp =
             else -> 24.dp
         }
     } else {
-        8.dp
+        when {
+            viewSize <= ViewSize.SMALL -> 8.dp
+            viewSize == ViewSize.NORMAL -> 10.dp
+            viewSize == ViewSize.LARGE -> 13.dp
+            else -> 16.dp
+        }
     }
 
 /**
- * Resolves the WPrimeBatteryGaugeBar height dynamically based on tile [ViewSize] and display mode (REQ-UI-436).
+ * Resolves the WPrimeBatteryGaugeBar height dynamically based on tile [ViewSize] and display mode
+ * (`REQ-UI-436.7`, `ATT-10893`). Scales monotonically in both Value+Bar and Bar-Only modes while
+ * keeping Bar-Only strictly taller than Value+Bar at every [ViewSize].
  */
 fun resolveWPrimeBatteryHeight(viewSize: ViewSize, isBarOnly: Boolean): Dp =
     if (isBarOnly) {
         when {
-            viewSize <= ViewSize.SMALL -> 14.dp
+            viewSize <= ViewSize.SMALL -> 16.dp
             viewSize == ViewSize.NORMAL -> 20.dp
             viewSize == ViewSize.LARGE -> 26.dp
             else -> 32.dp
         }
     } else {
-        W_PRIME_BATTERY_GAUGE_HEIGHT
+        when {
+            viewSize <= ViewSize.SMALL -> 12.dp
+            viewSize == ViewSize.NORMAL -> W_PRIME_BATTERY_GAUGE_HEIGHT
+            viewSize == ViewSize.LARGE -> 18.dp
+            else -> 22.dp
+        }
     }
 
 /**
@@ -650,7 +670,8 @@ fun SensorFieldView(
         elevation = cardElevation,
         colors = CardDefaults.cardColors(
             containerColor = if (fieldState.zoneColor != Color.Transparent && fieldState.zoneDisplayOptions.showBackground) {
-                fieldState.zoneColor.copy(alpha = 0.12f).compositeOver(MaterialTheme.colorScheme.surface)
+                val tintAlpha = TTColor.resolveZoneBackgroundTintAlpha(MaterialTheme.colorScheme)
+                fieldState.zoneColor.copy(alpha = tintAlpha).compositeOver(MaterialTheme.colorScheme.surface)
             } else {
                 MaterialTheme.colorScheme.surface
             }

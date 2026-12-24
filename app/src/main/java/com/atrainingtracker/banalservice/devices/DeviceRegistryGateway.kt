@@ -72,5 +72,7 @@ interface DeviceRegistryGateway {
     fun getBluetoothMACAddress(deviceId: Long): String?
     fun hasPairedRemoteDevices(): Boolean
     fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean
+    fun isPolarLiveImuEnabled(deviceId: Long): Boolean = false
+    fun isPolarPpiEnabled(deviceId: Long): Boolean = false
     fun getPairedRemoteDeviceRecords(protocol: Protocol): List<PairedRemoteDeviceRecord>
 }

@@ -1488,24 +1488,31 @@ class ReleaseCiAndLintConfigContractTest {
     }
 
     /**
-     * Asserts that .github/workflows/android-release.yml verifies and hashes
-     * the opensource release APK (`app-opensource-release.apk`), uploads it via actions/upload-artifact@v4,
-     * and attaches both the APK and `.sha256` checksum to tagged GitHub Releases alongside Play
-     * release artifacts (REQ-BLD-004.1, TST-BLD-004.1, ATT-10819).
+     * Asserts that .github/workflows/android-release.yml fail-fast verifies flavor-qualified Play
+     * release APK/AAB and opensource release APK (`app-opensource-release.apk`) + `.sha256`,
+     * uploads them via actions/upload-artifact@v4, and attaches them to tagged GitHub Releases
+     * without stale pre-flavor Play globs (REQ-BLD-004.1, TST-BLD-004.1, ATT-10819, ATT-10840).
      */
     @Tst("TST-BLD-004.1")
     @Test
     fun testReleaseWorkflow_attachesOpensourceApkAndChecksum_tstBld004_1() {
         val content = findReleaseWorkflowFile().readText()
         val assembleIdx = content.indexOf("./gradlew :app:assembleRelease :app:bundleRelease")
+        val playVerifyIdx = content.indexOf("Verify play release APK and AAB")
         val verifyIdx = content.indexOf("Verify opensource release APK and generate SHA-256 checksum")
         val uploadIdx = content.indexOf("name: release-artifacts")
         val ghReleaseIdx = content.indexOf("softprops/action-gh-release@v2")
 
         assertTrue("Release workflow must retain assembleRelease + bundleRelease", assembleIdx != -1)
+        assertTrue("Release workflow must fail-fast verify Play release APK and AAB", playVerifyIdx > assembleIdx)
         assertTrue("Release workflow must verify and hash opensource release APK", verifyIdx > assembleIdx)
-        assertTrue("Release workflow must upload release-artifacts after opensource checksum step", uploadIdx > verifyIdx)
+        assertTrue("Release workflow must upload release-artifacts after verification steps", uploadIdx > maxOf(playVerifyIdx, verifyIdx))
         assertTrue("Release workflow must attach GitHub Release artifacts after upload step", ghReleaseIdx > uploadIdx)
+
+        val playVerifySection = content.substring(playVerifyIdx, verifyIdx)
+        assertTrue("Play verify step must check Play release APK glob", playVerifySection.contains("app/build/outputs/apk/play/release/*.apk"))
+        assertTrue("Play verify step must check Play release AAB glob", playVerifySection.contains("app/build/outputs/bundle/playRelease/*.aab"))
+        assertTrue("Play verify step must fail fast on missing artifacts", playVerifySection.contains("exit 1"))
 
         val verifySection = content.substring(verifyIdx, uploadIdx)
         assertTrue("Checksum step must check opensource release APK glob", verifySection.contains("app/build/outputs/apk/opensource/release/*.apk"))
@@ -1514,13 +1521,46 @@ class ReleaseCiAndLintConfigContractTest {
         val uploadSection = content.substring(uploadIdx, ghReleaseIdx)
         assertTrue("Upload step must include opensource APK glob", uploadSection.contains("app/build/outputs/apk/opensource/release/*.apk"))
         assertTrue("Upload step must include opensource SHA-256 glob", uploadSection.contains("app/build/outputs/apk/opensource/release/*.apk.sha256"))
-        assertTrue("Upload step must retain Play APK glob", uploadSection.contains("app/build/outputs/apk/release/*.apk"))
-        assertTrue("Upload step must retain Play AAB glob", uploadSection.contains("app/build/outputs/bundle/release/*.aab"))
+        assertTrue("Upload step must use flavor-qualified Play APK glob", uploadSection.contains("app/build/outputs/apk/play/release/*.apk"))
+        assertTrue("Upload step must use flavor-qualified Play AAB glob", uploadSection.contains("app/build/outputs/bundle/playRelease/*.aab"))
+        assertFalse("Upload step must not use stale pre-flavor Play APK glob", uploadSection.contains("app/build/outputs/apk/release/*.apk"))
+        assertFalse("Upload step must not use stale pre-flavor Play AAB glob", uploadSection.contains("app/build/outputs/bundle/release/*.aab"))
 
         val releaseSection = content.substring(ghReleaseIdx)
         assertTrue("GitHub Release must attach opensource APK glob", releaseSection.contains("app/build/outputs/apk/opensource/release/*.apk"))
         assertTrue("GitHub Release must attach opensource SHA-256 glob", releaseSection.contains("app/build/outputs/apk/opensource/release/*.apk.sha256"))
-        assertTrue("GitHub Release must retain Play APK glob", releaseSection.contains("app/build/outputs/apk/release/*.apk"))
-        assertTrue("GitHub Release must retain Play AAB glob", releaseSection.contains("app/build/outputs/bundle/release/*.aab"))
+        assertTrue("GitHub Release must use flavor-qualified Play APK glob", releaseSection.contains("app/build/outputs/apk/play/release/*.apk"))
+        assertTrue("GitHub Release must use flavor-qualified Play AAB glob", releaseSection.contains("app/build/outputs/bundle/playRelease/*.aab"))
+        assertFalse("GitHub Release must not use stale pre-flavor Play APK glob", releaseSection.contains("app/build/outputs/apk/release/*.apk"))
+        assertFalse("GitHub Release must not use stale pre-flavor Play AAB glob", releaseSection.contains("app/build/outputs/bundle/release/*.aab"))
+    }
+
+    /**
+     * Asserts that .github/workflows/android-release.yml fail-fast verifies native Play flavor
+     * release APK/AAB outputs and omits stale pre-flavor Play globs (REQ-PRO-173.1, TST-PRO-173.1, ATT-10840).
+     */
+    @Tst("TST-PRO-173.1")
+    @Test
+    fun testReleaseWorkflow_verifiesAndAttachesPlayFlavorGlobs_tstPro173_1() {
+        val content = findReleaseWorkflowFile().readText()
+        val assembleIdx = content.indexOf("./gradlew :app:assembleRelease :app:bundleRelease")
+        val playVerifyIdx = content.indexOf("Verify play release APK and AAB")
+        val uploadIdx = content.indexOf("name: release-artifacts")
+        val ghReleaseIdx = content.indexOf("softprops/action-gh-release@v2")
+
+        assertTrue("Play verify step must follow assembleRelease + bundleRelease", assembleIdx != -1 && playVerifyIdx > assembleIdx)
+        assertTrue("Upload step must follow Play verify step", uploadIdx > playVerifyIdx)
+        assertTrue("GitHub Release step must follow upload step", ghReleaseIdx > uploadIdx)
+
+        val playVerifySection = content.substring(playVerifyIdx, uploadIdx)
+        assertTrue(playVerifySection.contains("app/build/outputs/apk/play/release/*.apk"))
+        assertTrue(playVerifySection.contains("app/build/outputs/bundle/playRelease/*.aab"))
+        assertTrue(playVerifySection.contains("exit 1"))
+
+        val uploadAndRelease = content.substring(uploadIdx)
+        assertTrue(uploadAndRelease.contains("app/build/outputs/apk/play/release/*.apk"))
+        assertTrue(uploadAndRelease.contains("app/build/outputs/bundle/playRelease/*.aab"))
+        assertFalse(uploadAndRelease.contains("app/build/outputs/apk/release/*.apk"))
+        assertFalse(uploadAndRelease.contains("app/build/outputs/bundle/release/*.aab"))
     }
 }

@@ -34,16 +34,16 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.atrainingtracker.R
 
 /**
- * Launches Strava's web Account Settings page (`https://www.strava.com/settings/account`)
+ * Launches Strava's web Account Settings page (`https://www.strava.com/account`)
  * strictly via a web browser or Chrome Custom Tab, explicitly excluding the Strava Android app
  * (`com.strava`) so Android App Links cannot hijack the request into the mobile app where bulk
- * archive export is unavailable (`REQ-MIG-071.3`, `REQ-MIG-071.4`, `ATT-10637`).
+ * archive export is unavailable (`REQ-MIG-071.3`, `REQ-MIG-071.4`, `ATT-10637`, `ATT-10904`).
  */
 object StravaBulkExportBrowserLauncher {
 
     private const val TAG = "StravaExportBrowser"
 
-    const val STRAVA_ACCOUNT_SETTINGS_URL = "https://www.strava.com/settings/account"
+    const val STRAVA_ACCOUNT_SETTINGS_URL = "https://www.strava.com/account"
     internal const val NEUTRAL_HTTPS_PROBE_URL = "https://example.com"
     internal const val STRAVA_PACKAGE_NAME = "com.strava"
     private const val ANDROID_SYSTEM_PACKAGE = "android"

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -62,7 +65,9 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSumm
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,13 +79,14 @@ import java.io.FileOutputStream
 import java.util.Locale
 
 /**
- * Behavioral Robolectric Compose UI & Rule 8.5 visual verification for multi-sport Training Load
+ * Behavioral Robolectric Compose UI & Rule 8.5 visual verification for multi-sport Training Load,
+ * distinct [Icons.Outlined.LocalFireDepartment] icon, and balanced right-hand `Load / h` column
  * in [WorkoutDetails] (shared by `WorkoutSummary` & `WorkoutDetailTabbedContent`) and
- * [WorkoutSummaryCompact] (`REQ-WKO-047.3`, `REQ-WKO-047.4`, `TST-WKO-047.3`, `TST-WKO-047.4`).
+ * [WorkoutSummaryCompact] (`REQ-WKO-047.3`–`REQ-WKO-047.5`, `TST-WKO-047.3`–`TST-WKO-047.5`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h1200dp-xhdpi")
+@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h1400dp-xhdpi")
 class TrainingLoadWorkoutDetailsUiTest {
 
     @get:Rule
@@ -93,21 +99,59 @@ class TrainingLoadWorkoutDetailsUiTest {
         return results.first()
     }
 
+    /**
+     * Verifies a multi-line or single-line text layout has zero visual overflow and zero
+     * mid-word breaks (every line break occurs cleanly on whitespace, never splitting letters).
+     */
+    private fun assertNoOverflowOrMidWordWrap(layout: TextLayoutResult, label: String, maxLinesAllowed: Int = 2) {
+        val raw = layout.layoutInput.text.text
+        assertFalse(
+            "$label must not visually overflow (text='$raw', size=${layout.size}, overflowW=${layout.didOverflowWidth}, overflowH=${layout.didOverflowHeight}, lines=${layout.lineCount})",
+            layout.hasVisualOverflow
+        )
+        assertTrue("$label lineCount=${layout.lineCount} exceeds max=$maxLinesAllowed (text='$raw')", layout.lineCount <= maxLinesAllowed)
+        for (line in 0 until layout.lineCount) {
+            assertFalse("$label line $line must not be ellipsized (text='$raw')", layout.isLineEllipsized(line))
+        }
+        for (line in 0 until layout.lineCount - 1) {
+            val endOffset = layout.getLineEnd(line, visibleEnd = true)
+            val nextStart = layout.getLineStart(line + 1)
+            val beforeChar = raw.getOrNull(endOffset - 1)
+            val afterChar = raw.getOrNull(nextStart)
+            val brokeInsideWord = beforeChar != null && afterChar != null &&
+                beforeChar.isLetterOrDigit() && afterChar.isLetterOrDigit()
+            assertFalse(
+                "$label must not break mid-word between '$beforeChar' and '$afterChar' in '$raw'",
+                brokeInsideWord
+            )
+        }
+    }
+
     private fun baseDetails(
         sport: BSportType = BSportType.BIKE,
+        activeTimeSec: Long = 7080L,
+        totalTimeSec: Long = 7200L,
         normalizedPowerWatts: Double? = null,
         intensityFactor: Double? = null,
         tss: Double? = null,
-        trainingLoad: ResolvedTrainingLoad? = null
+        trainingLoad: ResolvedTrainingLoad? = null,
+        efficiencyFactor: Double? = 2.72,
+        aerobicDecouplingPct: Double? = 15.5,
+        isPowerBasedEfficiency: Boolean = false,
+        isAerobicDecouplingHighDrift: Boolean = true
     ) = WorkoutDetailsData(
-        totalDistance = 52_000.0,
-        activeTimeSec = 7080L,
-        totalTimeSec = 7200L,
-        avgSpeedMps = 7.34,
-        ascentMeters = 450L,
-        descentMeters = 450L,
+        totalDistance = 45_440.0,
+        activeTimeSec = activeTimeSec,
+        totalTimeSec = totalTimeSec,
+        avgSpeedMps = 6.40,
+        ascentMeters = 384L,
+        descentMeters = 386L,
         bSportType = sport,
-        maxDisplacement = 21_000.0,
+        maxDisplacement = 15_740.0,
+        efficiencyFactor = efficiencyFactor,
+        aerobicDecouplingPct = aerobicDecouplingPct,
+        isPowerBasedEfficiency = isPowerBasedEfficiency,
+        isAerobicDecouplingHighDrift = isAerobicDecouplingHighDrift,
         normalizedPowerWatts = normalizedPowerWatts,
         intensityFactor = intensityFactor,
         tss = tss,
@@ -168,10 +212,11 @@ class TrainingLoadWorkoutDetailsUiTest {
 
     private fun resolveScreenshotOutputFile(fileName: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
-            File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10896/screenshots/$fileName")
+        val customDir = System.getProperty("att.screenshotDir")
+        return if (!customDir.isNullOrBlank()) {
+            File(customDir, fileName)
         } else {
-            File(repoRoot, "app/build/outputs/test-screenshots/$fileName")
+            File(repoRoot, "app/build/outputs/test-screenshots/ATT-10906/$fileName")
         }
     }
 
@@ -186,12 +231,41 @@ class TrainingLoadWorkoutDetailsUiTest {
     }
 
     @Test
+    @Tst("TST-WKO-047.4")
+    fun computeTrainingLoadPerHour_coversPowerHrRpeAndDurationGuards_TST_WKO_047_4() {
+        // Distinct outlined flame icon contract (ATT-10906)
+        assertEquals(Icons.Outlined.LocalFireDepartment, TRAINING_LOAD_ICON)
+
+        // Realistic Power, HR, and RPE workouts
+        assertEquals(48, computeTrainingLoadPerHour(primaryLoad = 95.0, activeTimeSec = 7102L))
+        assertEquals(57, computeTrainingLoadPerHour(primaryLoad = 112.4, activeTimeSec = 7080L))
+        assertEquals(100, computeTrainingLoadPerHour(primaryLoad = 100.0, activeTimeSec = 3600L))
+        assertEquals(60, computeTrainingLoadPerHour(primaryLoad = 60.0, activeTimeSec = 3600L))
+
+        // Exact 60-second minimum boundary is allowed
+        assertEquals(90, computeTrainingLoadPerHour(primaryLoad = 1.5, activeTimeSec = 60L))
+
+        // Tiny, zero, negative durations are gracefully omitted
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 15.0, activeTimeSec = 59L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 15.0, activeTimeSec = 1L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 95.0, activeTimeSec = 0L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 95.0, activeTimeSec = -120L))
+
+        // Non-finite, non-positive, or sub-0.5/h loads are gracefully omitted
+        assertNull(computeTrainingLoadPerHour(primaryLoad = Double.NaN, activeTimeSec = 3600L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = Double.POSITIVE_INFINITY, activeTimeSec = 3600L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 0.0, activeTimeSec = 3600L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 0.4, activeTimeSec = 3600L))
+        assertNull(computeTrainingLoadPerHour(primaryLoad = 1.0, activeTimeSec = 36_000L))
+    }
+
+    @Test
     @Tst("TST-WKO-047.3")
     fun workoutDetailsAndCompactCard_renderDualPowerHrSingleHrRpeAndOmitZeroLoad_TST_WKO_047_3() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val loadLabel = context.getString(R.string.tss)
 
-        // 1. Dual Power + HR ride in WorkoutDetails + WorkoutSummaryCompact
+        // 1. Dual Power + HR ride in WorkoutDetails (alongside Efficiency row for icon-contrast proof) + WorkoutSummaryCompact
         val dualLoad = ResolvedTrainingLoad(
             primaryLoad = 112.4,
             primarySource = TrainingLoadSource.POWER,
@@ -209,13 +283,20 @@ class TrainingLoadWorkoutDetailsUiTest {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         WorkoutDetails(
                             data = baseDetails(
+                                activeTimeSec = 7080L,
                                 normalizedPowerWatts = 225.0,
                                 intensityFactor = 0.86,
                                 tss = 112.4,
-                                trainingLoad = dualLoad
+                                trainingLoad = dualLoad,
+                                efficiencyFactor = 1.54,
+                                aerobicDecouplingPct = 3.2,
+                                isPowerBasedEfficiency = true,
+                                isAerobicDecouplingHighDrift = false
                             ),
                             enableCogganPowerMetrics = true,
-                            showCogganPowerInWorkoutSummary = true
+                            showCogganPowerInWorkoutSummary = true,
+                            enableAerobicEfficiencyModel = true,
+                            showAerobicEfficiencyInWorkoutSummary = true
                         )
                     }
                     WorkoutSummaryCompact(
@@ -233,7 +314,7 @@ class TrainingLoadWorkoutDetailsUiTest {
                             name = "Afternoon Non-Power Ride",
                             sport = BSportType.BIKE,
                             sportName = "Cycling",
-                            trainingLoad = ResolvedTrainingLoad(93.1, TrainingLoadSource.HR)
+                            trainingLoad = ResolvedTrainingLoad(95.0, TrainingLoadSource.HR)
                         ),
                         onMapClick = {},
                         onDeleteRequest = {}
@@ -259,8 +340,33 @@ class TrainingLoadWorkoutDetailsUiTest {
             "UI must never display trademarked TSS label",
             composeTestRule.onAllNodesWithText("TSS", substring = true, ignoreCase = false).fetchSemanticsNodes().isEmpty()
         )
-        // Training Load label & Power+HR dual format displayed
+        // Training Load row, flame icon, primary+secondary value & Load/h right column displayed
         composeTestRule.onNodeWithTag("workout_details_training_load_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("workout_details_training_load_icon", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("workout_details_training_load_rate_column", useUnmergedTree = true).assertIsDisplayed()
+        val rateLabelNode = composeTestRule.onNodeWithTag("workout_details_training_load_rate_label", useUnmergedTree = true)
+        val rateValueNode = composeTestRule.onNodeWithTag("workout_details_training_load_rate_value", useUnmergedTree = true)
+        rateLabelNode.assertIsDisplayed()
+        rateValueNode.assertIsDisplayed()
+        val rateLabelText = readTextLayout(rateLabelNode).layoutInput.text.text
+        val rateValueLayout = readTextLayout(rateValueNode)
+        val rateValueText = rateValueLayout.layoutInput.text.text
+        assertEquals("Load / h", rateLabelText)
+        assertTrue("Expected 57 /h in '$rateValueText'", rateValueText.contains("57") && rateValueText.contains("/h"))
+        assertNoOverflowOrMidWordWrap(rateValueLayout, "EN Load / h value", maxLinesAllowed = 1)
+
+        // Balanced 2-column horizontal alignment (same top baseline, non-overlapping columns)
+        val leftLabelBounds = composeTestRule.onNodeWithTag("workout_details_training_load_label", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val rightLabelBounds = rateLabelNode.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Left & right column labels must share top baseline (${leftLabelBounds.top} vs ${rightLabelBounds.top})",
+            abs((leftLabelBounds.top - rightLabelBounds.top).value) <= 2f
+        )
+        assertTrue(
+            "Right Load / h column must sit to the right of left Training Load column",
+            leftLabelBounds.right < rightLabelBounds.left
+        )
+
         val detailsValueNode = composeTestRule.onNodeWithTag("workout_details_training_load_value")
         detailsValueNode.assertIsDisplayed()
         val detailsLayout = readTextLayout(detailsValueNode)
@@ -283,11 +389,42 @@ class TrainingLoadWorkoutDetailsUiTest {
             composeTestRule.onAllNodesWithText(context.getString(R.string.tss_short), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         )
 
-        // Compact cards show Dual Power+HR, HR-only, and RPE-only
+        // Compact cards show Dual Power+HR, HR-only, and RPE-only with flame icon
         assertEquals(3, composeTestRule.onAllNodesWithTag("workout_compact_training_load_row", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(3, composeTestRule.onAllNodesWithTag("workout_compact_training_load_icon", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertTrue(composeTestRule.onAllNodesWithText(loadLabel, useUnmergedTree = true).fetchSemanticsNodes().size >= 4)
 
         saveCapturedScreenshot("01_en_light_workout_details_and_compact.png")
+    }
+
+    @Test
+    @Tst("TST-WKO-047.4")
+    fun shortOrZeroDuration_gracefullyOmitsLoadPerHourColumn_TST_WKO_047_4() {
+        composeTestRule.setContent {
+            WithLocaleAndScale(languageTag = "en", fontScale = 1.0f) {
+                Column(modifier = Modifier.width(360.dp)) {
+                    WorkoutDetails(
+                        data = baseDetails(
+                            activeTimeSec = 0L,
+                            trainingLoad = ResolvedTrainingLoad(20.0, TrainingLoadSource.RPE)
+                        )
+                    )
+                    WorkoutDetails(
+                        data = baseDetails(
+                            activeTimeSec = 59L,
+                            trainingLoad = ResolvedTrainingLoad(15.0, TrainingLoadSource.HR)
+                        )
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(2, composeTestRule.onAllNodesWithTag("workout_details_training_load_row", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(
+            "Load / h right column must be omitted for zero or < 60 s active duration",
+            composeTestRule.onAllNodesWithTag("workout_details_training_load_rate_column", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        )
     }
 
     @Test
@@ -317,10 +454,10 @@ class TrainingLoadWorkoutDetailsUiTest {
     }
 
     @Test
-    @Tst("TST-WKO-047.4")
-    fun stressLocaleDeDarkAndLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_4() {
-        val dualLoad = ResolvedTrainingLoad(112.0, TrainingLoadSource.POWER, secondaryHrLoad = 98.0)
-        val hrLoad = ResolvedTrainingLoad(93.0, TrainingLoadSource.HR)
+    @Tst("TST-WKO-047.5")
+    fun stressLocaleDeDarkAndLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_5() {
+        val dualLoad = ResolvedTrainingLoad(112.4, TrainingLoadSource.POWER, secondaryHrLoad = 98.2)
+        val hrLoad = ResolvedTrainingLoad(95.0, TrainingLoadSource.HR)
 
         composeTestRule.setContent {
             WithLocaleAndScale(languageTag = "de", fontScale = 1.3f, darkTheme = true) {
@@ -334,16 +471,35 @@ class TrainingLoadWorkoutDetailsUiTest {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         WorkoutDetails(
                             data = baseDetails(
+                                activeTimeSec = 7080L,
                                 normalizedPowerWatts = 225.0,
                                 intensityFactor = 0.86,
-                                tss = 112.0,
-                                trainingLoad = dualLoad
-                            )
+                                tss = 112.4,
+                                trainingLoad = dualLoad,
+                                efficiencyFactor = 1.54,
+                                aerobicDecouplingPct = 3.2,
+                                isPowerBasedEfficiency = true,
+                                isAerobicDecouplingHighDrift = false
+                            ),
+                            enableCogganPowerMetrics = true,
+                            showCogganPowerInWorkoutSummary = true,
+                            enableAerobicEfficiencyModel = true,
+                            showAerobicEfficiencyInWorkoutSummary = true
                         )
                     }
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         WorkoutDetails(
-                            data = baseDetails(trainingLoad = hrLoad)
+                            data = baseDetails(
+                                activeTimeSec = 7102L,
+                                totalTimeSec = 7246L,
+                                trainingLoad = hrLoad,
+                                efficiencyFactor = 2.72,
+                                aerobicDecouplingPct = 15.5,
+                                isPowerBasedEfficiency = false,
+                                isAerobicDecouplingHighDrift = true
+                            ),
+                            enableAerobicEfficiencyModel = true,
+                            showAerobicEfficiencyInWorkoutSummary = true
                         )
                     }
                     WorkoutSummaryCompact(
@@ -361,16 +517,28 @@ class TrainingLoadWorkoutDetailsUiTest {
         }
         composeTestRule.waitForIdle()
 
+        val labelNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_label", useUnmergedTree = true)
         val valueNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_value")
+        val rateLabelNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_rate_label", useUnmergedTree = true)
+        val rateValueNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_rate_value", useUnmergedTree = true)
+        assertEquals(2, labelNodes.fetchSemanticsNodes().size)
         assertEquals(2, valueNodes.fetchSemanticsNodes().size)
+        assertEquals(2, rateLabelNodes.fetchSemanticsNodes().size)
+        assertEquals(2, rateValueNodes.fetchSemanticsNodes().size)
+
         for (i in 0 until 2) {
-            val layout = readTextLayout(valueNodes[i])
-            assertFalse("German 130% TrainingLoadRow[$i] must not visually overflow", layout.hasVisualOverflow)
-            assertEquals("German 130% TrainingLoadRow[$i] must fit cleanly on 1 line at 360dp", 1, layout.lineCount)
+            assertNoOverflowOrMidWordWrap(readTextLayout(labelNodes[i]), "DE 130% TrainingLoadRow[$i] label", maxLinesAllowed = 1)
+            assertNoOverflowOrMidWordWrap(readTextLayout(valueNodes[i]), "DE 130% TrainingLoadRow[$i] value", maxLinesAllowed = 2)
+            val rateLabelLayout = readTextLayout(rateLabelNodes[i])
+            assertNoOverflowOrMidWordWrap(rateLabelLayout, "DE 130% Load/h label[$i]", maxLinesAllowed = 1)
+            assertEquals("Belastung / h", rateLabelLayout.layoutInput.text.text)
+            assertNoOverflowOrMidWordWrap(readTextLayout(rateValueNodes[i]), "DE 130% Load/h value[$i]", maxLinesAllowed = 1)
         }
+        assertTrue(readTextLayout(rateValueNodes[0]).layoutInput.text.text.contains("57"))
+        assertTrue(readTextLayout(rateValueNodes[1]).layoutInput.text.text.contains("48"))
+
         val compactLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_compact_training_load_value", useUnmergedTree = true))
-        assertFalse("German 130% compact TrainingLoad must not visually overflow", compactLayout.hasVisualOverflow)
-        assertEquals("German 130% compact TrainingLoad must fit on 1 line at 360dp", 1, compactLayout.lineCount)
+        assertNoOverflowOrMidWordWrap(compactLayout, "DE 130% compact TrainingLoad", maxLinesAllowed = 1)
         assertTrue(compactLayout.layoutInput.text.text.contains("Leistung"))
         assertTrue(compactLayout.layoutInput.text.text.contains("HF"))
 
@@ -378,9 +546,9 @@ class TrainingLoadWorkoutDetailsUiTest {
     }
 
     @Test
-    @Tst("TST-WKO-047.4")
-    fun stressLocalePlLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_4() {
-        val dualLoad = ResolvedTrainingLoad(112.0, TrainingLoadSource.POWER, secondaryHrLoad = 98.0)
+    @Tst("TST-WKO-047.5")
+    fun stressLocalePlLightAt130FontScale_zeroOverflowZeroMidWordWrap_TST_WKO_047_5() {
+        val dualLoad = ResolvedTrainingLoad(112.4, TrainingLoadSource.POWER, secondaryHrLoad = 98.2)
 
         composeTestRule.setContent {
             WithLocaleAndScale(languageTag = "pl", fontScale = 1.3f, darkTheme = false) {
@@ -394,11 +562,20 @@ class TrainingLoadWorkoutDetailsUiTest {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         WorkoutDetails(
                             data = baseDetails(
+                                activeTimeSec = 7080L,
                                 normalizedPowerWatts = 225.0,
                                 intensityFactor = 0.86,
-                                tss = 112.0,
-                                trainingLoad = dualLoad
-                            )
+                                tss = 112.4,
+                                trainingLoad = dualLoad,
+                                efficiencyFactor = 1.54,
+                                aerobicDecouplingPct = 3.2,
+                                isPowerBasedEfficiency = true,
+                                isAerobicDecouplingHighDrift = false
+                            ),
+                            enableCogganPowerMetrics = true,
+                            showCogganPowerInWorkoutSummary = true,
+                            enableAerobicEfficiencyModel = true,
+                            showAerobicEfficiencyInWorkoutSummary = true
                         )
                     }
                     WorkoutSummaryCompact(
@@ -416,16 +593,60 @@ class TrainingLoadWorkoutDetailsUiTest {
         }
         composeTestRule.waitForIdle()
 
+        val detailsLabelLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_details_training_load_label", useUnmergedTree = true))
+        assertNoOverflowOrMidWordWrap(detailsLabelLayout, "PL 130% TrainingLoadRow label", maxLinesAllowed = 1)
         val detailsLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_details_training_load_value"))
-        assertFalse("Polish 130% TrainingLoadRow must not overflow", detailsLayout.hasVisualOverflow)
-        assertEquals("Polish 130% TrainingLoadRow must fit on 1 line at 360dp", 1, detailsLayout.lineCount)
+        assertNoOverflowOrMidWordWrap(detailsLayout, "PL 130% TrainingLoadRow value", maxLinesAllowed = 2)
         assertTrue(detailsLayout.layoutInput.text.text.contains("Moc"))
         assertTrue(detailsLayout.layoutInput.text.text.contains("Tętno"))
 
+        val rateLabelLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_details_training_load_rate_label", useUnmergedTree = true))
+        val rateValueLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_details_training_load_rate_value", useUnmergedTree = true))
+        assertNoOverflowOrMidWordWrap(rateLabelLayout, "PL 130% Load/h label", maxLinesAllowed = 1)
+        assertNoOverflowOrMidWordWrap(rateValueLayout, "PL 130% Load/h value", maxLinesAllowed = 1)
+        assertEquals("Obciążenie / h", rateLabelLayout.layoutInput.text.text)
+        assertTrue(rateValueLayout.layoutInput.text.text.contains("57"))
+
         val compactLayout = readTextLayout(composeTestRule.onNodeWithTag("workout_compact_training_load_value", useUnmergedTree = true))
-        assertFalse("Polish 130% compact TrainingLoad must not overflow", compactLayout.hasVisualOverflow)
-        assertEquals("Polish 130% compact TrainingLoad must fit on 1 line at 360dp", 1, compactLayout.lineCount)
+        assertNoOverflowOrMidWordWrap(compactLayout, "PL 130% compact TrainingLoad", maxLinesAllowed = 1)
 
         saveCapturedScreenshot("03_pl_light_130pct_360dp_dual_power_hr.png")
+    }
+
+    @Test
+    @Tst("TST-WKO-047.5")
+    fun allNineLocales_dualLoadAndLoadPerHourRenderWithoutClippingOrMidWordWrap_TST_WKO_047_5() {
+        val locales = listOf("en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+        val dualLoad = ResolvedTrainingLoad(112.4, TrainingLoadSource.POWER, secondaryHrLoad = 98.2)
+
+        composeTestRule.setContent {
+            Column(modifier = Modifier.width(360.dp)) {
+                locales.forEach { tag ->
+                    WithLocaleAndScale(languageTag = tag, fontScale = 1.3f, darkTheme = false) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                            TrainingLoadRow(
+                                trainingLoad = dualLoad,
+                                activeTimeSec = 7080L,
+                                modifier = Modifier.testTag("row_$tag")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val valueNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_value", useUnmergedTree = true)
+        val rateLabelNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_rate_label", useUnmergedTree = true)
+        val rateValueNodes = composeTestRule.onAllNodesWithTag("workout_details_training_load_rate_value", useUnmergedTree = true)
+        assertEquals(locales.size, valueNodes.fetchSemanticsNodes().size)
+        assertEquals(locales.size, rateLabelNodes.fetchSemanticsNodes().size)
+        assertEquals(locales.size, rateValueNodes.fetchSemanticsNodes().size)
+
+        locales.forEachIndexed { idx, lang ->
+            assertNoOverflowOrMidWordWrap(readTextLayout(valueNodes[idx]), "[$lang] 130% TrainingLoad value", maxLinesAllowed = 2)
+            assertNoOverflowOrMidWordWrap(readTextLayout(rateLabelNodes[idx]), "[$lang] 130% Load/h label", maxLinesAllowed = 1)
+            assertNoOverflowOrMidWordWrap(readTextLayout(rateValueNodes[idx]), "[$lang] 130% Load/h value", maxLinesAllowed = 1)
+        }
     }
 }

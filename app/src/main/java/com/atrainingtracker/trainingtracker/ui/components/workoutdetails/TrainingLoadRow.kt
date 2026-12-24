@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,8 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -55,8 +57,63 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import kotlin.math.roundToInt
 
 /**
+ * Canonical outlined flame icon shared by [TrainingLoadRow] and `WorkoutSummaryCompact`
+ * (`REQ-WKO-047.3`, `ATT-10906`), matching sibling Material Symbols Outlined stroke weight
+ * while staying visually distinct from the adjacent `Effizienz` heart icon.
+ */
+internal val TRAINING_LOAD_ICON: ImageVector = Icons.Outlined.LocalFireDepartment
+
+/**
+ * Minimum active workout duration (seconds) required to render a meaningful hourly Training Load
+ * rate (`Load / h`), preventing artificial spikes on sub-minute snippets (`REQ-WKO-047.4`).
+ */
+internal const val MIN_ACTIVE_TIME_SEC_FOR_LOAD_PER_HOUR: Long = 60L
+
+private const val SECONDS_PER_HOUR: Double = 3600.0
+private const val CJK_UNICODE_BLOCK_START: Int = 0x3000
+private const val TRAINING_LOAD_PRIMARY_COLUMN_WEIGHT: Float = 1.22f
+private const val TRAINING_LOAD_RATE_COLUMN_WEIGHT: Float = 0.78f
+
+/**
+ * Computes the rounded hourly Training Load rate (`primaryLoad / (activeTimeSec / 3600.0)`)
+ * uniformly across Power, HR, and RPE sources (`REQ-WKO-047.4`, `ATT-10906`).
+ *
+ * Returns `null` when [primaryLoad] is non-finite or rounds to `<= 0`, when
+ * [activeTimeSec] `< 60 s`, or when the computed rate is non-finite or rounds to `<= 0`.
+ */
+internal fun computeTrainingLoadPerHour(
+    primaryLoad: Double,
+    activeTimeSec: Long
+): Int? {
+    val validInputs = primaryLoad.isFinite() &&
+        primaryLoad.roundToInt() > 0 &&
+        activeTimeSec >= MIN_ACTIVE_TIME_SEC_FOR_LOAD_PER_HOUR
+    val rate = if (validInputs) primaryLoad / (activeTimeSec.toDouble() / SECONDS_PER_HOUR) else Double.NaN
+    return rate.takeIf { it.isFinite() }?.roundToInt()?.takeIf { it > 0 }
+}
+
+/**
+ * Inserts Unicode Word Joiner (`U+2060`) between adjacent CJK/ideographic characters (`>= U+3000`)
+ * so Android `StaticLayout` treats short Japanese source tokens (e.g. `パワー`, `心拍`) as atomic
+ * unbreakable words while leaving Latin scripts byte-for-byte unchanged.
+ */
+private fun preventCjkIntraWordBreaks(text: String): String {
+    if (text.length <= 1 || text.none { it.code >= CJK_UNICODE_BLOCK_START }) return text
+    return buildString {
+        text.forEachIndexed { index, ch ->
+            append(ch)
+            val isCjkBoundary = index < text.lastIndex &&
+                (ch.code >= CJK_UNICODE_BLOCK_START || text[index + 1].code >= CJK_UNICODE_BLOCK_START)
+            if (isCjkBoundary) {
+                append('\u2060')
+            }
+        }
+    }
+}
+
+/**
  * Resolves the localized source label (`Power`, `HR`, `RPE`) for [TrainingLoadSource]
- * (`REQ-WKO-047.3`, `REQ-WKO-047.4`).
+ * (`REQ-WKO-047.3`, `REQ-WKO-047.5`).
  */
 @Composable
 fun trainingLoadSourceLabel(source: TrainingLoadSource): String = when (source) {
@@ -80,7 +137,7 @@ fun formatTrainingLoadAnnotatedString(
     secondaryFontSize: TextUnit = MaterialTheme.typography.bodySmall.fontSize
 ): AnnotatedString {
     val primaryRounded = trainingLoad.primaryLoad.roundToInt()
-    val primarySourceText = trainingLoadSourceLabel(trainingLoad.primarySource)
+    val primarySourceText = preventCjkIntraWordBreaks(trainingLoadSourceLabel(trainingLoad.primarySource))
     val primaryText = stringResource(
         R.string.training_load_primary_format,
         primaryRounded,
@@ -94,7 +151,7 @@ fun formatTrainingLoadAnnotatedString(
         stringResource(
             R.string.training_load_secondary_hr_format,
             hrInt,
-            trainingLoadSourceLabel(TrainingLoadSource.HR)
+            preventCjkIntraWordBreaks(trainingLoadSourceLabel(TrainingLoadSource.HR))
         )
     }
 
@@ -116,7 +173,7 @@ fun formatTrainingLoadAnnotatedString(
                     fontSize = secondaryFontSize
                 )
             ) {
-                append(" · ")
+                append(" ·\u00A0")
                 append(secondaryText)
             }
         }
@@ -132,16 +189,26 @@ internal fun WorkoutDetailsData.displayableTrainingLoad(): ResolvedTrainingLoad?
 /**
  * Multi-sport Training Load row rendered inside [WorkoutDetails] (shared by `WorkoutSummary`
  * list cards and `WorkoutDetailTabbedContent` overview) whenever `primaryLoad` rounds to `> 0`
- * (`REQ-WKO-047.3`, `ATT-10896`).
+ * (`REQ-WKO-047.3`, `REQ-WKO-047.4`, `ATT-10896`, `ATT-10906`).
+ *
+ * Pairs the primary Training Load (+ optional dimmed secondary HR load) on the left with a
+ * balanced right-hand `Load / h` (`Belastung / h`) hourly rate column when [activeTimeSec] is
+ * valid (`>= 60 s`) and produces a positive rounded rate.
  */
 @Composable
 internal fun TrainingLoadRow(
     trainingLoad: ResolvedTrainingLoad,
+    activeTimeSec: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     if (!trainingLoad.primaryLoad.isFinite() || trainingLoad.primaryLoad.roundToInt() <= 0) return
 
     val annotatedValue = formatTrainingLoadAnnotatedString(trainingLoad = trainingLoad)
+    val loadPerHour = computeTrainingLoadPerHour(
+        primaryLoad = trainingLoad.primaryLoad,
+        activeTimeSec = activeTimeSec
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -149,27 +216,90 @@ internal fun TrainingLoadRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            painter = painterResource(id = R.drawable.ic_cardio_load),
+            imageVector = TRAINING_LOAD_ICON,
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier
+                .size(24.dp)
+                .testTag("workout_details_training_load_icon"),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.tss),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            TrainingLoadPrimaryColumn(
+                annotatedValue = annotatedValue,
+                modifier = Modifier.weight(
+                    if (loadPerHour != null) TRAINING_LOAD_PRIMARY_COLUMN_WEIGHT else 1f
+                )
             )
-            Text(
-                text = annotatedValue,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("workout_details_training_load_value")
-            )
+            if (loadPerHour != null) {
+                TrainingLoadRateColumn(
+                    loadPerHour = loadPerHour,
+                    modifier = Modifier.weight(TRAINING_LOAD_RATE_COLUMN_WEIGHT)
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun TrainingLoadPrimaryColumn(
+    annotatedValue: AnnotatedString,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(R.string.tss),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("workout_details_training_load_label")
+        )
+        Text(
+            text = annotatedValue,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("workout_details_training_load_value")
+        )
+    }
+}
+
+@Composable
+private fun TrainingLoadRateColumn(
+    loadPerHour: Int,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.testTag("workout_details_training_load_rate_column")
+    ) {
+        Text(
+            text = stringResource(R.string.training_load_per_hour_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("workout_details_training_load_rate_label")
+        )
+        Text(
+            text = stringResource(R.string.training_load_per_hour_format, loadPerHour),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("workout_details_training_load_rate_value")
+        )
     }
 }
 
@@ -188,19 +318,29 @@ private fun PreviewTrainingLoadRows() {
                         primaryLoad = 112.4,
                         primarySource = TrainingLoadSource.POWER,
                         secondaryHrLoad = 98.2
-                    )
+                    ),
+                    activeTimeSec = 7080L
                 )
                 TrainingLoadRow(
                     trainingLoad = ResolvedTrainingLoad(
-                        primaryLoad = 93.1,
+                        primaryLoad = 95.0,
                         primarySource = TrainingLoadSource.HR
-                    )
+                    ),
+                    activeTimeSec = 7102L
                 )
                 TrainingLoadRow(
                     trainingLoad = ResolvedTrainingLoad(
                         primaryLoad = 60.0,
                         primarySource = TrainingLoadSource.RPE
-                    )
+                    ),
+                    activeTimeSec = 3600L
+                )
+                TrainingLoadRow(
+                    trainingLoad = ResolvedTrainingLoad(
+                        primaryLoad = 12.0,
+                        primarySource = TrainingLoadSource.RPE
+                    ),
+                    activeTimeSec = 45L
                 )
             }
         }

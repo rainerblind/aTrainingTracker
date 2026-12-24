@@ -17,6 +17,7 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.ProxySensor
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -180,7 +181,8 @@ class AutoPauseManagerTest {
             config = config,
             manualPauseLocked = false
         )
-        assertEquals(AutoPauseState.AUTO_PAUSED, jitter1.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, jitter1.newState)
+        assertTrue(jitter1.newState.isPaused())
         assertFalse(jitter1.triggerResume)
         assertEquals(1, autoPauseManager.resumeDebounceCounter)
 
@@ -436,7 +438,8 @@ class AutoPauseManagerTest {
             config = config,
             manualPauseLocked = false
         )
-        assertEquals(AutoPauseState.AUTO_PAUSED, deadbandTick.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, deadbandTick.newState)
+        assertTrue(deadbandTick.newState.isPaused())
         assertFalse(deadbandTick.triggerResume)
 
         // Resume: 2.6 km/h is > 2.5 km/h resume threshold -> resumes
@@ -493,7 +496,8 @@ class AutoPauseManagerTest {
             config = config,
             manualPauseLocked = false
         )
-        assertEquals(AutoPauseState.AUTO_PAUSED, tick3.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, tick3.newState)
+        assertTrue(tick3.newState.isPaused())
         assertFalse(tick3.triggerResume)
 
         // Speed 1.2 m/s is > 2.5 mph (1.1176 m/s) -> triggers resume
@@ -937,7 +941,9 @@ class AutoPauseManagerTest {
             config = config,
             manualPauseLocked = false
         )
-        assertEquals(AutoPauseState.AUTO_PAUSED, bikeTick1.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, bikeTick1.newState)
+        assertTrue(bikeTick1.newState.isPaused())
+        assertTrue(autoPauseManager.isAutoPaused())
         assertFalse(bikeTick1.triggerResume)
         assertEquals(1, autoPauseManager.resumeDebounceCounter)
 
@@ -951,6 +957,7 @@ class AutoPauseManagerTest {
         )
         assertEquals(AutoPauseState.TRACKING, bikeTick2.newState)
         assertTrue(bikeTick2.triggerResume)
+        assertEquals(2, bikeTick2.confirmedResumeDebounceTicks)
         assertEquals(SoundCue.AUTO_RESUME, bikeTick2.soundCue)
         assertEquals(0, autoPauseManager.resumeDebounceCounter)
 
@@ -965,7 +972,7 @@ class AutoPauseManagerTest {
                 config = config,
                 manualPauseLocked = false
             )
-            assertEquals(AutoPauseState.AUTO_PAUSED, runTick.newState)
+            assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, runTick.newState)
             assertEquals(i, autoPauseManager.resumeDebounceCounter)
         }
         val runTick5 = autoPauseManager.evaluateTick(
@@ -978,6 +985,7 @@ class AutoPauseManagerTest {
         )
         assertEquals(AutoPauseState.TRACKING, runTick5.newState)
         assertTrue(runTick5.triggerResume)
+        assertEquals(5, runTick5.confirmedResumeDebounceTicks)
 
         // 3. OTHER: requires 10 ticks >= 1 km/h (0.278 m/s)
         autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
@@ -990,7 +998,7 @@ class AutoPauseManagerTest {
                 config = config,
                 manualPauseLocked = false
             )
-            assertEquals(AutoPauseState.AUTO_PAUSED, otherTick.newState)
+            assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, otherTick.newState)
             assertEquals(i, autoPauseManager.resumeDebounceCounter)
         }
         val otherTick10 = autoPauseManager.evaluateTick(
@@ -1017,10 +1025,11 @@ class AutoPauseManagerTest {
 
         autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
 
-        // Tick 1: GPS glitch spike at 15 km/h
+        // Tick 1: GPS glitch spike at 15 km/h -> enters RESUME_DEBOUNCE_PENDING (isPaused == true)
         autoPauseManager.evaluateTick(15.0 / 3.6, now, now, BSportType.BIKE, config, false)
         assertEquals(1, autoPauseManager.resumeDebounceCounter)
-        assertEquals(AutoPauseState.AUTO_PAUSED, autoPauseManager.currentState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        assertTrue(autoPauseManager.isAutoPaused())
 
         // Tick 2: drops back to 0.0 m/s -> resets resumeDebounceCounter to 0
         autoPauseManager.evaluateTick(0.0, now + 1000L, now + 1000L, BSportType.BIKE, config, false)
@@ -1060,7 +1069,7 @@ class AutoPauseManagerTest {
             config = config,
             manualPauseLocked = false
         )
-        assertEquals(AutoPauseState.AUTO_PAUSED, tick1.newState)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, tick1.newState)
         assertEquals(1, autoPauseManager.resumeDebounceCounter)
 
         // Tick 2: Exactly 3.0 km/h -> reaches resumeDebounceSec=2 and resumes!
@@ -1189,6 +1198,7 @@ class AutoPauseManagerTest {
         assertFalse(AutoPauseState.PAUSE_DEBOUNCE_PENDING.isPaused())
         assertFalse(AutoPauseState.SENSOR_LOST.isPaused())
         assertTrue(AutoPauseState.AUTO_PAUSED.isPaused())
+        assertTrue(AutoPauseState.RESUME_DEBOUNCE_PENDING.isPaused())
         assertTrue(AutoPauseState.MANUAL_PAUSED.isPaused())
 
         val currentStateField = AutoPauseManager::class.java.getDeclaredField("currentState")
@@ -1263,6 +1273,110 @@ class AutoPauseManagerTest {
             heldLockDuringResumeTone.get()
         )
         assertEquals(listOf(SoundCue.AUTO_PAUSE, SoundCue.AUTO_RESUME), playedCues.toList())
+    }
+
+    @Test
+    @Tst("TST-TRK-111.1")
+    fun testResumeDebouncePendingState_transitionsAbortManualAndSensorLost_tstTrk111_1() {
+        val config = AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 3,
+            bikeDebounceSec = 3,
+            bikeResumeDebounceSec = 3,
+            isMetric = true
+        )
+        val t0 = 500_000L
+
+        // 1. Multi-tick pause debounce emits confirmedPauseDebounceTicks = 3
+        val p1 = autoPauseManager.evaluateTick(0.0, t0, t0, BSportType.BIKE, config, false, true)
+        val p2 = autoPauseManager.evaluateTick(0.0, t0 + 1000L, t0 + 1000L, BSportType.BIKE, config, false, true)
+        val p3 = autoPauseManager.evaluateTick(0.0, t0 + 2000L, t0 + 2000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.PAUSE_DEBOUNCE_PENDING, p1.newState)
+        assertEquals(AutoPauseState.PAUSE_DEBOUNCE_PENDING, p2.newState)
+        assertEquals(AutoPauseState.AUTO_PAUSED, p3.newState)
+        assertTrue(p3.triggerPause)
+        assertEquals(3, p3.confirmedPauseDebounceTicks)
+
+        // 2. AUTO_PAUSED -> RESUME_DEBOUNCE_PENDING -> TRACKING (isPaused & isAutoPaused remain true)
+        val r1 = autoPauseManager.evaluateTick(3.0, t0 + 3000L, t0 + 3000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, r1.newState)
+        assertTrue(r1.newState.isPaused())
+        assertTrue(autoPauseManager.isAutoPaused())
+        assertFalse(r1.triggerResume)
+        assertEquals(0, r1.confirmedResumeDebounceTicks)
+
+        val r2 = autoPauseManager.evaluateTick(3.0, t0 + 4000L, t0 + 4000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, r2.newState)
+        assertTrue(autoPauseManager.isAutoPaused())
+
+        val r3 = autoPauseManager.evaluateTick(3.0, t0 + 5000L, t0 + 5000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.TRACKING, r3.newState)
+        assertTrue(r3.triggerResume)
+        assertEquals(3, r3.confirmedResumeDebounceTicks)
+
+        // 3. Direct N=1 / M=1 edges emit confirmedPauseDebounceTicks=1 and confirmedResumeDebounceTicks=1
+        val singleCfg = AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 3,
+            bikeDebounceSec = 1,
+            bikeResumeDebounceSec = 1,
+            isMetric = true
+        )
+        val directPause = autoPauseManager.evaluateTick(0.0, t0 + 6000L, t0 + 6000L, BSportType.BIKE, singleCfg, false, true)
+        assertEquals(AutoPauseState.AUTO_PAUSED, directPause.newState)
+        assertTrue(directPause.triggerPause)
+        assertEquals(1, directPause.confirmedPauseDebounceTicks)
+
+        val directResume = autoPauseManager.evaluateTick(3.0, t0 + 7000L, t0 + 7000L, BSportType.BIKE, singleCfg, false, true)
+        assertEquals(AutoPauseState.TRACKING, directResume.newState)
+        assertTrue(directResume.triggerResume)
+        assertEquals(1, directResume.confirmedResumeDebounceTicks)
+
+        // 4. Corrupt speed while in RESUME_DEBOUNCE_PENDING aborts back to AUTO_PAUSED
+        autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
+        autoPauseManager.evaluateTick(3.0, t0 + 8000L, t0 + 8000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        val corruptAbort = autoPauseManager.evaluateTick(Double.NaN, t0 + 9000L, t0 + 9000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.AUTO_PAUSED, corruptAbort.newState)
+        assertEquals(0, autoPauseManager.resumeDebounceCounter)
+
+        // 5. In-motion dropout (stale packet after high speed) during RESUME_DEBOUNCE_PENDING aborts to AUTO_PAUSED
+        autoPauseManager.evaluateTick(5.0, t0 + 10_000L, t0 + 10_000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        val staleAbort = autoPauseManager.evaluateTick(5.0, t0 + 10_000L, t0 + 16_500L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.AUTO_PAUSED, staleAbort.newState)
+        assertEquals(0, autoPauseManager.resumeDebounceCounter)
+
+        // 6. !hasSpeedSource during RESUME_DEBOUNCE_PENDING transitions to SENSOR_LOST + triggerResume=true
+        autoPauseManager.evaluateTick(3.0, t0 + 17_000L, t0 + 17_000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        val lostSource = autoPauseManager.evaluateTick(null, 0L, t0 + 18_000L, BSportType.BIKE, config, false, false)
+        assertEquals(AutoPauseState.SENSOR_LOST, lostSource.newState)
+        assertTrue(lostSource.triggerResume)
+        assertEquals(0, lostSource.confirmedResumeDebounceTicks)
+
+        // 7. Disabled sport during RESUME_DEBOUNCE_PENDING transitions to TRACKING + triggerResume=true
+        autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
+        autoPauseManager.evaluateTick(3.0, t0 + 19_000L, t0 + 19_000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        val disabledCfg = config.copy(bikeEnabled = false)
+        val disabledRes = autoPauseManager.evaluateTick(3.0, t0 + 20_000L, t0 + 20_000L, BSportType.BIKE, disabledCfg, false, true)
+        assertEquals(AutoPauseState.TRACKING, disabledRes.newState)
+        assertTrue(disabledRes.triggerResume)
+        assertEquals(0, disabledRes.confirmedResumeDebounceTicks)
+
+        // 8. onManualResume and manualPauseLocked exit RESUME_DEBOUNCE_PENDING cleanly
+        autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
+        autoPauseManager.evaluateTick(3.0, t0 + 21_000L, t0 + 21_000L, BSportType.BIKE, config, false, true)
+        assertEquals(AutoPauseState.RESUME_DEBOUNCE_PENDING, autoPauseManager.currentState)
+        autoPauseManager.onManualResume(manualPauseLocked = false)
+        assertEquals(AutoPauseState.TRACKING, autoPauseManager.currentState)
+
+        autoPauseManager.setState(AutoPauseState.AUTO_PAUSED)
+        autoPauseManager.evaluateTick(3.0, t0 + 22_000L, t0 + 22_000L, BSportType.BIKE, config, false, true)
+        val manualLock = autoPauseManager.evaluateTick(3.0, t0 + 23_000L, t0 + 23_000L, BSportType.BIKE, config, true, true)
+        assertEquals(AutoPauseState.MANUAL_PAUSED, manualLock.newState)
+        assertEquals(0, autoPauseManager.resumeDebounceCounter)
     }
 }
 

@@ -18,15 +18,29 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.radar
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,10 +49,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -50,15 +71,27 @@ import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+internal const val RADAR_ADVANCED_AUDIO_HEADER_TAG = "RadarAdvancedAudioOptionsHeader"
+private const val DIVIDER_ALPHA = 0.4f
+private const val ADVANCED_HEADER_SURFACE_ALPHA = 0.35f
+private const val ADVANCED_HEADER_BORDER_ALPHA = 0.5f
+private const val CHEVRON_EXPANDED_DEGREES = 180f
+private const val CHEVRON_COLLAPSED_DEGREES = 0f
+private const val RADAR_VOLUME_MIN = 10f
+private const val RADAR_VOLUME_MAX = 100f
+private const val RADAR_VOLUME_STEPS = 8
 
 /**
  * Settings composable for cycling radar edge overlay, audio/haptic alerts, brake light, and Strava summary (REQ-TRK-062.5).
@@ -183,188 +216,17 @@ fun RadarSettingsSection(
             )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
 
-        // 2. Audio & Haptic Alerts (REQ-TRK-063.6)
-        Text(
-            text = stringResource(R.string.radar_alerts_settings_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+        // 2. Audio & Haptic Alerts (REQ-TRK-063.6, ATT-10869)
+        RadarAudioSettingsSubsection(
+            tuningConfig = tuningConfig,
+            actualDataStore = actualDataStore,
+            coroutineScope = coroutineScope,
+            onPreview = launchPreview
         )
 
-        // Alert Mode Selection
-        TuningSegmentedButtonRow(
-            title = stringResource(R.string.radar_alert_mode_title),
-            options = listOf(
-                RadarAudioAlertMode.ALL_ALERTS,
-                RadarAudioAlertMode.APPROACH_AND_FAST,
-                RadarAudioAlertMode.FAST_ONLY,
-                RadarAudioAlertMode.MUTED
-            ),
-            selectedOption = tuningConfig.radarAudioAlertMode,
-            onOptionSelected = { mode ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarAudioAlertMode(mode)
-                }
-            },
-            helperText = when (tuningConfig.radarAudioAlertMode) {
-                RadarAudioAlertMode.ALL_ALERTS -> stringResource(R.string.radar_alert_mode_all_desc)
-                RadarAudioAlertMode.APPROACH_AND_FAST -> stringResource(R.string.radar_alert_mode_approach_fast_desc)
-                RadarAudioAlertMode.FAST_ONLY -> stringResource(R.string.radar_alert_mode_fast_only_desc)
-                RadarAudioAlertMode.MUTED -> stringResource(R.string.radar_alert_mode_muted_desc)
-            },
-            labelProvider = { mode ->
-                when (mode) {
-                    RadarAudioAlertMode.ALL_ALERTS -> stringResource(R.string.radar_alert_mode_all)
-                    RadarAudioAlertMode.APPROACH_AND_FAST -> stringResource(R.string.radar_alert_mode_approach_fast)
-                    RadarAudioAlertMode.FAST_ONLY -> stringResource(R.string.radar_alert_mode_fast_only)
-                    RadarAudioAlertMode.MUTED -> stringResource(R.string.radar_alert_mode_muted)
-                }
-            }
-        )
-
-        // Alert Volume Slider
-        TuningSliderItem(
-            title = stringResource(R.string.radar_alert_volume_title),
-            valueText = "${tuningConfig.radarAlertVolume}%",
-            helperText = "",
-            defaultText = "",
-            value = tuningConfig.radarAlertVolume.toFloat(),
-            onValueChange = { newValue ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarAlertVolume(newValue.roundToInt())
-                }
-            },
-            valueRange = 10f..100f,
-            steps = 8
-        )
-
-        // Audio Output Route Selection
-        TuningSegmentedButtonRow(
-            title = stringResource(R.string.radar_alert_route_title),
-            options = listOf(RadarAudioRoute.SYSTEM_DEFAULT, RadarAudioRoute.FORCE_SPEAKER),
-            selectedOption = tuningConfig.radarAudioRoute,
-            onOptionSelected = { route ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarAudioRoute(route)
-                }
-            },
-            labelProvider = { route ->
-                when (route) {
-                    RadarAudioRoute.SYSTEM_DEFAULT -> stringResource(R.string.radar_alert_route_default)
-                    RadarAudioRoute.FORCE_SPEAKER -> stringResource(R.string.radar_alert_route_speaker)
-                }
-            }
-        )
-
-        // Speaker Volume Boost Subordinate Toggle (design_guidelines.md §3.3)
-        SubordinateTuningToggleItem(
-            title = stringResource(R.string.radar_alert_speaker_boost),
-            isChecked = tuningConfig.radarSpeakerBoost,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarSpeakerBoost(checked)
-                }
-            },
-            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-        )
-
-        // Haptic Vibration Toggle
-        TuningToggleItem(
-            title = stringResource(R.string.radar_alert_haptic_title),
-            isChecked = tuningConfig.radarHapticAlert,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarHapticAlert(checked)
-                }
-            },
-            summary = stringResource(R.string.radar_alert_haptic_desc)
-        )
-
-        // Peloton Audio Sync Toggle (REQ-TRK-064.2)
-        TuningToggleItem(
-            title = stringResource(R.string.radar_peloton_audio_sync_title),
-            isChecked = tuningConfig.radarPelotonAudioSync,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarPelotonAudioSync(checked)
-                }
-            },
-            summary = stringResource(R.string.radar_peloton_audio_sync_desc)
-        )
-
-        // Smart Urban Congestion Filter Toggle (REQ-TRK-064.3)
-        TuningToggleItem(
-            title = stringResource(R.string.radar_smart_urban_mute_title),
-            isChecked = tuningConfig.radarSmartUrbanMute,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarSmartUrbanMute(checked)
-                }
-            },
-            summary = stringResource(R.string.radar_smart_urban_mute_desc)
-        )
-
-        // 3D Stereo Audio Toggle (REQ-TRK-065.1)
-        TuningToggleItem(
-            title = stringResource(R.string.radar_spatial_audio_title),
-            isChecked = tuningConfig.radarSpatialAudioEnabled,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarSpatialAudioEnabled(checked)
-                }
-            },
-            summary = stringResource(R.string.radar_spatial_audio_desc)
-        )
-
-        if (tuningConfig.radarSpatialAudioEnabled) {
-            // Traffic Orientation Selection (Rule 1.1 SingleChoiceSegmentedButtonRow)
-            TuningSegmentedButtonRow(
-                title = stringResource(R.string.radar_traffic_orientation_title),
-                options = listOf(RadarTrafficOrientation.RIGHT_HAND, RadarTrafficOrientation.LEFT_HAND),
-                selectedOption = tuningConfig.radarTrafficOrientation,
-                onOptionSelected = { orientation ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarTrafficOrientation(orientation)
-                    }
-                },
-                labelProvider = { orientation ->
-                    when (orientation) {
-                        RadarTrafficOrientation.RIGHT_HAND -> stringResource(R.string.radar_traffic_orientation_rht)
-                        RadarTrafficOrientation.LEFT_HAND -> stringResource(R.string.radar_traffic_orientation_lht)
-                    }
-                }
-            )
-
-            // Lane-Change Spatial Tick Subordinate Toggle (REQ-TRK-065.3)
-            SubordinateTuningToggleItem(
-                title = stringResource(R.string.radar_lane_change_tick_title),
-                isChecked = tuningConfig.radarLaneChangeTickEnabled,
-                onCheckedChange = { checked ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarLaneChangeTickEnabled(checked)
-                    }
-                },
-                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-            )
-        }
-
-        // Approach-Speed Pitch Modulation Subordinate Toggle (REQ-TRK-065.2)
-        SubordinateTuningToggleItem(
-            title = stringResource(R.string.radar_speed_pitch_title),
-            isChecked = tuningConfig.radarSpeedPitchModulation,
-            onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarSpeedPitchModulation(checked)
-                }
-            },
-            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-        )
-
-        // Interactive Audio Preview Section (REQ-TRK-065.5)
-        RadarAudioPreviewChips(onPreview = launchPreview)
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
 
         // 3. Tail Light Control (REQ-CON-031.5)
         Text(
@@ -431,36 +293,354 @@ fun RadarSettingsSection(
     }
 }
 
+/**
+ * Mode-aware Audio & Haptic Alerts subsection (REQ-TRK-063.6, ATT-10869).
+ * Keeps Audio Alert Mode and Haptic Vibration visible in all modes (including MUTED),
+ * collapses audio-only controls non-destructively when MUTED, and groups secondary audio
+ * controls under a default-collapsed Advanced Audio Options progressive-disclosure section.
+ */
+@Composable
+private fun RadarAudioSettingsSubsection(
+    tuningConfig: TuningConfig,
+    actualDataStore: TuningPreferencesDataStore,
+    coroutineScope: CoroutineScope,
+    onPreview: (RadarAudioPreviewType) -> Unit
+) {
+    var advancedAudioExpanded by rememberSaveable { mutableStateOf(false) }
+
+    Text(
+        text = stringResource(R.string.radar_alerts_settings_title),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    RadarAudioAlertModeSelector(
+        selectedMode = tuningConfig.radarAudioAlertMode,
+        onModeSelected = { mode ->
+            coroutineScope.launch { actualDataStore.updateRadarAudioAlertMode(mode) }
+        }
+    )
+
+    // Haptic Vibration Toggle — directly below Audio Alert Mode so it stays visible in ALL modes (including MUTED)
+    TuningToggleItem(
+        title = stringResource(R.string.radar_alert_haptic_title),
+        isChecked = tuningConfig.radarHapticAlert,
+        onCheckedChange = { checked ->
+            coroutineScope.launch { actualDataStore.updateRadarHapticAlert(checked) }
+        },
+        summary = stringResource(R.string.radar_alert_haptic_desc)
+    )
+
+    AnimatedVisibility(
+        visible = tuningConfig.radarAudioAlertMode != RadarAudioAlertMode.MUTED,
+        enter = expandVertically(),
+        exit = shrinkVertically()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Alert Volume Slider
+            TuningSliderItem(
+                title = stringResource(R.string.radar_alert_volume_title),
+                valueText = "${tuningConfig.radarAlertVolume}%",
+                helperText = "",
+                defaultText = "",
+                value = tuningConfig.radarAlertVolume.toFloat(),
+                onValueChange = { newValue ->
+                    coroutineScope.launch {
+                        actualDataStore.updateRadarAlertVolume(newValue.roundToInt())
+                    }
+                },
+                valueRange = RADAR_VOLUME_MIN..RADAR_VOLUME_MAX,
+                steps = RADAR_VOLUME_STEPS
+            )
+
+            // Interactive Audio Preview Section (REQ-TRK-065.5)
+            RadarAudioPreviewChips(onPreview = onPreview)
+
+            // Progressive Disclosure: Collapsible Advanced Audio Options (collapsed by default)
+            RadarAdvancedAudioOptions(
+                tuningConfig = tuningConfig,
+                actualDataStore = actualDataStore,
+                coroutineScope = coroutineScope,
+                isExpanded = advancedAudioExpanded,
+                onToggleExpanded = { advancedAudioExpanded = !advancedAudioExpanded }
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadarAudioAlertModeSelector(
+    selectedMode: RadarAudioAlertMode,
+    onModeSelected: (RadarAudioAlertMode) -> Unit
+) {
+    TuningSegmentedButtonRow(
+        title = stringResource(R.string.radar_alert_mode_title),
+        options = listOf(
+            RadarAudioAlertMode.ALL_ALERTS,
+            RadarAudioAlertMode.APPROACH_AND_FAST,
+            RadarAudioAlertMode.FAST_ONLY,
+            RadarAudioAlertMode.MUTED
+        ),
+        selectedOption = selectedMode,
+        onOptionSelected = onModeSelected,
+        helperText = when (selectedMode) {
+            RadarAudioAlertMode.ALL_ALERTS -> stringResource(R.string.radar_alert_mode_all_desc)
+            RadarAudioAlertMode.APPROACH_AND_FAST -> stringResource(R.string.radar_alert_mode_approach_fast_desc)
+            RadarAudioAlertMode.FAST_ONLY -> stringResource(R.string.radar_alert_mode_fast_only_desc)
+            RadarAudioAlertMode.MUTED -> stringResource(R.string.radar_alert_mode_muted_desc)
+        },
+        labelProvider = { mode ->
+            when (mode) {
+                RadarAudioAlertMode.ALL_ALERTS -> stringResource(R.string.radar_alert_mode_all)
+                RadarAudioAlertMode.APPROACH_AND_FAST -> stringResource(R.string.radar_alert_mode_approach_fast)
+                RadarAudioAlertMode.FAST_ONLY -> stringResource(R.string.radar_alert_mode_fast_only)
+                RadarAudioAlertMode.MUTED -> stringResource(R.string.radar_alert_mode_muted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun RadarAdvancedAudioOptions(
+    tuningConfig: TuningConfig,
+    actualDataStore: TuningPreferencesDataStore,
+    coroutineScope: CoroutineScope,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        RadarAdvancedAudioHeader(
+            isExpanded = isExpanded,
+            onToggleExpanded = onToggleExpanded
+        )
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            RadarAdvancedAudioControlsBody(
+                tuningConfig = tuningConfig,
+                actualDataStore = actualDataStore,
+                coroutineScope = coroutineScope
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadarAdvancedAudioHeader(
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) CHEVRON_EXPANDED_DEGREES else CHEVRON_COLLAPSED_DEGREES,
+        label = "radarAdvancedAudioChevronRotation"
+    )
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onToggleExpanded)
+            .testTag(RADAR_ADVANCED_AUDIO_HEADER_TAG),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = ADVANCED_HEADER_SURFACE_ALPHA),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = ADVANCED_HEADER_BORDER_ALPHA)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.radar_advanced_audio_options_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(24.dp)
+                    .rotate(chevronRotation)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadarAdvancedAudioControlsBody(
+    tuningConfig: TuningConfig,
+    actualDataStore: TuningPreferencesDataStore,
+    coroutineScope: CoroutineScope
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Audio Output Route Selection + Subordinate Speaker Volume Boost
+        TuningSegmentedButtonRow(
+            title = stringResource(R.string.radar_alert_route_title),
+            options = listOf(RadarAudioRoute.SYSTEM_DEFAULT, RadarAudioRoute.FORCE_SPEAKER),
+            selectedOption = tuningConfig.radarAudioRoute,
+            onOptionSelected = { route ->
+                coroutineScope.launch { actualDataStore.updateRadarAudioRoute(route) }
+            },
+            labelProvider = { route ->
+                when (route) {
+                    RadarAudioRoute.SYSTEM_DEFAULT -> stringResource(R.string.radar_alert_route_default)
+                    RadarAudioRoute.FORCE_SPEAKER -> stringResource(R.string.radar_alert_route_speaker)
+                }
+            }
+        )
+
+        SubordinateTuningToggleItem(
+            title = stringResource(R.string.radar_alert_speaker_boost),
+            isChecked = tuningConfig.radarSpeakerBoost,
+            onCheckedChange = { checked ->
+                coroutineScope.launch { actualDataStore.updateRadarSpeakerBoost(checked) }
+            },
+            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+        )
+
+        // Approach-only suppression filters: hidden on FAST_ONLY (visible only for ALL_ALERTS / APPROACH_AND_FAST)
+        if (tuningConfig.radarAudioAlertMode == RadarAudioAlertMode.ALL_ALERTS ||
+            tuningConfig.radarAudioAlertMode == RadarAudioAlertMode.APPROACH_AND_FAST
+        ) {
+            TuningToggleItem(
+                title = stringResource(R.string.radar_peloton_audio_sync_title),
+                isChecked = tuningConfig.radarPelotonAudioSync,
+                onCheckedChange = { checked ->
+                    coroutineScope.launch { actualDataStore.updateRadarPelotonAudioSync(checked) }
+                },
+                summary = stringResource(R.string.radar_peloton_audio_sync_desc)
+            )
+
+            TuningToggleItem(
+                title = stringResource(R.string.radar_smart_urban_mute_title),
+                isChecked = tuningConfig.radarSmartUrbanMute,
+                onCheckedChange = { checked ->
+                    coroutineScope.launch { actualDataStore.updateRadarSmartUrbanMute(checked) }
+                },
+                summary = stringResource(R.string.radar_smart_urban_mute_desc)
+            )
+        }
+
+        RadarSpatialAndPitchControls(
+            tuningConfig = tuningConfig,
+            actualDataStore = actualDataStore,
+            coroutineScope = coroutineScope
+        )
+    }
+}
+
+@Composable
+private fun RadarSpatialAndPitchControls(
+    tuningConfig: TuningConfig,
+    actualDataStore: TuningPreferencesDataStore,
+    coroutineScope: CoroutineScope
+) {
+    // 3D Stereo Audio Toggle (REQ-TRK-065.1)
+    TuningToggleItem(
+        title = stringResource(R.string.radar_spatial_audio_title),
+        isChecked = tuningConfig.radarSpatialAudioEnabled,
+        onCheckedChange = { checked ->
+            coroutineScope.launch { actualDataStore.updateRadarSpatialAudioEnabled(checked) }
+        },
+        summary = stringResource(R.string.radar_spatial_audio_desc)
+    )
+
+    if (tuningConfig.radarSpatialAudioEnabled) {
+        TuningSegmentedButtonRow(
+            title = stringResource(R.string.radar_traffic_orientation_title),
+            options = listOf(RadarTrafficOrientation.RIGHT_HAND, RadarTrafficOrientation.LEFT_HAND),
+            selectedOption = tuningConfig.radarTrafficOrientation,
+            onOptionSelected = { orientation ->
+                coroutineScope.launch { actualDataStore.updateRadarTrafficOrientation(orientation) }
+            },
+            labelProvider = { orientation ->
+                when (orientation) {
+                    RadarTrafficOrientation.RIGHT_HAND -> stringResource(R.string.radar_traffic_orientation_rht)
+                    RadarTrafficOrientation.LEFT_HAND -> stringResource(R.string.radar_traffic_orientation_lht)
+                }
+            }
+        )
+
+        SubordinateTuningToggleItem(
+            title = stringResource(R.string.radar_lane_change_tick_title),
+            isChecked = tuningConfig.radarLaneChangeTickEnabled,
+            onCheckedChange = { checked ->
+                coroutineScope.launch { actualDataStore.updateRadarLaneChangeTickEnabled(checked) }
+            },
+            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+        )
+    }
+
+    // Approach-Speed Pitch Modulation promoted to a top-level TuningToggleItem (REQ-TRK-065.2, ATT-10869)
+    TuningToggleItem(
+        title = stringResource(R.string.radar_speed_pitch_title),
+        isChecked = tuningConfig.radarSpeedPitchModulation,
+        onCheckedChange = { checked ->
+            coroutineScope.launch { actualDataStore.updateRadarSpeedPitchModulation(checked) }
+        },
+        summary = stringResource(R.string.radar_speed_pitch_desc)
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RadarAudioPreviewChips(onPreview: (RadarAudioPreviewType) -> Unit) {
-    Text(
-        text = stringResource(R.string.radar_preview_title),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    val previewItems = listOf(
-        RadarAudioPreviewType.CENTERED to R.string.radar_preview_centered,
-        RadarAudioPreviewType.PASSING to R.string.radar_preview_passing,
-        RadarAudioPreviewType.SLOW to R.string.radar_preview_slow,
-        RadarAudioPreviewType.FAST to R.string.radar_preview_fast,
-        RadarAudioPreviewType.LANE_CHANGE to R.string.radar_preview_lane_change
-    )
-    FlowRow(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        for ((type, labelRes) in previewItems) {
-            AssistChip(
-                onClick = { onPreview(type) },
-                label = {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
+        Text(
+            text = stringResource(R.string.radar_preview_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val previewItems = listOf(
+            RadarAudioPreviewType.CENTERED to R.string.radar_preview_centered,
+            RadarAudioPreviewType.PASSING to R.string.radar_preview_passing,
+            RadarAudioPreviewType.SLOW to R.string.radar_preview_slow,
+            RadarAudioPreviewType.FAST to R.string.radar_preview_fast,
+            RadarAudioPreviewType.LANE_CHANGE to R.string.radar_preview_lane_change
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for ((type, labelRes) in previewItems) {
+                AssistChip(
+                    onClick = { onPreview(type) },
+                    label = {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
+            }
         }
     }
 }

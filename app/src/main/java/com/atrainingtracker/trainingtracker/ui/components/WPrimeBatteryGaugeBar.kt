@@ -58,6 +58,8 @@ val W_PRIME_BATTERY_BADGE_MIN_WIDTH: Dp = 28.dp
 val W_PRIME_BATTERY_TERMINAL_WIDTH: Dp = 2.dp
 val W_PRIME_BATTERY_TERMINAL_HEIGHT: Dp = 6.dp
 val W_PRIME_BATTERY_CORNER_RADIUS: Dp = 3.dp
+private const val W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION = 0.45f
+private val W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET: Dp = 2.dp
 
 /**
  * Resolves the battery gauge bar fill [Color] directly from the canonical [batteryColor]
@@ -125,7 +127,11 @@ fun WPrimeBatteryGaugeBar(
                 val totalWidth = size.width
                 val totalHeight = size.height
                 val terminalWidthPx = W_PRIME_BATTERY_TERMINAL_WIDTH.toPx()
-                val terminalHeightPx = W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx()
+                val terminalHeightPx = maxOf(
+                    W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
+                    (totalHeight * W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION)
+                        .coerceAtMost((totalHeight - W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx()).coerceAtLeast(0f))
+                )
                 val strokeWidthPx = 1.dp.toPx()
                 val cornerRadiusPx = W_PRIME_BATTERY_CORNER_RADIUS.toPx()
                 val endPaddingPx = W_PRIME_BATTERY_END_PADDING.toPx()

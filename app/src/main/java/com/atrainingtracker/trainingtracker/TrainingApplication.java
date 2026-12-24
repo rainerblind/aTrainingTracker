@@ -95,6 +95,7 @@ public class TrainingApplication extends Application {
     public static final String SP_MANUAL_PAUSE_LOCK = "manual_pause_lock";
     public static final String SP_IS_AUTO_PAUSED = "is_auto_paused";
     public static final String REQUEST_RESUME_FROM_PAUSED = "com.atrainingtracker.trainingapplication.REQUEST_RESUME_FROM_PAUSED";
+    public static final String EXTRA_IS_AUTO_RESUME = "com.atrainingtracker.trainingapplication.EXTRA_IS_AUTO_RESUME";
     public static final String REQUEST_STOP_TRACKING = "com.atrainingtracker.trainingapplication.REQUEST_STOP_TRACKING";
     public static final String TRACKING_STATE_CHANGED = "com.atrainingtracker.trainingapplication.TRACKING_STATE_CHANGED";
     public static final String REQUEST_NEW_LAP = "com.atrainingtracker.trainingapplication.REQUEST_NEW_LAP";
@@ -299,7 +300,7 @@ public class TrainingApplication extends Application {
     protected final BroadcastReceiver mResumeFromPaused = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            resumeFromPaused();
+            resumeFromPaused(intent != null && intent.getBooleanExtra(EXTRA_IS_AUTO_RESUME, false));
         }
     };
     private final BroadcastReceiver mSearchingFinishedReceiver = new BroadcastReceiver() {
@@ -1859,15 +1860,17 @@ public class TrainingApplication extends Application {
      * <p>Implementation Logic: In accordance with {@code REQ-TRK-002}, resuming continues the
      * active lap seamlessly without sending {@link #REQUEST_NEW_LAP}.
      */
-    public void resumeFromPaused() {
-        if (DEBUG) Log.d(TAG, "resume tracking");
+    public void resumeFromPaused() { resumeFromPaused(false); }
+
+    public void resumeFromPaused(boolean isAutoResume) {
+        if (DEBUG) Log.d(TAG, "resume tracking (auto=" + isAutoResume + ")");
 
         boolean wasAuto = mIsAutoPaused.get();
         mWasAutoPaused.set(wasAuto);
 
         setManualPauseLock(false, this);
         setAutoPaused(false, this);
-        TrackerService.notifyManualResume();
+        if (!isAutoResume) { TrackerService.notifyManualResume(); }
 
         if (TrainingApplication.startSearchWhenResumeFromPaused()) {
             sendBroadcast(new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)

@@ -95,6 +95,8 @@ import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseManager;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseState;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseTransition;
+import com.atrainingtracker.trainingtracker.tracker.autopause.NonCausalAutoPauseController;
+import com.atrainingtracker.trainingtracker.repositories.NonCausalAutoPauseSampleStore;
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper;
 import com.atrainingtracker.trainingtracker.settings.TuningConfig;
 import com.google.android.gms.maps.model.LatLng;
@@ -695,6 +697,17 @@ public class TrackerService extends Service {
 
     private final AutoPauseManager mAutoPauseManager = new AutoPauseManager();
     private final AutoPauseBroadcastCoordinator mAutoPauseCoordinator = new AutoPauseBroadcastCoordinator();
+    private final NonCausalAutoPauseController mNonCausalAutoPauseController = new NonCausalAutoPauseController();
+    private volatile NonCausalAutoPauseSampleStore mNonCausalAutoPauseSampleStore;
+
+    private NonCausalAutoPauseSampleStore getNonCausalAutoPauseSampleStore() {
+        NonCausalAutoPauseSampleStore store = mNonCausalAutoPauseSampleStore;
+        if (store == null) { store = new NonCausalAutoPauseSampleStore(getSafeContext()); mNonCausalAutoPauseSampleStore = store; }
+        return store;
+    }
+
+    @VisibleForTesting
+    NonCausalAutoPauseController getNonCausalAutoPauseControllerForTesting() { return mNonCausalAutoPauseController; }
 
     public AutoPauseManager getAutoPauseManager() {
         return mAutoPauseManager;
@@ -718,6 +731,7 @@ public class TrackerService extends Service {
         if (service != null) {
             service.mAutoPauseCoordinator.invalidatePendingPause();
             service.mAutoPauseManager.onManualResume(TrainingApplication.isManualPauseLocked());
+            service.mNonCausalAutoPauseController.onManualResume();
         }
     }
 
@@ -764,6 +778,9 @@ public class TrackerService extends Service {
             mFinalizationSessionContext.set(ctx);
             try {
                 final LiveWorkoutSession lapSession = mLiveSession;
+                if (intent.getIntExtra(BANALService.PREV_LAP_TIME_S, 0) > 0 || intent.getDoubleExtra(BANALService.PREV_LAP_DISTANCE_m, 0.0) > 0.0) {
+                    mNonCausalAutoPauseController.onLapBoundaryCrossed(intent.getIntExtra(BANALService.PREV_LAP_NR, 0) + 1, mTimeActive_s, System.currentTimeMillis(), WorkoutPauseRecorder.captureTick(mBanalService, mDistanceTotal_m));
+                }
                 ctx.getMultisportLapCoordinator().onLapSummaryIntent(intent, mWorkoutID, System.currentTimeMillis(),
                         mTimeActive_s, mTimeTotal_s, mDistanceTotal_m, mIsStopping, getWorkoutRepository(),
                         (nr, t, d, s) -> { saveLap(nr, t, d, s); return kotlin.Unit.INSTANCE; },
@@ -779,6 +796,7 @@ public class TrackerService extends Service {
         public void onReceive(Context context, @NonNull Intent intent) {
             final TrackerSessionContext ctx = mSessionContext;
             final LiveWorkoutSession transSession = mLiveSession;
+            mNonCausalAutoPauseController.onLapBoundaryCrossed(NonCausalAutoPauseController.resolveLapNr(mBanalService, null), mTimeActive_s, System.currentTimeMillis(), WorkoutPauseRecorder.captureTick(mBanalService, mDistanceTotal_m));
             ctx.getMultisportLapCoordinator().onMultisportTransitionIntent(TrackerService.this, intent, mBanalService,
                     () -> mWorkoutID, () -> mBaseFileName, () -> mIsStopping, getWorkoutRepository(),
                     mTableInitializationFuture, mDbExecutor,
@@ -1220,6 +1238,7 @@ public class TrackerService extends Service {
         mAutoPauseCoordinator.invalidatePendingPause();
         switch (startType) {
             case START_NORMAL:
+                mNonCausalAutoPauseController.reset();
                 if (DEBUG) Log.d(TAG, "starting a new workout");
                 if (TrainingApplication.isAutoPaused()) {
                     mAutoPauseManager.setState(AutoPauseState.AUTO_PAUSED);
@@ -1308,6 +1327,7 @@ public class TrackerService extends Service {
             case RESUME_AUTOMATICALLY:
                 Log.d(TAG, "resuming by user request or automatically");
                 mAutoPauseManager.onManualResume(TrainingApplication.isManualPauseLocked());
+                mNonCausalAutoPauseController.onManualResume();
                 if (mTableInitializationFuture == null || mTableInitializationFuture.isDone()) {
                     mTableInitializationFuture = new CompletableFuture<>();
                 }
@@ -1321,6 +1341,7 @@ public class TrackerService extends Service {
 
             case RESUME_SERVICE_RECREATION:
                 Log.d(TAG, "resuming after killed service");
+                mNonCausalAutoPauseController.reset();
                 mSessionEpochStartTimeMs = System.currentTimeMillis();
                 if (mTableInitializationFuture == null || mTableInitializationFuture.isDone()) {
                     mTableInitializationFuture = new CompletableFuture<>();
@@ -1539,6 +1560,7 @@ public class TrackerService extends Service {
         }
 
         mAutoPauseCoordinator.invalidatePendingPause();
+        mNonCausalAutoPauseController.reset();
         mAutoPauseManager.release();
         mBroadcastTracker.reset();
 
@@ -2660,41 +2682,11 @@ public class TrackerService extends Service {
 
         updateActiveSessionDevices(banalService);
 
-        // 1. Always capture Total Time (SCRUM-97: needs to update during pause; REQ-TRK-099.3 pre-pause snapshot sync)
-        if (clockSnapshot != null) {
-            mTimeTotal_s = clockSnapshot.getTimeTotalSeconds();
-            mTimeActive_s = clockSnapshot.getTimeActiveSeconds();
-        } else {
-            SensorData<Integer> totalTimeData = banalService.getBestSensorData(SensorType.TIME_TOTAL);
-            if (totalTimeData != null && totalTimeData.getValue() != null) {
-                mTimeTotal_s = totalTimeData.getValue();
-            }
-        }
-
-        final AutoPauseTransition autoPauseTransition = evaluateAutoPauseTick(banalService);
-        final boolean isPausedAtTick = clockSnapshot != null ? !clockSnapshot.getActiveAtTick() : TrainingApplication.isPaused();
-        if (autoPauseTransition != null && autoPauseTransition.getTriggerResume()) {
-            if (mAutoPauseCoordinator.onAutoResumeTriggered(isPausedAtTick || TrainingApplication.isAutoPaused())) {
-                sendBroadcast(new Intent(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
-                        .setPackage(getPackageName()));
-            }
-        }
-        final WorkoutPauseRecorder.TickSnapshot pauseSnap = WorkoutPauseRecorder.captureTick(banalService, mDistanceTotal_m);
-
-        if (isPausedAtTick) {
-            final int timeTotal = mTimeTotal_s;
-            mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
-                final long workoutId = mWorkoutID;
-                try {
-                    getWorkoutRepository().updateWorkoutTotalTime(workoutId, timeTotal);
-                } catch (Exception e) {
-                    Log.e(TAG, "Error updating total time during pause", e);
-                }
-                mBroadcastTracker.onPauseStateTick(workoutId, true);
-                mPauseRecorder.onTick(getSafeContext(), workoutId, true, pauseSnap);
-            }, ex -> Log.e(TAG, "Pause tick skipped due to initialization failure: " + ex.getMessage()));
-            return;
-        }
+        final NonCausalAutoPauseController.TickOutcome nonCausalOutcome = mNonCausalAutoPauseController.handleTickBeforeActiveSample(
+                banalService, clockSnapshot, mNonCausalAutoPauseHost);
+        if (nonCausalOutcome.getHandled()) return;
+        final NonCausalAutoPauseController.PauseDebounceTickPlan debouncePlan = nonCausalOutcome.getDebouncePlan();
+        final WorkoutPauseRecorder.TickSnapshot pauseSnap = nonCausalOutcome.getPauseSnapshot();
 
         boolean isCycling = RadarLightController.resolveIsCycling(banalService);
         if (isCycling && RadarLightController.isLightControlAvailable().getValue()) {
@@ -2946,6 +2938,11 @@ public class TrackerService extends Service {
             final String tableName = resolvedTableName;
 
             sampleSession.getMultisportLapCoordinator().enforceMonotonicLapNr(sampleBaseFileName, samplingValues, summaryValues);
+            if (debouncePlan != null && debouncePlan.getCaptureSampleIdForEpisodeGen() > 0L) {
+                mNonCausalAutoPauseController.recordDebounceStartSampleId(
+                        debouncePlan.getCaptureSampleIdForEpisodeGen(),
+                        getNonCausalAutoPauseSampleStore().queryMaxSampleId(sampleBaseFileName));
+            }
             boolean sampleInserted = getWorkoutRepository().recordLiveSample(
                     sampleBaseFileName,
                     workoutId,
@@ -2956,6 +2953,9 @@ public class TrackerService extends Service {
                     finalSensorName2Type,
                     (msg, ex) -> logSampleInsertFailure(msg, ex, sampleSession, workoutId)
             );
+            if (sampleInserted && debouncePlan != null && debouncePlan.getMarkInsertedForEpisodeGen() > 0L) {
+                mNonCausalAutoPauseController.markDebounceRowInserted(debouncePlan.getMarkInsertedForEpisodeGen());
+            }
 
             if (!sampleInserted) {
                 int failureCount = mSampleInsertFailureCount.get();
@@ -2967,66 +2967,46 @@ public class TrackerService extends Service {
             mBroadcastTracker.onPauseStateTick(workoutId, false);
             mPauseRecorder.onTick(getSafeContext(), workoutId, false, pauseSnap);
         }, ex -> Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage()));
-
-        // REQ-TRK-018 / REQ-STB-034.4 / REQ-STB-050.1: Generation-guarded FIFO flush ordering behind initFuture
-        if (!mIsStopping && autoPauseTransition != null && autoPauseTransition.getTriggerPause()) {
-            final long pauseGen = mAutoPauseCoordinator.onPauseBroadcastQueued();
-            mSampleClockSynchronizer.enqueueAfterInit(initFuture, mDbExecutor, () -> {
-                if (!mIsStopping && mAutoPauseCoordinator.tryAcquirePauseBroadcastDispatch(
-                        pauseGen, mAutoPauseManager.isAutoPaused(), TrainingApplication.isManualPauseLocked())) {
-                    try {
-                        sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING)
-                                .putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true)
-                                .setPackage(getPackageName()));
-                    } catch (Throwable t) {
-                        mAutoPauseCoordinator.onPauseBroadcastFailed(pauseGen);
-                        Log.w(TAG, "Failed to dispatch auto-pause broadcast: " + t.getMessage());
-                    }
-                }
-            }, ex -> {
-                mAutoPauseCoordinator.onPauseBroadcastFailed(pauseGen);
-                Log.w(TAG, "Skipped auto-pause broadcast due to init/shutdown failure: " + ex.getMessage());
-            });
-        }
     }
 
+    private final NonCausalAutoPauseController.TickHost mNonCausalAutoPauseHost = new NonCausalAutoPauseController.TickHost() {
+        @NonNull public Context getSafeContext() { return TrackerService.this.getSafeContext(); }
+        @NonNull public TrackerSessionContext getSessionContext() { return mSessionContext; }
+        @Nullable public String getBaseFileName() { return mBaseFileName; }
+        public long getWorkoutId() { return mWorkoutID; }
+        public boolean isStopping() { return mIsStopping; }
+        public boolean isRehydrating() { return mIsRehydrating; }
+        public int getTimeTotalSeconds() { return mTimeTotal_s; }
+        public void setTimeTotalSeconds(int totalSec) { mTimeTotal_s = totalSec; }
+        public int getTimeActiveSeconds() { return mTimeActive_s; }
+        public void setTimeActiveSeconds(int activeSec) { mTimeActive_s = activeSec; }
+        public double getDistanceTotalM() { return mDistanceTotal_m; }
+        public void setDistanceTotalM(double distanceM) { mDistanceTotal_m = distanceM; }
+        @Nullable public LiveWorkoutSession getLiveSession() { return mLiveSession; }
+        @NonNull public java.util.Collection<SensorType> getSensorsToTrack() { return SENSORS_TO_TRACK; }
+        @NonNull public AutoPauseConfig getAutoPauseConfig() { return TrackerService.this.getAutoPauseConfig(); }
+        @NonNull public AutoPauseManager getAutoPauseManager() { return mAutoPauseManager; }
+        @NonNull public AutoPauseBroadcastCoordinator getAutoPauseCoordinator() { return mAutoPauseCoordinator; }
+        @NonNull public WorkoutPauseRecorder getPauseRecorder() { return mPauseRecorder; }
+        @NonNull public NonCausalAutoPauseSampleStore getSampleStore() { return getNonCausalAutoPauseSampleStore(); }
+        public void enqueueAfterInit(@NonNull Runnable task, @NonNull kotlin.jvm.functions.Function1<? super Throwable, kotlin.Unit> onFailure) {
+            mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, task, ex -> onFailure.invoke(ex));
+        }
+        public void updateWorkoutTotalTime(long workoutId, int timeTotal) { getWorkoutRepository().updateWorkoutTotalTime(workoutId, timeTotal); }
+        public void onPauseStateTick(long workoutId, boolean isPaused) { mBroadcastTracker.onPauseStateTick(workoutId, isPaused); }
+        public void sendAutoPauseBroadcast() {
+            sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING).putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true).setPackage(getPackageName()));
+        }
+        public void sendAutoResumeBroadcast() {
+            sendBroadcast(new Intent(TrainingApplication.REQUEST_RESUME_FROM_PAUSED).putExtra(TrainingApplication.EXTRA_IS_AUTO_RESUME, true).setPackage(getPackageName()));
+        }
+        public void onSampleInsertFailure(@NonNull String message, @Nullable Exception ex, @NonNull TrackerSessionContext session, long workoutId) {
+            logSampleInsertFailure(message, ex, session, workoutId);
+        }
+    };
+
     private AutoPauseTransition evaluateAutoPauseTick(@Nullable final BANALServiceComm banalService) {
-        if (banalService == null) return null;
-
-        SensorData<Number> speedData = banalService.getBestSensorData(SensorType.SPEED_mps);
-        Double speedMps = (speedData != null && speedData.getValue() != null) ? speedData.getValue().doubleValue() : null;
-        long packetTimestamp = (speedData != null) ? speedData.getTimestamp() : 0L;
-        long nowMs = System.currentTimeMillis();
-
-        BSportType sportType = banalService.getBSportType();
-        if (sportType == null) {
-            sportType = BSportType.UNKNOWN;
-        }
-
-        AutoPauseConfig config = getAutoPauseConfig();
-        boolean manualPauseLocked = TrainingApplication.isManualPauseLocked();
-        AutoPauseBroadcastCoordinator.ReconcileAction action = mAutoPauseCoordinator.reconcileBeforeTick(
-                TrainingApplication.isAutoPaused(), manualPauseLocked, mAutoPauseManager.isAutoPaused());
-        if (action == AutoPauseBroadcastCoordinator.ReconcileAction.SYNC_TO_AUTO_PAUSED) {
-            mAutoPauseManager.setState(AutoPauseState.AUTO_PAUSED);
-        } else if (action == AutoPauseBroadcastCoordinator.ReconcileAction.SYNC_MANUAL_RESUME) {
-            mAutoPauseManager.onManualResume(manualPauseLocked);
-        }
-        boolean hasSpeedSource = (speedData != null);
-
-        AutoPauseTransition transition = mAutoPauseManager.evaluateTick(
-                speedMps,
-                packetTimestamp,
-                nowMs,
-                sportType,
-                config,
-                manualPauseLocked,
-                hasSpeedSource
-        );
-        if (transition.getNewState() == AutoPauseState.MANUAL_PAUSED) {
-            mAutoPauseCoordinator.invalidatePendingPause();
-        }
-        return transition;
+        return mNonCausalAutoPauseController.evaluateAutoPauseTick(banalService, getAutoPauseConfig(), mAutoPauseManager, mAutoPauseCoordinator, System.currentTimeMillis());
     }
 
     /**

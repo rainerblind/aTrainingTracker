@@ -1,23 +1,23 @@
 # Detailed Design: TrackerService (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-TRK`  
-**Version**: 1.0.31  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.32  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
-**Unit**: `TrackerService` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java`, 3,215 LOC)  
-**Collaborators**: `TrackingMode` (`TrackingMode.kt`), `TrackerSessionContext` (`TrackerSessionContext.kt`), `RunningDynamicsMath` (`RunningDynamicsMath.kt`), `AutoPauseManager` / `AutoPauseState` (`AutoPauseManager.kt`), `AutoPauseBroadcastCoordinator` (`AutoPauseBroadcastCoordinator.kt`), `WorkoutPauseRecorder` (`WorkoutPauseRecorder.kt`), `SampleClockSynchronizer` (`SampleClockSynchronizer.kt`), `ClockTickSnapshot` / `ClockTickListener` (`ClockTickSnapshot.kt`), `LiveWorkoutBroadcastTracker` (`LiveWorkoutBroadcastTracker.kt`), `TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`, `DebugHeapWatchdog` (`DebugHeapWatchdog.kt`), `MultisportLapCoordinator` (`MultisportLapCoordinator.kt`), `LapTelemetryExtractor` (`LapTelemetryExtractor.kt`), `PostWorkoutFinalizer` (`PostWorkoutFinalizer.kt`), `PostWorkoutPhysiologyRecomputer` (`PostWorkoutPhysiologyRecomputer.kt`), `PostProcessingPendingStore` (`PostProcessingPendingStore.kt`), `TrackerServiceLifecycleHelper` (`TrackerServiceLifecycleHelper.kt`), `WorkoutPostProcessingCoordinator` (`WorkoutPostProcessingCoordinator.kt`), `WorkoutPostProcessingService` (`WorkoutPostProcessingService.kt`), `WorkoutPostProcessingNotificationManager` (`WorkoutPostProcessingNotificationManager.kt`), `RawSidecarFinalizationBatch` / `DetachedRawSidecarHandle` (`RawSidecarFinalizationHandle.kt`), `StoppingWorkoutStateCoordinator` (`StoppingWorkoutStateCoordinator.kt`), `VehicleDrivingAlertManager` (`VehicleDrivingAlertManager.kt`), `VehicleDrivingAlertPlatformHelper` (`VehicleDrivingAlertPlatformHelper.kt`), `VehicleDrivingStopTrimCoordinator` (`VehicleDrivingStopTrimCoordinator.kt`), `RadarLightController` (`RadarLightController.kt`), `TrainingApplication`, `BANALServiceComm`, `LiveWorkoutSession`, `WorkoutRepository`  
+**Unit**: `TrackerService` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java`, 3,199 LOC)  
+**Collaborators**: `TrackingMode` (`TrackingMode.kt`), `TrackerSessionContext` (`TrackerSessionContext.kt`), `RunningDynamicsMath` (`RunningDynamicsMath.kt`), `AutoPauseManager` / `AutoPauseState` (`AutoPauseManager.kt`), `AutoPauseBroadcastCoordinator` (`AutoPauseBroadcastCoordinator.kt`), `NonCausalAutoPauseController` (`NonCausalAutoPauseController.kt`), `NonCausalAutoPauseSampleStore` (`NonCausalAutoPauseSampleStore.kt`), `WorkoutPauseRecorder` (`WorkoutPauseRecorder.kt`), `SampleClockSynchronizer` (`SampleClockSynchronizer.kt`), `ClockTickSnapshot` / `ClockTickListener` (`ClockTickSnapshot.kt`), `LiveWorkoutBroadcastTracker` (`LiveWorkoutBroadcastTracker.kt`), `TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`, `DebugHeapWatchdog` (`DebugHeapWatchdog.kt`), `MultisportLapCoordinator` (`MultisportLapCoordinator.kt`), `LapTelemetryExtractor` (`LapTelemetryExtractor.kt`), `PostWorkoutFinalizer` (`PostWorkoutFinalizer.kt`), `PostWorkoutPhysiologyRecomputer` (`PostWorkoutPhysiologyRecomputer.kt`), `PostProcessingPendingStore` (`PostProcessingPendingStore.kt`), `TrackerServiceLifecycleHelper` (`TrackerServiceLifecycleHelper.kt`), `WorkoutPostProcessingCoordinator` (`WorkoutPostProcessingCoordinator.kt`), `WorkoutPostProcessingService` (`WorkoutPostProcessingService.kt`), `WorkoutPostProcessingNotificationManager` (`WorkoutPostProcessingNotificationManager.kt`), `RawSidecarFinalizationBatch` / `DetachedRawSidecarHandle` (`RawSidecarFinalizationHandle.kt`), `StoppingWorkoutStateCoordinator` (`StoppingWorkoutStateCoordinator.kt`), `VehicleDrivingAlertManager` (`VehicleDrivingAlertManager.kt`), `VehicleDrivingAlertPlatformHelper` (`VehicleDrivingAlertPlatformHelper.kt`), `VehicleDrivingStopTrimCoordinator` (`VehicleDrivingStopTrimCoordinator.kt`), `RadarLightController` (`RadarLightController.kt`), `TrainingApplication`, `BANALServiceComm`, `LiveWorkoutSession`, `WorkoutRepository`  
 **SWE.2 Alignment**: `docs/architecture.md` §3.1, §3.3, §4.2, §4.9 (`IF-SWE-03`, `IF-SWE-05`, `IF-SWE-06`)  
-**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.1`, `REQ-CON-056.2`, `REQ-CON-065`, `REQ-EXP-054`, `REQ-EXP-056`, `REQ-FIL-046.1`, `REQ-FIL-075`, `REQ-SEN-043.5`, `REQ-STB-020.1`, `REQ-STB-020.2`, `REQ-STB-022.1`, `REQ-STB-022.2`, `REQ-STB-025.1`, `REQ-STB-025.2`, `REQ-STB-025.3`, `REQ-STB-034.1`, `REQ-STB-034.2`, `REQ-STB-034.3`, `REQ-STB-034.4`, `REQ-STB-036.1`, `REQ-STB-036.2`, `REQ-STB-036.3`, `REQ-STB-036.4`, `REQ-STB-037.1`, `REQ-STB-037.2`, `REQ-STB-037.3`, `REQ-STB-037.4`, `REQ-STB-037.5`, `REQ-STB-050.1`, `REQ-STB-050.2`, `REQ-TRK-009`, `REQ-TRK-010`, `REQ-TRK-018`, `REQ-TRK-026`, `REQ-TRK-033`, `REQ-TRK-034`, `REQ-TRK-076`, `REQ-TRK-090`, `REQ-TRK-091`, `REQ-TRK-093`, `REQ-TRK-094`, `REQ-TRK-095`, `REQ-TRK-096`, `REQ-TRK-099`, `REQ-TRK-109`, `REQ-WKO-041`, `REQ-WKO-044`
+**Requirement Trace**: `REQ-PRO-114.1`, `REQ-ARC-008.1`, `REQ-CON-056.2`, `REQ-CON-065`, `REQ-EXP-054`, `REQ-EXP-056`, `REQ-FIL-046.1`, `REQ-FIL-075`, `REQ-SEN-043.5`, `REQ-STB-020.1`, `REQ-STB-020.2`, `REQ-STB-022.1`, `REQ-STB-022.2`, `REQ-STB-025.1`, `REQ-STB-025.2`, `REQ-STB-025.3`, `REQ-STB-034.1`, `REQ-STB-034.2`, `REQ-STB-034.3`, `REQ-STB-034.4`, `REQ-STB-036.1`, `REQ-STB-036.2`, `REQ-STB-036.3`, `REQ-STB-036.4`, `REQ-STB-037.1`, `REQ-STB-037.2`, `REQ-STB-037.3`, `REQ-STB-037.4`, `REQ-STB-037.5`, `REQ-STB-050.1`, `REQ-STB-050.2`, `REQ-TRK-009`, `REQ-TRK-010`, `REQ-TRK-018`, `REQ-TRK-026`, `REQ-TRK-033`, `REQ-TRK-034`, `REQ-TRK-076`, `REQ-TRK-090`, `REQ-TRK-091`, `REQ-TRK-093`, `REQ-TRK-094`, `REQ-TRK-095`, `REQ-TRK-096`, `REQ-TRK-099`, `REQ-TRK-109`, `REQ-TRK-111`, `REQ-WKO-041`, `REQ-WKO-044`
 
 ---
 
 ## 1. Composite State Model
 `TrackerService` does not hold a single monolithic enum; its runtime behavior is governed by:
 1. **Application Session State (`TrackingMode`)**: `IDLE`, `READY`, `TRACKING`, `PAUSED` (`TrainingApplication.getTrackingMode()`, `isTracking()`, `isPaused()`).
-2. **Auto-Pause Sub-State (`AutoPauseState`)**: `TRACKING`, `PAUSE_DEBOUNCE_PENDING`, `AUTO_PAUSED`, `MANUAL_PAUSED`, `SENSOR_LOST` (`mAutoPauseManager` in `AutoPauseManager.kt`).
+2. **Auto-Pause Sub-State (`AutoPauseState`)**: `TRACKING`, `PAUSE_DEBOUNCE_PENDING`, `AUTO_PAUSED`, `RESUME_DEBOUNCE_PENDING`, `MANUAL_PAUSED`, `SENSOR_LOST` (`mAutoPauseManager` in `AutoPauseManager.kt`, coordinated non-causally via `NonCausalAutoPauseController` + `NonCausalAutoPauseSampleStore`).
 3. **Service Entry Mode (`TrackerService.StartType`)**: `START_NORMAL`, `RESUME_BY_USER`, `RESUME_AUTOMATICALLY`, `RESUME_SERVICE_RECREATION`.
 4. **Lifecycle & Concurrency Flags**:
    - `mIsStopping` (`volatile boolean`): gates `tracker` 1-Hz sampling, suppresses duplicate `handleActionStop()`, and guards teardown.
@@ -62,17 +62,23 @@ stateDiagram-v2
     TRACKING --> MANUAL_PAUSED: manualPauseLocked == true
     PAUSE_DEBOUNCE_PENDING --> MANUAL_PAUSED: manualPauseLocked == true
     AUTO_PAUSED --> MANUAL_PAUSED: manualPauseLocked == true
+    RESUME_DEBOUNCE_PENDING --> MANUAL_PAUSED: manualPauseLocked == true
     SENSOR_LOST --> MANUAL_PAUSED: manualPauseLocked == true
     MANUAL_PAUSED --> TRACKING: manualPauseLocked == false
     TRACKING --> PAUSE_DEBOUNCE_PENDING: speedMps < pauseThresholdMps (debounceCounter < sportDebounceSec)
     PAUSE_DEBOUNCE_PENDING --> TRACKING: speedMps >= pauseThresholdMps
-    PAUSE_DEBOUNCE_PENDING --> AUTO_PAUSED: debounceCounter >= sportDebounceSec (triggerPause=true)
+    PAUSE_DEBOUNCE_PENDING --> AUTO_PAUSED: debounceCounter >= sportDebounceSec (triggerPause=true, retroactive trim & rewind)
     TRACKING --> AUTO_PAUSED: sportDebounceSec <= 1 and speedMps < pauseThresholdMps
-    AUTO_PAUSED --> TRACKING: fresh speedMps >= pauseThresholdMps for sportResumeDebounceSec (triggerResume=true)
+    AUTO_PAUSED --> RESUME_DEBOUNCE_PENDING: fresh speedMps >= pauseThresholdMps (resumeDebounceCounter < sportResumeDebounceSec)
+    RESUME_DEBOUNCE_PENDING --> AUTO_PAUSED: speedMps < pauseThresholdMps / stale / corrupt (clear buffer)
+    RESUME_DEBOUNCE_PENDING --> TRACKING: resumeDebounceCounter >= sportResumeDebounceSec (triggerResume=true, sync LiveWorkoutSession replay & batch backfill)
+    AUTO_PAUSED --> TRACKING: sportResumeDebounceSec <= 1 and fresh speedMps >= pauseThresholdMps (triggerResume=true)
     AUTO_PAUSED --> TRACKING: onManualResume(manualPauseLocked=false)
+    RESUME_DEBOUNCE_PENDING --> TRACKING: onManualResume(manualPauseLocked=false)
     TRACKING --> SENSOR_LOST: isSpeedCorrupt / !hasSpeedSource / in-motion stale > 5000ms
     PAUSE_DEBOUNCE_PENDING --> SENSOR_LOST: isSpeedCorrupt / !hasSpeedSource / in-motion stale > 5000ms
     AUTO_PAUSED --> SENSOR_LOST: !hasSpeedSource (triggerResume=true)
+    RESUME_DEBOUNCE_PENDING --> SENSOR_LOST: !hasSpeedSource (triggerResume=true)
     SENSOR_LOST --> TRACKING: 2 consecutive fresh valid speed ticks (SENSOR_LOST_RECOVERY_TICKS)
 ```
 
@@ -181,3 +187,4 @@ stateDiagram-v2
 | `1.0.29` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Derived persisted `WorkoutSummaries.GC_DATA` in `endWorkout()` strictly from `liveSession.getObservedSensorTypes()` via `MySensorManager.buildGCDataString()` whenever `liveSession != null` (retaining `snapshot`/BANAL fallback when `liveSession == null` per `REQ-TRK-035.3`), eliminating phantom `'H'` flags on zero-HR workouts (`TrackerService.java` `3,182 / 3,220` LoC, `REQ-SEN-043.5`, `TST-SEN-043.5`). |
 | `1.0.30` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Wired 3 fault-isolated single-line `RadarRawTelemetryRecorder` start/resume/stop lifecycle calls alongside `SmartphoneRawTelemetryRecorder` in `TrackerService.java` (`3,205 / 3,220` LoC, `+3` net) (`REQ-EXP-056`, `TST-EXP-056`). |
 | `1.0.31` | 2026-12-19 | Lane 3 Author (`ATT-10728`, `--as agent1`) | `ATT-10728` | Replaced blocking raw-sidecar `stopActiveSession()` + premature pruner calls in `endWorkout()` with non-blocking `RawSidecarFinalizationBatch.detachAllActiveSessions()` (`RawSidecarFinalizationHandle.kt`) forwarded into `WorkoutPostProcessingCoordinator` Step 0 (`finalizeRawSidecars` -> `pruneExpiredRawSidecars` ahead of `workoutId > 0L`, Polar backfill, ERTS, and `RAW_SENSOR` export), cleared `TrainingApplication.clearStoppingWorkoutState()` + `notifyTrackingAborted()` on early-stop/interrupted teardown, and wired `StoppingWorkoutStateCoordinator` (`BANALServiceRepository.kt` `1,497 / 1,500` LoC) for the *"Saving workout…"* UI transition (`TrackerService.java` `3,213 / 3,220` LoC, `REQ-TRK-109`, `TST-TRK-109`). |
+| `1.0.32` | 2026-12-24 | Lane 2 Author (`ATT-10895`, `--as agent1`) | `ATT-10895` | Added `AutoPauseState.RESUME_DEBOUNCE_PENDING` (`isPaused() == true`, `isAutoPaused() == true`), extracted `NonCausalAutoPauseController` (`tracker/autopause/`) & repository-encapsulated `NonCausalAutoPauseSampleStore` (`repositories/`), added `TrainingApplication.EXTRA_IS_AUTO_RESUME` / `resumeFromPaused(boolean)` (`2,043 / 2,050` LoC), `WorkoutPauseRecorder.onAutoPauseConfirmed`/`onAutoResumeConfirmed`, and `LiveWorkoutCardStateStore.onActiveTimeRewound`, shrinking `TrackerService.java` to `3,199 / 3,220` LoC (`REQ-TRK-111`, `TST-TRK-111`). |

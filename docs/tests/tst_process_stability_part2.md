@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.233  
+**Version**: 1.0.235  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 167
+**Total Tests**: 168
 
 ---
 
@@ -835,7 +835,7 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `docs/management/release_plan.md`, `tools/jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`, `sprint-planner/SKILL.md`, `release-manager/SKILL.md`, `.agents/rules/aspice_governance.md`
-- **Jira**: `ATT-8162`, `ATT-10560`
+- **Jira**: `ATT-8162`, `ATT-10560`, `ATT-10901`
 - **Test Description**:
   1. *Multi-Lane Capacity Bin-Packing Test (`tools/test_jira_accounts.py`)*: Assert `select_greedy_bin_pack_tickets()` packs candidate tickets in strict `ORDER BY rank ASC` across disjoint Epics, respects `max_sp_per_lane` / capacity bounds, and preserves excess tickets of saturated Epics for subsequent sprints.
   2. *FixVersion Warning Suppression Test (`tools/test_jira_accounts.py`)*: Assert `show_issue()` does not emit FixVersion missing warnings when tickets are in non-terminal statuses (`Zu erledigen`, `In Bearbeitung`, `In Überprüfung`), but alerts when status is `Erledigt` and `fixVersions` is empty.
@@ -844,6 +844,7 @@
   5. *Living Documentation Parity*: Execute `python3 tools/verify_requirement_governance.py` confirming 100% parity across `docs/requirements.md` and `docs/tests.md`.
   6. *V5.0.0 Release Project Plan, `-- Release VX.Y --` Burn-Up, High-DPI PNG & Weekly Retro Upload (`TST-PRO-097.6`, [Verified] ATT-9524)*: Execute offline unit tests in `tools/test_method_scorecard.py` (`test_v5_release_scope_cutline_burnup_and_png_rendering`), `tools/test_jira_util.py` (`test_sync_weekly_method_scorecard_triggers_v5_burnup_and_replace_attachment`), and `tools/test_verify_requirement_governance.py` (`test_scenario_84_att_9524_v5_roadmap_burnup_png_retro_allowlisted`), verifying cut-line parsing, valid `1600×980` PNG rendering, weekly retro comment + attachment hook, `RETRO_ALLOWLIST_PATTERNS` allowlisting, and `read_file` visual inspection of live `docs/management/v5_0_0_roadmap_burnup.png`.
   7. *Held Human-Assigned & Unresolved-Blocker Lane Occupancy Exclusion (`TST-PRO-097.7`, [Verified] ATT-10560)*: Execute `tools/test_jira_util.py` (`TestAtt10560HeldBlockedLaneOccupancy`) verifying `get_active_sprint_lane_occupancy()` requests `assignee` and `issuelinks`, excludes `human`-assigned and unresolved-`Blocks`-linked non-terminal tickets from `occupied_lanes` while retaining their Parent Epics in `active_epics`, counts resolved (`Erledigt`/`Done`/`Abgebrochen`) and outward-`blocks`/`Relates` links normally, and enables `pack_sprint_from_po_queue(..., max_lanes=3)` to fill free lanes without same-Epic collisions. Tag `@tst("TST-PRO-097.7")`.
+  8. *Release-Cut `pack-barrier` Fence & Active-Sprint Lock (`TST-PRO-097.8`, [Verified] ATT-10901)*: Execute `tools/test_jira_util.py` (`TestAtt10901PackBarrierSupport`) verifying all 5 `pack-barrier` cases: (1) higher-ranked eligible tickets in `447` (selected, Epic-colliding, or upstream-blocked) block the barrier and lower-ranked tickets while ineligible items do not; (2) in-flight WIP or `Final Review (Human)` non-ceremony tickets in the target sprint block the barrier and lower-ranked tickets; (3) clean sprint + 0 eligible above barrier pulls strictly only the barrier ticket; (4) active non-terminal barrier in target sprint blocks all lower-ranked pulls; and (5) post-barrier unlock resumes 3-lane JIT pulling. Tag `@tst("TST-PRO-097.8")`.
 
 
 ---
@@ -3069,6 +3070,20 @@
 
 ---
 
+### TST-PRO-173: **GitHub Releases CI Native `play` Flavor Artifact Globs & Fail-Fast Verification Suite (`ATT-10840`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-173` (`REQ-PRO-173.1`)
+- **Component**: `.github/workflows/android-release.yml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10840`
+- **Test Description**:
+  1. *GitHub Releases CI Native `play` Flavor Globs & Fail-Fast Check (`TST-PRO-173.1`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `.github/workflows/android-release.yml` executes a fail-fast `Verify play release APK and AAB` step (`exit 1` if missing) for `app/build/outputs/apk/play/release/*.apk` and `app/build/outputs/bundle/playRelease/*.aab`, uses those exact flavor-qualified globs alongside `app/build/outputs/apk/opensource/release/*.apk` and `*.apk.sha256` in `actions/upload-artifact@v4` and `softprops/action-gh-release@v2`, and omits stale `app/build/outputs/apk/release/*.apk` and `app/build/outputs/bundle/release/*.aab` globs. Tag `@Tst("TST-PRO-173.1")` and `@tst("TST-PRO-173.1")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3311,3 +3326,5 @@
 | `1.0.226` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `TST-STB-055`: added chained `onActivityResult -> onResume -> onStop` suppression test, off-Main `appTasks` & `STARTED` re-check + strict-mock / dual-flavor tests, `ContextWrapper` `findActivity()`, and 3-tier battery rollback verification. |
 | `1.0.227` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `TST-STB-055` (`TST-STB-055.1`–`.4`, `@Tst`-linked across `LauncherIconManagerTest`, `MainActivityLifecycleTest`, `BackupRulesXmlValidationTest`, `BackupManagerCredentialExclusionTest`, `BackgroundReliabilityPromptTest`, `ControlTrackingPermissionTest`) to `[Verified]` (`103/103 PASS` across 10 Tier-1 suites, `:app:detekt` `0` unbaselined issues, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10635/`). |
 | `1.0.230` | 2026-12-21 | Lane 1 Author (`ATT-10796`, `--as agent1`) | `ATT-10796` | Refined and verified `TST-PRO-074.2` (`[Verified]`, `@tst`-linked in `tools/test_generate_release_verification_summary.py`) covering `testPlayDebugUnitTest/` discovery and fail-closed committed `docs/engineering/test_evidence/` JSON fallback (`<raw_tag>.json`, `<dossier_tag>.json`, latest `weekly_*.json`). |
+| `1.0.234` | 2026-12-24 | Lane 3 Author (`ATT-10840`, `--as agent1`) | `ATT-10840` | Added and verified `TST-PRO-173` (`TST-PRO-173.1`, `[Verified]`, `@Tst`/`@tst`-linked in `ReleaseCiAndLintConfigContractTest.kt` and `tools/test_verify_requirement_governance.py`) verifying native Play release APK/AAB globs and fail-fast existence checks in `.github/workflows/android-release.yml`. |
+| `1.0.235` | 2026-12-24 | Lane 1 Author (`ATT-10901`, `--as agent1`) | `ATT-10901` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.8` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10901PackBarrierSupport`) verifying all 5 `pack-barrier` release-cut fence, active-sprint lock, clean-cut single pull, and post-barrier 3-lane unlock scenarios. |

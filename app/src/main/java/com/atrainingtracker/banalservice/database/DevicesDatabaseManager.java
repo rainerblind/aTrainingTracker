@@ -143,8 +143,6 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         return list;
     }
 
-
-
     @CursorProvider
     public Cursor getDeviceCursor(long deviceId) {
         return getDatabase().query(DevicesDbHelper.DEVICES,
@@ -604,7 +602,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                     if (batteryPercentage >= 0) {
                         values.put(DevicesDbHelper.LAST_BATTERY_PERCENTAGE, batteryPercentage);
                     }
-
+                    DevicesDatabaseMigrationV21Helper.applyDefaultPolarPpiOnInsert(mContext, values, deviceType, bluetoothMACAddress, name, manufacturer);
                     result = db.insert(DevicesDbHelper.DEVICES, null, values);
                 } catch (SQLException e) {
                     Log.e(TAG, "Error while writing" + e);
@@ -933,7 +931,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
             DevicesDbHelper.LAST_BATTERY_PERCENTAGE,
             DevicesDbHelper.PAIRED,
             DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING,
-            DevicesDbHelper.POLAR_LIVE_IMU_ENABLED
+            DevicesDbHelper.POLAR_LIVE_IMU_ENABLED,
+            DevicesDbHelper.POLAR_PPI_ENABLED
     )));
 
     private void setInt(long deviceID, String key, int value) {
@@ -1246,24 +1245,12 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         public static final String BASELINE_CIRCUMFERENCE = "baselineCircumference";
         public static final String POLAR_H10_OFFLINE_RECORDING = "polarH10OfflineRecording";
         public static final String POLAR_LIVE_IMU_ENABLED = "polarLiveImuEnabled";
+        public static final String POLAR_PPI_ENABLED = "polarPpiEnabled";
         public static final String FOOT_POD_AUTO_CALIBRATE = "footPodAutoCalibrate";
         public static final String CRANK_LENGTH_MM = "crankLengthMm";
         public static final String DB_NAME = "Devices.db";
-        // static final int DB_VERSION = 4;
-        // static final int DB_VERSION = 5;    // upgraded at 30.12.2016 to support storing of BT features
-        // static final int DB_VERSION = 6;    // upgraded at 30.01.2018 to replace storing of BT features (for Bike Power) to all Bike Power Devices
-        // static final int DB_VERSION = 7;    // upgraded at 20.03.2018: added the location devices to this database
-        // static final int DB_VERSION = 8;    // upgraded at 01.11.2026: added baselineCircumference for iTPMS
-        // static final int DB_VERSION = 9;    // upgraded at 03.11.2026: renamed legacy ALTITUDE_FROM_PRESSURE default names (ATT-5073)
-        // static final int DB_VERSION = 10;   // upgraded at 06.11.2026: excised obsolete SPEED_AND_LOCATION_NETWORK (ATT-5492)
-        // static final int DB_VERSION = 11;   // upgraded at 14.11.2026: added SPEED_AND_LOCATION_ATT_FUSED (ATT-7751)
-        // static final int DB_VERSION = 12;   // upgraded at 14.11.2026: added ALTITUDE_AND_SLOPE_ATT_FUSED (ATT-6279)
-        // static final int DB_VERSION = 13;   // upgraded at 15.11.2026: added polarH10OfflineRecording (ATT-7762)
-        // static final int DB_VERSION = 14;   // upgraded at 16.11.2026: added polarLiveImuEnabled (ATT-8016)
-        // static final int DB_VERSION = 15;   // upgraded at 24.11.2026: sanitized NUL bytes in Devices4 (ATT-8996)
-        // static final int DB_VERSION = 16;   // upgraded at 25.11.2026: removed 'ATT ' prefix from Fused titles and fixed smartphone manufacturers (ATT-8111)
-        // static final int DB_VERSION = 17;   // upgraded at 29.11.2026: unified ATT_FUSED smartphone sensor & cross-DB ID remap (ATT-9860)
-        public static final int DB_VERSION = 20;   // upgraded at 21.12.2026: added crankLengthMm (ATT-6077)
+        // static final int DB_VERSION = 15..20: see git history (v20: crankLengthMm ATT-6077)
+        public static final int DB_VERSION = 21;   // upgraded at 24.12.2026: added polarPpiEnabled (ATT-10903)
         private static final String TAG = "DeviceDbHelper";
         private static final boolean DEBUG = BANALService.getDebug(false);
         private static final String DEVICES_V3 = "Devices";               // in version 3, the table was simply called Devices
@@ -1311,7 +1298,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 + POLAR_H10_OFFLINE_RECORDING + " int DEFAULT 1,"
                 + POLAR_LIVE_IMU_ENABLED + " int DEFAULT 0,"
                 + FOOT_POD_AUTO_CALIBRATE + " int DEFAULT 1,"
-                + CRANK_LENGTH_MM + " real DEFAULT NULL)";
+                + CRANK_LENGTH_MM + " real DEFAULT NULL,"
+                + POLAR_PPI_ENABLED + " int DEFAULT 0)";
         @Deprecated
         private static final String CREATE_BT_SPECIFIC_5 = "create table " + TABLE_BT_SPECIFIC + " ("
                 + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -1396,7 +1384,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 case 16:
                 case 17:
                 case 18:
-                case 19: case 20:
+                case 19: case 20: case 21:
                     db.execSQL(CREATE_DEVICE_DB_14);
                     if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_DEVICE_DB_14);
                     db.execSQL(CREATE_BIKE_POWER_SENSORS_TABLE_6);
@@ -1537,6 +1525,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
             }
             if (oldVersion <= 18 && newVersion >= 19) DevicesDatabaseMigrationV19Helper.addFootPodAutoCalibrateColumn(db);
             if (oldVersion <= 19 && newVersion >= 20) DevicesDatabaseMigrationV20Helper.addCrankLengthMmColumn(db);
+            if (oldVersion <= 20 && newVersion >= 21) DevicesDatabaseMigrationV21Helper.migrateAddPolarPpiEnabled(db, mContext);
         }
 
         private static void addColumnIfMissing(SQLiteDatabase db, String columnName, String columnDef) {

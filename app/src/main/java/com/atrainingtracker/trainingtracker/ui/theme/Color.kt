@@ -236,6 +236,35 @@ object TTColor {
     }
 
     /**
+     * Background tint alpha for zone-colored cockpit tiles and settings cards on Light surfaces
+     * (`REQ-UI-172.2`, `ATT-10892`).
+     */
+    const val ZONE_BACKGROUND_TINT_ALPHA_LIGHT = 0.12f
+
+    /**
+     * Background tint alpha for zone-colored cockpit tiles and settings cards on Dark and AMOLED
+     * surfaces (`REQ-UI-169.6`, `REQ-UI-172.2`, `ATT-10892`).
+     */
+    const val ZONE_BACKGROUND_TINT_ALPHA_DARK = 0.28f
+
+    /**
+     * Resolves the theme-aware background tint alpha for zone-colored cockpit tiles and settings
+     * preview cards (`REQ-UI-169.6`, `REQ-UI-172.2`, `ATT-10892`).
+     *
+     * - Light theme (`surface` luminance >= 0.5): `0.12f` (unchanged subtle pastel tint).
+     * - Dark & AMOLED themes (`surface` luminance < 0.5): `0.28f` for outdoor legibility while
+     *   maintaining >= 4.5:1 WCAG AA contrast for `onSurface` text across all physiological zones.
+     *
+     * Applies pure alpha scaling uniformly across all zones without special-case hue overrides.
+     */
+    fun resolveZoneBackgroundTintAlpha(colorScheme: ColorScheme): Float =
+        if (TelemetryGraphColor.isDarkSurface(colorScheme)) {
+            ZONE_BACKGROUND_TINT_ALPHA_DARK
+        } else {
+            ZONE_BACKGROUND_TINT_ALPHA_LIGHT
+        }
+
+    /**
      * Color mapping for Borg CR10 RPE scale (1–10) across all 7 physiological zones (REQ-WKO-038 / REQ-UI-529).
      * Maps 1–2 -> Zone1, 3–4 -> Zone2, 5–6 -> Zone3, 7 -> Zone4, 8 -> Zone5, 9 -> Zone6, 10 -> Zone7.
      * Values <= 0 clamp to Zone1; values >= 11 clamp to Zone7.
@@ -417,6 +446,11 @@ object TTColor {
     val SwatchCheckDark = Color(0xFF000000)    // Dark check glyph on high-luminance graph color swatches
     val SwatchCheckLight = Color(0xFFFFFFFF)   // Light check glyph on low-luminance graph color swatches
     val ZoneGaugeTrack = Color(0xFF1B1B1F)
+    // High-contrast inverted core/halo live gauge needle tokens (REQ-UI-436.6, REQ-UI-390.8, ATT-10893)
+    val ZoneGaugeNeedleCoreLight = Color(0xFF111318) // Deep obsidian ink (>18:1 on Light surface & bright zones)
+    val ZoneGaugeNeedleHaloLight = Color(0xFFFFFFFF) // Pure white halo separating needle from dark zones (Z2/Z5/Z6/Z7)
+    val ZoneGaugeNeedleCoreDark = Color(0xFFFFFFFF)  // Pure white core (21:1 on AMOLED & Dark tiles/dark zones)
+    val ZoneGaugeNeedleHaloDark = Color(0xFF0D1117)  // Deep obsidian halo separating needle from bright zones (Z1/Z3)
     // Physiological threshold marker tick tokens for ZoneGaugeBar & ZoneThresholdOverviewBar (REQ-SET-137, ATT-9626)
     val ZoneThresholdMarkerHalo = Color(0xE6000000)
     val ZoneThresholdMarkerPrimary = Color(0xFFFFFFFF)

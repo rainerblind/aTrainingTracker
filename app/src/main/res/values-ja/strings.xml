@@ -2396,6 +2396,7 @@
     <string name="pioneer_badge_label_with_year">パイオニア（%1$d年より）</string>
     <string name="pioneer_badge_label">パイオニア</string>
     <string name="pioneer_thank_you_body">以前のバージョンのaTrainingTrackerでワークアウトを記録していただきありがとうございます！無制限のセンサー接続と今後の全機能が永続的にアンロックされています。それでも、今後の継続的な開発に向けた自発的なご支援をいただければ大変嬉しく存じます。</string>
+    <string name="pioneer_pre_cutoff_body">現在、無制限のセンサー接続と今後の全機能を含むパイオニアアクセスをご利用いただけます。2027年1月31日までに少なくとも1回ワークアウトを記録すると、パイオニアステータスを永続的に保持できます。継続的な開発への自発的なご支援もいただければ大変嬉しく存じます。</string>
     <string name="debug_supporter_override_title">サポーターティア上書き（デバッグ）</string>
     <string name="debug_supporter_override_subtitle">Google Play Billing認証情報なしでローカルにライセンス層をシミュレート</string>
 

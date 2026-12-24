@@ -72,9 +72,9 @@ class DevicesDatabaseMigrationV20Test {
     @Test
     @Tst("TST-CON-084.3")
     fun devicesDbV19ToV20_onUpgradeMatchesFreshOnCreate_andSchemaRegistryParity() {
-        assertEquals(20, DevicesDbHelper.DB_VERSION)
-        assertEquals(20, DatabaseSchemaRegistry.getMaxSupportedVersion(DevicesDbHelper.DB_NAME))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(DevicesDbHelper.DB_NAME, 21))
+        assertTrue(DevicesDbHelper.DB_VERSION >= 20)
+        assertEquals(DevicesDbHelper.DB_VERSION, DatabaseSchemaRegistry.getMaxSupportedVersion(DevicesDbHelper.DB_NAME))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(DevicesDbHelper.DB_NAME, DevicesDbHelper.DB_VERSION + 1))
 
         val helper = DevicesDbHelper(context)
         val freshDb = SQLiteDatabase.create(null)
@@ -113,9 +113,9 @@ class DevicesDatabaseMigrationV20Test {
             }
         )
 
-        helper.onUpgrade(upgradedDb, 19, 20)
+        helper.onUpgrade(upgradedDb, 19, DevicesDbHelper.DB_VERSION)
         // Idempotent second invocation
-        helper.onUpgrade(upgradedDb, 19, 20)
+        helper.onUpgrade(upgradedDb, 19, DevicesDbHelper.DB_VERSION)
 
         assertEquals(
             readTableColumns(freshDb, DevicesDbHelper.DEVICES),

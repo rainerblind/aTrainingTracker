@@ -5880,16 +5880,21 @@ def _has_unresolved_blocks_link(issue, parent_key="", in_sprint_keys=None):
     return False
 
 
-def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None):
+def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None, sprint_state_out=None):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
     via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
     `(active_epics, occupied_lanes)` for issues still occupying an execution lane.
 
-    Terminal statuses (`TERMINAL_LANE_STATUSES`) are ignored completely. Held non-terminal
-    issues assigned to `human` or holding an unresolved `Blocks` link still add their
-    Parent Epic to `active_epics` (preventing same-Epic merge collisions) while being
+    Terminal statuses (`TERMINAL_LANE_STATUSES`) are ignored for lane occupancy. Held
+    non-terminal issues assigned to `human` or holding an unresolved `Blocks` link still add
+    their Parent Epic to `active_epics` (preventing same-Epic merge collisions) while being
     excluded from `occupied_lanes` so autonomous Schichten are not starved (ATT-10560).
+
+    When `sprint_state_out` (dict) is supplied, populates `active_barrier_keys` (non-terminal
+    non-ceremony tickets carrying `pack-barrier`) and `non_ceremony_keys` (all non-ceremony
+    tickets in any status, including `Final Review (Human)` / `Erledigt`) for release-cut
+    barrier enforcement (ATT-10901).
     """
     if config is None:
         config = get_config(role=role)
@@ -5903,6 +5908,8 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     in_sprint_keys = {str(i.get("key") or "").strip().upper() for i in issues if isinstance(i, dict) and i.get("key")}
     active_epics = set()
     occupied_lanes = 0
+    active_barrier_keys = []
+    non_ceremony_keys = []
     for issue in issues:
         fields = issue.get("fields") or {}
         itype = (fields.get("issuetype") or {}).get("name", "").lower()
@@ -5911,9 +5918,13 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         occ_labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
         if is_ceremony_retro_ticket(issue) or "weekly-retro" in occ_labels or "weekly-po-session" in occ_labels:
             continue
+        issue_key = str(issue.get("key") or "?").strip().upper()
+        non_ceremony_keys.append(issue_key)
         status_name = ((fields.get("status") or {}).get("name", "") or "").strip().lower()
         if status_name in TERMINAL_LANE_STATUSES:
             continue
+        if "pack-barrier" in occ_labels:
+            active_barrier_keys.append(issue_key)
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
         active_epics.add(epic_key)
@@ -5922,6 +5933,9 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         ):
             continue
         occupied_lanes += 1
+    if isinstance(sprint_state_out, dict):
+        sprint_state_out["active_barrier_keys"] = active_barrier_keys
+        sprint_state_out["non_ceremony_keys"] = non_ceremony_keys
     return active_epics, occupied_lanes
 
 
@@ -6162,6 +6176,7 @@ def select_greedy_bin_pack_tickets(
     occupied_lanes=None,
     upstream_statuses=None,
     status_resolver=None,
+    sprint_has_non_ceremony=None,
 ):
     """
     Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
@@ -6240,6 +6255,12 @@ def select_greedy_bin_pack_tickets(
     selected = []
     lane_epics = []
     lane_sp = {}
+    has_non_ceremony_in_sprint = (
+        bool(sprint_has_non_ceremony)
+        if sprint_has_non_ceremony is not None
+        else (bool(excluded_epics) or (used_lanes > 0))
+    )
+    seen_eligible_above = False
 
     for issue in ranked_issues:
         fields = issue.get("fields", {})
@@ -6258,10 +6279,6 @@ def select_greedy_bin_pack_tickets(
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
 
-        if epic_key in excluded_epics:
-            # Another lane is already executing this Epic right now; skip to prevent merge collision.
-            continue
-
         # Story Points extraction (default 3.0 SP per ATT-8162); skip oversized > 8 SP (13/21 SP) tickets requiring mandatory split
         raw_sp = fields.get(STORY_POINTS_FIELD)
         try:
@@ -6271,6 +6288,58 @@ def select_greedy_bin_pack_tickets(
         if issue_sp > float(PO_DECISION_ANALYSIS_SP):
             continue
 
+        candidate_key = str(issue.get("key") or "?").strip().upper()
+        if "pack-barrier" in labels:
+            if seen_eligible_above or has_non_ceremony_in_sprint:
+                reasons = []
+                if seen_eligible_above:
+                    reasons.append("higher-ranked eligible ticket(s) still exist in Vom PO Freigegeben")
+                if has_non_ceremony_in_sprint:
+                    reasons.append("target sprint still contains non-ceremony ticket(s)")
+                print(
+                    f"Stopping at pack-barrier {candidate_key}: cannot cut yet because "
+                    f"{' and '.join(reasons)}. Halting before barrier and lower-ranked tickets."
+                )
+                break
+            blockers = _check_candidate_upstream_blockers(
+                issue,
+                known_statuses,
+                status_resolver=status_resolver,
+                known_epic_keys=known_epic_keys,
+            )
+            if blockers:
+                for dep_key, dep_status in blockers:
+                    print(f"Skipping {candidate_key}: blocked by unresolved upstream dependency {dep_key} ({dep_status})")
+                print(
+                    f"Stopping at pack-barrier {candidate_key}: barrier ticket has unresolved upstream blocker(s). "
+                    f"Halting before lower-ranked tickets."
+                )
+                break
+            if epic_key in excluded_epics:
+                print(
+                    f"Stopping at pack-barrier {candidate_key}: parent Epic {epic_key} is already active. "
+                    f"Halting before lower-ranked tickets."
+                )
+                break
+            if len(lane_epics) < available_lanes:
+                lane_epics.append(epic_key)
+                lane_sp[epic_key] = issue_sp
+                selected.append(issue)
+                print(
+                    f"Pack-barrier {candidate_key}: clean cut boundary reached "
+                    f"(0 eligible tickets above barrier in queue, 0 non-ceremony tickets in target sprint); "
+                    f"pulling ONLY {candidate_key} and halting before lower-ranked tickets."
+                )
+            break
+
+        # Any eligible non-ceremony 'Zu erledigen' ticket above a lower-ranked pack-barrier acts as a fence
+        # even if skipped below due to Epic collision or upstream dependency (ATT-10901).
+        seen_eligible_above = True
+
+        if epic_key in excluded_epics:
+            # Another lane is already executing this Epic right now; skip to prevent merge collision.
+            continue
+
         blockers = _check_candidate_upstream_blockers(
             issue,
             known_statuses,
@@ -6278,7 +6347,6 @@ def select_greedy_bin_pack_tickets(
             known_epic_keys=known_epic_keys,
         )
         if blockers:
-            candidate_key = str(issue.get("key") or "?").strip().upper()
             for dep_key, dep_status in blockers:
                 print(f"Skipping {candidate_key}: blocked by unresolved upstream dependency {dep_key} ({dep_status})")
             continue
@@ -6317,8 +6385,22 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
     config = get_config()
     active_epics = set()
     occupied_lanes = 0
+    sprint_state = {}
+    has_non_ceremony_in_sprint = False
     if max_sp_per_lane is None:
-        active_epics, occupied_lanes = get_active_sprint_lane_occupancy(target_sprint_id, role=role, config=config)
+        active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
+            target_sprint_id, role=role, config=config, sprint_state_out=sprint_state
+        )
+        active_barrier_keys = sprint_state.get("active_barrier_keys") or []
+        if active_barrier_keys:
+            print(
+                f"Pack-barrier lock active in sprint {target_sprint_id}: active non-terminal barrier ticket(s) "
+                f"{', '.join(active_barrier_keys)} must complete or leave the sprint before pulling new tickets."
+            )
+            return []
+        has_non_ceremony_in_sprint = (
+            bool(sprint_state.get("non_ceremony_keys")) or bool(active_epics) or (occupied_lanes > 0)
+        )
         if occupied_lanes >= int(max_lanes):
             epics_desc = ", ".join(sorted(active_epics)) if active_epics else "none"
             print(
@@ -6358,6 +6440,7 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         active_epics=active_epics if max_sp_per_lane is None else None,
         occupied_lanes=occupied_lanes if max_sp_per_lane is None else None,
         status_resolver=_resolve_upstream_status,
+        sprint_has_non_ceremony=has_non_ceremony_in_sprint if max_sp_per_lane is None else False,
     )
     keys = [c["key"] for c in chosen]
     if not keys:

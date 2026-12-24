@@ -311,4 +311,86 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
             return raised;
         }
     }
+
+    /**
+     * Atomically adjusts this accumulator's composite total ({@code mInitialValue + mValue}) by
+     * {@code delta}, clamped to {@code >= minValue} (and {@code <= Integer.MAX_VALUE} for integer
+     * accumulators), without altering {@code mValue}, {@code mLastAbsoluteValue}, or
+     * {@code MySensorManager}'s initial-value map ({@code REQ-TRK-111.3}, {@code REQ-TRK-102.4}).
+     *
+     * @param delta Signed adjustment to apply to the composite total.
+     * @param minValue Inclusive lower clamp bound (e.g. {@code 0}).
+     * @return Resulting composite total after clamping.
+     */
+    public final N adjustByClamped(N delta, N minValue) {
+        if (!isFiniteNumber(delta) || !isFiniteNumber(minValue)) {
+            if (delta != null && !isFiniteNumber(delta)) logNonFiniteDrop("adjustByClamped.delta", delta);
+            if (minValue != null && !isFiniteNumber(minValue)) logNonFiniteDrop("adjustByClamped.min", minValue);
+            return getCompositeValue();
+        }
+        synchronized (mNotificationLock) {
+            N targetTotal;
+            boolean active;
+            boolean changed;
+            synchronized (this) {
+                N currentTotal = add(mInitialValue, mValue);
+                if (!isFiniteNumber(currentTotal)) {
+                    logNonFiniteDrop("adjustByClamped.current", currentTotal);
+                    return currentTotal;
+                }
+                targetTotal = clampAdjustedTotal(currentTotal, delta, minValue);
+                if (!isFiniteNumber(targetTotal)) {
+                    logNonFiniteDrop("adjustByClamped.target", targetTotal);
+                    return currentTotal;
+                }
+                if (mZeroValue instanceof Integer) {
+                    long nextInitLong = (long) targetTotal.intValue() - (long) mValue.intValue();
+                    if (nextInitLong < Integer.MIN_VALUE || nextInitLong > Integer.MAX_VALUE) {
+                        logNonFiniteDrop("adjustByClamped.intOverflow", targetTotal);
+                        return currentTotal;
+                    }
+                }
+                N nextInitial = sub(targetTotal, mValue);
+                if (!isFiniteNumber(nextInitial)) {
+                    logNonFiniteDrop("adjustByClamped.overflow", nextInitial);
+                    return currentTotal;
+                }
+                changed = !Objects.equals(mInitialValue, nextInitial);
+                mInitialValue = nextInitial;
+                active = mActivated;
+            }
+            if (changed && active) {
+                notifyListeners(targetTotal);
+            }
+            return targetTotal;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private N clampAdjustedTotal(N currentTotal, N delta, N minValue) {
+        if (mZeroValue instanceof Integer) {
+            long sum = (long) currentTotal.intValue() + (long) delta.intValue();
+            long clamped = Math.max((long) minValue.intValue(), Math.min((long) Integer.MAX_VALUE, sum));
+            return (N) Integer.valueOf((int) clamped);
+        } else if (mZeroValue instanceof Long) {
+            long a = currentTotal.longValue();
+            long b = delta.longValue();
+            long sum;
+            if (b > 0L && a > Long.MAX_VALUE - b) {
+                sum = Long.MAX_VALUE;
+            } else if (b < 0L && a < Long.MIN_VALUE - b) {
+                sum = Long.MIN_VALUE;
+            } else {
+                sum = a + b;
+            }
+            return (N) Long.valueOf(Math.max(minValue.longValue(), sum));
+        } else if (mZeroValue instanceof Double) {
+            double sum = currentTotal.doubleValue() + delta.doubleValue();
+            return (N) Double.valueOf(Math.max(minValue.doubleValue(), sum));
+        } else if (mZeroValue instanceof Float) {
+            float sum = (float) Math.max(minValue.doubleValue(), currentTotal.doubleValue() + delta.doubleValue());
+            return (N) Float.valueOf(sum);
+        }
+        return add(currentTotal, delta);
+    }
 }

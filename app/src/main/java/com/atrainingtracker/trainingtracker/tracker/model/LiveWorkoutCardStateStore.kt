@@ -289,6 +289,40 @@ class LiveWorkoutCardStateStore {
     }
 
     /**
+     * Synchronizes rewound active time, total time, average speed, and pause state after
+     * non-causal auto-pause debounce trim or stray pause-lag rewind (`REQ-TRK-111.1`, `REQ-TRK-111.3`).
+     */
+    @JvmOverloads
+    fun onActiveTimeRewound(
+        workoutId: Long,
+        activeTimeSec: Long,
+        totalTimeSec: Long,
+        avgSpeedMps: Double?,
+        isPaused: Boolean,
+        requireActiveSession: Boolean = true
+    ) {
+        if (workoutId <= 0L) return
+        synchronized(lock) {
+            if (!ensureActiveSessionLocked(workoutId, requireActiveSession)) return
+            isSessionPaused = isPaused
+            val prev = _snapshot.value?.takeIf { it.workoutId == workoutId }
+            val safeActive = activeTimeSec.coerceAtLeast(0L)
+            val safeTotal = totalTimeSec.coerceAtLeast(0L)
+            val safeAvgSpeed = avgSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
+            _snapshot.value = (prev ?: LiveWorkoutCardSnapshot(
+                workoutId = workoutId,
+                laps = sessionLaps.toList(),
+                isPaused = isPaused
+            )).copy(
+                activeTimeSec = safeActive,
+                totalTimeSec = safeTotal,
+                avgSpeedMps = safeAvgSpeed,
+                isPaused = isPaused
+            )
+        }
+    }
+
+    /**
      * Records a live lap split into the in-memory snapshot for [workoutId], deduplicating by
      * [LiveLapSnapshot.lapNr].
      */

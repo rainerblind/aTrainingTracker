@@ -471,6 +471,8 @@ class ProFeatureManagerTest {
         // Cold-start before ioDispatcher runs: hydrated flows remain null, effectiveTier/isPioneerActive never flash FREE
         assertNull(manager.hydratedEffectiveTier.value)
         assertNull(manager.hydratedIsPioneerActive.value)
+        assertNull(manager.hydratedIsPermanentPioneer.value)
+        assertFalse(manager.isPermanentPioneer.value)
         assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
         assertTrue(manager.isProActive.value)
         assertTrue(manager.isPioneerActive.value)
@@ -482,6 +484,9 @@ class ProFeatureManagerTest {
 
         assertEquals(SupporterTier.PIONEER, manager.hydratedEffectiveTier.value)
         assertEquals(true, manager.hydratedIsPioneerActive.value)
+        assertEquals(false, manager.hydratedIsPermanentPioneer.value)
+        assertFalse(manager.isPermanentPioneer.value)
+        assertFalse(manager.awaitHydratedIsPermanentPioneer())
         assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
         assertTrue(manager.isPioneerActive.value)
         assertNull(manager.pioneerSinceYear.value)
@@ -525,6 +530,8 @@ class ProFeatureManagerTest {
         runCurrent()
 
         assertFalse(isPioneerFlow.value)
+        assertFalse(manager.isPermanentPioneer.value)
+        assertEquals(false, manager.hydratedIsPermanentPioneer.value)
         assertNull(manager.pioneerSinceYear.value)
 
         // First pre-cutoff workout recorded -> notifyWorkoutPersisted triggers permanent persistence
@@ -538,6 +545,9 @@ class ProFeatureManagerTest {
         assertEquals(2026, manager.pioneerSinceYear.value)
         assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
         assertTrue(manager.isPioneerActive.value)
+        assertEquals(true, manager.hydratedIsPermanentPioneer.value)
+        assertTrue(manager.isPermanentPioneer.value)
+        assertTrue(manager.awaitHydratedIsPermanentPioneer())
         coVerify(exactly = 1) { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) }
         coVerify(exactly = 1) { mockSettingsDataStore.setPioneerSinceYear(2026) }
     }
@@ -617,6 +627,8 @@ class ProFeatureManagerTest {
 
         assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
         assertTrue(manager.isPioneerActive.value)
+        assertTrue(manager.isPermanentPioneer.value)
+        assertEquals(true, manager.hydratedIsPermanentPioneer.value)
         assertTrue(manager.isProActive.value)
         assertTrue(manager.isDevicePairingAllowed(10))
         assertEquals(2026, manager.pioneerSinceYear.value)
@@ -652,6 +664,8 @@ class ProFeatureManagerTest {
         assertEquals(SupporterTier.FREE, debugManager.awaitHydratedEffectiveTier())
         assertFalse(debugManager.isPioneerActive.value)
         assertFalse(debugManager.awaitHydratedIsPioneerActive())
+        assertFalse(debugManager.isPermanentPioneer.value)
+        assertFalse(debugManager.awaitHydratedIsPermanentPioneer())
         assertFalse(debugManager.isProActive.value)
         assertFalse(debugManager.isDevicePairingAllowed(1))
 
@@ -718,6 +732,60 @@ class ProFeatureManagerTest {
         assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
         assertTrue(manager.isPioneerActive.value)
         assertTrue(manager.isProActive.value)
+        assertFalse(manager.isPermanentPioneer.value)
         coVerify(exactly = 0) { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) }
+    }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.8")
+    fun testResolveIsPermanentPioneer_distinguishesPreCutoffTemporaryFromPermanentAndOverrides() {
+        assertFalse(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.AUTO,
+                isPioneer = false,
+                isDebug = false,
+                isOpenSourceBuild = false
+            )
+        )
+        assertTrue(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.AUTO,
+                isPioneer = true,
+                isDebug = false,
+                isOpenSourceBuild = false
+            )
+        )
+        assertFalse(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.FORCE_FREE,
+                isPioneer = true,
+                isDebug = true,
+                isOpenSourceBuild = false
+            )
+        )
+        assertTrue(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.FORCE_PIONEER,
+                isPioneer = false,
+                isDebug = true,
+                isOpenSourceBuild = false
+            )
+        )
+        assertFalse(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.FORCE_SILVER,
+                isPioneer = true,
+                isDebug = true,
+                isOpenSourceBuild = false
+            )
+        )
+        assertFalse(
+            ProFeatureManager.resolveIsPermanentPioneer(
+                override = SupporterTierOverride.AUTO,
+                isPioneer = true,
+                isDebug = false,
+                isOpenSourceBuild = true
+            )
+        )
     }
 }

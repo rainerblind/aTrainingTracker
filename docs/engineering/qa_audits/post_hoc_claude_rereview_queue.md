@@ -203,6 +203,8 @@
 | P2 | `ATT-10861` | `f2f849c4` | 2026-12-23 | `tier-a` · Prevent indoor/cellar cold-start fallback speed spike and backward DISTANCE_m jump when att_fused anchors | `claude_quota_exhausted` (rev `730280e7-b6d8-4cb2-b324-1f9fac6c2963`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10735` | `Pending merge` | 2026-12-23 | `tier-a` · Zero-base non-zero initial distance offsets on TCX/GPX/FIT import and backfill existing workouts (frozen post-15:00 for 02_Spät merge) | `claude_quota_exhausted` (rev `4828ee93-d0d6-43ff-ac12-d486b2e22d8c`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10687` | `Pending merge` | 2026-12-23 | `tier-a` · Surface pairing-failure feedback and prevent looping Radar V2 bonding prompt when BLE bonding fails | `claude_quota_exhausted` (rev `ed6d9903-877d-46c9-8da4-a7e795a4113a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10895` | `a25ec9d8` | 2026-12-24 | `tier-a` · Make auto-pause start and end non-causal by retroactively trimming pause debounce and backfilling resume debounce | `claude_quota_exhausted` (rev `cffbd229-aa38-4acd-b0c0-d49b53455350`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10903` | `4d88c7ed` | 2026-12-24 | `tier-a` · Add separate optical PPI toggle above Live IMU switch for Polar Verity Sense | `claude_quota_exhausted` (rev `291ad297-8a17-42c9-a10d-e0793dcae9c6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 

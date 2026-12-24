@@ -39,10 +39,10 @@
     <string name="import_strava_archive_guide_button">Stravaアーカイブの取得方法</string>
     <string name="import_strava_archive_guide_title">Stravaアーカイブをリクエスト</string>
     <string name="import_strava_archive_guide_intro">Stravaの一括エクスポートはWebサイト限定です（Stravaアプリにはありません）。次の手順で取得できます：</string>
-    <string name="import_strava_archive_guide_step1">WebブラウザでStravaアカウント設定（strava.com/settings/account）を開き、必要に応じてログインします。</string>
+    <string name="import_strava_archive_guide_step1">WebブラウザでStravaアカウント設定（strava.com/account）を開き、必要に応じてログインします。</string>
     <string name="import_strava_archive_guide_step2">「アカウントのダウンロードまたは削除」までスクロールし、「開始」をタップしてから「アーカイブをリクエスト」をタップします。</string>
     <string name="import_strava_archive_guide_reassurance">注意：アーカイブをリクエストしてもStravaアカウントは削除されません。「アーカイブをリクエスト」をタップしたらそこで終了してください。</string>
     <string name="import_strava_archive_guide_step3">Stravaからダウンロードリンク付きのメールが届いたら、.zipファイルを端末に保存し、こちらの「Stravaアーカイブを選択 (ZIP)」から選択してください。</string>
     <string name="import_strava_archive_guide_open_browser">ブラウザでStravaを開く</string>
-    <string name="import_strava_archive_guide_no_browser_toast">Webブラウザが見つかりません。https://www.strava.com/settings/account を手動で開いてください。</string>
+    <string name="import_strava_archive_guide_no_browser_toast">Webブラウザが見つかりません。https://www.strava.com/account を手動で開いてください。</string>
 </resources>

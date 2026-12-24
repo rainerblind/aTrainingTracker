@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.134  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -825,7 +825,7 @@
 
 ---
 
-### REQ-WKO-047: Multi-Sport Training Load with Source Indicator & Secondary HR Load in Workout Summary & Details (`ATT-10896`) [Verified]
+### REQ-WKO-047: Multi-Sport Training Load with Source Indicator, Flame Icon & Hourly Rate in Workout Summary & Details (`ATT-10896`, `ATT-10906`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-WKO-047`
 - **System Requirement(s)**: Derived (SW-only) refining `REQ-UI-401`, `REQ-UI-402`, and `REQ-UI-424` under `SYSREQ-TRK-006` (multi-sport post-workout Training Load projection and Compose presentation without external sensor, RF protocol, or SQLite schema changes)
@@ -833,13 +833,14 @@
 - **Type**: Functional
 - **Verification Method**: Unit, On-Device Manual
 - **Implementation**: `PowerPhysiologyCalculator.kt`, `TrainingLoadThresholdResolver.kt`, `BatchMetadataLoader.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `WorkoutDetailsData.kt`, `PowerMetricSlot.kt`, `WorkoutDetails.kt`, `TrainingLoadRow.kt`, `WorkoutCardUiState.kt`, `WorkoutSummaryCompact.kt`, `values*/strings_workout_details.xml`
-- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: training_load_source_power, training_load_source_hr, training_load_source_rpe, training_load_primary_format, training_load_secondary_hr_format; reuses existing R.string.tss across all 9 locales)`
-- **Rationale**: *Fitness & Ermüdung* (PMC) already evaluates every workout's load across all sports via the 4-tier hierarchy (stored Power TSS -> Power-derived TSS -> `hrTSS` -> Session-RPE), whereas `WorkoutDataMapper` only exposed power-only `WorkoutData.tss` and `WorkoutDetails` hid Training Load whenever Normalized Power or Coggan Power was absent (`ATT-10896`).
+- **Localization Parity**: `9/9 locales (values*/strings_workout_details.xml: training_load_source_power, training_load_source_hr, training_load_source_rpe, training_load_primary_format, training_load_secondary_hr_format, training_load_per_hour_label, training_load_per_hour_format; reuses existing R.string.tss across all 9 locales)`
+- **Rationale**: *Fitness & Ermüdung* (PMC) already evaluates every workout's load across all sports via the 4-tier hierarchy (stored Power TSS -> Power-derived TSS -> `hrTSS` -> Session-RPE), whereas `WorkoutDataMapper` only exposed power-only `WorkoutData.tss` and `WorkoutDetails` hid Training Load whenever Normalized Power or Coggan Power was absent (`ATT-10896`). Replacing the duplicate heart icon with a distinct outlined flame icon and pairing Training Load with a balanced right-hand hourly load rate column aligns the row visually with adjacent two-column summary rows and communicates workout intensity density uniformly across Power, HR, and RPE sources (`ATT-10906`).
 - **Description**:
-  1. *Structured 4-Tier Multi-Sport Load & Secondary HR Resolution (`REQ-WKO-047.1`)*: `PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails()` SHALL resolve any workout sample into `ResolvedTrainingLoad(primaryLoad, primarySource: TrainingLoadSource, secondaryHrLoad)` using the identical 4-tier hierarchy (`POWER` stored -> `POWER` derived -> `HR` Banister `hrTSS` -> `RPE` Session-RPE), populating `secondaryHrLoad` strictly when `primarySource == POWER` and valid HR telemetry yields a positive `hrTSS`, returning `null` when resolved load is `<= 0.0`, while `resolveWorkoutTrainingLoad()` delegates to it for exact PMC numerical parity.
-  2. *Sport- and Date-Specific Threshold Hydration in `BatchMetadataLoader` & `WorkoutDataMapper` (`REQ-WKO-047.2`)*: `BatchMetadataLoader` and `WorkoutDataMapper` SHALL resolve historical sport- and timestamp-effective `FTP`, `HRrest`, sport-specific `HRmax`, and sport-specific `LTHR` (matching PMC threshold precedence and single-vs-batch cursor symmetry) to populate `WorkoutData.trainingLoad`, `WorkoutDetailsData.trainingLoad`, and `WorkoutCardUiState.trainingLoad` while preserving power-only `WorkoutData.tss` and FIT export behavior.
-  3. *Multi-Sport Training Load Presentation & Dual Power+HR Layout (`REQ-WKO-047.3`)*: `TrainingLoadRow` (inside `WorkoutDetails`, shared by `WorkoutSummary` list cards and `WorkoutDetailTabbedContent` overview) and `WorkoutSummaryCompact` SHALL display the localized `R.string.tss` label (never trademarked `"TSS"`) and rounded integer `primaryLoad` with its localized `primarySource` indicator whenever `primaryLoad > 0.0`, display `secondaryHrLoad` right beside the primary Power load in dimmed `onSurfaceVariant` secondary styling when both Power and HR loads exist, deduplicate `PowerMetricSlot.TSS` when `trainingLoad != null`, and cleanly omit the row when `trainingLoad == null`.
-  4. *9-Language Parity, 130% Font Scale & Zero Mid-Word Wrapping (`REQ-WKO-047.4`)*: All Training Load source and format strings SHALL maintain 100% parity across all 9 supported locales (`en, de, es, fr, it, ja, nl, pl, pt`) with positional format specifiers (`%1$d`, `%2$s`) and render cleanly on `360.dp` viewports at `130%` font scale in stress locales (`de`, `pl`) across Light, Dark, and AMOLED themes without clipping or mid-word wrapping.
+  1. *Structured 4-Tier Multi-Sport Load & Secondary HR Resolution (`REQ-WKO-047.1`)*: Multi-sport workout load resolution SHALL resolve any workout into a primary load and source (`POWER`, `HR`, or `RPE`) using the identical 4-tier hierarchy as PMC (stored Power load, derived Power load, heart-rate load, Session-RPE), populating a secondary heart-rate load strictly when primary source is Power and valid HR telemetry yields a positive load, and returning no load when resolved load is `<= 0.0`.
+  2. *Sport- and Date-Specific Threshold Hydration (`REQ-WKO-047.2`)*: Workout loading and post-edit recomputation SHALL resolve historical sport- and date-effective `FTP`, `HRrest`, `HRmax`, and `LTHR` thresholds symmetrically across single and batch queries while preserving power-only `TSS` fields and FIT export behavior.
+  3. *Multi-Sport Training Load Presentation & Dual Power+HR Layout (`REQ-WKO-047.3`)*: The Workout Summary, Workout Details, and Compact Workout Summary views SHALL display the localized Training Load label (never trademarked `"TSS"`) with an outlined flame icon visually distinct from the adjacent Efficiency heart icon, show the rounded integer primary load with its localized source indicator (and dimmed secondary HR load beside Power load when both exist), avoid duplicate load slots in the Power row, and omit the Training Load row whenever primary load is absent or rounds to `<= 0`.
+  4. *Balanced Hourly Training Load Rate Column (`REQ-WKO-047.4`)*: Whenever a workout displays Training Load in Workout Summary / Details and active duration is at least `60` seconds with a finite rate rounding to `> 0`, the right-hand column of the Training Load row SHALL display the localized `Load / h` label and rounded hourly rate (`primaryLoad / (activeTimeSec / 3600.0)`) aligned with sibling two-column metric rows across Power, HR, and RPE sources, gracefully omitting the right-hand column when active duration is `< 60` seconds, non-positive, or yields a non-finite or `<= 0` rounded rate.
+  5. *9-Language Parity, 130% Font Scale & Zero Mid-Word Wrapping (`REQ-WKO-047.5`)*: All Training Load source, hourly-rate label, and value format strings SHALL maintain 100% parity across all 9 supported locales (`en, de, es, fr, it, ja, nl, pl, pt`) with positional format specifiers (`%1$d`, `%2$s`) and render both dual Power+HR load and `Load / h` cleanly on `360 dp` viewports at `130%` font scale in stress locales (`de`, `pl`) across Light, Dark, and AMOLED themes without clipping or mid-word wrapping.
 
 ---
 
@@ -1371,10 +1372,10 @@
 
 ---
 
-### REQ-HRV-051: Polar Verity Sense Optical PPI Streaming & Workout DFA alpha 1 Isolation (`ATT-9176`) [Verified]
+### REQ-HRV-051: Polar Verity Sense Optical PPI Streaming & Workout DFA alpha 1 Isolation (`ATT-9176`, refined `ATT-10903`) [Verified]
 - **System Requirement(s)**: `SYSREQ-TRK-012` (Live HRV / RR-Interval Streaming & DFA Alpha-1 Threshold Estimation — Polar BLE SDK PMD optical PPI acquisition on `SYS-EL-02` and strict isolation of optical PPI from workout `DFA alpha-1`)
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-HRV-051`
+- **Tests**: `TST-HRV-051`, `TST-SET-155`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -1383,7 +1384,7 @@
 - **Rationale**: Streams optical PPI intervals from Polar Verity Sense via Polar BLE SDK (`8.6.0`) for Morning HRV Check while shielding exercise `DFA alpha-1` thresholds and `WorkoutRr.db` from PPG damping/motion artifacts (`ATT-9176`).
 - **Description**:
   1. *Pure-JVM Optical PPI Processing & Artifact Gating (`REQ-HRV-051.1`)*: `PolarPpiStreamProcessor` SHALL drop `ppi <= 0` samples, preserve monotonic timestamps while stamping hardware blocker or missing-skin-contact samples as `ARTIFACT_GAP` (`isOpticalPpi = true`), and emit clean beats only to `mRrIntervalSensor`, resetting state cleanly on unregister and accumulator resets (`Rule 51`).
-  2. *Decoupled Verity Sense PPI Lifecycle (`REQ-HRV-051.2`)*: `PolarOnlineStreamingBridge` SHALL launch optical PPI collection exclusively for Verity Sense across all readiness hooks (independently of ACC/GYRO streams, guarded against duplicate concurrent launches and cancelled cleanly on disconnect/BT-off/shutdown) without ever probing PPI on Polar H10.
+  2. *Decoupled Verity Sense PPI Lifecycle (`REQ-HRV-051.2`)*: `PolarOnlineStreamingBridge` SHALL launch optical PPI collection exclusively for Verity Sense when `polarPpiEnabled` is `true` across all readiness hooks (independently of `polarLiveImuEnabled` and ACC/GYRO streams, guarded against duplicate concurrent launches and cancelled on disconnect/BT-off/shutdown) without ever probing PPI on Polar H10.
   3. *Live Workout `DFA alpha-1` Non-Sticky Isolation (`REQ-HRV-051.3`)*: `HrvRollingEngine` SHALL suppress live `HRV_DFA_A1` to `null` and evaluate `HrvSignalQualityAnalyzer` in optical mode whenever active `120 s` window beats contain `isOpticalPpi == true`, automatically resuming `HRV_DFA_A1` once pure ECG beats fill the window.
   4. *`WorkoutRr.db` & Post-Workout Optical Exclusion (`REQ-HRV-051.4`)*: `TrackerService.mRrBeatListener` SHALL ignore optical PPI beats (`!event.isOpticalPpi()`) so optical beats never persist to `WorkoutRr.db` or trigger `HrvPostWorkoutRecomputer` exercise `DFA alpha-1` curves.
 
@@ -1686,3 +1687,7 @@
 | `1.0.132` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `REQ-WKO-039` (`REQ-WKO-039.1`, symmetric with `TST-WKO-039` `v1.0.144`) to `[Verified]` following `PowerPhysiologyCalculatorTest` (`22/22` PASS within `78/78` targeted Tier-1 PASS across 6 suites), `:app:detekt` `0` issues, `0` touched compiler warnings, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10870/`). |
 | `1.0.133` | 2026-12-23 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Added `[Planned]` `REQ-WKO-047` (`.1`–`.4`, Derived SW-only refining `REQ-UI-401`/`REQ-UI-402`/`REQ-UI-424` under `SYSREQ-TRK-006`) for structured 4-tier multi-sport Training Load + secondary HR resolution, sport/date-specific threshold hydration in `BatchMetadataLoader`/`WorkoutDataMapper`, unified `WorkoutDetails` + `WorkoutSummaryCompact` display, and 9-locale parity. |
 | `1.0.134` | 2026-12-24 | Lane 3 Author (`ATT-10896`, `--as agent1`) | `ATT-10896` | Promoted `REQ-WKO-047` (`.1`–`.4`, symmetric with `TST-WKO-047` `v1.0.146`) to `[Verified]` following `88/88` targeted unit, Compose UI & `TranslationParityTest` PASS across 10 suites, `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark, `360.dp @ 130%`), and live `emulator-5554` verification (`APP_PID=3863`, `CRASH_LINES=0`). |
+| `1.0.135` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Refined `REQ-WKO-047` (`.1`–`.5`, `[Planned]`, Q1–Q5 atomic `SHALL` without implementation leakage): replaced duplicate heart icon with distinct outlined flame icon in `TrainingLoadRow` & `WorkoutSummaryCompact`, added balanced right-hand `Load / h` (`Belastung / h`) hourly rate column (`activeTimeSec >= 60 s` guard), and expanded 9-locale parity (`training_load_per_hour_label`, `training_load_per_hour_format`). |
+| `1.0.136` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Promoted `REQ-WKO-047` (`.1`–`.5`, symmetric with `TST-WKO-047` `v1.0.148`) to `[Verified]` following `37/37` targeted unit, Compose UI & `TranslationParityTest` PASS across 5 suites (incl. all 9 locales at `360.dp @ 130%`), `Rule 8.5` PNG audit (`en`/`de`/`pl`, Light/Dark), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10906/`). |
+| `1.0.137` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Refined `REQ-HRV-051` (`REQ-HRV-051.2`, `[Planned]`, linked `TST-SET-155`): gated Verity Sense optical PPI launch explicitly on `polarPpiEnabled == true` independently of `polarLiveImuEnabled` (`REQ-SET-155`). |
+| `1.0.138` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-HRV-051` (`REQ-HRV-051.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |

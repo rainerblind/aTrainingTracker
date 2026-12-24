@@ -76,6 +76,7 @@
     <string name="radar_alert_route_speaker">スマホのスピーカー</string>
     <string name="radar_alert_haptic_title">触覚バイブレーション</string>
     <string name="radar_alert_haptic_desc">車両接近および脅威変化時に振動します</string>
+    <string name="radar_advanced_audio_options_title">高度な音声オプション</string>
 
     <!-- Radar Tail Light Control (ATT-5102 / REQ-CON-031) -->
     <string name="radar_light_settings_title">テールライト制御</string>

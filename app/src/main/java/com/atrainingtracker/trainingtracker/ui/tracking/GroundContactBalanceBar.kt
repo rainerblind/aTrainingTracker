@@ -40,11 +40,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,8 +67,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 
-private val GCT_NEEDLE_OVERHANG_DP: Dp = 2.dp
-private val GCT_NEEDLE_TOTAL_EXTRA_HEIGHT: Dp = GCT_NEEDLE_OVERHANG_DP * 2
 private const val GCT_MIN_STATUS_LABEL_WIDTH_DP = 210f
 private const val GCT_COMPACT_PCT_FONT_SP = 10.5f
 private val GCT_HEADER_EXTRA_HEIGHT_DP: Dp = 2.dp
@@ -269,7 +265,7 @@ private fun GroundContactBalanceTrackRow(
     leftShort: String,
     rightShort: String
 ) {
-    val totalBarHeight = trackHeight + GCT_NEEDLE_TOTAL_EXTRA_HEIGHT
+    val totalBarHeight = calculateBalanceGaugeTotalHeight(trackHeight)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -299,8 +295,8 @@ private fun GroundContactBalanceTrackRow(
             if (finiteIndicatorFraction != null && constraints.hasBoundedWidth && totalWidthPx > 0f) {
                 GroundContactBalanceNeedleOverlay(
                     finiteIndicatorFraction = finiteIndicatorFraction,
-                    totalWidthPx = totalWidthPx,
-                    tierColor = tierColor
+                    trackHeight = trackHeight,
+                    isDark = isDark
                 )
             }
         }
@@ -420,35 +416,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGctBalanceTrack
 @Composable
 private fun GroundContactBalanceNeedleOverlay(
     finiteIndicatorFraction: Float,
-    totalWidthPx: Float,
-    tierColor: Color
+    trackHeight: Dp,
+    isDark: Boolean
 ) {
-    val needleWidthPx = with(LocalDensity.current) { 3.5.dp.toPx() }.coerceIn(0f, totalWidthPx)
-    val clampedCenterX = calculateClampedNeedleCenterX(
-        fraction = finiteIndicatorFraction,
-        totalWidthPx = totalWidthPx,
-        needleWidthPx = needleWidthPx
-    ) ?: return
-    val halfNeedleWidth = needleWidthPx / 2f
+    val needleGeometry = resolveGaugeNeedleGeometry(trackHeight)
+    val needleColors = resolveGaugeNeedleColors(isDark)
     Canvas(
         modifier = Modifier
             .fillMaxSize()
             .testTag("gct_balance_needle")
     ) {
-        val needleLeft = clampedCenterX - halfNeedleWidth
-        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-        drawRoundRect(
-            color = TTColor.BalanceGaugeTrack,
-            topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
-            size = Size(needleWidthPx + 1.5.dp.toPx(), size.height),
-            cornerRadius = cornerRadius,
-            style = Stroke(width = 1.dp.toPx())
-        )
-        drawRoundRect(
-            color = tierColor,
-            topLeft = Offset(needleLeft, 0f),
-            size = Size(needleWidthPx, size.height),
-            cornerRadius = cornerRadius
+        drawProminentGaugeNeedle(
+            fraction = finiteIndicatorFraction,
+            geometry = needleGeometry,
+            colors = needleColors
         )
     }
 }

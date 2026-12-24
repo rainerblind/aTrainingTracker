@@ -164,4 +164,58 @@ class MyAccumulatorSensorResetToTest {
         sensor.activateSensor()
         assertEquals(25.0, sensor.value!!, 1e-6)
     }
+
+    @Test
+    @Tst("TST-TRK-111.2")
+    fun testAdjustByClamped_enforcesBoundsLockSafetyAndInitialValueIsolation_tstTrk111_2() {
+        val sensorManager = mockk<MySensorManager>(relaxed = true)
+        every { sensorManager.getInitialValue(SensorType.TIME_ACTIVE) } returns null
+        val device = mockk<MyDevice>(relaxed = true)
+        every { device.mySensorManager } returns sensorManager
+
+        val sensor = MyIntegerAccumulatorSensor(device, SensorType.TIME_ACTIVE, true)
+        sensor.activateSensor()
+        for (i in 0 until 130) {
+            sensor.increment(1, false)
+        }
+        assertEquals(130, sensor.value)
+
+        var lastNotified: Any? = null
+        var heldLockInCallback = true
+        var notifyCount = 0
+        sensor.addSensorListener { value ->
+            lastNotified = value
+            heldLockInCallback = Thread.holdsLock(sensor)
+            notifyCount++
+        }
+        notifyCount = 0
+
+        // Rewind by -30 s -> 100 s, notified outside synchronized(this)
+        assertEquals(100, sensor.adjustByClamped(-30, 0))
+        assertEquals(100, sensor.value)
+        assertEquals(100, lastNotified)
+        assertEquals(1, notifyCount)
+        assertFalse("adjustByClamped must notify outside synchronized(this)", heldLockInCallback)
+
+        // Advance by +5 s -> 105 s
+        assertEquals(105, sensor.adjustByClamped(5, 0))
+        assertEquals(105, sensor.value)
+        assertEquals(2, notifyCount)
+
+        // Clamping below minValue=0 saturates cleanly at 0 without throwing
+        assertEquals(0, sensor.adjustByClamped(-500, 0))
+        assertEquals(0, sensor.value)
+        assertEquals(3, notifyCount)
+
+        // No-op when already at floor emits zero redundant listener callbacks
+        assertEquals(0, sensor.adjustByClamped(-10, 0))
+        assertEquals(3, notifyCount)
+
+        // Overflow safety at Integer.MAX_VALUE
+        assertEquals(Integer.MAX_VALUE - 5, sensor.adjustByClamped(Integer.MAX_VALUE - 5, 0))
+        assertEquals(Integer.MAX_VALUE, sensor.adjustByClamped(100, 0))
+
+        // Zero mutation of MySensorManager global initial values
+        verify(exactly = 0) { sensorManager.setInitialValue(any(), any()) }
+    }
 }

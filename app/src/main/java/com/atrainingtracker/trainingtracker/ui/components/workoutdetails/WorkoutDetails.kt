@@ -126,9 +126,9 @@ private fun buildVisibleWorkoutDetailSections(
         add { AltitudeRow(ascentMeters = data.ascentMeters, descentMeters = data.descentMeters) }
     }
 
-    // Section 2b: Multi-Sport Training Load (REQ-WKO-047, ATT-10896)
+    // Section 2b: Multi-Sport Training Load (REQ-WKO-047, ATT-10896, ATT-10906)
     data.displayableTrainingLoad()?.let { load ->
-        add { TrainingLoadRow(trainingLoad = load) }
+        add { TrainingLoadRow(trainingLoad = load, activeTimeSec = data.activeTimeSec) }
     }
 
     // Section 3: Power Training Metrics (NP, IF, TSS, VI) (REQ-UI-402, REQ-UI-403, REQ-UI-404, REQ-UI-415, REQ-UI-424)

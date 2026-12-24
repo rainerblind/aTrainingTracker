@@ -100,6 +100,7 @@ fun SupporterScreen(
     // Fail-closed Frame-0 Pioneer hydration aligned with ProFeatureManager pre-cutoff window (Rule 82, REQ-SET-085.10)
     val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
     val isPioneerActive by proFeatureManager.isPioneerActive.collectAsState()
+    val hydratedIsPermanentPioneer by proFeatureManager.hydratedIsPermanentPioneer.collectAsState()
     val isPioneerForTrial = if (hydratedEffectiveTier == null) true else isPioneerActive
     val pioneerSinceYear by proFeatureManager.pioneerSinceYear.collectAsState()
     val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
@@ -119,6 +120,7 @@ fun SupporterScreen(
             modifier = Modifier.padding(innerPadding),
             effectiveTier = effectiveTier,
             isPioneerBanner = isPioneerActive,
+            isPermanentPioneer = hydratedIsPermanentPioneer,
             isPioneerForTrial = isPioneerForTrial,
             pioneerSinceYear = pioneerSinceYear,
             qualifiedLeague = qualifiedLeague,
@@ -230,6 +232,7 @@ internal fun SupporterScreenBody(
     modifier: Modifier = Modifier,
     effectiveTier: SupporterTier,
     isPioneerBanner: Boolean,
+    isPermanentPioneer: Boolean? = true,
     isPioneerForTrial: Boolean,
     pioneerSinceYear: Int?,
     qualifiedLeague: GarageLeague,
@@ -260,7 +263,10 @@ internal fun SupporterScreenBody(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (isPioneerBanner || effectiveTier == SupporterTier.PIONEER) {
-                PioneerStatusBanner(sinceYear = pioneerSinceYear)
+                PioneerStatusBanner(
+                    sinceYear = pioneerSinceYear,
+                    isPermanentPioneer = isPermanentPioneer
+                )
                 Spacer(modifier = Modifier.height(16.dp))
             } else if (effectiveTier.isPro) {
                 ActiveTierBanner(tier = effectiveTier)

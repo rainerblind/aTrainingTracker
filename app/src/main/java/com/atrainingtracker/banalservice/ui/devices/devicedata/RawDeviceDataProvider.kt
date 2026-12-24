@@ -104,6 +104,7 @@ class RawDeviceDataProvider(
             baselineCircumference = getOptionalDouble(cursor, DevicesDbHelper.BASELINE_CIRCUMFERENCE),
             polarH10OfflineRecording = getOptionalBool(cursor, DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING, true),
             polarLiveImuEnabled = getOptionalBool(cursor, DevicesDbHelper.POLAR_LIVE_IMU_ENABLED, false),
+            polarPpiEnabled = getOptionalBool(cursor, DevicesDbHelper.POLAR_PPI_ENABLED, false),
             linkedWheelPositions = wheelPos,
             wheelPositionConflicts = wheelConflicts,
             btAddress = resolveBtAddress(cursor, id, deviceType, protocol, snapshot),

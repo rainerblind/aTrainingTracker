@@ -28,4 +28,13 @@ public class MyIntegerAccumulatorSensor extends MyAccumulatorSensor<Integer> {
     public MyIntegerAccumulatorSensor(MyDevice myDevice, SensorType sensorType, Boolean respectPause) {
         this(myDevice, sensorType, respectPause, 0);  // when the zeroValue is not explicitly given in the constructor, it will be set to 0.
     }
+
+    /**
+     * Atomically adjusts this integer accumulator by {@code delta}, clamped to
+     * {@code [minValue, Integer.MAX_VALUE]} ({@code REQ-TRK-111.3}, {@code REQ-TRK-102.4}).
+     */
+    public int adjustByClamped(int delta, int minValue) {
+        Integer result = super.adjustByClamped(Integer.valueOf(delta), Integer.valueOf(minValue));
+        return result != null ? result : minValue;
+    }
 }

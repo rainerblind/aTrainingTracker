@@ -51,54 +51,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * Immutable in-memory snapshot of all zone thresholds, baselines, and display options.
- * Eagerly cached for instant O(1) non-blocking access (REQ-SET-079).
- */
-data class SettingsSnapshot(
-    val hrRunZoneMax: List<Int>,
-    val hrBikeZoneMax: List<Int>,
-    val pwrBikeZoneMax: List<Int>,
-    val ftp: Int?,
-    val athleteWeightKg: Float,
-    val cpWatts: Int?,
-    val wPrimeKj: Float?,
-    val hrRunDisplayOptions: ZoneDisplayOptions,
-    val hrBikeDisplayOptions: ZoneDisplayOptions,
-    val pwrBikeDisplayOptions: ZoneDisplayOptions,
-    val hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions(),
-    val wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions(),
-    val isRadarV1OnlyOverrideEnabled: Boolean = false,
-    val hrRest: Int? = null,
-    val hrMax: Int? = null,
-    val hrMaxRun: Int? = null,
-    val hrMaxBike: Int? = null,
-    val lthrRun: Int? = null,
-    val lthrBike: Int? = null,
-    val lt1HrRun: Int? = null,
-    val lt1HrBike: Int? = null,
-    val lt1PwrBike: Int? = null,
-    val hasShownFirstJubileePrompt: Boolean = false
-) {
-    companion object {
-        val DEFAULT = SettingsSnapshot(
-            hrRunZoneMax = SettingsDataStore.DEFAULT_HR_RUN_ZONES,
-            hrBikeZoneMax = SettingsDataStore.DEFAULT_HR_BIKE_ZONES,
-            pwrBikeZoneMax = SettingsDataStore.DEFAULT_PWR_BIKE_ZONES,
-            ftp = null,
-            athleteWeightKg = SettingsDataStore.DEFAULT_ATHLETE_WEIGHT_KG,
-            cpWatts = null,
-            wPrimeKj = null,
-            hrRunDisplayOptions = ZoneDisplayOptions(),
-            hrBikeDisplayOptions = ZoneDisplayOptions(),
-            pwrBikeDisplayOptions = ZoneDisplayOptions(),
-            hrvDisplayOptions = ZoneDisplayOptions(),
-            wPrimeDisplayOptions = ZoneDisplayOptions(),
-            isRadarV1OnlyOverrideEnabled = false
-        )
-    }
-}
-
 // Create a single instance of DataStore for the entire app context
 private val Context.backingDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "user_settings",
@@ -275,6 +227,8 @@ class SettingsDataStore private constructor(
         // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
         val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
         val KEY_HRV_TREND_SHOW_RESTING_HR = booleanPreferencesKey("hrv_trend_show_resting_hr")
+        // PMC 28d Chronic-Load Overlay Toggle (ATT-10905 / REQ-UI-2814.2; default OFF)
+        val KEY_PMC_SHOW_CHRONIC_28D_OVERLAY = booleanPreferencesKey("pmc_show_chronic_28d_overlay")
         // MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4; default ALL_TIME)
         val KEY_MMP_PR_REFERENCE_WINDOW = stringPreferencesKey("mmp_pr_reference_window")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
@@ -1489,6 +1443,13 @@ class SettingsDataStore private constructor(
         .map { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] ?: false }
     suspend fun setHrvTrendShowRestingHr(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] = enabled }
+    }
+    /** Persisted PMC 28d chronic-load overlay toggle (`REQ-UI-2814.2`, `ATT-10905`, default `false`). */
+    val pmcShowChronic28dOverlayFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_PMC_SHOW_CHRONIC_28D_OVERLAY] ?: false }
+    suspend fun setPmcShowChronic28dOverlay(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_PMC_SHOW_CHRONIC_28D_OVERLAY] = enabled }
     }
     val mmpPrReferenceWindowFlow: Flow<MmpPrReferenceWindow> = dataStore.data
         .catch { emit(emptyPreferences()) }

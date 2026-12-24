@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 1 of 3)
 
 **Document ID**: `DOC-TST-UI-P1`  
-**Version**: 1.0.9  
+**Version**: 1.0.10  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1396,7 +1396,7 @@
 ### TST-UI-121: **AMOLED Pure Black Cockpit Theme Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-169`
 - **Component**: **AMOLED Pure Black Cockpit Theme Verification**
-- **Jira**: ``ATT-1263``
+- **Jira**: `ATT-1263`, `ATT-10892`
 - **Test Description**:
   1. *Color Scheme Token Unit Tests (`AmoledThemeTest.kt`)*:
   • Verify `AmoledDarkColorScheme.background` equals `Color(0xFF000000)`.
@@ -1410,7 +1410,9 @@
   3. *Theme Injection Contract*:
   • Verify `ATrainingTrackerTheme` injects `AmoledDarkColorScheme` when `darkTheme == true` and `amoled == true`.
   • Verify `TrackingTabsScreen` applies `amoled = isCockpitDark` to Pages 1..N and LapButton while leaving Page 0 in standard ambient theme.
-  4. *Clean-Room Regression Suite*:
+  4. *AMOLED Zone Background Tint Alpha & Contrast Verification (`ZoneBackgroundTintAlphaTest.kt`, `ATT-10892`)*:
+  • Verify `TTColor.resolveZoneBackgroundTintAlpha(AmoledDarkColorScheme)` returns `0.28f` uniformly across all zones and `onSurface` text achieves $\ge 4.5:1$ WCAG AA contrast over every composited zone tint (`Zone1`..`Zone7`) on `#000000`.
+  5. *Clean-Room Regression Suite*:
   • Execute `./gradlew testDebugUnitTest` to ensure zero broken invariants across existing tests.
 
 ### TST-UI-122: **Comprehensive Cockpit Dark Theme Verification** [Verified]
@@ -1454,7 +1456,7 @@
 ### TST-UI-124: **Configurable Zone Visualization & Theme-Aware Preview Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-172`
 - **Component**: **Configurable Zone Visualization & Theme-Aware Preview Verification**
-- **Jira**: `ATT-1265`, `ATT-5200`, `ATT-7524`
+- **Jira**: `ATT-1265`, `ATT-5200`, `ATT-7524`, `ATT-10892`
 - **Test Description**:
   1. *Data Model Unit Tests (`ZoneDisplayOptionsTest.kt`)*:
   • Verify default constructor sets `showBackground = true`, `showLeftBar = true`, `showRightBar = true`, `showTextColor = false`, `showGauge = false` for symmetrical Cockpit framing.
@@ -1467,8 +1469,11 @@
   • Verify dedicated `hrvZoneDisplayOptionsFlow` and `saveHrvZoneDisplayOptions` persist independently and update `SettingsSnapshot.hrvDisplayOptions`.
   • Verify independent persistence across all zone profiles with distinct toggle configurations.
   • Verify `SettingsDataStoreJavaHelper.getZoneDisplayOptions` returns the persisted values synchronously with safe fallback and non-blocking caching off main thread.
-  3. *Cockpit Sensor Tile Rendering Logic Unit Tests (`SensorFieldZoneRenderingTest.kt`)*:
-  • Container color resolution: `showBackground = true` returns 12% alpha zone color; `showBackground = false` returns surface; `zoneColor == Transparent` returns surface.
+  3. *Cockpit Sensor Tile Rendering & Theme-Aware Tint Alpha Unit Tests (`SensorFieldZoneDisplayTest.kt`, `ZoneBackgroundTintAlphaTest.kt`, `ZoneBackgroundTintScreenshotTest.kt`, `ATT-10892`)*:
+  • Container color resolution: `showBackground = true` composites canonical `zoneColor` at `TTColor.resolveZoneBackgroundTintAlpha(colorScheme)` (`0.12f` Light, `0.28f` Dark & AMOLED) over `colorScheme.surface`; `showBackground = false` returns `surface`; `zoneColor == Transparent` returns `surface`.
+  • WCAG AA contrast verification: `colorScheme.onSurface` text over tinted Light (`0.12f`), Dark (`0.28f`), and AMOLED (`0.28f`) surfaces achieves $\ge 4.5:1$ contrast across all physiological zones (`Zone1`..`Zone7` and HRV DFA-a1 `Zone2`..`Zone4`).
+  • Shared helper parity: `SensorFieldView.kt`, `ZonePreviewComponents.kt` (`ZoneRow`), and `HrvDfaA1SettingsSection.kt` (`HrvZoneBandCard`) all invoke `TTColor.resolveZoneBackgroundTintAlpha(MaterialTheme.colorScheme)`.
+  • Visual verification (`ZoneBackgroundTintScreenshotTest.kt`): Light vs. Dark vs. AMOLED Robolectric screenshots confirm visible outdoor-ready zone tints in Dark/AMOLED across Z1..Z7 cockpit tiles and settings preview cards with unchanged Light theme rendering.
   • Edge bar visibility: verify left/right bar visibility predicates respect `showLeftBar`, `showRightBar`, and `zoneColor != Transparent`.
   • Text color resolution: `showTextColor = true` returns `zoneColor`; `showTextColor = false` returns `onSurface`; `zoneColor == Transparent` returns `onSurface`.
   • Empty selection guard: all false results in standard neutral telemetry.
@@ -3949,3 +3954,4 @@
 | `1.0.7` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Refined `TST-UI-209` (`[Planned]`, symmetric with `REQ-UI-250` `v1.0.9`): added `CollapsingTabHeaderScaffoldTest` scrolled status-bar translucent fade scrim verification (`appBarOffsetPx < 0` gating, `surface`-to-transparent blend over scrolled cards, zero pinned `primaryContainer`, Quick Return preserved). |
 | `1.0.8` | 2026-12-23 | Lane 2 Author (`ATT-10737`, `--as agent1`) | `ATT-10737` | Promoted `TST-UI-209` to `[Verified]` (symmetric with `REQ-UI-250` `v1.0.10`): `CollapsingTabHeaderScaffoldTest` `3/3` PASS, `:app:detekt` `0` findings, live `emulator-5554` scrolled status-bar scrim & Quick Return visual verification (`read_file`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10737/`). |
 | `1.0.9` | 2026-12-23 | Lane 1 Author (`ATT-10686`, `--as agent1`) | `ATT-10686` | Extended & promoted `TST-UI-111` to `[Verified]` with verbatim passing test methods (`36/36` PASS across 6 targeted suites), live `emulator-5554` verification (`CRASH_EXIT=0`), `Rule 8.5` PNGs inspected via `read_file`, and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10686/`. |
+| `1.0.10` | 2026-12-24 | Lane 2 Author (`ATT-10892`, `--as agent1`) | `ATT-10892` | Extended `TST-UI-121` & `TST-UI-124` (`[Verified]`, symmetric with `REQ-UI-169` & `REQ-UI-172` `v1.0.7`) with `ZoneBackgroundTintAlphaTest` (Light `0.12f` vs. Dark/AMOLED `0.28f` alpha resolution, `>= 4.5:1` WCAG AA `onSurface` contrast across all zones, shared helper parity across `SensorFieldView`/`ZoneRow`/`HrvZoneBandCard`) and `ZoneBackgroundTintScreenshotTest` (Light/Dark/AMOLED visual inspection PNGs). |

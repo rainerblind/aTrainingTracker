@@ -207,6 +207,21 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :app:bundleRelease
 
+      - name: Verify play release APK and AAB
+        run: |
+          shopt -s nullglob
+          PLAY_APKS=(app/build/outputs/apk/play/release/*.apk)
+          if [ ${#PLAY_APKS[@]} -eq 0 ]; then
+            echo "ERROR: Expected play release APK under app/build/outputs/apk/play/release/*.apk" >&2
+            exit 1
+          fi
+          PLAY_AABS=(app/build/outputs/bundle/playRelease/*.aab)
+          if [ ${#PLAY_AABS[@]} -eq 0 ]; then
+            echo "ERROR: Expected play release AAB under app/build/outputs/bundle/playRelease/*.aab" >&2
+            exit 1
+          fi
+          ls -lh "${PLAY_APKS[@]}" "${PLAY_AABS[@]}"
+
       - name: Verify opensource release APK and generate SHA-256 checksum
         run: |
           shopt -s nullglob
@@ -225,10 +240,10 @@ jobs:
         with:
           name: release-artifacts
           path: |
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/play/release/*.apk
             app/build/outputs/apk/opensource/release/*.apk
             app/build/outputs/apk/opensource/release/*.apk.sha256
-            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/bundle/playRelease/*.aab
           if-no-files-found: error
 
       - name: Attach artifacts to GitHub Release
@@ -236,8 +251,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/play/release/*.apk
             app/build/outputs/apk/opensource/release/*.apk
             app/build/outputs/apk/opensource/release/*.apk.sha256
-            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/bundle/playRelease/*.aab
             build-evidence/junit-test-results-*

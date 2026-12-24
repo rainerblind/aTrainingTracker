@@ -1160,6 +1160,59 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
             self.assertIsInstance(data, dict, f"Parsed YAML must be a dict: {wf}")
             self.assertIn("jobs", data, f"Workflow must contain jobs: {wf}")
 
+    @tst("TST-PRO-173.1")
+    def test_scenario_att_10840_release_workflow_flavor_artifact_globs_and_fail_fast(self):
+        """TST-PRO-173.1 / ATT-10840: android-release.yml verifies, uploads, and attaches flavor-qualified Play & opensource globs."""
+        import yaml
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        wf_path = os.path.join(repo_root, ".github", "workflows", "android-release.yml")
+        with open(wf_path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+        data = yaml.safe_load(raw)
+        steps = data["jobs"]["build-release"]["steps"]
+        by_name = {s.get("name"): s for s in steps if isinstance(s, dict) and s.get("name")}
+
+        play_verify = by_name.get("Verify play release APK and AAB", {}).get("run", "")
+        self.assertIn("app/build/outputs/apk/play/release/*.apk", play_verify)
+        self.assertIn("app/build/outputs/bundle/playRelease/*.aab", play_verify)
+        self.assertIn("exit 1", play_verify)
+
+        os_verify = by_name.get("Verify opensource release APK and generate SHA-256 checksum", {}).get("run", "")
+        self.assertIn("app/build/outputs/apk/opensource/release/*.apk", os_verify)
+        self.assertIn("sha256sum", os_verify)
+        self.assertIn("exit 1", os_verify)
+
+        upload_step = by_name.get("Upload release artifacts", {})
+        upload_paths = [p.strip() for p in upload_step.get("with", {}).get("path", "").splitlines() if p.strip()]
+        for expected in (
+            "app/build/outputs/apk/play/release/*.apk",
+            "app/build/outputs/apk/opensource/release/*.apk",
+            "app/build/outputs/apk/opensource/release/*.apk.sha256",
+            "app/build/outputs/bundle/playRelease/*.aab",
+        ):
+            self.assertIn(expected, upload_paths)
+        for stale in (
+            "app/build/outputs/apk/release/*.apk",
+            "app/build/outputs/bundle/release/*.aab",
+        ):
+            self.assertNotIn(stale, upload_paths)
+
+        gh_step = by_name.get("Attach artifacts to GitHub Release", {})
+        gh_files = [p.strip() for p in gh_step.get("with", {}).get("files", "").splitlines() if p.strip()]
+        for expected in (
+            "app/build/outputs/apk/play/release/*.apk",
+            "app/build/outputs/apk/opensource/release/*.apk",
+            "app/build/outputs/apk/opensource/release/*.apk.sha256",
+            "app/build/outputs/bundle/playRelease/*.aab",
+            "build-evidence/junit-test-results-*",
+        ):
+            self.assertIn(expected, gh_files)
+        for stale in (
+            "app/build/outputs/apk/release/*.apk",
+            "app/build/outputs/bundle/release/*.aab",
+        ):
+            self.assertNotIn(stale, gh_files)
+
     def test_scenario_26_dangling_tst_detection_in_requirements(self):
         """TST-PRO-070.1: Assert detection of dangling TST citations in requirement entries."""
         with tempfile.TemporaryDirectory() as tmpdir:
