@@ -206,6 +206,7 @@
 | P2 | `ATT-10895` | `a25ec9d8` | 2026-12-24 | `tier-a` · Make auto-pause start and end non-causal by retroactively trimming pause debounce and backfilling resume debounce | `claude_quota_exhausted` (rev `cffbd229-aa38-4acd-b0c0-d49b53455350`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10903` | `4d88c7ed` | 2026-12-24 | `tier-a` · Add separate optical PPI toggle above Live IMU switch for Polar Verity Sense | `claude_quota_exhausted` (rev `291ad297-8a17-42c9-a10d-e0793dcae9c6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10889` | `d6713bd7` | 2026-12-24 | `tier-a` · Fix RadarWindowAggregator missing rng=0.0 post-pass lateral clearance and sharp-turn close-pass artifact | `claude_quota_exhausted` (rev `447bf084-942f-4136-8cde-37af40e79e85`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10886` | `ae8eb709` | 2026-12-24 | `severity-major` · Fix BLE CSC wheel speed timer-decay cliff to 5.67 km/h on delayed notifications and ERTS single-tick outlier averaging | `claude_quota_exhausted` (rev `638d2742-afa1-4dda-9da6-1dccdbf58c0b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
