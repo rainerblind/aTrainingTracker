@@ -997,4 +997,103 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             assertEquals(SLEEP_QUALITY_FOUR, merged!!.sleepQuality1To5)
             assertEquals(ENERGY_FIVE, merged.morningEnergy1To5)
         }
+
+    @Test
+    @Tst("TST-HRV-041")
+    fun testReenterAfterStandaloneWellness_modifyResaveHrvMergeAndDiscard_preventsDuplicatesAndConflicts_TST_HRV_041() =
+        runTest(testDispatcher) {
+            // 1. User enters wellness while waiting for HR/PPI, saves standalone, and leaves screen
+            val vm1 = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(vm1)
+            vm1.setSleepDurationMinutes(SLEEP_DURATION_EDITED_MIN)
+            vm1.setSleepQuality(SLEEP_QUALITY_FOUR)
+            vm1.setMorningEnergy(ENERGY_THREE)
+            vm1.setMuscleFeel(MUSCLE_FEEL_FOUR)
+            vm1.toggleContextTag("Travel")
+
+            val standaloneId = vm1.saveStandaloneWellness()
+            advanceUntilIdle()
+            assertTrue(standaloneId > 0L)
+            assertEquals(1, hrvRepository.getAllEntries().size)
+            vm1.onCleared()
+
+            // 2. Re-enter on same day -> hydrates all fields, binds standalone row, keeps hasUserEditedWellness=false
+            val vm2 = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(vm2)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, vm2.uiState.value.sleepDurationMinutes)
+            assertEquals(SLEEP_QUALITY_FOUR, vm2.uiState.value.sleepQuality1To5)
+            assertEquals(ENERGY_THREE, vm2.uiState.value.morningEnergy1To5)
+            assertEquals(MUSCLE_FEEL_FOUR, vm2.uiState.value.muscleFeel1To5)
+            assertEquals(setOf("Travel"), vm2.uiState.value.selectedContextTags)
+            assertFalse(vm2.uiState.value.hasUserEditedWellness)
+            assertTrue(vm2.uiState.value.isWellnessSaved)
+            assertEquals(standaloneId, vm2.uiState.value.savedWellnessEntryId)
+
+            // 3. Modify morningEnergy and re-save standalone -> updates exact row in-place with zero duplicates
+            vm2.setMorningEnergy(ENERGY_FIVE)
+            assertTrue(vm2.uiState.value.hasUserEditedWellness)
+            assertFalse(vm2.uiState.value.isWellnessSaved)
+            assertEquals(standaloneId, vm2.saveStandaloneWellness())
+            advanceUntilIdle()
+            assertEquals(1, hrvRepository.getAllEntries().size)
+            assertEquals(ENERGY_FIVE, hrvRepository.getEntryById(standaloneId)!!.morningEnergy1To5)
+            vm2.onCleared()
+
+            // 4. Re-enter again, modify sleepQuality without tapping Save, then complete clean HRV -> merges into same row
+            val vm3 = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(vm3)
+            vm3.setSleepQuality(ENERGY_FIVE)
+            runCleanMeasurementToCompletion(vm3)
+
+            assertEquals(MorningHrvPhase.COMPLETED, vm3.uiState.value.phase)
+            assertEquals(standaloneId, vm3.uiState.value.savedEntryId)
+            assertEquals(standaloneId, vm3.uiState.value.savedWellnessEntryId)
+            assertTrue(vm3.uiState.value.isWellnessSaved)
+            val merged = hrvRepository.getAllEntries().single()
+            assertEquals(standaloneId, merged.id)
+            assertNotNull(merged.rmssdMs)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, merged.sleepDurationMin)
+            assertEquals(ENERGY_FIVE, merged.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, merged.morningEnergy1To5)
+            assertEquals(MUSCLE_FEEL_FOUR, merged.muscleFeel1To5)
+            assertEquals("Travel", merged.contextTags)
+            vm3.onCleared()
+
+            // 5. Hydrate a fresh standalone row without editing -> complete HRV (merges) -> discard HRV preserves wellness
+            hrvRepository.deleteEntry(standaloneId)
+            val freshStandaloneId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = System.currentTimeMillis(),
+                    dateIso = LocalDate.now().toString(),
+                    timezoneId = "UTC",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = SLEEP_DURATION_EDITED_MIN,
+                    sleepQuality1To5 = SLEEP_QUALITY_FOUR,
+                    morningEnergy1To5 = ENERGY_FIVE
+                )
+            )
+            val vm4 = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(vm4)
+            assertEquals(freshStandaloneId, vm4.uiState.value.savedWellnessEntryId)
+            assertFalse(vm4.uiState.value.hasUserEditedWellness)
+            assertTrue(vm4.uiState.value.isWellnessSaved)
+
+            runCleanMeasurementToCompletion(vm4)
+            assertEquals(freshStandaloneId, vm4.uiState.value.savedEntryId)
+            assertTrue(vm4.uiState.value.isWellnessSaved)
+            assertEquals(1, hrvRepository.getAllEntries().size)
+
+            assertTrue(vm4.discardReading())
+            advanceUntilIdle()
+            val preservedAfterDiscard = hrvRepository.getAllEntries().single()
+            assertNull("Discarded HRV metrics must be cleared", preservedAfterDiscard.rmssdMs)
+            assertEquals(SLEEP_QUALITY_FOUR, preservedAfterDiscard.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, preservedAfterDiscard.morningEnergy1To5)
+            assertTrue(vm4.uiState.value.isWellnessSaved)
+        }
 }

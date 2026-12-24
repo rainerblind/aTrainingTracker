@@ -35,7 +35,6 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
-import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
@@ -45,6 +44,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +103,12 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val isFinishingDone = AtomicBoolean(false)
     private val autoStartConsumed = AtomicBoolean(false)
     private val isTuningConfigLoaded = AtomicBoolean(false)
+    private val wellnessHydrationLock = Any()
+    private var hasUserEditedSleepQuality = false
+    private var hasUserEditedMorningEnergy = false
+    private var hasUserEditedMuscleFeel = false
+    @Volatile
+    private var hydratedStandaloneWellnessEntryId: Long? = null
     private val persistenceMutex = Mutex()
     private val sleepCoordinator: MorningHrvSleepCoordinator
     private val contextTagCoordinator: MorningHrvContextTagCoordinator
@@ -151,9 +157,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         sleepCoordinator = MorningHrvSleepCoordinator(
             uiState = _uiState,
             tuningDataStore = tuningDataStore,
-            hrvReadinessRepository = hrvReadinessRepository,
-            localTimeProvider = localTimeProvider,
-            localDateProvider = localDateProvider
+            localTimeProvider = localTimeProvider
         )
         contextTagCoordinator = MorningHrvContextTagCoordinator(
             uiState = _uiState,
@@ -217,10 +221,65 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
 
         sleepCoordinator.launchInitialLoads(viewModelScope, application, dispatcher, ioDispatcher)
+        launchTodayWellnessHydration()
         contextTagCoordinator.launchPriorEntryPreload(viewModelScope, ioDispatcher)
         observeEcgBaselineHistory()
         if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
             launchHealthConnectHrvImport(application)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun launchTodayWellnessHydration() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val persisted = selectLatestTodayWellnessEntry(
+                    hrvReadinessRepository.getEntriesForDateIso(localDateProvider().toString())
+                ) ?: return@launch
+                applyHydratedTodayWellnessEntry(persisted)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("MorningHrvCheckVM", "Today wellness hydration omitted: ${e.message}")
+            }
+        }
+    }
+
+    private fun applyHydratedTodayWellnessEntry(entry: HrvReadinessEntry) {
+        sleepCoordinator.hydrateFromTodayEntry(entry)
+        contextTagCoordinator.hydrateFromTodayEntry(entry)
+        val isStandalone = entry.isStandaloneWellnessEntry()
+        val hydratedMuscleFeel = entry.muscleFeel1To5
+        synchronized(wellnessHydrationLock) {
+            _uiState.update { current ->
+                val bindStandalone = isStandalone &&
+                    entry.id > 0L &&
+                    current.savedEntryId == null &&
+                    current.savedWellnessEntryId == null
+                if (bindStandalone) {
+                    hydratedStandaloneWellnessEntryId = entry.id
+                }
+                val markSaved = bindStandalone && !current.hasUserEditedWellness
+                current.copy(
+                    sleepQuality1To5 = if (!hasUserEditedSleepQuality && entry.sleepQuality1To5 != null) {
+                        entry.sleepQuality1To5.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING)
+                    } else {
+                        current.sleepQuality1To5
+                    },
+                    morningEnergy1To5 = if (!hasUserEditedMorningEnergy && entry.morningEnergy1To5 != null) {
+                        entry.morningEnergy1To5.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING)
+                    } else {
+                        current.morningEnergy1To5
+                    },
+                    muscleFeel1To5 = if (!hasUserEditedMuscleFeel && hydratedMuscleFeel != null) {
+                        hydratedMuscleFeel
+                    } else {
+                        current.muscleFeel1To5
+                    },
+                    savedWellnessEntryId = if (bindStandalone) entry.id else current.savedWellnessEntryId,
+                    isWellnessSaved = if (markSaved) true else current.isWellnessSaved
+                )
+            }
         }
     }
 
@@ -278,7 +337,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     /**
      * Updates subjective sleep quality on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
-    fun setSleepQuality(quality: Int) {
+    fun setSleepQuality(quality: Int) = synchronized(wellnessHydrationLock) {
+        hasUserEditedSleepQuality = true
         _uiState.update {
             it.copy(
                 sleepQuality1To5 = quality.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
@@ -292,7 +352,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     /**
      * Updates subjective morning energy / feel on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
      */
-    fun setMorningEnergy(energy: Int) {
+    fun setMorningEnergy(energy: Int) = synchronized(wellnessHydrationLock) {
+        hasUserEditedMorningEnergy = true
         _uiState.update {
             it.copy(
                 morningEnergy1To5 = energy.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
@@ -307,7 +368,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * Updates subjective muscle feel on a 1–5 upward-is-better scale (`1 = Very sore .. 5 = Fresh`)
      * (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `ATT-10009`).
      */
-    fun setMuscleFeel(feel: Int) {
+    fun setMuscleFeel(feel: Int) = synchronized(wellnessHydrationLock) {
+        hasUserEditedMuscleFeel = true
         _uiState.update {
             it.copy(
                 muscleFeel1To5 = feel.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
@@ -346,23 +408,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * Sets the consumed alcohol portion count (`1..4`, where `4` represents `4+`) while the
      * `Alcohol` context tag is selected (`REQ-HRV-041`, `REQ-HRV-054`). Ignored when `Alcohol` is deselected.
      */
-    fun setAlcoholPortions(portions: Int) {
-        _uiState.update { state ->
-            if (HrvContextTagCodec.TAG_ALCOHOL !in state.selectedContextTags) {
-                state
-            } else {
-                state.copy(
-                    alcoholPortions = portions.coerceIn(
-                        HrvContextTagCodec.MIN_ALCOHOL_PORTIONS,
-                        HrvContextTagCodec.MAX_ALCOHOL_PORTIONS
-                    ),
-                    hasUserEditedWellness = true,
-                    isWellnessSaved = false,
-                    wellnessAutoSavedNoticeResId = null
-                )
-            }
-        }
-    }
+    fun setAlcoholPortions(portions: Int) = contextTagCoordinator.setAlcoholPortions(portions)
 
     @androidx.annotation.VisibleForTesting
     fun setWellnessTogglesForTesting(
@@ -552,7 +598,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             val previousState = clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = true)
             val idToDelete = previousState.savedEntryId
             val wasDeleted = if (idToDelete != null) hrvReadinessRepository.deleteEntry(idToDelete) else false
-            if (wellnessPersistence.shouldPreserveWellnessOnDiscard(previousState, idToDelete)) {
+            val isHydratedStandalone = idToDelete != null && hydratedStandaloneWellnessEntryId == idToDelete
+            if (wellnessPersistence.shouldPreserveWellnessOnDiscard(previousState, idToDelete, isHydratedStandalone)) {
                 persistedWellnessState = persistResilientStandaloneWellnessLocked(
                     sourceState = previousState,
                     existingRowId = if (idToDelete != null) null else previousState.savedWellnessEntryId
@@ -618,7 +665,12 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     fun resetMeasurement() {
         val previousState = clearMeasurementStateAtomically(clearPersistedWellnessIfCombined = true)
         val idToDelete = previousState.savedEntryId
-        val preserveWellness = wellnessPersistence.shouldPreserveWellnessOnDiscard(previousState, idToDelete)
+        val isHydratedStandalone = idToDelete != null && hydratedStandaloneWellnessEntryId == idToDelete
+        val preserveWellness = wellnessPersistence.shouldPreserveWellnessOnDiscard(
+            previousState = previousState,
+            idToDelete = idToDelete,
+            isHydratedStandaloneRow = isHydratedStandalone
+        )
         if (idToDelete != null || preserveWellness) {
             viewModelScope.launch(dispatcher) {
                 executeResetPersistence(previousState, idToDelete, preserveWellness)
@@ -871,6 +923,9 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             isPrimaryForDay = false
         )
         if (outcome.rowId <= 0L) return null
+        if (existingRowId == null && hydratedStandaloneWellnessEntryId != null) {
+            hydratedStandaloneWellnessEntryId = outcome.rowId
+        }
         _uiState.update { current ->
             current.copy(
                 isWellnessSaved = true,
@@ -1167,3 +1222,24 @@ private fun buildUnsavedCompletedState(
             isOpticalPpiSession = analysis.isOptical
         )
     }
+
+private fun selectLatestTodayWellnessEntry(entries: List<HrvReadinessEntry>): HrvReadinessEntry? =
+    entries
+        .filter { it.hasAnyWellnessData() }
+        .sortedWith(
+            compareByDescending<HrvReadinessEntry> { it.timestampMs }
+                .thenByDescending { it.id }
+        )
+        .firstOrNull()
+
+private fun HrvReadinessEntry.hasAnyWellnessData(): Boolean =
+    sleepDurationMin != null ||
+        sleepBedtimeMin != null ||
+        sleepWakeMin != null ||
+        sleepQuality1To5 != null ||
+        morningEnergy1To5 != null ||
+        muscleSoreness1To5 != null ||
+        !contextTags.isNullOrBlank()
+
+private fun HrvReadinessEntry.isStandaloneWellnessEntry(): Boolean =
+    rmssdMs == null && lnRmssd == null && restingHrBpm == null && hrvScore100 == null

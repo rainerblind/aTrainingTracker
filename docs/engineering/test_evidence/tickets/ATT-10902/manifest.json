@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cfe0b024ecf2fec30ef26fad360e4aad1606aedd",
+  "files": {
+    "evidence_summary.json": "f7ebb1dc885a8319f0edcde2397c22dcb8fe7e1ebfae79d20da6982332aa341c",
+    "junit_summary.json": "d97bc3e34ebf0b1d4233e505e526fd166db614b8fed4a38c5066f397017cac37",
+    "screenshots/att10902_hydrated_morning_wellness.png": "a47a3abc668877e5763ecbc0c30617575f7721174ae16fa72b11898ea1dd74dc"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "ee5fc811c9d95ef33995a1ab22f56e44b024eb30",
+  "integrated_source_tree_sha": "ce70e6f21062d54b0e142ecd8374129a44022a244f2b91296769318ed9bed2f1",
+  "integrated_sprint": "sprint/2026-12-24_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "cfe0b024ecf2fec30ef26fad360e4aad1606aedd",
+  "run_started_utc": "2026-12-24T13:41:18.641721+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10902"
+}

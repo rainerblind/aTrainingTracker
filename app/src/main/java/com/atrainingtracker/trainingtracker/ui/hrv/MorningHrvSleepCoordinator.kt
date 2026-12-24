@@ -22,17 +22,16 @@ import android.app.Application
 import android.util.Log
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -45,9 +44,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class MorningHrvSleepCoordinator(
     private val uiState: MutableStateFlow<MorningHrvUiState>,
     private val tuningDataStore: TuningPreferencesDataStore,
-    private val hrvReadinessRepository: HrvReadinessRepository,
-    private val localTimeProvider: () -> LocalTime,
-    private val localDateProvider: () -> LocalDate
+    private val localTimeProvider: () -> LocalTime
 ) {
     private val hasUserEditedSleep = AtomicBoolean(false)
     private val hasHydratedEntrySleep = AtomicBoolean(false)
@@ -87,22 +84,16 @@ internal class MorningHrvSleepCoordinator(
                 applySmartDefaultsIfEligibleLocked()
             }
         }
-        scope.launch(ioDispatcher) { hydrateTodaySleepTimes() }
         scope.launch(ioDispatcher) { applyHealthConnectPrefill(application) }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun hydrateTodaySleepTimes() {
-        try {
-            val persisted = hrvReadinessRepository.getEntriesForDateIso(localDateProvider().toString())
-                .filter { it.sleepBedtimeMin != null && it.sleepWakeMin != null }
-                .maxByOrNull { it.timestampMs }
-            if (persisted != null) {
-                synchronized(lock) { hydrateFromEntryLocked(persisted, forceOverrideManual = false) }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Today sleep time hydration omitted: ${e.message}")
-        }
+    /**
+     * Hydrates today's persisted sleep fields (`BEDTIME_AND_WAKE` or duration-only `DURATION_SLIDER`)
+     * while preserving any manual sleep edit made before async hydration finishes
+     * (`REQ-HRV-041.6`, `REQ-HRV-055.2`, `ATT-10902`).
+     */
+    fun hydrateFromTodayEntry(entry: HrvReadinessEntry) = synchronized(lock) {
+        hydrateFromEntryLocked(entry, forceOverrideManual = false)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -128,6 +119,8 @@ internal class MorningHrvSleepCoordinator(
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Health Connect sleep prefill omitted: ${e.message}")
         }
@@ -160,20 +153,31 @@ internal class MorningHrvSleepCoordinator(
     }
 
     private fun hydrateFromEntryLocked(entry: HrvReadinessEntry, forceOverrideManual: Boolean) {
+        val canApply = forceOverrideManual || !hasUserEditedSleep.get()
+        if (!canApply) return
         val bed = entry.sleepBedtimeMin
         val wake = entry.sleepWakeMin
-        val canApply = forceOverrideManual || !hasUserEditedSleep.get()
-        if (bed != null && wake != null && canApply) {
+        val storedDuration = entry.sleepDurationMin
+        if (bed != null && wake != null) {
             val normBed = SleepScheduleMath.normalizeMinutes(bed)
             val normWake = SleepScheduleMath.normalizeMinutes(wake)
             hasHydratedEntrySleep.set(true)
             if (forceOverrideManual) hasUserEditedSleep.set(true)
-            val duration = entry.sleepDurationMin ?: SleepScheduleMath.computeDurationMinutes(normBed, normWake)
+            val duration = storedDuration ?: SleepScheduleMath.computeDurationMinutes(normBed, normWake)
             uiState.update {
                 it.copy(
                     sleepBedtimeMinutes = normBed,
                     sleepWakeMinutes = normWake,
                     sleepDurationMinutes = duration,
+                    isSleepPrefilledFromExternalHealthConnect = false
+                )
+            }
+        } else if (storedDuration != null) {
+            hasHydratedEntrySleep.set(true)
+            if (forceOverrideManual) hasUserEditedSleep.set(true)
+            uiState.update {
+                it.copy(
+                    sleepDurationMinutes = storedDuration,
                     isSleepPrefilledFromExternalHealthConnect = false
                 )
             }

@@ -74,10 +74,13 @@ internal class MorningHrvWellnessPersistenceHelper(
 
     fun shouldPreserveWellnessOnDiscard(
         previousState: MorningHrvUiState,
-        idToDelete: Long?
+        idToDelete: Long?,
+        isHydratedStandaloneRow: Boolean = false
     ): Boolean = previousState.enableMorningSleepAndWellness &&
-        previousState.hasUserEditedWellness &&
-        (idToDelete != null || !previousState.isWellnessSaved)
+        (
+            (previousState.hasUserEditedWellness && (idToDelete != null || !previousState.isWellnessSaved)) ||
+                (isHydratedStandaloneRow && idToDelete != null && previousState.savedWellnessEntryId == idToDelete)
+            )
 
     fun analyzeCompletedBeats(
         beats: List<RrBeatEvent>,

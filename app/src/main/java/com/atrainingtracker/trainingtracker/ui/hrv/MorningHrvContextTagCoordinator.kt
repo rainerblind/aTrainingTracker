@@ -23,6 +23,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,13 @@ import java.util.Locale
 internal data class PriorHealthCarryOver(
     val injured: StructuredHrvTagDetails? = null,
     val sick: StructuredHrvTagDetails? = null
+)
+
+private data class PersistedContextTagSnapshot(
+    val selected: Set<String>,
+    val alcoholPortions: Int?,
+    val injured: StructuredHrvTagDetails?,
+    val sick: StructuredHrvTagDetails?
 )
 
 /**
@@ -53,8 +61,11 @@ internal class MorningHrvContextTagCoordinator(
     private var priorCarryOverLoading = false
     private var priorCarryOver = PriorHealthCarryOver()
     private var isLoadedExistingEntry = false
+    private var hasUserEditedContextTags = false
     private var hasUserEditedInjuredDetails = false
     private var hasUserEditedSickDetails = false
+    private var hasHydratedInjuredDetails = false
+    private var hasHydratedSickDetails = false
 
     fun launchPriorEntryPreload(
         scope: CoroutineScope,
@@ -80,6 +91,7 @@ internal class MorningHrvContextTagCoordinator(
     ) {
         var needsAsyncCarryOver = false
         synchronized(lock) {
+            hasUserEditedContextTags = true
             uiState.update { state ->
                 val wasSelected = state.selectedContextTags.contains(tag)
                 val updatedTags = if (wasSelected) {
@@ -93,7 +105,7 @@ internal class MorningHrvContextTagCoordinator(
                     toggledTag = tag,
                     wasSelected = wasSelected,
                     currentDetails = state.injuredDetails,
-                    hasUserEdited = hasUserEditedInjuredDetails,
+                    hasUserEdited = hasUserEditedInjuredDetails || hasHydratedInjuredDetails,
                     priorDetails = priorCarryOver.injured
                 )
                 val (updatedSick, sickPending) = resolveStructuredDetailsOnToggle(
@@ -101,7 +113,7 @@ internal class MorningHrvContextTagCoordinator(
                     toggledTag = tag,
                     wasSelected = wasSelected,
                     currentDetails = state.sickDetails,
-                    hasUserEdited = hasUserEditedSickDetails,
+                    hasUserEdited = hasUserEditedSickDetails || hasHydratedSickDetails,
                     priorDetails = priorCarryOver.sick
                 )
                 needsAsyncCarryOver = injuredPending || sickPending
@@ -133,6 +145,7 @@ internal class MorningHrvContextTagCoordinator(
                 when {
                     tag.equals(HrvContextTagCodec.TAG_INJURED, ignoreCase = true) &&
                         HrvContextTagCodec.TAG_INJURED in state.selectedContextTags -> {
+                        hasUserEditedContextTags = true
                         hasUserEditedInjuredDetails = true
                         state.copy(
                             injuredDetails = sanitized,
@@ -143,6 +156,7 @@ internal class MorningHrvContextTagCoordinator(
                     }
                     tag.equals(HrvContextTagCodec.TAG_SICK, ignoreCase = true) &&
                         HrvContextTagCodec.TAG_SICK in state.selectedContextTags -> {
+                        hasUserEditedContextTags = true
                         hasUserEditedSickDetails = true
                         state.copy(
                             sickDetails = sanitized,
@@ -158,33 +172,95 @@ internal class MorningHrvContextTagCoordinator(
     }
 
     /**
+     * Sets the consumed alcohol portion count (`1..4`, where `4` represents `4+`) while the
+     * `Alcohol` context tag is selected (`REQ-HRV-041`, `REQ-HRV-054`). Ignored when deselected.
+     */
+    fun setAlcoholPortions(portions: Int) {
+        synchronized(lock) {
+            uiState.update { state ->
+                if (HrvContextTagCodec.TAG_ALCOHOL !in state.selectedContextTags) {
+                    state
+                } else {
+                    hasUserEditedContextTags = true
+                    state.copy(
+                        alcoholPortions = portions.coerceIn(
+                            HrvContextTagCodec.MIN_ALCOHOL_PORTIONS,
+                            HrvContextTagCodec.MAX_ALCOHOL_PORTIONS
+                        ),
+                        hasUserEditedWellness = true,
+                        isWellnessSaved = false,
+                        wellnessAutoSavedNoticeResId = null
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Hydrates persisted context tags and structured `Injured`/`Sick` details from today's stored
+     * [entry] on screen open (`REQ-HRV-041.6`, `ATT-10902`).
+     *
+     * Preserves manual tag edits made before async hydration finishes, leaves
+     * `hasUserEditedWellness` unchanged, and blocks late prior-day carry-over from overwriting
+     * today's hydrated structured details.
+     */
+    fun hydrateFromTodayEntry(entry: HrvReadinessEntry) {
+        val rawTags = entry.contextTags?.takeIf { it.isNotBlank() } ?: return
+        val snapshot = parsePersistedContextTags(rawTags)
+        if (snapshot.selected.isNotEmpty()) {
+            synchronized(lock) {
+                if (!hasUserEditedContextTags) {
+                    if (snapshot.injured != null) hasHydratedInjuredDetails = true
+                    if (snapshot.sick != null) hasHydratedSickDetails = true
+                    uiState.update { state ->
+                        state.copy(
+                            selectedContextTags = snapshot.selected,
+                            alcoholPortions = snapshot.alcoholPortions,
+                            injuredDetails = snapshot.injured,
+                            sickDetails = snapshot.sick
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Loads persisted context tags and structured `Injured`/`Sick` details directly from an
      * existing [entry] (disabling prior-day carry-over for this edit session).
      */
     fun loadExistingEntryContextTags(entry: HrvReadinessEntry) {
-        val parsed = HrvContextTagCodec.parse(entry.contextTags)
+        val snapshot = parsePersistedContextTags(entry.contextTags)
+
+        synchronized(lock) {
+            isLoadedExistingEntry = true
+            hasUserEditedContextTags = true
+            hasUserEditedInjuredDetails = snapshot.injured != null
+            hasUserEditedSickDetails = snapshot.sick != null
+            uiState.update { state ->
+                state.copy(
+                    selectedContextTags = snapshot.selected,
+                    alcoholPortions = snapshot.alcoholPortions,
+                    injuredDetails = snapshot.injured,
+                    sickDetails = snapshot.sick
+                )
+            }
+        }
+    }
+
+    private fun parsePersistedContextTags(rawContextTags: String?): PersistedContextTagSnapshot {
+        val parsed = HrvContextTagCodec.parse(rawContextTags)
         val selected = LinkedHashSet<String>()
         for (tag in parsed) {
             val canonical = CANONICAL_TAGS_BY_LOWER[tag.key.lowercase(Locale.ROOT)] ?: tag.key
             selected.add(canonical)
         }
-        val alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(entry.contextTags)
-        val injured = HrvContextTagCodec.extractCarryOverDetails(entry.contextTags, HrvContextTagCodec.TAG_INJURED)
-        val sick = HrvContextTagCodec.extractCarryOverDetails(entry.contextTags, HrvContextTagCodec.TAG_SICK)
-
-        synchronized(lock) {
-            isLoadedExistingEntry = true
-            hasUserEditedInjuredDetails = injured != null
-            hasUserEditedSickDetails = sick != null
-            uiState.update { state ->
-                state.copy(
-                    selectedContextTags = selected,
-                    alcoholPortions = alcoholPortions,
-                    injuredDetails = injured,
-                    sickDetails = sick
-                )
-            }
-        }
+        return PersistedContextTagSnapshot(
+            selected = selected,
+            alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(rawContextTags),
+            injured = HrvContextTagCodec.extractCarryOverDetails(rawContextTags, HrvContextTagCodec.TAG_INJURED),
+            sick = HrvContextTagCodec.extractCarryOverDetails(rawContextTags, HrvContextTagCodec.TAG_SICK)
+        )
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -192,6 +268,8 @@ internal class MorningHrvContextTagCoordinator(
         val resolved = try {
             val allEntries = hrvReadinessRepository.getAllEntries()
             resolvePriorCarryOver(allEntries, localDateProvider().toString())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Prior context tag carry-over lookup omitted: ${e.message}")
             PriorHealthCarryOver()
@@ -210,9 +288,11 @@ internal class MorningHrvContextTagCoordinator(
     private fun applyLateCarryOverLocked(resolved: PriorHealthCarryOver) {
         uiState.update { state ->
             val applyInjured = !hasUserEditedInjuredDetails &&
+                !hasHydratedInjuredDetails &&
                 HrvContextTagCodec.TAG_INJURED in state.selectedContextTags &&
                 resolved.injured != null
             val applySick = !hasUserEditedSickDetails &&
+                !hasHydratedSickDetails &&
                 HrvContextTagCodec.TAG_SICK in state.selectedContextTags &&
                 resolved.sick != null
             if (!applyInjured && !applySick) {
