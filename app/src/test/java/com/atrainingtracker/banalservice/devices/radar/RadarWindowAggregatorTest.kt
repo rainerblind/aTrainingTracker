@@ -426,11 +426,12 @@ class RadarWindowAggregatorTest {
         }
         val tid169NoneTail = floatArrayOf(0.0f, -0.5f, -0.9f, -1.2f, -1.6f, -2.1f, -2.4f, -2.7f, -3.2f, -3.7f, -4.1f, -4.6f)
         for (r in tid169NoneTail) {
+            val tailLat = if (r == 0.0f) 3.8f else 2.2f
             aggregator.onTargetsUpdated(
                 listOf(
                     RadarTarget(
                         169, r, 3.0f, ThreatLevel.NONE,
-                        lateralOffsetMeters = 3.8f, vehicleWidthMeters = 1.75f,
+                        lateralOffsetMeters = tailLat, vehicleWidthMeters = 1.75f,
                         vehicleLengthMeters = 4.0f, vehicleSizeCategory = VehicleSizeCategory.CAR
                     )
                 )
@@ -441,7 +442,12 @@ class RadarWindowAggregatorTest {
         simTimeMs += 1_250L
         val snap169 = aggregator.sampleAndResetWindow()
         assertEquals("tid=169 with 12 post-pass <= 0 m NONE frames must count once", 1, aggregator.getVehicleCount())
-        assertEquals("tid=169 must latch its closest pre-pass clearance (3.6 m)", 3.6, snap169.passingDistanceMeters!!, 0.01)
+        assertEquals(
+            "tid=169 must latch its 0.0 m passing-plane clearance (3.8 m) and ignore negative-tail offsets (2.2 m)",
+            3.8,
+            snap169.passingDistanceMeters!!,
+            0.01
+        )
 
         // 2. Real 2026-12-16 tid=250, 251, 10 passing cars with 3-4 post-pass NONE tail frames -> all 3 counted
         val ride1216Cars = listOf(
@@ -1077,5 +1083,250 @@ class RadarWindowAggregatorTest {
         assertEquals("Same-window dual pass (closer first) must retain min(1.6, 2.4)", 1.6, dualReverseSnap.passingDistanceMeters!!, 0.001)
         assertEquals("Same-window dual pass (faster first) must retain max(12.0, 7.0)", 12.0, dualReverseSnap.approachSpeedMps, 0.001)
         assertNull(aggregator.sampleAndResetWindow(12_890L).passingDistanceMeters)
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPassingPlaneNoneTransition_tid165CapturesZeroMeterAndIgnoresNegativeTailAndMaskedZero() {
+        // (a) Real 2026-12-23_144346 tid=165 (15 m TRUCK_OR_BUS): approaches 25 -> 1.7 -> 1.3 -> 0.8 m (lat=-0.9 m),
+        //     flips to ThreatLevel.NONE at exact passing plane rng=0.0 m (lat=-0.8 m), followed by negative tail (-0.6 m, lat=-0.4 m)
+        val tid165Approach = listOf(
+            Triple(25.0f, 16.0f, -2.1f),
+            Triple(1.7f, 16.0f, -1.7f),
+            Triple(1.3f, 16.0f, -1.2f),
+            Triple(0.8f, 16.0f, -0.9f)
+        )
+        for ((r, spd, lat) in tid165Approach) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        165, r, spd, ThreatLevel.FAST_APPROACHING,
+                        lateralOffsetMeters = lat, vehicleWidthMeters = 2.5f,
+                        vehicleLengthMeters = 15.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        // Exact passing-plane frame (rng=0.0 m, threat=NONE, lat=-0.8 m) followed by negative post-pass tail (-0.6 m, lat=-0.4 m)
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(165, 0.0f, 16.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.8f, vehicleWidthMeters = 2.5f, vehicleLengthMeters = 15.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(165, -0.6f, 16.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.4f, vehicleWidthMeters = 2.5f, vehicleLengthMeters = 15.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap165 = aggregator.sampleAndResetWindow()
+        assertEquals("tid=165 must be counted once", 1, aggregator.getVehicleCount())
+        assertEquals("tid=165 15 m truck must increment largeVehicleCount", 1, aggregator.getLargeVehicleCount())
+        assertEquals("tid=165 must latch 0.8 m from rng=0.0 m passing plane (not 0.9 m or negative-tail 0.4 m)", 0.8, snap165.passingDistanceMeters!!, 0.001)
+
+        // (b) Single ThreatLevel.NONE passing-plane transition within (0.0, 0.5] m (0.3 m) captures clearance
+        simTimeMs += 1_500L
+        for ((r, lat) in listOf(20.0f to -1.6f, 6.0f to -1.5f, 1.2f to -1.4f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(166, r, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(166, 0.3f, 0.0f, ThreatLevel.NONE, lateralOffsetMeters = -1.1f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertEquals("Single NONE transition at 0.3 m (<= 0.5 m) must capture 1.1 m", 1.1, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.001)
+
+        // (c) ThreatLevel.NONE at > 0.5 m (0.6 m) must NOT capture or overwrite prior 1.4 m clearance
+        simTimeMs += 1_500L
+        for ((r, lat) in listOf(20.0f to -1.6f, 6.0f to -1.5f, 1.5f to -1.4f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(167, r, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(167, 0.6f, 0.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.5f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertEquals("NONE frame at 0.6 m (> 0.5 m) must preserve prior 1.4 m clearance", 1.4, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.001)
+
+        // (d) Masked 0.0 m lateral offset at rng=0.0 m (ThreatLevel.NONE) must preserve prior valid 0.9 m clearance
+        simTimeMs += 1_500L
+        for ((r, lat) in listOf(20.0f to -1.4f, 4.0f to -1.1f, 0.8f to -0.9f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(168, r, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(168, 0.0f, 12.0f, ThreatLevel.NONE, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertEquals("Masked 0.0 m lateral at rng=0.0 m NONE must preserve prior 0.9 m clearance", 0.9, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.001)
+
+        // (e) Brand-new NONE at rng=0.0 m and 1-frame approaching track transitioning to NONE at 0.0 m must NOT capture or count
+        simTimeMs += 1_500L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(169, 0.0f, 10.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.7f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(170, 8.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(170, 0.0f, 10.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.7f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapUnconfirmed = aggregator.sampleAndResetWindow()
+        assertEquals("Brand-new and 1-frame NONE tracks must not increment vehicleCount", 4, aggregator.getVehicleCount())
+        assertNull("Unconfirmed tracks must not emit passing clearance", snapUnconfirmed.passingDistanceMeters)
+
+        // (f) Stalled multi-frame NONE target inside (0.0, 0.5] m decays speed to 0.0 m/s and is rejected
+        simTimeMs += 1_500L
+        for (r in floatArrayOf(20.0f, 8.0f, 2.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(171, r, 6.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.3f)))
+            simTimeMs += 125L
+        }
+        for (r in floatArrayOf(0.5f, 0.4f, 0.3f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(171, r, 0.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.6f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapStalled = aggregator.sampleAndResetWindow()
+        assertEquals("Stalled multi-frame NONE target in (0.0, 0.5] m must decay and not count", 4, aggregator.getVehicleCount())
+        assertNull("Stalled multi-frame NONE target must not emit clearance", snapStalled.passingDistanceMeters)
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testSharpTurnClosePass_tid208SuppressesDistortedClearanceWhilePreservingCount() {
+        var turnQueryCalls = 0
+        aggregator = RadarWindowAggregator(
+            clock = { simTimeMs },
+            turnStateProvider = { turnQueryCalls++; simTurn }
+        )
+
+        // (a) Real 2026-12-23_144346 tid=208 (CAR): 70 deg left turn (0.381 rad/s), sweeps 18 -> 6 -> 2.7/1.2 -> 1.4/0.3
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(70.0), absSustainedYawRateRadPs = 0.381)
+        for ((r, lat) in listOf(18.0f to 1.8f, 6.0f to 1.5f, 2.7f to 1.2f, 1.4f to 0.3f)) {
+            aggregator.onTargetsUpdated(
+                listOf(RadarTarget(208, r, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat, vehicleSizeCategory = VehicleSizeCategory.CAR))
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap208 = aggregator.sampleAndResetWindow()
+        assertEquals("tid=208 close bypass (<= 5.5 m) during 70 deg turn must still count", 1, aggregator.getVehicleCount())
+        assertNull("tid=208 distorted sharp-turn lateral clearance (0.3 m) must be suppressed", snap208.passingDistanceMeters)
+        assertEquals("tid=208 pass approach speed must remain preserved", 8.0, snap208.approachSpeedMps, 0.01)
+
+        // (b) Gate 3 Guardrail #1: Pre-turn behind-lane capture (7.5 m / -0.8 m straight) invalidated by closer sharp-turn frame
+        //     (2.0 m / 0.3 m) so straightening out > 2.0 s before disappearance still yields null clearance
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot()
+        for ((r, lat) in listOf(22.0f to -1.0f, 14.0f to -0.9f, 7.5f to -0.8f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(209, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(70.0), absSustainedYawRateRadPs = 0.381)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(209, 2.0f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.3f)))
+        simTimeMs += 125L
+        // Rider straightens out during negative post-pass tail (> 2.0 s) before track disappears
+        simTurn = RiderTurnSnapshot()
+        for (r in floatArrayOf(-0.5f, -1.5f, -2.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(209, r, 9.0f, ThreatLevel.NONE, lateralOffsetMeters = 0.5f)))
+            simTimeMs += 800L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapPreTurnInvalidated = aggregator.sampleAndResetWindow()
+        assertEquals("Pass with closer sharp-turn frame must still count", 2, aggregator.getVehicleCount())
+        assertNull("Stale pre-turn 7.5 m behind-lane offset must be cleared by closer sharp-turn frame", snapPreTurnInvalidated.passingDistanceMeters)
+
+        // (c) Pre-turn 7.5 m capture followed by sharp-turn exit suppresses clearance at evaluateAndCompletePassLocked
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot()
+        for ((r, lat) in listOf(22.0f to -1.1f, 7.5f to -0.9f, 3.0f to -1.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(210, r, 8.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(35.0), absSustainedYawRateRadPs = 0.40)
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapTurnExit = aggregator.sampleAndResetWindow()
+        assertEquals(3, aggregator.getVehicleCount())
+        assertNull("Sharp-turn exit must suppress pre-turn lateral clearance latch", snapTurnExit.passingDistanceMeters)
+
+        // (d) Mid-turn distorted capture (no prior straight capture) followed by straight-road exit stays suppressed
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(45.0), absSustainedYawRateRadPs = 0.42)
+        for ((r, lat) in listOf(18.0f to 1.5f, 2.7f to 1.2f, 1.4f to 0.3f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(211, r, 7.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        simTurn = RiderTurnSnapshot()
+        aggregator.onTargetsUpdated(listOf(RadarTarget(211, -1.0f, 7.5f, ThreatLevel.NONE, lateralOffsetMeters = 0.4f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapMidTurnStraightExit = aggregator.sampleAndResetWindow()
+        assertEquals(4, aggregator.getVehicleCount())
+        assertNull("Mid-turn distorted capture must stay suppressed even when rider straightens before exit", snapMidTurnStraightExit.passingDistanceMeters)
+
+        // (e) Gate 3 Guardrail #2: > 25 m range-jump pass completion during sharp turn suppresses clearance and queries turn <= 1 time/frame
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot()
+        for ((r, lat) in listOf(24.0f to -1.6f, 8.0f to -1.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(212, r, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = lat)))
+            simTimeMs += 125L
+        }
+        // Keep target 212 present alongside target 213 so 212.absentSinceMs == null on the > 25 m jump frame while 213 becomes absent
+        aggregator.onTargetsUpdated(
+            listOf(
+                RadarTarget(212, 2.5f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.4f),
+                RadarTarget(213, 30.0f, 5.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f)
+            )
+        )
+        simTimeMs += 125L
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(30.0), absSustainedYawRateRadPs = 0.40)
+        turnQueryCalls = 0
+        // Target 212 jumps 2.5 m -> 45.0 m (> 25 m jump completes pass immediately at L214) while target 213 becomes absent in the same frame
+        aggregator.onTargetsUpdated(listOf(RadarTarget(212, 45.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f)))
+        assertEquals("Range-jump completion + absence marking must share lazy per-frame turn query (<= 1 call)", 1, turnQueryCalls)
+        val snapRangeJump = aggregator.sampleAndResetWindow()
+        assertEquals(5, aggregator.getVehicleCount())
+        assertNull("Range-jump completion during sharp turn must suppress passing clearance", snapRangeJump.passingDistanceMeters)
+
+        // (f) Exact threshold boundaries: 25.0 deg alone & 0.35 rad/s alone suppress clearance; mild curve (24.9 deg, 0.34 rad/s) preserves clearance
+        simTimeMs += 2_000L
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = RadarWindowAggregator.TURN_GUARD_MIN_HEADING_DELTA_RAD, absSustainedYawRateRadPs = 0.0)
+        for (r in floatArrayOf(20.0f, 8.0f, 2.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(214, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap25Deg = aggregator.sampleAndResetWindow()
+        assertEquals(6, aggregator.getVehicleCount())
+        assertNull("Exact 25 deg heading delta must suppress passing clearance", snap25Deg.passingDistanceMeters)
+
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = 0.0, absSustainedYawRateRadPs = RadarWindowAggregator.TURN_GUARD_MIN_YAW_RATE_RADPS)
+        for (r in floatArrayOf(20.0f, 8.0f, 2.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(215, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap035Yaw = aggregator.sampleAndResetWindow()
+        assertEquals(7, aggregator.getVehicleCount())
+        assertNull("Exact 0.35 rad/s yaw rate must suppress passing clearance", snap035Yaw.passingDistanceMeters)
+
+        simTimeMs += 1_500L
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(24.9), absSustainedYawRateRadPs = 0.34)
+        for (r in floatArrayOf(20.0f, 8.0f, 2.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(216, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.4f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapMildCurve = aggregator.sampleAndResetWindow()
+        assertEquals(8, aggregator.getVehicleCount())
+        assertEquals("Mild curve (< 25 deg and < 0.35 rad/s) must preserve valid 1.4 m clearance", 1.4, snapMildCurve.passingDistanceMeters!!, 0.001)
     }
 }

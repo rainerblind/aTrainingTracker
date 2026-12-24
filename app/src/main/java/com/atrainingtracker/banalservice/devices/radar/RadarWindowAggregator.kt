@@ -140,22 +140,24 @@ class RadarWindowAggregator(
             val presentTrackIds = HashSet<Int>(targets.size)
             val observations = ArrayList<TimedTargetObservation>(targets.size)
             var approachingCount = 0
+            var cachedTurn: RiderTurnSnapshot? = null
+            val turnProvider = { cachedTurn ?: turnStateProvider(nowMs).also { cachedTurn = it } }
 
             for (target in targets) {
                 if (target.threatLevel != ThreatLevel.NONE) {
                     approachingCount++
                     presentTrackIds.add(target.targetId)
-                    observations.add(updateApproachingTargetLocked(target, nowMs))
+                    observations.add(updateApproachingTargetLocked(target, nowMs, turnProvider))
                 } else {
                     val existing = activeTargetInfo[target.targetId]
                     if (existing != null) {
                         presentTrackIds.add(target.targetId)
-                        updateTrackedNonApproachingTargetLocked(existing, target, nowMs)
+                        updateTrackedNonApproachingTargetLocked(existing, target, nowMs, turnProvider)
                     }
                 }
             }
             frameBuffer.addLast(TimedFrame(nowMs, approachingCount, observations))
-            markAbsentTargetsLocked(presentTrackIds, nowMs)
+            markAbsentTargetsLocked(presentTrackIds, nowMs, turnProvider)
             finalizeExpiredAbsentTracksLocked(nowMs)
         }
     }
@@ -208,10 +210,12 @@ class RadarWindowAggregator(
 
     fun getLargeVehicleCount(): Int = synchronized(lock) { cumulativeLargeVehicleCount }
 
-    private fun updateApproachingTargetLocked(target: RadarTarget, nowMs: Long): TimedTargetObservation {
+    private fun updateApproachingTargetLocked(
+        target: RadarTarget, nowMs: Long, turnProvider: () -> RiderTurnSnapshot
+    ): TimedTargetObservation {
         var info = activeTargetInfo[target.targetId]
         if (info != null && (target.rangeMeters - info.lastRangeMeters) > RANGE_JUMP_RESET_METERS) {
-            if (info.absentSinceMs == null) info.exitTurnSnapshot = turnStateProvider(nowMs)
+            if (info.absentSinceMs == null) info.exitTurnSnapshot = turnProvider()
             evaluateAndCompletePassLocked(info, nowMs)
             activeTargetInfo.remove(target.targetId)
             info = null
@@ -229,11 +233,13 @@ class RadarWindowAggregator(
         updateVehicleSizeClassification(track, target)
         appendRangeSample(track, nowMs, target.rangeMeters)
         val confirmedSpeed = updateConfirmedSpeed(track, target.approachSpeedMps, target.rangeMeters, nowMs)
-        captureBoundedPassingLateral(track, target, confirmedSpeed)
+        captureBoundedPassingLateral(track, target, confirmedSpeed, turnProvider)
         return TimedTargetObservation(target.targetId, target.rangeMeters, confirmedSpeed)
     }
 
-    private fun updateTrackedNonApproachingTargetLocked(track: TrackedTargetInfo, target: RadarTarget, nowMs: Long) {
+    private fun updateTrackedNonApproachingTargetLocked(
+        track: TrackedTargetInfo, target: RadarTarget, nowMs: Long, turnProvider: () -> RiderTurnSnapshot
+    ) {
         track.absentSinceMs = null; track.exitTurnSnapshot = RiderTurnSnapshot()
         track.lastSeenMs = nowMs
         if (target.rangeMeters.isFinite()) {
@@ -243,8 +249,9 @@ class RadarWindowAggregator(
         }
         track.lastLateralOffsetMeters = target.lateralOffsetMeters
         val isPostPassTail = target.rangeMeters.isFinite() && target.rangeMeters <= 0.0f
-        if (!isPostPassTail) {
-            pushSpeedAndRecompute(track, 0.0f)
+        if (!isPostPassTail) pushSpeedAndRecompute(track, 0.0f)
+        if (target.rangeMeters.isFinite() && target.rangeMeters in 0.0f..PASSING_PLANE_NONE_MAX_RANGE_METERS) {
+            captureBoundedPassingLateral(track, target, track.lastConfirmedSpeedMps, turnProvider)
         }
     }
 
@@ -309,34 +316,44 @@ class RadarWindowAggregator(
     }
 
     private fun captureBoundedPassingLateral(
-        track: TrackedTargetInfo, target: RadarTarget, confirmedSpeed: Float
+        track: TrackedTargetInfo, target: RadarTarget, confirmedSpeed: Float, turnProvider: () -> RiderTurnSnapshot
     ) {
-        val lat = target.lateralOffsetMeters?.let { abs(it.toDouble()) }
         val hasHistory = track.frameCount >= MIN_PASSING_CLEARANCE_FRAMES &&
             confirmedSpeed >= MIN_PASS_CLOSING_SPEED_MPS
         val withinRange = target.rangeMeters.isFinite() &&
-            target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS
-        val validLat = lat != null && lat.isFinite() &&
-            lat > MIN_PLAUSIBLE_PASSING_LATERAL_METERS &&
-            lat <= MAX_PLAUSIBLE_PASSING_LATERAL_METERS
-        if (!hasHistory || !withinRange || !validLat) return
-
-        val nonNullLat = lat
-        if (target.rangeMeters < track.closestPassingRangeMeters) {
-            track.closestPassingRangeMeters = target.rangeMeters
-            track.passingLateralAtClosestRange = nonNullLat
-        } else if (target.rangeMeters == track.closestPassingRangeMeters &&
-            (track.passingLateralAtClosestRange == null || nonNullLat < track.passingLateralAtClosestRange!!)
-        ) {
-            track.passingLateralAtClosestRange = nonNullLat
+            target.rangeMeters in 0.0f..CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS
+        if (!hasHistory || !withinRange) return
+        if (isSharpTurn(turnProvider())) {
+            if (target.rangeMeters < track.closestPassingRangeMeters) {
+                track.closestPassingRangeMeters = target.rangeMeters; track.passingLateralAtClosestRange = null
+            }
+            return
+        }
+        val lat = target.lateralOffsetMeters?.let { abs(it.toDouble()) }
+        if (lat != null && isPlausiblePassingLateral(lat)) {
+            recordClosestPassingLateral(track, target.rangeMeters, lat)
         }
     }
 
-    private fun markAbsentTargetsLocked(presentTrackIds: Set<Int>, nowMs: Long) {
-        var cachedTurn: RiderTurnSnapshot? = null
+    private fun isPlausiblePassingLateral(absLat: Double): Boolean =
+        absLat.isFinite() &&
+            absLat > MIN_PLAUSIBLE_PASSING_LATERAL_METERS &&
+            absLat <= MAX_PLAUSIBLE_PASSING_LATERAL_METERS
+
+    private fun recordClosestPassingLateral(track: TrackedTargetInfo, rangeMeters: Float, absLat: Double) {
+        if (rangeMeters < track.closestPassingRangeMeters) {
+            track.closestPassingRangeMeters = rangeMeters; track.passingLateralAtClosestRange = absLat
+        } else if (rangeMeters == track.closestPassingRangeMeters &&
+            (track.passingLateralAtClosestRange == null || absLat < track.passingLateralAtClosestRange!!)
+        ) {
+            track.passingLateralAtClosestRange = absLat
+        }
+    }
+
+    private fun markAbsentTargetsLocked(presentTrackIds: Set<Int>, nowMs: Long, turnProvider: () -> RiderTurnSnapshot) {
         for ((id, info) in activeTargetInfo) {
             if (id in presentTrackIds) continue
-            val turn = cachedTurn ?: turnStateProvider(nowMs).also { cachedTurn = it }
+            val turn = turnProvider()
             val absentAt = info.absentSinceMs
             if (absentAt == null) {
                 info.absentSinceMs = nowMs; info.exitTurnSnapshot = turn
@@ -379,12 +396,14 @@ class RadarWindowAggregator(
 
         cumulativeVehicleCount++
         if (isConfirmedLargeVehicle(info)) cumulativeLargeVehicleCount++
-        info.passingLateralAtClosestRange?.let { lat ->
-            if (latchedPassingDistance == null ||
-                nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS ||
-                lat < latchedPassingDistance!!
-            ) {
-                latchedPassingDistance = lat; latchedPassingDistanceTimestampMs = nowMs
+        if (!isSharpTurn(info.exitTurnSnapshot)) {
+            info.passingLateralAtClosestRange?.let { lat ->
+                if (latchedPassingDistance == null ||
+                    nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS ||
+                    lat < latchedPassingDistance!!
+                ) {
+                    latchedPassingDistance = lat; latchedPassingDistanceTimestampMs = nowMs
+                }
             }
         }
         val passSpeed = info.peakConfirmedSpeedMps.toDouble()
@@ -395,11 +414,12 @@ class RadarWindowAggregator(
         }
     }
 
-    private fun isSuppressedByRiderTurn(info: TrackedTargetInfo): Boolean {
-        val turn = info.exitTurnSnapshot
-        val isSharpTurn = turn.absHeadingDeltaRad >= TURN_GUARD_MIN_HEADING_DELTA_RAD ||
+    private fun isSharpTurn(turn: RiderTurnSnapshot): Boolean =
+        turn.absHeadingDeltaRad >= TURN_GUARD_MIN_HEADING_DELTA_RAD ||
             turn.absSustainedYawRateRadPs >= TURN_GUARD_MIN_YAW_RATE_RADPS
-        if (!isSharpTurn) return false
+
+    private fun isSuppressedByRiderTurn(info: TrackedTargetInfo): Boolean {
+        if (!isSharpTurn(info.exitTurnSnapshot)) return false
         val absLat = info.lastLateralOffsetMeters?.let { abs(it) } ?: 0.0f
         val isWideEdgeExit = info.lastRangeMeters >= TURN_GUARD_LATERAL_EDGE_RANGE_METERS &&
             absLat > TURN_GUARD_LATERAL_EDGE_OFFSET_METERS
@@ -427,6 +447,7 @@ class RadarWindowAggregator(
         const val MIN_NET_APPROACH_METERS = 6.0f
         const val MIN_PASS_CLOSING_SPEED_MPS = 1.5f
         const val CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS = 8.0f
+        const val PASSING_PLANE_NONE_MAX_RANGE_METERS = 0.5f
         const val MIN_PLAUSIBLE_PASSING_LATERAL_METERS = 0.0
         const val MAX_PLAUSIBLE_PASSING_LATERAL_METERS = 4.0
         const val LARGE_VEHICLE_MIN_LENGTH_METERS = 6.0f
