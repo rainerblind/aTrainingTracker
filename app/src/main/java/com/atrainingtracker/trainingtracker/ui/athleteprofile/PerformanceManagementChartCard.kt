@@ -98,16 +98,22 @@ fun PerformanceManagementChartCard(
     selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     onSelectPmcTimeRange: (MetricsTimeRange) -> Unit = {},
     modifier: Modifier = Modifier,
-    initialShowChronic28dOverlay: Boolean = false
+    initialShowChronic28dOverlay: Boolean = false,
+    showChronic28dOverlay: Boolean? = null,
+    onToggleChronic28dOverlay: ((Boolean) -> Unit)? = null
 ) {
     val currentLocale = LocalConfiguration.current.locales[0]
     val neutralBorderColor = MaterialTheme.colorScheme.outlineVariant
     val ctlLabel = stringResource(R.string.athlete_profile_pmc_ctl_label)
     val atlLabel = stringResource(R.string.athlete_profile_pmc_atl_label)
     val tsbLabel = stringResource(R.string.athlete_profile_pmc_tsb_label)
-    var showChronic28dOverlay by rememberSaveable(initialShowChronic28dOverlay) {
+    val ambientCallbacks = LocalPmcChartCallbacks.current
+    val resolvedShowChronic28dOverlay = showChronic28dOverlay ?: ambientCallbacks.showChronic28dOverlay
+    val resolvedOnToggleChronic28dOverlay = onToggleChronic28dOverlay ?: ambientCallbacks.onToggleChronic28dOverlay
+    var localShowChronic28dOverlay by rememberSaveable(initialShowChronic28dOverlay) {
         mutableStateOf(initialShowChronic28dOverlay)
     }
+    val effectiveShowChronic28dOverlay = resolvedShowChronic28dOverlay ?: localShowChronic28dOverlay
     var showPmcInfoDialog by rememberSaveable { mutableStateOf(false) }
 
     Card(
@@ -126,14 +132,21 @@ fun PerformanceManagementChartCard(
             PmcChartLegendRow(ctlLabel, atlLabel, tsbLabel)
             PerformanceManagementChartCanvas(
                 points = pmcPlotPoints,
-                showChronic28dOverlay = showChronic28dOverlay,
+                showChronic28dOverlay = effectiveShowChronic28dOverlay,
                 modifier = Modifier.fillMaxWidth().height(190.dp).testTag("pmc_chart_canvas")
             )
             if (pmcPlotPoints.isNotEmpty()) {
                 AcwrTrendChartSection(
                     points = pmcPlotPoints,
-                    showChronic28dOverlay = showChronic28dOverlay,
-                    onToggleChronic28dOverlay = { showChronic28dOverlay = !showChronic28dOverlay }
+                    showChronic28dOverlay = effectiveShowChronic28dOverlay,
+                    onToggleChronic28dOverlay = {
+                        val next = !effectiveShowChronic28dOverlay
+                        if (resolvedOnToggleChronic28dOverlay != null) {
+                            resolvedOnToggleChronic28dOverlay(next)
+                        } else {
+                            localShowChronic28dOverlay = next
+                        }
+                    }
                 )
             }
         }

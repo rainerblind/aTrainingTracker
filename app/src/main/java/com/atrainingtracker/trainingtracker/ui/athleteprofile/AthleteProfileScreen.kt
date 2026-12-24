@@ -180,6 +180,19 @@ internal val LocalAthleteProfileTabRequest = androidx.compose.runtime.compositio
 }
 
 /**
+ * Ambient state/callbacks for [PerformanceManagementChartCard] provided by [AthleteProfileScreen]
+ * without altering [AthleteProfileContent]'s signature (`REQ-UI-2814.2`, `ATT-10905`).
+ */
+internal data class PmcChartCallbacks(
+    val showChronic28dOverlay: Boolean? = null,
+    val onToggleChronic28dOverlay: ((Boolean) -> Unit)? = null
+)
+
+internal val LocalPmcChartCallbacks = androidx.compose.runtime.compositionLocalOf {
+    PmcChartCallbacks()
+}
+
+/**
  * Stateful entry composable for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`).
  */
 @Composable
@@ -209,6 +222,10 @@ fun AthleteProfileScreen(
         LocalAthleteProfileTabRequest provides AthleteProfileTabRequest(
             tabKey = initialTabKey,
             requestId = tabNavigationRequestId
+        ),
+        LocalPmcChartCallbacks provides PmcChartCallbacks(
+            showChronic28dOverlay = uiState.showChronic28dOverlay,
+            onToggleChronic28dOverlay = viewModel::setPmcChronic28dOverlayEnabled
         )
     ) {
         AthleteProfileContent(

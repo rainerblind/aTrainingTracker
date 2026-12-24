@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -1053,5 +1054,94 @@ class PerformanceManagementChartCardTest {
             1,
             lr.lineCount
         )
+    }
+
+    @Test
+    @Tst("TST-UI-2814.2")
+    fun testAcwr28dToggle_persistsAcrossRecreatedCompositionAndRendersDashedCurve_tstUi2814_2() {
+        val summary = realisticRampAndTaperPmcSummary()
+        var persistedToggle by mutableStateOf(false)
+        var compositionGeneration by mutableStateOf(0)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                key(compositionGeneration) {
+                    CompositionLocalProvider(
+                        LocalPmcChartCallbacks provides PmcChartCallbacks(
+                            showChronic28dOverlay = persistedToggle,
+                            onToggleChronic28dOverlay = { persistedToggle = it }
+                        )
+                    ) {
+                        Surface(modifier = Modifier.width(360.dp)) {
+                            PerformanceManagementChartCard(
+                                pmcSummary = summary,
+                                pmcPlotPoints = summary.dailyPoints,
+                                selectedPmcTimeRange = MetricsTimeRange.THREE_MONTHS,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val toggleNode = composeTestRule.onNodeWithTag("acwr_toggle_28d_chip", useUnmergedTree = true)
+        toggleNode.assertIsDisplayed().assertIsNotSelected()
+        val initialOffBmp = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+
+        // 1. Toggle ON -> updates hoisted persisted state & renders dashed 28d curve
+        toggleNode.performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Toggling 28d ON must invoke callback with true", persistedToggle)
+        toggleNode.assertIsSelected()
+        val onBmp = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+
+        var diffOnVsOff = 0
+        for (y in 0 until minOf(initialOffBmp.height, onBmp.height)) {
+            for (x in 0 until minOf(initialOffBmp.width, onBmp.width)) {
+                if (initialOffBmp.getPixel(x, y) != onBmp.getPixel(x, y)) diffOnVsOff++
+            }
+        }
+        assertTrue("Toggling 28d ON must draw dashed 28d curve (diff=$diffOnVsOff)", diffOnVsOff > 40)
+
+        // 2. Recreate composition from scratch (simulating app restart with persisted true)
+        compositionGeneration++
+        composeTestRule.waitForIdle()
+        toggleNode.assertIsSelected()
+        val recreatedOnBmp = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val outDir = File("/tmp/att10905_verify").apply { mkdirs() }
+        val cardBmp = composeTestRule.onNodeWithTag("acwr_trend_section", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        FileOutputStream(File(outDir, "ATT-10905_pmc_28d_persisted_acwr_row.png")).use {
+            cardBmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        var diffRecreatedOn = 0
+        for (y in 0 until minOf(onBmp.height, recreatedOnBmp.height)) {
+            for (x in 0 until minOf(onBmp.width, recreatedOnBmp.width)) {
+                if (onBmp.getPixel(x, y) != recreatedOnBmp.getPixel(x, y)) diffRecreatedOn++
+            }
+        }
+        assertEquals("Recreated composition with persisted ON must render identical dashed 28d curve", 0, diffRecreatedOn)
+
+        // 3. Toggle OFF -> persists false across recreated composition
+        toggleNode.performClick()
+        composeTestRule.waitForIdle()
+        assertFalse("Toggling 28d OFF must invoke callback with false", persistedToggle)
+        compositionGeneration++
+        composeTestRule.waitForIdle()
+        toggleNode.assertIsNotSelected()
+        val recreatedOffBmp = composeTestRule.onNodeWithTag("pmc_chart_canvas", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        var diffRecreatedOff = 0
+        for (y in 0 until minOf(initialOffBmp.height, recreatedOffBmp.height)) {
+            for (x in 0 until minOf(initialOffBmp.width, recreatedOffBmp.width)) {
+                if (initialOffBmp.getPixel(x, y) != recreatedOffBmp.getPixel(x, y)) diffRecreatedOff++
+            }
+        }
+        assertEquals("Recreated composition with persisted OFF must restore OFF canvas", 0, diffRecreatedOff)
     }
 }

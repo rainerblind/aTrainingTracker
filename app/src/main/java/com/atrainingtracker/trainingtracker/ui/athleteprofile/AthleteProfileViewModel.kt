@@ -246,6 +246,7 @@ data class AthleteProfileUiState(
     val plotPoints: List<MetricPlotPoint> = emptyList(),
     val pmcSummary: PmcSummaryResult = PmcSummaryResult(),
     val pmcPlotPoints: List<PmcDailyPoint> = emptyList(),
+    val showChronic28dOverlay: Boolean = false,
     val historyFilterMetric: AthleteMetricType? = null,
     val filteredHistory: List<AthleteMetricEntry> = emptyList(),
     val isImperial: Boolean = false,
@@ -314,6 +315,7 @@ data class AthletePmcTabUiState(
     val selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     val pmcSummary: PmcSummaryResult = PmcSummaryResult(),
     val pmcPlotPoints: List<PmcDailyPoint> = emptyList(),
+    val showChronic28dOverlay: Boolean = false,
     val hasLoadedTuningConfig: Boolean = true
 )
 
@@ -426,6 +428,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     private val _selectedPlotMetric = MutableStateFlow(PlotMetricType.WEIGHT)
     private val _selectedTimeRange = MutableStateFlow(MetricsTimeRange.ALL)
     private val _selectedPmcTimeRange = MutableStateFlow(MetricsTimeRange.THREE_MONTHS)
+    private val _showChronic28dOverlay = MutableStateFlow(false)
     private val _selectedCardioTrendMetric = MutableStateFlow(CardioTrendMetric.HR_200W)
     private val _selectedCardioTimeRange = MutableStateFlow(MetricsTimeRange.ALL)
     private val _historyFilterMetric = MutableStateFlow<AthleteMetricType?>(null)
@@ -621,8 +624,9 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     val pmcUiState: StateFlow<AthletePmcTabUiState> = combine(
         pmcSummaryFlow,
         _selectedPmcTimeRange,
-        enablePmcFlow
-    ) { pmcSummary, pmcTimeRange, enablePmc ->
+        enablePmcFlow,
+        _showChronic28dOverlay
+    ) { pmcSummary, pmcTimeRange, enablePmc, showChronic28d ->
         val pmcPlotPoints = AthleteMetricsPlotMath.filterPmcPointsByTimeRange(
             points = pmcSummary.dailyPoints,
             timeRange = pmcTimeRange,
@@ -633,6 +637,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             selectedPmcTimeRange = pmcTimeRange,
             pmcSummary = pmcSummary,
             pmcPlotPoints = pmcPlotPoints,
+            showChronic28dOverlay = showChronic28d,
             hasLoadedTuningConfig = true
         )
     }.stateIn(
@@ -809,6 +814,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
                 plotPoints = body.plotPoints,
                 pmcSummary = pmc.pmcSummary,
                 pmcPlotPoints = pmc.pmcPlotPoints,
+                showChronic28dOverlay = pmc.showChronic28dOverlay,
                 historyFilterMetric = body.historyFilterMetric,
                 filteredHistory = body.filteredHistory,
                 isImperial = body.isImperial,
@@ -906,6 +912,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             settingsDataStore.hrvTrendShowRestingHrFlow.collect { show ->
                 _showHrvRestingHr.value = show
+            }
+        }
+        viewModelScope.launch {
+            try {
+                settingsDataStore.pmcShowChronic28dOverlayFlow.collect { show ->
+                    _showChronic28dOverlay.value = show
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Defensive guard for plain-JVM tests using unstubbed relaxed MockK Flows
             }
         }
         viewModelScope.launch {
@@ -1167,6 +1184,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun selectPmcTimeRange(range: MetricsTimeRange) {
         _selectedPmcTimeRange.value = range
+    }
+
+    /**
+     * Toggles the optional 28d chronic-load overlay curve on [PerformanceManagementChartCard]
+     * and persists the athlete's preference to [SettingsDataStore] (`REQ-UI-2814.2`, `ATT-10905`).
+     */
+    fun setPmcChronic28dOverlayEnabled(enabled: Boolean) {
+        _showChronic28dOverlay.value = enabled
+        viewModelScope.launch {
+            settingsDataStore.setPmcShowChronic28dOverlay(enabled)
+        }
     }
 
     fun selectHistoryFilter(metric: AthleteMetricType?) {
