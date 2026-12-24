@@ -150,6 +150,72 @@ internal class WorkoutPauseRecorder internal constructor(
     }
 
     /**
+     * Retroactively opens an [WorkoutPauseType.AUTO] pause row anchored at the pre-debounce
+     * [preDebounceSnapshot] timestamp and sanitized coordinates/distance on `mDbExecutor`
+     * (`REQ-TRK-111.1`, `ATT-10895`). Idempotent if an `AUTO` pause is already open; never
+     * downgrades an active [WorkoutPauseType.MANUAL] pause.
+     */
+    fun onAutoPauseConfirmed(
+        context: Context?,
+        workoutId: Long,
+        preDebounceSnapshot: TickSnapshot
+    ) {
+        val store = if (context != null && workoutId > 0L) runCatching { storeFactory(context) }.getOrNull() else null
+        if (store == null) return
+        synchronized(lock) {
+            if (activeWorkoutId != workoutId) {
+                clearInMemoryStateLocked()
+                activeWorkoutId = workoutId
+            }
+            if (activePauseType == null) {
+                val existingOpen = store.findOpenPause(workoutId)
+                if (existingOpen != null) {
+                    activePauseId = existingOpen.id
+                    activePauseType = existingOpen.pauseType
+                    activePauseStartMs = existingOpen.startTimeMs
+                } else {
+                    openNewPauseLocked(store, workoutId, WorkoutPauseType.AUTO, preDebounceSnapshot)
+                }
+            }
+        }
+    }
+
+    /**
+     * Retroactively closes the active [WorkoutPauseType.AUTO] pause row at
+     * [resumeDebounceStartWallMs] (clamped `>= activePauseStartMs`) on `mDbExecutor`
+     * (`REQ-TRK-111.2`, `ATT-10895`). Never closes an active [WorkoutPauseType.MANUAL] pause.
+     */
+    fun onAutoResumeConfirmed(
+        context: Context?,
+        workoutId: Long,
+        resumeDebounceStartWallMs: Long
+    ) {
+        val store = if (context != null && workoutId > 0L) runCatching { storeFactory(context) }.getOrNull() else null
+        if (store == null) return
+        synchronized(lock) {
+            if (activeWorkoutId != workoutId) {
+                clearInMemoryStateLocked()
+                activeWorkoutId = workoutId
+            }
+            if (activePauseType == null) {
+                val existingOpen = store.findOpenPause(workoutId)
+                if (existingOpen != null) {
+                    activePauseId = existingOpen.id
+                    activePauseType = existingOpen.pauseType
+                    activePauseStartMs = existingOpen.startTimeMs
+                }
+            }
+            if (activePauseType == WorkoutPauseType.AUTO) {
+                val closeMs = maxOf(activePauseStartMs, resumeDebounceStartWallMs)
+                if (activePauseId > 0L) {
+                    store.closePause(activePauseId, activePauseStartMs, closeMs)
+                }
+                clearInMemoryStateLocked()
+            }
+        }
+    }
+
+    /**
      * Closes any open pause row in SQLite for [workoutId] prior to `markWorkoutFinishedBlocking()`.
      * Resets in-memory state strictly when [activeWorkoutId] matches [workoutId] so rapid
      * `N -> N+1` restarts on the same service instance never clobber session `N+1`.

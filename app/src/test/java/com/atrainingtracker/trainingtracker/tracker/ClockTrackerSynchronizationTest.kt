@@ -893,9 +893,21 @@ class ClockTrackerSynchronizationTest {
         )
         assertEquals(0, readPersistedRows(baseFileName).size)
 
-        // Complete init future -> sample writes first, then REQUEST_PAUSE_TRACKING fires strictly FIFO!
+        // Complete init future -> non-causal auto-pause suppresses confirming stationary sample
+        // (REQ-TRK-111.1), commits retroactive pause open & summary sync FIFO, then dispatches REQUEST_PAUSE_TRACKING!
         pendingInit.complete(null)
-        assertEquals("Stationary sample must be persisted before/with pause broadcast", 1, readPersistedRows(baseFileName).size)
+        assertEquals(
+            "Confirming stationary debounce tick must be suppressed under non-causal auto-pause (REQ-TRK-111.1)",
+            0,
+            readPersistedRows(baseFileName).size
+        )
+        val pauseStore = com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore {
+            WorkoutSummariesDatabaseManager.getInstance(context)
+        }
+        assertTrue(
+            "Auto-pause row must be opened FIFO behind mTableInitializationFuture before/with broadcast",
+            pauseStore.findOpenPause(workoutId) != null
+        )
         assertEquals(listOf("PAUSE_BROADCAST"), recordedEvents.toList())
     }
 

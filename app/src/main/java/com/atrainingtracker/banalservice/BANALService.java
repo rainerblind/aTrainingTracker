@@ -1489,7 +1489,12 @@ public class BANALService
         public boolean isVehicleDrivingAlertDismissed() {
             return BANALService.this.isVehicleDrivingAlertDismissed();
         }
+
+        @Nullable
+        public int[] adjustClockActiveAndLapTimeSeconds(int deltaSeconds) {
+            DeviceManager dm = cDeviceManager;
+            com.atrainingtracker.banalservice.devices.ClockDevice clock = dm != null ? dm.getClockDevice() : null;
+            return clock != null ? clock.adjustActiveAndLapTimeSeconds(deltaSeconds) : null;
+        }
     }
-
-
 }

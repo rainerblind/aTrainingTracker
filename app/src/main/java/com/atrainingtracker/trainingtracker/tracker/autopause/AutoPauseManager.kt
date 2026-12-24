@@ -25,15 +25,17 @@ enum class AutoPauseState {
     TRACKING,
     PAUSE_DEBOUNCE_PENDING,
     AUTO_PAUSED,
+    RESUME_DEBOUNCE_PENDING,
     MANUAL_PAUSED,
     SENSOR_LOST;
 
     /**
-     * Returns `true` strictly for paused states ([AUTO_PAUSED], [MANUAL_PAUSED]) and `false` for
-     * active/non-paused tracking sub-states ([TRACKING], [PAUSE_DEBOUNCE_PENDING], [SENSOR_LOST])
-     * (`REQ-STB-034.2`).
+     * Returns `true` for paused states ([AUTO_PAUSED], [RESUME_DEBOUNCE_PENDING], [MANUAL_PAUSED])
+     * and `false` for active/non-paused tracking sub-states ([TRACKING], [PAUSE_DEBOUNCE_PENDING],
+     * [SENSOR_LOST]) (`REQ-STB-034.2`, `REQ-TRK-111.2`).
      */
-    fun isPaused(): Boolean = this == AUTO_PAUSED || this == MANUAL_PAUSED
+    fun isPaused(): Boolean =
+        this == AUTO_PAUSED || this == RESUME_DEBOUNCE_PENDING || this == MANUAL_PAUSED
 }
 
 /**
@@ -115,7 +117,9 @@ data class AutoPauseTransition(
     val triggerPause: Boolean = false,
     val triggerResume: Boolean = false,
     val soundCue: SoundCue = SoundCue.NONE,
-    val auditLogEvent: String? = null
+    val auditLogEvent: String? = null,
+    val confirmedPauseDebounceTicks: Int = 0,
+    val confirmedResumeDebounceTicks: Int = 0
 )
 
 /**
@@ -295,7 +299,8 @@ class AutoPauseManager(
     }
 
     @Synchronized
-    fun isAutoPaused(): Boolean = currentState == AutoPauseState.AUTO_PAUSED
+    fun isAutoPaused(): Boolean =
+        currentState == AutoPauseState.AUTO_PAUSED || currentState == AutoPauseState.RESUME_DEBOUNCE_PENDING
 
     /**
      * Synchronizes engine state when the user explicitly resumes from an auto-paused session
@@ -311,7 +316,10 @@ class AutoPauseManager(
         debounceCounter = 0
         resumeDebounceCounter = 0
         sensorLostRecoveryTicks = 0
-        if (currentState == AutoPauseState.AUTO_PAUSED || currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING) {
+        if (currentState == AutoPauseState.AUTO_PAUSED ||
+            currentState == AutoPauseState.RESUME_DEBOUNCE_PENDING ||
+            currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING
+        ) {
             currentState = AutoPauseState.TRACKING
         }
     }
@@ -429,7 +437,9 @@ class AutoPauseManager(
     }
 
     private fun evaluateDisabledSportLocked(prevState: AutoPauseState): AutoPauseTransition {
-        val wasPausedOrPending = currentState == AutoPauseState.AUTO_PAUSED ||
+        val wasAutoPausedLike = currentState == AutoPauseState.AUTO_PAUSED ||
+            currentState == AutoPauseState.RESUME_DEBOUNCE_PENDING
+        val wasPausedOrPending = wasAutoPausedLike ||
             currentState == AutoPauseState.PAUSE_DEBOUNCE_PENDING
         return if (wasPausedOrPending) {
             currentState = AutoPauseState.TRACKING
@@ -438,7 +448,7 @@ class AutoPauseManager(
             AutoPauseTransition(
                 previousState = prevState,
                 newState = AutoPauseState.TRACKING,
-                triggerResume = (prevState == AutoPauseState.AUTO_PAUSED)
+                triggerResume = wasAutoPausedLike
             )
         } else {
             AutoPauseTransition(previousState = prevState, newState = currentState)
@@ -463,7 +473,8 @@ class AutoPauseManager(
                     auditLogEvent = "SENSOR_LOST_STALE_TTL_EXCEEDED"
                 )
             }
-            currentState == AutoPauseState.AUTO_PAUSED && !hasSpeedSource -> {
+            (currentState == AutoPauseState.AUTO_PAUSED ||
+                currentState == AutoPauseState.RESUME_DEBOUNCE_PENDING) && !hasSpeedSource -> {
                 currentState = AutoPauseState.SENSOR_LOST
                 debounceCounter = 0
                 sensorLostRecoveryTicks = 0
@@ -473,6 +484,10 @@ class AutoPauseManager(
                     triggerResume = true,
                     auditLogEvent = "SENSOR_LOST_SPEED_SOURCE_REMOVED"
                 )
+            }
+            currentState == AutoPauseState.RESUME_DEBOUNCE_PENDING -> {
+                currentState = AutoPauseState.AUTO_PAUSED
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
             }
             currentState == AutoPauseState.SENSOR_LOST -> {
                 sensorLostRecoveryTicks = 0
@@ -563,6 +578,10 @@ class AutoPauseManager(
                     auditLogEvent = "SENSOR_LOST_IN_MOTION_DROPOUT"
                 )
             }
+            AutoPauseState.RESUME_DEBOUNCE_PENDING -> {
+                currentState = AutoPauseState.AUTO_PAUSED
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
+            }
             AutoPauseState.SENSOR_LOST -> {
                 sensorLostRecoveryTicks = 0
                 AutoPauseTransition(previousState = prevState, newState = AutoPauseState.SENSOR_LOST)
@@ -586,7 +605,8 @@ class AutoPauseManager(
             AutoPauseState.PAUSE_DEBOUNCE_PENDING -> evaluateDebouncePendingStateLocked(
                 prevState, speedMps, pauseThresholdMps, sportDebounceSec
             )
-            AutoPauseState.AUTO_PAUSED -> evaluateAutoPausedStateLocked(
+            AutoPauseState.AUTO_PAUSED,
+            AutoPauseState.RESUME_DEBOUNCE_PENDING -> evaluateAutoPausedStateLocked(
                 prevState, hasFreshValidReading, speedMps, pauseThresholdMps, sportResumeDebounceSec
             )
             AutoPauseState.MANUAL_PAUSED,
@@ -605,6 +625,7 @@ class AutoPauseManager(
         return if (speedMps < pauseThresholdMps) {
             debounceCounter = 1
             if (debounceCounter >= sportDebounceSec) {
+                val confirmedTicks = debounceCounter
                 currentState = AutoPauseState.AUTO_PAUSED
                 debounceCounter = 0
                 AutoPauseTransition(
@@ -612,7 +633,8 @@ class AutoPauseManager(
                     newState = AutoPauseState.AUTO_PAUSED,
                     triggerPause = true,
                     soundCue = SoundCue.AUTO_PAUSE,
-                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
+                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD",
+                    confirmedPauseDebounceTicks = confirmedTicks
                 )
             } else {
                 currentState = AutoPauseState.PAUSE_DEBOUNCE_PENDING
@@ -637,6 +659,7 @@ class AutoPauseManager(
         return if (speedMps < pauseThresholdMps) {
             debounceCounter++
             if (debounceCounter >= sportDebounceSec) {
+                val confirmedTicks = debounceCounter
                 currentState = AutoPauseState.AUTO_PAUSED
                 debounceCounter = 0
                 AutoPauseTransition(
@@ -644,7 +667,8 @@ class AutoPauseManager(
                     newState = AutoPauseState.AUTO_PAUSED,
                     triggerPause = true,
                     soundCue = SoundCue.AUTO_PAUSE,
-                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD"
+                    auditLogEvent = "AUTO_PAUSED_SPEED_BELOW_THRESHOLD",
+                    confirmedPauseDebounceTicks = confirmedTicks
                 )
             } else {
                 AutoPauseTransition(
@@ -670,6 +694,7 @@ class AutoPauseManager(
         return if (hasFreshValidReading && speedMps >= pauseThresholdMps) {
             resumeDebounceCounter++
             if (resumeDebounceCounter >= sportResumeDebounceSec) {
+                val confirmedTicks = resumeDebounceCounter
                 currentState = AutoPauseState.TRACKING
                 resumeDebounceCounter = 0
                 AutoPauseTransition(
@@ -677,12 +702,15 @@ class AutoPauseManager(
                     newState = AutoPauseState.TRACKING,
                     triggerResume = true,
                     soundCue = SoundCue.AUTO_RESUME,
-                    auditLogEvent = "AUTO_RESUMED_SPEED_ABOVE_THRESHOLD"
+                    auditLogEvent = "AUTO_RESUMED_SPEED_ABOVE_THRESHOLD",
+                    confirmedResumeDebounceTicks = confirmedTicks
                 )
             } else {
-                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
+                currentState = AutoPauseState.RESUME_DEBOUNCE_PENDING
+                AutoPauseTransition(previousState = prevState, newState = AutoPauseState.RESUME_DEBOUNCE_PENDING)
             }
         } else {
+            currentState = AutoPauseState.AUTO_PAUSED
             resumeDebounceCounter = 0
             AutoPauseTransition(previousState = prevState, newState = AutoPauseState.AUTO_PAUSED)
         }
