@@ -843,5 +843,132 @@ class PowerPhysiologyCalculatorTest {
         assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.NaN))
         assertFalse(PowerPhysiologyCalculator.isPlausiblePrPower(60, Double.POSITIVE_INFINITY))
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-047.1")
+    fun resolveWorkoutTrainingLoadDetails_coversAll4TiersSecondaryHrAndExactPmcParity_TST_WKO_047_1() {
+        // Tier 1: Stored Power TSS + valid HR telemetry -> POWER primary + positive secondaryHrLoad
+        val tier1WithHr = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 7080,
+            powerTss = 112.4,
+            normalizedPowerWatts = 220.0,
+            avgHrBpm = 142.2,
+            rpe = 7,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res1 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier1WithHr,
+            ftpWatts = 260.0,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0,
+            lthrBpm = 166.0
+        )
+        assertNotNull(res1)
+        assertEquals(TrainingLoadSource.POWER, res1!!.primarySource)
+        assertEquals(112.4, res1.primaryLoad, 1e-6)
+        val expectedHrTss = PowerPhysiologyCalculator.calculateHrTss(7080.0, 142.2, 52.0, 186.0, 166.0)!!
+        assertNotNull(res1.secondaryHrLoad)
+        assertEquals(expectedHrTss, res1.secondaryHrLoad!!, 1e-6)
+        assertEquals(
+            res1.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier1WithHr, 260.0, 52.0, 186.0, 166.0),
+            1e-9
+        )
+
+        // Tier 1 without HR -> POWER primary, secondaryHrLoad == null
+        val tier1NoHr = tier1WithHr.copy(avgHrBpm = null)
+        val res1NoHr = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(tier1NoHr, ftpWatts = 260.0)
+        assertNotNull(res1NoHr)
+        assertEquals(TrainingLoadSource.POWER, res1NoHr!!.primarySource)
+        assertNull(res1NoHr.secondaryHrLoad)
+
+        // Tier 2: Derived Power TSS from NP + FTP + valid HR -> POWER primary + secondaryHrLoad
+        val tier2 = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600,
+            powerTss = null,
+            normalizedPowerWatts = 250.0,
+            avgHrBpm = 155.0,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res2 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier2,
+            ftpWatts = 250.0,
+            hrRestBpm = 55.0,
+            hrMaxBpm = 185.0
+        )
+        assertNotNull(res2)
+        assertEquals(TrainingLoadSource.POWER, res2!!.primarySource)
+        assertEquals(100.0, res2.primaryLoad, 1e-4)
+        assertNotNull(res2.secondaryHrLoad)
+        assertTrue(res2.secondaryHrLoad!! > 0.0)
+        assertEquals(
+            res2.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier2, 250.0, 55.0, 185.0),
+            1e-9
+        )
+
+        // Tier 3 (AC1): Non-power bike ride (1h 58m = 7080s, avg HR 142.2 bpm) -> HR primary, secondaryHrLoad == null
+        val tier3NonPowerBike = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 7080,
+            powerTss = null,
+            normalizedPowerWatts = null,
+            avgPowerWatts = null,
+            avgHrBpm = 142.2,
+            rpe = 6,
+            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val res3 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = tier3NonPowerBike,
+            ftpWatts = 260.0,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0,
+            lthrBpm = 166.0
+        )
+        assertNotNull(res3)
+        assertEquals(TrainingLoadSource.HR, res3!!.primarySource)
+        assertEquals(expectedHrTss, res3.primaryLoad, 1e-6)
+        assertNull(res3.secondaryHrLoad)
+        assertEquals(
+            res3.primaryLoad,
+            PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier3NonPowerBike, 260.0, 52.0, 186.0, 166.0),
+            1e-9
+        )
+
+        // Tier 4 (AC3): RPE-only fallback (no Power, no HR, RPE=5, 1h -> 60.0)
+        val tier4Rpe = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600,
+            rpe = 5,
+            bSportType = com.atrainingtracker.banalservice.BSportType.UNKNOWN
+        )
+        val res4 = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(tier4Rpe)
+        assertNotNull(res4)
+        assertEquals(TrainingLoadSource.RPE, res4!!.primarySource)
+        assertEquals(60.0, res4.primaryLoad, 1e-6)
+        assertNull(res4.secondaryHrLoad)
+        assertEquals(60.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(tier4Rpe), 1e-9)
+
+        // Zero-load omission (AC4): no Power, no HR, no RPE -> null (scalar 0.0)
+        val emptySample = WorkoutTrainingLoadSample(
+            timestampMs = 1_766_500_000_000L,
+            activeTimeSeconds = 3600
+        )
+        assertNull(PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(emptySample))
+        assertEquals(0.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(emptySample), 1e-9)
+
+        // Edge: Power present, HR <= HRrest (yields 0.0 hrTSS) -> secondaryHrLoad omitted (null)
+        val hrAtRest = tier1WithHr.copy(avgHrBpm = 50.0)
+        val resHrAtRest = PowerPhysiologyCalculator.resolveWorkoutTrainingLoadDetails(
+            sample = hrAtRest,
+            hrRestBpm = 52.0,
+            hrMaxBpm = 186.0
+        )
+        assertNotNull(resHrAtRest)
+        assertEquals(TrainingLoadSource.POWER, resHrAtRest!!.primarySource)
+        assertNull("Non-positive hrTSS must not populate secondaryHrLoad", resHrAtRest.secondaryHrLoad)
+    }
 }
 

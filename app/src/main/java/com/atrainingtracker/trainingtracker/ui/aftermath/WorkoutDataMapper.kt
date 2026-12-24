@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrainingLoadThresholdResolver
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
@@ -371,7 +372,10 @@ class WorkoutDataMapper(
 
     data class AthleteMetricsInfo(
         val effectiveFtpWatts: Double,
-        val effectiveWeightKg: Double
+        val effectiveWeightKg: Double,
+        val effectiveHrRestBpm: Double? = null,
+        val effectiveHrMaxBpm: Double? = null,
+        val effectiveLthrBpm: Double? = null
     )
 
     data class BatchMetadata(
@@ -630,6 +634,9 @@ class WorkoutDataMapper(
             bSportType = bSportType
         )
         val athleteMetric = batch.athleteMetrics[snapshot.workoutId]
+        val (effectiveFtpWatts, effectiveWeightKg) = TrainingLoadThresholdResolver.resolveEffectiveFtpAndWeight(
+            context, snapshot.startTimeS, athleteMetric
+        )
         val powerSummary = resolvePowerTrainingSummary(
             npEnd = getBatchVal(SensorType.NORMALIZED_POWER, ExtremaType.END),
             npAvg = getBatchVal(SensorType.NORMALIZED_POWER, ExtremaType.AVG),
@@ -647,18 +654,11 @@ class WorkoutDataMapper(
             maxPowerWatts = maxPowerWattsBatch,
             activeTimeSec = snapshot.activeTimeSec,
             startTimeS = snapshot.startTimeS,
-            effectiveFtpWatts = athleteMetric?.effectiveFtpWatts ?: try {
-                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveFtpAt(
-                    context,
-                    snapshot.startTimeS * 1000L
-                )?.toDouble() ?: 0.0
-            } catch (_: Throwable) { 0.0 },
-            effectiveWeightKg = athleteMetric?.effectiveWeightKg ?: try {
-                com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt(
-                    context,
-                    snapshot.startTimeS * 1000L
-                )?.toDouble() ?: 0.0
-            } catch (_: Throwable) { 0.0 }
+            effectiveFtpWatts = effectiveFtpWatts,
+            effectiveWeightKg = effectiveWeightKg
+        )
+        val resolvedTrainingLoad = TrainingLoadThresholdResolver.resolveForSnapshot(
+            context, snapshot, bSportType, workoutExtrema, athleteMetric, effectiveFtpWatts
         )
 
         return WorkoutData(
@@ -703,6 +703,7 @@ class WorkoutDataMapper(
             normalizedPowerWatts = powerSummary.normalizedPowerWatts,
             intensityFactor = powerSummary.intensityFactor,
             tss = powerSummary.tss,
+            trainingLoad = resolvedTrainingLoad,
             workKj = powerSummary.workKj,
             avgPowerToWeight = powerSummary.avgPowerToWeight,
             maxPowerToWeight = powerSummary.maxPowerToWeight,

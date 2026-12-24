@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +48,9 @@ import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateSt
 import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
+import com.atrainingtracker.trainingtracker.ui.components.workoutdetails.formatTrainingLoadAnnotatedString
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+import kotlin.math.roundToInt
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -170,6 +173,11 @@ fun WorkoutSummaryCompact(
                         value = uiState.ascentFormatted
                     )
                 }
+
+                // --- ROW 4: Multi-Sport Training Load (omitted when null or <= 0) ---
+                uiState.trainingLoad
+                    ?.takeIf { it.primaryLoad.isFinite() && it.primaryLoad.roundToInt() > 0 }
+                    ?.let { load -> CompactTrainingLoadRow(load = load) }
             }
         }
 
@@ -281,6 +289,49 @@ fun WorkoutSummaryCompact(
         modifier = modifier,
         onMarkFinished = onMarkFinished
     )
+}
+
+@Composable
+private fun CompactTrainingLoadRow(
+    load: com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
+) {
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workout_compact_training_load_row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_cardio_load),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = mutedColor
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.tss),
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formatTrainingLoadAnnotatedString(
+                    trainingLoad = load,
+                    primaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    primaryFontWeight = FontWeight.SemiBold,
+                    primaryFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                    secondaryColor = mutedColor,
+                    secondaryFontSize = MaterialTheme.typography.bodySmall.fontSize
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("workout_compact_training_load_value")
+            )
+        }
+    }
 }
 
 @Composable

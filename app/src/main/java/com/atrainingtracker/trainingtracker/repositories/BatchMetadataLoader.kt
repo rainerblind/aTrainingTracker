@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import android.location.Location
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
@@ -78,6 +79,9 @@ class BatchMetadataLoader(
     },
     private val fallbackWeightKgProvider: () -> Double = {
         safeCall { SettingsDataStoreJavaHelper.getAthleteWeightKg(context).toDouble() } ?: 0.0
+    },
+    private val fallbackHrThresholdsProvider: () -> HrThresholdFallbacks = {
+        TrainingLoadThresholdResolver.readSettingsFallbacks(context)
     }
 ) {
 
@@ -94,60 +98,61 @@ class BatchMetadataLoader(
         }
 
         val summariesManager = summariesManagerProvider()
-        val stravaUploadDb = stravaUploadDbProvider()
-
         val chunkIds = snapshots.map { it.workoutId }.distinct()
         val chunkNames = snapshots.mapNotNull { it.fileBaseName }.distinct()
         val chunkClusterIds = snapshots.mapNotNull { if (it.clusterId != -1L) it.clusterId else null }.distinct()
-        val sportIds = snapshots.map { it.sportId }.toSet()
-
-        val extremaList = chunkIds.chunked(SQLITE_IN_CHUNK_SIZE).flatMap { chunk ->
-            summariesManager.getExtremaForWorkouts(chunk)
-        }
-        val stravaDataMap = if (chunkNames.isNotEmpty()) {
-            chunkNames.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
-                stravaUploadDb.getStravaActivityDataForWorkouts(chunk)
-            }
-        } else {
-            emptyMap()
-        }
-        val clusterNamesMap = if (chunkClusterIds.isNotEmpty()) {
-            safeCall {
-                val db = clusterDbProvider() ?: return@safeCall emptyMap()
-                chunkClusterIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
-                    db.getClusterNamesForIds(chunk.toSet())
-                }
-            } ?: emptyMap()
-        } else {
-            emptyMap()
-        }
-        val lapsMap = safeCall {
-            val db = lapsDbProvider() ?: return@safeCall emptyMap()
-            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
-                db.getLapsForWorkouts(chunk)
-            }
-        } ?: emptyMap()
-        val cardioPowerMap = safeCall {
-            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
-                summariesManager.getCardioPowerDynamicsForWorkouts(chunk)
-            }
-        } ?: emptyMap()
+        val sportTypes = resolveSportTypes(snapshots.map { it.sportId }.toSet())
+        val extremaList = chunkIds.chunked(SQLITE_IN_CHUNK_SIZE).flatMap { summariesManager.getExtremaForWorkouts(it) }
+        val stravaDataMap = loadStravaDataBatch(chunkNames)
+        val clusterNamesMap = loadClusterNamesBatch(chunkClusterIds)
+        val lapsMap = loadLapsBatch(chunkIds)
+        val cardioPowerMap = loadCardioPowerBatch(summariesManager, chunkIds)
 
         return WorkoutDataMapper.BatchMetadata(
             extrema = extremaList.groupBy { it.workoutId },
             stravaData = stravaDataMap,
             clusterNames = clusterNamesMap,
             laps = lapsMap,
-            sportTypes = resolveSportTypes(sportIds),
+            sportTypes = sportTypes,
             equipmentNames = resolveEquipmentNames(),
             locationNames = resolveLocationNamesBatch(extremaList),
-            athleteMetrics = resolveAthleteMetricsBatch(snapshots),
+            athleteMetrics = resolveAthleteMetricsBatch(snapshots, sportTypes),
             cardioPowerDynamics = cardioPowerMap,
             hasEquipmentNames = true,
             hasLocationNames = true,
             hasCardioPowerDynamics = true
         )
     }
+
+    private fun loadStravaDataBatch(chunkNames: List<String>): Map<String, String> =
+        if (chunkNames.isEmpty()) emptyMap() else {
+            val stravaUploadDb = stravaUploadDbProvider()
+            chunkNames.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { stravaUploadDb.getStravaActivityDataForWorkouts(it) }
+        }
+
+    private fun loadClusterNamesBatch(chunkClusterIds: List<Long>): Map<Long, String> =
+        if (chunkClusterIds.isEmpty()) emptyMap() else {
+            safeCall {
+                val db = clusterDbProvider() ?: return@safeCall emptyMap()
+                chunkClusterIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { db.getClusterNamesForIds(it.toSet()) }
+            } ?: emptyMap()
+        }
+
+    private fun loadLapsBatch(
+        chunkIds: List<Long>
+    ): Map<Long, List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData>> =
+        safeCall {
+            val db = lapsDbProvider() ?: return@safeCall emptyMap()
+            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { db.getLapsForWorkouts(it) }
+        } ?: emptyMap()
+
+    private fun loadCardioPowerBatch(
+        summariesManager: WorkoutSummariesDatabaseManager,
+        chunkIds: List<Long>
+    ): Map<Long, com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord> =
+        safeCall {
+            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { summariesManager.getCardioPowerDynamicsForWorkouts(it) }
+        } ?: emptyMap()
 
     /**
      * Loads a complete [WorkoutDataMapper.BatchMetadata] for a single workout [snapshot]
@@ -180,15 +185,16 @@ class BatchMetadataLoader(
             ?.let { mapOf(workoutId to it) }
             ?: emptyMap()
 
+        val sportTypes = resolveSportTypes(setOf(snapshot.sportId))
         return WorkoutDataMapper.BatchMetadata(
             extrema = extremaList.groupBy { it.workoutId },
             stravaData = stravaData,
             clusterNames = clusterNames,
             laps = laps,
-            sportTypes = resolveSportTypes(setOf(snapshot.sportId)),
+            sportTypes = sportTypes,
             equipmentNames = resolveEquipmentNames(fallbackEquipmentId = snapshot.equipmentId),
             locationNames = resolveLocationNamesBatch(extremaList, allowSingleFallback = true),
-            athleteMetrics = resolveAthleteMetricsBatch(listOf(snapshot)),
+            athleteMetrics = resolveAthleteMetricsBatch(listOf(snapshot), sportTypes),
             cardioPowerDynamics = cardioPowerDynamics,
             hasEquipmentNames = true,
             hasLocationNames = true,
@@ -290,21 +296,32 @@ class BatchMetadataLoader(
     }
 
     private fun resolveAthleteMetricsBatch(
-        snapshots: List<WorkoutDataMapper.RawCursorSnapshot>
+        snapshots: List<WorkoutDataMapper.RawCursorSnapshot>,
+        sportTypes: Map<Long, WorkoutDataMapper.SportTypeInfo>
     ): Map<Long, WorkoutDataMapper.AthleteMetricsInfo> {
         val db = athleteMetricsDbProvider()
         val ftpEntries = safeCall { db?.getEntriesByType(AthleteMetricType.FTP_WATTS) } ?: emptyList()
         val weightEntries = safeCall { db?.getEntriesByType(AthleteMetricType.WEIGHT_KG) } ?: emptyList()
+        val hrEntries = TrainingLoadThresholdResolver.loadHrMetricEntries(db)
         val fallbackFtp = fallbackFtpProvider()
         val fallbackWeight = fallbackWeightKgProvider()
+        val hrFallbacks = fallbackHrThresholdsProvider()
 
         return snapshots.associate { snapshot ->
             val timestampMs = snapshot.startTimeS * 1000L
-            val effectiveFtp = resolveEffectiveFtp(ftpEntries, timestampMs, fallbackFtp)
-            val effectiveWeight = resolveEffectiveWeight(weightEntries, timestampMs, fallbackWeight)
+            val bSportType = sportTypes[snapshot.sportId]?.bSportType ?: BSportType.UNKNOWN
+            val hrThresholds = TrainingLoadThresholdResolver.resolveHrThresholdsAt(
+                entries = hrEntries,
+                bSportType = bSportType,
+                timestampMs = timestampMs,
+                fallbacks = hrFallbacks
+            )
             snapshot.workoutId to WorkoutDataMapper.AthleteMetricsInfo(
-                effectiveFtpWatts = effectiveFtp,
-                effectiveWeightKg = effectiveWeight
+                effectiveFtpWatts = resolveEffectiveFtp(ftpEntries, timestampMs, fallbackFtp),
+                effectiveWeightKg = resolveEffectiveWeight(weightEntries, timestampMs, fallbackWeight),
+                effectiveHrRestBpm = hrThresholds.hrRestBpm,
+                effectiveHrMaxBpm = hrThresholds.hrMaxBpm,
+                effectiveLthrBpm = hrThresholds.lthrBpm
             )
         }
     }

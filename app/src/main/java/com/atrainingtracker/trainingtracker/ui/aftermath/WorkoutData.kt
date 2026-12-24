@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
+import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.DescriptionData
@@ -145,6 +146,7 @@ data class WorkoutData(
     val normalizedPowerWatts: Double? = null,
     val intensityFactor: Double? = null,
     val tss: Double? = null,
+    val trainingLoad: ResolvedTrainingLoad? = null,
     val workKj: Double? = null,
     val avgPowerToWeight: Double? = null,
     val maxPowerToWeight: Double? = null,
@@ -216,6 +218,7 @@ data class WorkoutData(
             normalizedPowerWatts = normalizedPowerWatts,
             intensityFactor = intensityFactor,
             tss = tss,
+            trainingLoad = trainingLoad,
             workKj = workKj,
             avgPowerToWeight = avgPowerToWeight,
             maxPowerToWeight = maxPowerToWeight,

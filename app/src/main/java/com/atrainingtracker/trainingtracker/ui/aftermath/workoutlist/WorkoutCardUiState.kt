@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
+import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.util.MetricFormatterContext
@@ -41,7 +42,8 @@ data class WorkoutCardUiState(
     val ascentFormatted: String,
     val isFinished: Boolean = true,
     val isActivelyTracked: Boolean = false,
-    val contentAlpha: Float = TTAlpha.High
+    val contentAlpha: Float = TTAlpha.High,
+    val trainingLoad: ResolvedTrainingLoad? = null
 ) {
     val canDelete: Boolean get() = !isActivelyTracked
     val canMarkFinished: Boolean get() = !isFinished && !isActivelyTracked
@@ -68,7 +70,8 @@ data class WorkoutCardUiState(
                 ascentFormatted = formatters.altitude.format_with_units(workoutData.ascentMeters),
                 isFinished = workoutData.headerData.finished,
                 isActivelyTracked = isActivelyTracked,
-                contentAlpha = contentAlpha
+                contentAlpha = contentAlpha,
+                trainingLoad = workoutData.trainingLoad
             )
         }
     }
