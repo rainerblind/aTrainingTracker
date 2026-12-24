@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.233  
+**Version**: 1.0.234  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 167
+**Total Tests**: 168
 
 ---
 
@@ -3069,6 +3069,20 @@
 
 ---
 
+### TST-PRO-173: **GitHub Releases CI Native `play` Flavor Artifact Globs & Fail-Fast Verification Suite (`ATT-10840`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-173` (`REQ-PRO-173.1`)
+- **Component**: `.github/workflows/android-release.yml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10840`
+- **Test Description**:
+  1. *GitHub Releases CI Native `play` Flavor Globs & Fail-Fast Check (`TST-PRO-173.1`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `.github/workflows/android-release.yml` executes a fail-fast `Verify play release APK and AAB` step (`exit 1` if missing) for `app/build/outputs/apk/play/release/*.apk` and `app/build/outputs/bundle/playRelease/*.aab`, uses those exact flavor-qualified globs alongside `app/build/outputs/apk/opensource/release/*.apk` and `*.apk.sha256` in `actions/upload-artifact@v4` and `softprops/action-gh-release@v2`, and omits stale `app/build/outputs/apk/release/*.apk` and `app/build/outputs/bundle/release/*.aab` globs. Tag `@Tst("TST-PRO-173.1")` and `@tst("TST-PRO-173.1")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3311,3 +3325,4 @@
 | `1.0.226` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `TST-STB-055`: added chained `onActivityResult -> onResume -> onStop` suppression test, off-Main `appTasks` & `STARTED` re-check + strict-mock / dual-flavor tests, `ContextWrapper` `findActivity()`, and 3-tier battery rollback verification. |
 | `1.0.227` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `TST-STB-055` (`TST-STB-055.1`–`.4`, `@Tst`-linked across `LauncherIconManagerTest`, `MainActivityLifecycleTest`, `BackupRulesXmlValidationTest`, `BackupManagerCredentialExclusionTest`, `BackgroundReliabilityPromptTest`, `ControlTrackingPermissionTest`) to `[Verified]` (`103/103 PASS` across 10 Tier-1 suites, `:app:detekt` `0` unbaselined issues, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10635/`). |
 | `1.0.230` | 2026-12-21 | Lane 1 Author (`ATT-10796`, `--as agent1`) | `ATT-10796` | Refined and verified `TST-PRO-074.2` (`[Verified]`, `@tst`-linked in `tools/test_generate_release_verification_summary.py`) covering `testPlayDebugUnitTest/` discovery and fail-closed committed `docs/engineering/test_evidence/` JSON fallback (`<raw_tag>.json`, `<dossier_tag>.json`, latest `weekly_*.json`). |
+| `1.0.234` | 2026-12-24 | Lane 3 Author (`ATT-10840`, `--as agent1`) | `ATT-10840` | Added and verified `TST-PRO-173` (`TST-PRO-173.1`, `[Verified]`, `@Tst`/`@tst`-linked in `ReleaseCiAndLintConfigContractTest.kt` and `tools/test_verify_requirement_governance.py`) verifying native Play release APK/AAB globs and fail-fast existence checks in `.github/workflows/android-release.yml`. |

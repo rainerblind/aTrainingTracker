@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.110  
+**Version**: 1.0.111  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 50
+**Total Requirements**: 51
 
 ---
 
@@ -1398,6 +1398,23 @@
 
 ---
 
+### REQ-PRO-173: GitHub Releases CI Native `play` Flavor Artifact Globs & Fail-Fast Verification (`ATT-10840`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-173`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `.github/workflows/android-release.yml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - CI workflow & contract tests only`
+- **Rationale**: Following `ATT-10384` product-flavor introduction and `ATT-10819` (`REQ-BLD-004.1`) `opensource` APK CI attachment, `.github/workflows/android-release.yml` still uploaded and attached stale pre-flavor Play mirror globs (`app/build/outputs/apk/release/*.apk` and `app/build/outputs/bundle/release/*.aab`) without a fail-fast existence check.
+- **Description**: Enforce native flavor-qualified `play` release artifact paths and fail-fast existence checks in GitHub Releases CI.
+  1. *GitHub Releases CI Native `play` Artifact Globs & Fail-Fast Check (`REQ-PRO-173.1`, `.github/workflows/android-release.yml`)*: `.github/workflows/android-release.yml` SHALL fail-fast verify existence of `app/build/outputs/apk/play/release/*.apk` and `app/build/outputs/bundle/playRelease/*.aab` after `:app:assembleRelease :app:bundleRelease`, upload and attach those native `play` globs alongside `app/build/outputs/apk/opensource/release/*.apk` and `*.apk.sha256` via `actions/upload-artifact@v4` and `softprops/action-gh-release@v2`, and omit stale pre-flavor globs `app/build/outputs/apk/release/*.apk` and `app/build/outputs/bundle/release/*.aab`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `.github/workflows/android-release.yml`, *When* audited by `ReleaseCiAndLintConfigContractTest` (`TST-PRO-173.1`) and `tools/test_verify_requirement_governance.py`, *Then* a fail-fast step checks `app/build/outputs/apk/play/release/*.apk` and `app/build/outputs/bundle/playRelease/*.aab` (`exit 1` when absent), `Upload release artifacts` and `Attach artifacts to GitHub Release` reference those native Play globs alongside `opensource` APK + `.sha256`, and zero stale `app/build/outputs/apk/release/*.apk` or `app/build/outputs/bundle/release/*.aab` globs remain.
+- **Invariants**: Preserves `REQ-BLD-002` / `REQ-PRO-090` / `REQ-BLD-004.1` steps (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:detekt`, `:app:pmdMain`, `:app:kover*Debug`, `:app:assembleRelease :app:bundleRelease`, `opensource` APK + `.sha256`), `app/build.gradle` `mirrorPlay*` aliases, and zero `app/src/main/` changes.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1523,3 +1540,4 @@
 | `1.0.103` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Added `[Planned]` `REQ-STB-055` (`.1`, `.2`, `.3`, `.4.1`, `.4.2`, `Q1`–`Q5` compliant) for `LauncherIconManager` `ActivityManager.appTasks` + external-navigation suppression deferral, synchronized enable-before-disable + `COMPONENT_ENABLED_STATE_DEFAULT` no-op check, `device_local_permission_state.xml` Auto Backup / `.attbackup` exclusion, guarded Settings launch in `ControlTrackingScreen`, and runtime-first fine location in `PostWorkoutReliabilityBannerHost`. |
 | `1.0.104` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Gate 3 (`ATT-10809`) Rev 1 hardening of `[Planned]` `REQ-STB-055`: chained `ActivityResult -> onResume -> onStop` suppression preservation (`ExternalNavState`), strictly off-Main `ActivityManager.appTasks` Binder IPC, and Layer 2 coverage across `PermissionOnboardingSheet.kt`, `DevicesTabbedScreen.kt`, and `ProcessExitReasonHelper.kt`. |
 | `1.0.105` | 2026-12-21 | Lane 3 Author (`ATT-10635`, `--as agent1`) | `ATT-10635` | Promoted `REQ-STB-055` (`.1`, `.2`, `.3`, `.4.1`, `.4.2`) to `[Verified]` after Gate 3 (`ATT-10809`) PASS, Tier-1 targeted & behavioral Compose verification (`103/103` PASS across 10 suites, `@Tst("TST-STB-055.1"`–`.4")`), `:app:detekt` `0` unbaselined issues, all `11/11` Gate 3 LoC budgets met, and `tools/auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10635/`). |
+| `1.0.111` | 2026-12-24 | Lane 3 Author (`ATT-10840`, `--as agent1`) | `ATT-10840` | Added and verified `REQ-PRO-173` (`REQ-PRO-173.1`, `[Verified]`) for native `play` flavor release APK/AAB globs and fail-fast existence checks in `.github/workflows/android-release.yml`. |
