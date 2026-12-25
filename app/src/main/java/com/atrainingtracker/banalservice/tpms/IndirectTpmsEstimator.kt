@@ -80,8 +80,10 @@ class IndirectTpmsEstimator(
         const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0
         const val LOW_PRESSURE_THRESHOLD_RATIO = 0.006
         const val SLOW_PUNCTURE_THRESHOLD_RATIO = 0.010
-        const val CUSUM_SLACK = 0.003
-        const val CUSUM_THRESHOLD = 0.007
+        const val PHASE2_BLOCK_DISTANCE_METERS = 500.0
+        const val CUSUM_SLACK = 0.006
+        const val CUSUM_THRESHOLD = 0.012
+        const val MAX_CUSUM_STEP_INCREMENT = 0.009
         const val MIN_WINDOW_SAMPLES_DISTANCE_METERS = 500.0
 
         private const val MAX_DT_SEC = 5.0
@@ -147,8 +149,6 @@ class IndirectTpmsEstimator(
         ) : TpmsAlertResult
     }
 
-    private data class GatedStep(val distance3dMeters: Double, val wheelRevolutions: Double)
-
     private var hasAnchor: Boolean = false
     private var anchorLat: Double = 0.0
     private var anchorLon: Double = 0.0
@@ -191,12 +191,19 @@ class IndirectTpmsEstimator(
     var isStartLocked: Boolean = false; private set
     var startCircumferenceMeters: Double = 0.0; private set
 
-    private val slidingWindow = ArrayDeque<GatedStep>()
-    private var slidingDistanceMeters: Double = 0.0
-    private var slidingRevolutions: Double = 0.0
+    private var phase2BlockDistanceMeters: Double = 0.0
+    private var phase2BlockRevolutions: Double = 0.0
     private var cusumAccumulator: Double = 0.0
+    internal var phase2BlocksEvaluated: Int = 0; private set
+    internal val phase2CusumAccumulator: Double get() = cusumAccumulator
     private var lowPressureAlertFired: Boolean = false
     private var slowPunctureAlertFired: Boolean = false
+
+    /** Clears Phase-2 disjoint-block CUSUM state without wiping locked baseline (`REQ-SEN-040.9`). */
+    internal fun resetPhase2Detector() {
+        phase2BlockDistanceMeters = 0.0; phase2BlockRevolutions = 0.0
+        cusumAccumulator = 0.0; phase2BlocksEvaluated = 0; slowPunctureAlertFired = false
+    }
 
     /** Breaks in-flight anchor/bearing continuity without wiping completed blocks (`REQ-SEN-040.1`). */
     fun breakSegment() {
@@ -217,8 +224,7 @@ class IndirectTpmsEstimator(
         calibrationBlockCount = 0; totalCalibrationBlocksCompleted = 0
         calibrationCiHalfWidthMeters = Double.NaN; calibrationCiRelativeHalfWidth = Double.NaN
         isStartLocked = false; startCircumferenceMeters = 0.0
-        slidingWindow.clear(); slidingDistanceMeters = 0.0; slidingRevolutions = 0.0
-        cusumAccumulator = 0.0; lowPressureAlertFired = false; slowPunctureAlertFired = false
+        resetPhase2Detector(); lowPressureAlertFired = false
     }
 
     /**
@@ -397,7 +403,7 @@ class IndirectTpmsEstimator(
         return when {
             !isStartLocked -> accumulateCalibrationPhase(dist3dMeters, wheelRevDelta, safeAcc)
             !isBaselineCalibrated -> null
-            else -> evaluateSlidingWindowPhase(dist3dMeters, wheelRevDelta)
+            else -> evaluateDisjointBlockPhase(dist3dMeters, wheelRevDelta)
         }
     }
 
@@ -554,25 +560,55 @@ class IndirectTpmsEstimator(
         return alert
     }
 
-    private fun evaluateSlidingWindowPhase(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? {
-        slidingWindow.addLast(GatedStep(dist3dMeters, wheelRevDelta))
-        slidingDistanceMeters += dist3dMeters; slidingRevolutions += wheelRevDelta
-        while (slidingDistanceMeters > WINDOW_DISTANCE_SHORT_METERS && slidingWindow.size > 1) {
-            val removed = slidingWindow.removeFirst()
-            slidingDistanceMeters -= removed.distance3dMeters
-            slidingRevolutions -= removed.wheelRevolutions
-        }
+    private fun evaluateDisjointBlockPhase(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? {
+        var remainingDist = dist3dMeters
+        var remainingRevs = wheelRevDelta
+        var slicesThisCall = 0
+        var keepSlicing = !slowPunctureAlertFired
         var alert: TpmsAlertResult? = null
-        if (slidingDistanceMeters >= MIN_WINDOW_SAMPLES_DISTANCE_METERS && slidingRevolutions > 0.0) {
-            val cShort = slidingDistanceMeters / slidingRevolutions
-            val relativeDrop = (startCircumferenceMeters - cShort) / startCircumferenceMeters
-            cusumAccumulator = (cusumAccumulator + (relativeDrop - CUSUM_SLACK)).coerceAtLeast(0.0)
-            val trigger = relativeDrop >= SLOW_PUNCTURE_THRESHOLD_RATIO || cusumAccumulator >= CUSUM_THRESHOLD
-            if (!slowPunctureAlertFired && trigger) {
+        while (keepSlicing && !slowPunctureAlertFired) {
+            val needed = PHASE2_BLOCK_DISTANCE_METERS - phase2BlockDistanceMeters
+            val hasPositive = remainingDist > 0.0 && remainingRevs > 0.0
+            if (!hasPositive || remainingDist + BLOCK_DISTANCE_EPSILON < needed) {
+                if (hasPositive) {
+                    phase2BlockDistanceMeters += remainingDist
+                    phase2BlockRevolutions += remainingRevs
+                }
+                keepSlicing = false
+            } else if (slicesThisCall >= MAX_SLICES_PER_STEP) {
+                keepSlicing = false
+            } else {
+                val takeDist = needed.coerceAtMost(remainingDist)
+                val takeRevs = remainingRevs * (takeDist / remainingDist)
+                val nextDist = (remainingDist - takeDist).coerceAtLeast(0.0)
+                val nextRevs = (remainingRevs - takeRevs).coerceAtLeast(0.0)
+                val blockDist = phase2BlockDistanceMeters + takeDist
+                val blockRevs = phase2BlockRevolutions + takeRevs
+                phase2BlockDistanceMeters = 0.0; phase2BlockRevolutions = 0.0
+                slicesThisCall++
+                alert = onCompletedPhase2Block(blockDist, blockRevs)
+                keepSlicing = nextDist < remainingDist && nextDist > 0.0 && nextRevs > 0.0
+                remainingDist = nextDist; remainingRevs = nextRevs
+            }
+        }
+        return alert
+    }
+
+    private fun onCompletedPhase2Block(blockDist: Double, blockRevs: Double): TpmsAlertResult? {
+        val blockCirc = if (isPositiveFinite(blockDist) && isPositiveFinite(blockRevs)) {
+            blockDist / blockRevs
+        } else Double.NaN
+        var alert: TpmsAlertResult? = null
+        if (isValidCircumference(blockCirc) && isPositiveFinite(startCircumferenceMeters)) {
+            phase2BlocksEvaluated++
+            val relativeDrop = (startCircumferenceMeters - blockCirc) / startCircumferenceMeters
+            val stepIncrement = (relativeDrop - CUSUM_SLACK).coerceAtMost(MAX_CUSUM_STEP_INCREMENT)
+            cusumAccumulator = (cusumAccumulator + stepIncrement).coerceAtLeast(0.0)
+            if (!slowPunctureAlertFired && cusumAccumulator >= CUSUM_THRESHOLD) {
                 slowPunctureAlertFired = true
                 alert = TpmsAlertResult.SlowPuncture(
                     dropPercentage = relativeDrop * PERCENT_SCALE,
-                    currentCircumferenceMm = (cShort * MILLIMETERS_PER_METER).roundToInt(),
+                    currentCircumferenceMm = (blockCirc * MILLIMETERS_PER_METER).roundToInt(),
                     startCircumferenceMm = (startCircumferenceMeters * MILLIMETERS_PER_METER).roundToInt()
                 )
             }

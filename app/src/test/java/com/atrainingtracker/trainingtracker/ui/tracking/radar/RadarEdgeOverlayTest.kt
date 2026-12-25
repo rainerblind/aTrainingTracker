@@ -1496,8 +1496,8 @@ class RadarEdgeOverlayTest {
                 }
             }
         }
-        // Settle initial 450 ms coasting horizon before comparing pixel stability across clock ticks
-        composeTestRule.mainClock.advanceTimeBy(500L)
+        // Settle initial appearance fade-in and 450 ms coasting horizon before comparing steady-state pixel stability
+        composeTestRule.mainClock.advanceTimeBy(2_600L)
         val fastBitmapT0 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
             .captureToImage()
             .asAndroidBitmap()
@@ -3620,13 +3620,13 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertExists()
 
-        // Expire 500 ms dropout hold (+270 ms = 520 ms total): distant Target 2 clears, close Target 1 begins pass-out
+        // Expire 500 ms dropout hold (+270 ms = 520 ms total): distant Target 2 enters frozen 2.5 s fade-out
+        // (zero upward pass-out zip-up, badge already cleared immediately), close Target 1 begins ~250 ms pass-out
         composeTestRule.mainClock.advanceTimeBy(270L)
         composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
 
         // Mid-glide (~130ms after pass-out start): Target 1 has moved visibly upward above its 14m starting position
@@ -3643,6 +3643,10 @@ class RadarEdgeOverlayTest {
         composeTestRule.mainClock.advanceTimeBy(160L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
+        // Target 2 finishes its 2_500 ms frozen fade-out and unmounts cleanly
+        composeTestRule.mainClock.advanceTimeBy(2_300L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertDoesNotExist()
 
         // Verify same-targetId re-appearance mid-exit cancels stale ghost cleanly without duplicate nodes
         // Use rangeMeters = 1.5f closing (immediate 0 ms release -> immediate pass-out glide!)
@@ -3903,6 +3907,7 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertIsDisplayed()
 
         // Emit single empty frame at +100 ms, then stop emitting completely -> LaunchedEffect expires at +500 ms
+        // (RadarStatusBadge clears immediately at +500 ms; visual ghost fades out over 2_500 ms and unmounts cleanly)
         composeTestRule.runOnIdle {
             currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 12_100L)
         }
@@ -3911,8 +3916,10 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.mainClock.advanceTimeBy(250L)
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        composeTestRule.mainClock.advanceTimeBy(2_600L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
 
         // 4. Disconnect clears held target immediately (0 ms lag)
         composeTestRule.runOnIdle {
@@ -4068,7 +4075,12 @@ class RadarEdgeOverlayTest {
 
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("RadarRailTarget_227", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
+        val expiredAlpha45 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true)
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue(
+            "Expired distant 45m target enters frozen 2.5s presence fade-out past 500ms hold (got alpha=$expiredAlpha45)",
+            expiredAlpha45 < 1.0f
+        )
 
         val bmp = composeTestRule.onNodeWithTag("Att10608DropoutHoldComposite")
             .captureToImage()
@@ -4081,6 +4093,11 @@ class RadarEdgeOverlayTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-10608 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+
+        // Complete 2_500 ms presence fade-out -> expired 45m ghost unmounts cleanly
+        composeTestRule.mainClock.advanceTimeBy(2_500L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
     }
 
     /**
@@ -5276,8 +5293,9 @@ class RadarEdgeOverlayTest {
         val initial160 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").getUnclippedBoundsInRoot()
 
         // All 3 targets disappear past the 500 ms dropout hold window:
-        // - id=207 (16.1 m, 0.0 m/s) clears immediately with zero upward pass-out ghost
-        // - id=211 (12.0 m, 5.0 m/s) and id=160 (1.5 m, 4.5 m/s) glide upward past top edge
+        // - id=207 (16.1 m, 0.0 m/s) stays frozen at 16.1 m (zero upward pass-out glide!) and fades out over 2.5 s
+        // - id=211 (12.0 m, 5.0 m/s) and id=160 (1.5 m, 4.5 m/s) glide upward past top edge in ~250 ms
+        val initial207 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").getUnclippedBoundsInRoot()
         composeTestRule.runOnIdle {
             liveState = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
@@ -5290,7 +5308,13 @@ class RadarEdgeOverlayTest {
         composeTestRule.mainClock.advanceTimeBy(125L)
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertDoesNotExist()
+        val mid207 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").getUnclippedBoundsInRoot()
+        assertEquals(
+            "Pacing target id=207 (16.1m, 0 m/s) must freeze in place with zero upward PASS_OUT_TOP glide",
+            initial207.top.value,
+            mid207.top.value,
+            1.5f
+        )
         val mid211 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").getUnclippedBoundsInRoot()
         val mid160 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").getUnclippedBoundsInRoot()
         assertTrue(
@@ -5302,11 +5326,15 @@ class RadarEdgeOverlayTest {
             mid160.top < 0.dp && mid160.top < initial160.top - 10.dp
         )
 
-        // Complete 250 ms pass-out exit animations -> all markers unmount cleanly
+        // Complete 250 ms pass-out exit animations -> closing/close overtakes unmount promptly
         composeTestRule.mainClock.advanceTimeBy(250L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").assertDoesNotExist()
+        // Complete 2_500 ms frozen presence fade-out -> pacing target unmounts cleanly
+        composeTestRule.mainClock.advanceTimeBy(2_300L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertDoesNotExist()
     }
 
     @Test
@@ -5432,7 +5460,8 @@ class RadarEdgeOverlayTest {
         composeTestRule.mainClock.advanceTimeBy(450L)
         composeTestRule.waitForIdle()
 
-        // Drop id=207 in Panel 1 (0 m/s -> NONE) and id=211 in Panel 2 (5 m/s -> PASS_OUT_TOP mid-glide)
+        val initial207Top = composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").getUnclippedBoundsInRoot().top.value
+        // Drop id=207 in Panel 1 (0 m/s -> NONE frozen fade-out, no upward glide) and id=211 in Panel 2 (5 m/s -> PASS_OUT_TOP mid-glide)
         composeTestRule.runOnIdle {
             val onlyBg = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
@@ -5447,7 +5476,8 @@ class RadarEdgeOverlayTest {
         composeTestRule.mainClock.advanceTimeBy(90L)
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").assertDoesNotExist()
+        val afterDrop207Top = composeTestRule.onNodeWithTag("RadarFullScreenMarker_207").getUnclippedBoundsInRoot().top.value
+        assertEquals("Pacing id=207 must remain frozen without upward glide", initial207Top, afterDrop207Top, 1.5f)
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_211").assertIsDisplayed()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_160").assertIsDisplayed()
 
@@ -5467,6 +5497,7 @@ class RadarEdgeOverlayTest {
     @Test
     @Tst("TST-TRK-110.4")
     fun standstillHold_smartOverlayAndCompactStrip_renderDimmedMarkersHideBadgeSurvive90sAndClearOnResume_tstTrk110_4() {
+        composeTestRule.mainClock.autoAdvance = false
         val stoppedTruck46 = RadarTarget(
             targetId = 46,
             rangeMeters = 11.7f,
@@ -5529,6 +5560,7 @@ class RadarEdgeOverlayTest {
                 source = RadarSource.BLE
             )
         }
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(95_000L)
         composeTestRule.waitForIdle()
 
@@ -5550,6 +5582,7 @@ class RadarEdgeOverlayTest {
                 source = RadarSource.BLE
             )
         }
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(100L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
@@ -5563,7 +5596,7 @@ class RadarEdgeOverlayTest {
             composeTestRule.onNodeWithTag("RadarFullScreenMarker_126").fetchSemanticsNode().config[RadarMarkerStandstillHeldKey]
         )
 
-        // AC2: Rider resumes riding -> held tid=126 clears immediately
+        // AC2 / ATT-10926 AC5: Rider resumes riding -> held tid=126 fades smoothly 0.45f -> 0.0f over 2_500 ms at frozen range
         composeTestRule.runOnIdle {
             isStandstill = false
             liveState = RadarState(
@@ -5574,7 +5607,14 @@ class RadarEdgeOverlayTest {
                 source = RadarSource.BLE
             )
         }
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        val resumeAlpha100 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_126")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue("Standstill marker must fade smoothly from 0.45f on resume (got $resumeAlpha100)", resumeAlpha100 in 0.35f..0.45f)
+        composeTestRule.mainClock.advanceTimeBy(2_500L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_126").assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
@@ -5591,6 +5631,7 @@ class RadarEdgeOverlayTest {
                 source = RadarSource.BLE
             )
         }
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(200L)
         composeTestRule.waitForIdle()
         composeTestRule.runOnIdle {
@@ -5602,6 +5643,7 @@ class RadarEdgeOverlayTest {
                 source = RadarSource.BLE
             )
         }
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(10_000L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarVerticalRail").assertIsDisplayed()
@@ -6045,6 +6087,397 @@ class RadarEdgeOverlayTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-10894 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    /**
+     * TST-TRK-112.1 / .3 / .4 / .5 / .6 (ATT-10926): Behavioral Compose UI verification across
+     * Smart Overlay (Light solid, Dark Neon, AMOLED Retro) and Compact Strip (`RadarVerticalRail`)
+     * proving:
+     * - Distant vehicle starts at `0.25f` and ramps smoothly to `1.0f` over `2_500 ms` with `0` extra host recompositions
+     * - `500 ms` RF dropout hold stays steady at `1.0f` (`0` pulsing), then past `500 ms` freezes range & fades `1.0f -> 0.0f`
+     * - `RadarStatusBadge` hides immediately after `500 ms` hold while ghost decays
+     * - Spatial new-`targetId` reappearance absorbs fading ghost (`0` duplicate nodes) and resumes ramp from ghost alpha
+     * - `withFrameNanos` terminates with `0` idle presence ticks once settled or clear.
+     */
+    @Test
+    @Tst("TST-TRK-112.1", "TST-TRK-112.3", "TST-TRK-112.4", "TST-TRK-112.6")
+    fun presenceConfidenceFade_lifecycleZeroRecompositionSpatialHandoffAndZeroIdleTicks_tstTrk112() {
+        composeTestRule.mainClock.autoAdvance = false
+        val distantCar = RadarTarget(
+            targetId = 51,
+            rangeMeters = 120.0f,
+            approachSpeedMps = 10.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var liveState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distantCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var overlayMode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
+        var hostRecompositions = 0
+        var presenceTicks = 0
+
+        composeTestRule.setContent {
+            hostRecompositions++
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).height(540.dp)) {
+                    val isSmart = overlayMode == RadarOverlayMode.SMART_OVERLAY
+                    val session = rememberRadarOverlaySessionState(
+                        radarState = liveState,
+                        isSmartOverlay = isSmart,
+                        onPresenceFrameTick = { presenceTicks++ }
+                    )
+                    RadarEdgeOverlay(
+                        radarState = liveState,
+                        edgeSide = if (isSmart) RadarEdgeSide.FULL_SCREEN else RadarEdgeSide.RIGHT,
+                        overlayMode = overlayMode,
+                        sessionState = session
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val initialHostRecompositions = hostRecompositions
+        val alphaAtStart = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertEquals("New distant target must start at 0.25f alpha", 0.25f, alphaAtStart, 0.05f)
+
+        // Advance half-way (1_250 ms) -> mid-ramp (~0.625f) with ZERO extra root recompositions
+        composeTestRule.mainClock.advanceTimeBy(1_250L)
+        composeTestRule.waitForIdle()
+        val alphaMid = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue("Expected mid-ramp alpha around 0.625f (got $alphaMid)", alphaMid in 0.55f..0.72f)
+        assertEquals("Draw-phase alpha ramp must cause 0 extra host recompositions", initialHostRecompositions, hostRecompositions)
+
+        // Settle past 2_500 ms -> alpha == 1.0f and withFrameNanos stops (0 idle ticks)
+        composeTestRule.mainClock.advanceTimeBy(1_400L)
+        composeTestRule.waitForIdle()
+        val alphaSettled = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertEquals(1.0f, alphaSettled, 0.01f)
+        val ticksAtSettled = presenceTicks
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.waitForIdle()
+        assertEquals("Settled 1.0f marker must execute 0 idle withFrameNanos presence ticks", ticksAtSettled, presenceTicks)
+
+        // Brief <= 500 ms dropout holds steady 1.0f, then past 500 ms freezes range and fades 1.0f -> 0.0f while badge hides
+        composeTestRule.runOnIdle {
+            liveState = liveState.copy(targets = listOf(distantCar.copy(rangeMeters = 48.0f)), lastUpdateRealtimeMs = 4_000L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            liveState = liveState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 4_300L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.waitForIdle()
+        assertEquals(
+            "Alpha must stay 1.0f during <= 500 ms RF dropout hold",
+            1.0f,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_51")
+                .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey](),
+            0.01f
+        )
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+
+        // Expire 500 ms hold -> badge disappears immediately while ghost freezes & fades
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        val frozenTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51").getUnclippedBoundsInRoot().top.value
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+        val laterTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51").getUnclippedBoundsInRoot().top.value
+        assertEquals("Fading ghost must freeze longitudinal position (no forward coasting)", frozenTop, laterTop, 1.0f)
+        val ghostAlphaMid = composeTestRule.onNodeWithTag("RadarFullScreenMarker_51")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue("Ghost alpha must decay smoothly mid-fade (got $ghostAlphaMid)", ghostAlphaMid in 0.45f..0.72f)
+
+        // Spatial new-targetId re-emergence absorbs ghost id=51 immediately and resumes from ghostAlphaMid
+        composeTestRule.runOnIdle {
+            liveState = liveState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distantCar.copy(targetId = 88, rangeMeters = 43.0f)),
+                lastUpdateRealtimeMs = 6_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_51").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_88").assertIsDisplayed()
+        val handedOffAlpha = composeTestRule.onNodeWithTag("RadarFullScreenMarker_88")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue(
+            "Re-emerging new targetId must resume from absorbed ghost alpha (~$ghostAlphaMid, got $handedOffAlpha)",
+            handedOffAlpha >= ghostAlphaMid - 0.08f
+        )
+
+        // Compact Strip parity: dot ramps smoothly from 0.25f -> 1.0f and fades out on non-overtaking departure
+        composeTestRule.runOnIdle {
+            overlayMode = RadarOverlayMode.COMPACT_STRIP
+            liveState = liveState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distantCar.copy(targetId = 95, rangeMeters = 120.0f)),
+                lastUpdateRealtimeMs = 7_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val railStartAlpha = composeTestRule.onNodeWithTag("RadarRailTarget_95")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertEquals("Compact Strip new distant target must start at 0.25f", 0.25f, railStartAlpha, 0.05f)
+        composeTestRule.mainClock.advanceTimeBy(2_600L)
+        composeTestRule.waitForIdle()
+        val railSettledAlpha = composeTestRule.onNodeWithTag("RadarRailTarget_95")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertEquals(1.0f, railSettledAlpha, 0.01f)
+    }
+
+    /**
+     * TST-TRK-112.1 / .3 / .5 / .6 / Rule 8.5 (ATT-10926): Captures 4-panel Light / Dark / AMOLED
+     * composite PNG (720x432 px, <= 250 KB) comparing established full-opacity (`1.0f`) vehicles vs.
+     * fading-in (`~0.35f`) and fading-out (`~0.45f` frozen ghost) presence confidence alpha across:
+     * (1) Smart Overlay Light Top-Down, (2) Dark Neon Wireframe Night, (3) AMOLED Retro 8-bit Night,
+     * and (4) AMOLED Compact Strip vertical rail.
+     */
+    @Test
+    @Tst("TST-TRK-112.1", "TST-TRK-112.5", "TST-TRK-112.6")
+    fun captureAtt10926PresenceConfidenceFadeCompositePng_tstTrk112() {
+        composeTestRule.mainClock.autoAdvance = false
+        val establishedCar = RadarTarget(
+            targetId = 10,
+            rangeMeters = 28.0f,
+            approachSpeedMps = 14.0f,
+            threatLevel = ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = -1.6f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val fadingOutTruck = RadarTarget(
+            targetId = 20,
+            rangeMeters = 62.0f,
+            approachSpeedMps = 6.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+        )
+        val fadingInCar = RadarTarget(
+            targetId = 30,
+            rangeMeters = 128.0f,
+            approachSpeedMps = 10.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var panelState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(establishedCar, fadingOutTruck),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(432.dp)
+                    .testTag("Att10926PresenceFadeComposite")
+            ) {
+                // Panel 1: Light — Smart Overlay Top-Down (1.0f red car vs fading-out truck vs fading-in distant car)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Light: Fade", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark — Neon Wireframe Night (1.0f red car vs translucent fading-out truck & fading-in car)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Dark: Neon", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    vehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
+                                    isNightOrTunnel = true
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED — Retro 8-bit Night (1.0f red car vs translucent fading-out truck & fading-in car)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("AMOLED: Retro", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = panelState,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    vehicleStyle = RadarSmartOverlayVehicleStyle.RETRO_PIXEL,
+                                    isNightOrTunnel = true
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 4: AMOLED — Compact Strip (1.0f red dot vs fading-out truck & fading-in distant dot)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(180.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("AMOLED: Rail", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Box(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                RadarEdgeOverlay(
+                                    radarState = panelState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.COMPACT_STRIP
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Step 1: Establish car (10) & truck (20) at crisp 1.0f opacity
+        composeTestRule.mainClock.advanceTimeBy(2_700L)
+        composeTestRule.waitForIdle()
+
+        // Step 2: Drop truck (20) past 500 ms hold so it enters frozen fade-out, keeping car (10) at 1.0f
+        composeTestRule.runOnIdle {
+            panelState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(establishedCar.copy(rangeMeters = 24.0f, approachSpeedMps = 0.0f)),
+                lastUpdateRealtimeMs = 4_300L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_150L) // truck (20) now at ~0.54f fade-out
+        composeTestRule.waitForIdle()
+
+        // Step 3: Introduce distant car (30) fading in at ~0.34f alongside 1.0f car (10) and ~0.42f fading-out truck (20)
+        composeTestRule.runOnIdle {
+            panelState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(
+                    establishedCar.copy(rangeMeters = 24.0f, approachSpeedMps = 0.0f),
+                    fadingInCar.copy(approachSpeedMps = 0.0f)
+                ),
+                lastUpdateRealtimeMs = 5_500L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10926PresenceFadeComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        // ATT-10926 Bounce 1/5 pixel contract: night headlight beams above the hood of fading-out
+        // truck (id=20) & fading-in car (id=30) must render unclipped (non-zero glow above hood)
+        // in BOTH Panel 2 (Dark: Neon) and Panel 3 (AMOLED: Retro), and stay dimmer than 1.0f car (10).
+        val compositeBounds = composeTestRule.onNodeWithTag("Att10926PresenceFadeComposite").getUnclippedBoundsInRoot()
+        val truckNodes = composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("RadarFullScreenMarker_20"))
+            .fetchSemanticsNodes()
+        val establishedNodes = composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("RadarFullScreenMarker_10"))
+            .fetchSemanticsNodes()
+        assertEquals("Expected 3 Smart Overlay panels for truck id=20", 3, truckNodes.size)
+        assertEquals("Expected 3 Smart Overlay panels for established car id=10", 3, establishedNodes.size)
+        val pxPerDpX = bmp.width.toFloat() / (compositeBounds.right - compositeBounds.left).value
+        val pxPerDpY = bmp.height.toFloat() / (compositeBounds.bottom - compositeBounds.top).value
+
+        fun maxHeadlightBeamLumaAbove(node: androidx.compose.ui.semantics.SemanticsNode, bgLuma: Float): Float {
+            val rect = node.boundsInRoot
+            val leftPx = (rect.left - compositeBounds.left.value * pxPerDpX).toInt().coerceIn(0, bmp.width - 1)
+            val rightPx = (rect.right - compositeBounds.left.value * pxPerDpX).toInt().coerceIn(leftPx + 1, bmp.width)
+            val topPx = (rect.top - compositeBounds.top.value * pxPerDpY).toInt()
+            val scanTop = (topPx - 18).coerceIn(0, bmp.height - 1)
+            val scanBottom = (topPx - 4).coerceIn(scanTop + 1, bmp.height)
+            var maxDelta = 0f
+            for (y in scanTop until scanBottom) {
+                for (x in leftPx until rightPx) {
+                    val c = bmp.getPixel(x, y)
+                    val luma = 0.299f * android.graphics.Color.red(c) +
+                        0.587f * android.graphics.Color.green(c) +
+                        0.114f * android.graphics.Color.blue(c)
+                    val delta = luma - bgLuma
+                    if (delta > maxDelta) maxDelta = delta
+                }
+            }
+            return maxDelta
+        }
+
+        // Panel 2 (index 1: Dark Neon surface ~luma 24) & Panel 3 (index 2: AMOLED Black surface luma 0)
+        val neonBgPixel = bmp.getPixel(bmp.width / 4 + 4, bmp.height - 8)
+        val neonBgLuma = 0.299f * android.graphics.Color.red(neonBgPixel) +
+            0.587f * android.graphics.Color.green(neonBgPixel) +
+            0.114f * android.graphics.Color.blue(neonBgPixel)
+        val neonEstablishedBeam = maxHeadlightBeamLumaAbove(establishedNodes[1], neonBgLuma)
+        val neonFadingTruckBeam = maxHeadlightBeamLumaAbove(truckNodes[1], neonBgLuma)
+        assertTrue(
+            "Dark: Neon fading truck must render unclipped headlight beams above hood (delta=$neonFadingTruckBeam)",
+            neonFadingTruckBeam > 12f
+        )
+        assertTrue(
+            "Dark: Neon fading truck beams ($neonFadingTruckBeam) must be proportionally dimmer than 1.0f car ($neonEstablishedBeam)",
+            neonFadingTruckBeam < neonEstablishedBeam * 0.85f
+        )
+
+        val retroEstablishedBeam = maxHeadlightBeamLumaAbove(establishedNodes[2], 0f)
+        val retroFadingTruckBeam = maxHeadlightBeamLumaAbove(truckNodes[2], 0f)
+        assertTrue(
+            "AMOLED: Retro fading truck must render unclipped headlight beams above hood (delta=$retroFadingTruckBeam)",
+            retroFadingTruckBeam > 12f
+        )
+        assertTrue(
+            "AMOLED: Retro fading truck beams ($retroFadingTruckBeam) must be proportionally dimmer than 1.0f car ($retroEstablishedBeam)",
+            retroFadingTruckBeam < retroEstablishedBeam * 0.85f
+        )
+
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10926/screenshots/att10926_presence_confidence_fade_light_dark_amoled.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10926 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

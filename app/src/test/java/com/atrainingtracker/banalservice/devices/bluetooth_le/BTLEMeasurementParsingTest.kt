@@ -1316,26 +1316,31 @@ class BTLEMeasurementParsingTest {
         assertTrue("CPS speed at 1.0 s (${powerDevice.getSpeedSensor().value}) must be <= 2.1 m/s", powerDevice.getSpeedSensor().value <= 2.1)
         assertEquals("Crank cadence must stay unaffected during wheel decay", 120.0, scDevice.getCadenceSensor().value, 0.01)
 
-        // Path B: Stalled notifications (ZERO incoming packets) on speedDevice -> NO_UPDATE at +1.0 s inside 1.35 s grace,
-        // then DECAYED at first post-grace wakeup (+1.40 s)
+        // Path B: Stalled notifications (ZERO incoming packets) on speedDevice -> NO_UPDATE inside 1.60 s grace (+1.0 s & +1.40 s),
+        // then smooth cliff-free DECAYED past cadence grace (+1.75 s & +2.0 s) and 0.0 m/s at +2.5 s
+        val movingSpeed = speedDevice.getSpeedSensor().value
         speedDevice.wheelDecayRunnableForTesting!!.run()
-        assertEquals("Stalled CSC timer at +1.0 s must preserve moving speed inside 1.35 s cadence grace", 3.80, speedDevice.getSpeedSensor().value, 0.02)
+        assertEquals("Stalled CSC timer at +1.0 s must preserve moving speed inside 1.60 s cadence grace", movingSpeed, speedDevice.getSpeedSensor().value, 1e-6)
         assertNotNull("Stalled CSC timer must stay armed inside cadence grace", speedDevice.wheelDecayRunnableForTesting)
 
-        nowMs += 400L // +1.40 s elapsed since last moving packet (past 1.35 s cadence grace)
+        nowMs += 400L // +1.40 s elapsed (still inside 1.60 s cadence grace)
         speedDevice.wheelDecayRunnableForTesting!!.run()
-        assertTrue("Stalled CSC timer at +1.40 s (${speedDevice.getSpeedSensor().value}) must decay <= 2.1 m/s", speedDevice.getSpeedSensor().value <= 2.1)
-        assertTrue("Stalled CSC timer at +1.40 s must remain >= 0.5 m/s", speedDevice.getSpeedSensor().value >= 0.5)
+        assertEquals("Stalled CSC timer at +1.40 s must stay NO_UPDATE inside 1.60 s cadence grace", movingSpeed, speedDevice.getSpeedSensor().value, 1e-6)
+
+        nowMs += 350L // +1.75 s elapsed (past ~1.65 s EWMA cadence grace)
+        speedDevice.wheelDecayRunnableForTesting!!.run()
+        val stalledAt1_75s = speedDevice.getSpeedSensor().value
+        assertTrue("Stalled CSC timer at +1.75 s ($stalledAt1_75s) must taper smoothly below $movingSpeed m/s without C/dt cliff", stalledAt1_75s in 3.50..movingSpeed && stalledAt1_75s < movingSpeed)
         assertNotNull("Stalled CSC timer must re-arm while decayed speed > 0", speedDevice.wheelDecayRunnableForTesting)
 
         // +2.0 s elapsed since last moving packet
-        nowMs += 600L
+        nowMs += 250L
         scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(102L, 2151, 56, 4072)))
         powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 102L, 3302, 56, 4072)))
         speedDevice.wheelDecayRunnableForTesting!!.run()
         assertTrue("CSC speed at 2.0 s must be <= 1.1 m/s", scDevice.getSpeedSensor().value <= 1.1)
         assertTrue("CPS speed at 2.0 s must be <= 1.1 m/s", powerDevice.getSpeedSensor().value <= 1.1)
-        assertTrue("Stalled CSC timer at 2.0 s must be <= 1.1 m/s", speedDevice.getSpeedSensor().value <= 1.1)
+        assertTrue("Stalled CSC timer at 2.0 s (${speedDevice.getSpeedSensor().value}) must taper monotonically below 1.75 s", speedDevice.getSpeedSensor().value < stalledAt1_75s && speedDevice.getSpeedSensor().value >= 0.5)
 
         // +2.5 s elapsed since last moving packet -> snaps to 0.0 m/s and nulls pace
         nowMs += 500L
@@ -1526,13 +1531,13 @@ class BTLEMeasurementParsingTest {
         assertTrue("Cockpit CPS speed must decay smoothly", cpsArriving.getSpeedSensor().value in 0.5..2.2)
         assertTrue("Arriving DECAYED ticks MUST NOT forward to WheelMeasurementListener (got $observedSpeeds)", observedSpeeds.isEmpty())
 
-        nowMs += 400L
+        nowMs += 750L // +1.75 s past ~1.65 s EWMA cadence grace
         cscStalled.wheelDecayRunnableForTesting!!.run()
-        assertTrue("Stalled CSC cockpit speed must decay smoothly at +1.4 s", cscStalled.getSpeedSensor().value in 0.5..2.0)
+        assertTrue("Stalled CSC cockpit speed must taper smoothly at +1.75 s", cscStalled.getSpeedSensor().value in 5.0..5.7)
         assertTrue("Stalled timer DECAYED ticks MUST NOT forward to WheelMeasurementListener (got $observedSpeeds)", observedSpeeds.isEmpty())
 
         // 3. Explicit standstill IDENTICAL_TICK_ZEROED (0.0 m/s @ +2.5 s) MUST still forward to WheelMeasurementListener
-        nowMs += 1_100L
+        nowMs += 750L
         cscArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(103L, 2151)))
         cpsArriving.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(0, 103L, 3302, 12, 2024)))
         cscStalled.wheelDecayRunnableForTesting!!.run()

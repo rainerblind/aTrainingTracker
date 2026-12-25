@@ -564,4 +564,66 @@ class WorkoutClusterEngineLearningTest {
             summariesMgr.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID)
         )
     }
+
+    @Test
+    @Tst("TST-TRK-022.6")
+    fun assignClusterToWorkout_preservesCustomNameAndAutoNamesBlankTitle_TST_TRK_022_6() {
+        val clusterId = dbManager.insertCluster(
+            WorkoutCluster(
+                name = "Park Loop",
+                probableSportId = 2L,
+                startLat = 48.10,
+                startLng = 11.50,
+                endLat = 48.10,
+                endLng = 11.50,
+                maxDispLat = 48.12,
+                maxDispLng = 11.52,
+                refDistance = 5000.0,
+                hitCount = 1,
+                bSportType = BSportType.RUN
+            )
+        )
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val summariesDb = summariesMgr.database
+        val customWorkoutId = summariesDb.insertOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            android.content.ContentValues().apply {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, "Shopping Tour")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, "run_custom")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, "2026-12-25 08:00:00")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED, 1)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, -1L)
+            }
+        )
+        val blankWorkoutId = summariesDb.insertOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            android.content.ContentValues().apply {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, "   ")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, "run_blank")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, "2026-12-25 09:00:00")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED, 1)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, -1L)
+            }
+        )
+
+        engine.assignClusterToWorkout(context, customWorkoutId, clusterId, forceIdentity = false)
+        assertEquals(
+            "Shopping Tour",
+            summariesMgr.getString(customWorkoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)
+        )
+        assertEquals(
+            clusterId,
+            summariesMgr.getLong(customWorkoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID)
+        )
+
+        engine.assignClusterToWorkout(context, blankWorkoutId, clusterId, forceIdentity = false)
+        assertEquals(
+            "Park Loop #3",
+            summariesMgr.getString(blankWorkoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)
+        )
+    }
 }

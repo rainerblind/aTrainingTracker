@@ -75,7 +75,6 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
 
     // Tuning parameters
     private static final FilterData cAltitudeFilter = new FilterData(null, SensorType.ALTITUDE, FilterType.MOVING_AVERAGE_TIME, 21);
-    private static final FilterData cAltitudeSuperFilter = new FilterData(null, SensorType.ALTITUDE, FilterType.MOVING_AVERAGE_TIME, 5*60);
     private static final FilterData cSpeedFilter = new FilterData(null, SensorType.SPEED_mps, FilterType.MOVING_AVERAGE_TIME, 21);
     private static final FilterData cAccuracyFilter = new FilterData(null, SensorType.ACCURACY, FilterType.INSTANTANEOUS, 1);
     private static final double MIN_SPEED = 0.5;  // min speed to calculate slope
@@ -87,13 +86,14 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     // Instantaneous same-device altitude step threshold for EKF/source re-anchor re-seeding (REQ-FIL-024.3, ATT-8707)
     public static final double ALTITUDE_STEP_RESEED_THRESHOLD_METERS = 15.0;
 
-    // Post-pause slope warm-up & physical grade / single-sample spike bounds (REQ-FIL-092, ATT-10650, ATT-10836)
+    // Post-pause slope warm-up, physical grade / single-sample spike bounds & peak-tracking hysteresis (REQ-FIL-092, REQ-FIL-102, ATT-10650, ATT-10836, ATT-10888)
     public static final int POST_PAUSE_MIN_MOVING_SAMPLES = 5;
     public static final int STATIONARY_VAM_WARMUP_SAMPLES = 5;
     public static final double MAX_PHYSICAL_SLOPE_PERCENT = 35.0;
     public static final double MAX_VERTICAL_STEP_BASE_MPS = BarometricAltitudeFilter.DEFAULT_MAX_SLEW_RATE_MPS;
     public static final double MAX_MOVING_VERTICAL_STEP_BASE_MPS = 1.6;
-    public static final double STATIONARY_ASCENT_DESCENT_HYSTERESIS_METERS = 2.0;
+    public static final double ASCENT_DESCENT_HYSTERESIS_METERS = 2.5;
+    public static final double STATIONARY_ASCENT_DESCENT_HYSTERESIS_METERS = ASCENT_DESCENT_HYSTERESIS_METERS;
 
     // Tracks recent same-device step reseed delta to suppress double-shift if 1-Hz calculateMetrics()
     // raced ahead of asynchronous AttFusedDevice.ALTITUDE_CORRECTION_INTENT delivery (REQ-FIL-072.3).
@@ -107,10 +107,8 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     private Double mLastHistoryAltitude = null;
     @Nullable
     private Double mPendingGlitchAltitude = null;
-    @Nullable
-    private Double mLastSlewSuperAltitude = null;
-    @Nullable
-    private Double mPendingSuperGlitchAltitude = null;
+    private int mAscentDescentTrend = 0; // -1 descending, 0 neutral, +1 climbing
+    private boolean mWasStationary = false;
 
     private final BroadcastReceiver mTrackingStateChangedReceiver = new BroadcastReceiver() {
         @Override
@@ -166,12 +164,6 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
                 if (mLastAltitudeSuperFiltered != null) {
                     mLastAltitudeSuperFiltered += delta;
                 }
-                if (mLastSlewSuperAltitude != null) {
-                    mLastSlewSuperAltitude += delta;
-                }
-                if (mPendingSuperGlitchAltitude != null) {
-                    mPendingSuperGlitchAltitude += delta;
-                }
                 if (mLastAltitude != null) {
                     mLastAltitude += delta;
                 }
@@ -188,7 +180,6 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
                     mAltitudeHistory[actualIndex] += delta;
                 }
                 BANALService.shiftFilter(cAltitudeFilter, delta);
-                BANALService.shiftFilter(cAltitudeSuperFilter, delta);
             }
         }
     };
@@ -203,7 +194,6 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         if (DEBUG) Log.i(TAG, "VerticalSpeedAndSlopeDevice");
 
         BANALService.createFilter(cAltitudeFilter);
-        BANALService.createFilter(cAltitudeSuperFilter);
         BANALService.createFilter(cSpeedFilter);
         BANALService.createFilter(cAccuracyFilter);
 
@@ -363,8 +353,8 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
             }
         }
 
-        // Clamp to physical athletic bounds [-3000, 3000] m/h to reject GPS multipath step glitches
-        verticalSpeed = Math.max(-3000.0, Math.min(3000.0, verticalSpeed));
+        // Clamp to asymmetric physical athletic bounds [-8000, 3000] m/h to pass fast descents while rejecting GPS multipath glitches (REQ-FIL-102.2, ATT-10888)
+        verticalSpeed = Math.max(SensorType.MIN_VERTICAL_SPEED_MPH, Math.min(SensorType.MAX_VERTICAL_SPEED_MPH, verticalSpeed));
         return (int) Math.round(verticalSpeed);
     }
 
@@ -372,8 +362,8 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     protected synchronized void onAccumulatorsReset() {
         super.onAccumulatorsReset();
         mLastAltitudeSuperFiltered = null;
-        mLastSlewSuperAltitude = null;
-        mPendingSuperGlitchAltitude = null;
+        mAscentDescentTrend = 0;
+        mWasStationary = false;
         mLastAltitude = null;
         mLastAltitudeSourceDevice = null;
         mPendingReseedStepDelta = 0.0;
@@ -404,8 +394,8 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         mLastHistoryAltitude = null;
         mPendingGlitchAltitude = null;
         mLastAltitudeSuperFiltered = null;
-        mLastSlewSuperAltitude = null;
-        mPendingSuperGlitchAltitude = null;
+        mAscentDescentTrend = 0;
+        mWasStationary = false;
         mPendingReseedStepDelta = 0.0;
         mPendingReseedTicksRemaining = 0;
 
@@ -413,7 +403,6 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         mLastAltitude = rawAlt;
         BANALService.reseedFilter(cSpeedFilter, null);
         BANALService.reseedFilter(cAltitudeFilter, rawAlt);
-        BANALService.reseedFilter(cAltitudeSuperFilter, rawAlt);
 
         mPostResumeMovingSampleCount = 0;
         mPostResumeGateActive = true;
@@ -499,15 +488,10 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
             return;
         }
 
-        // similar procedure for the ascent and descent with slew-rate guard and stationary hysteresis (REQ-FIL-092.4)
-        altitudeFilteredSensorData = BANALService.getFilteredSensorData(cAltitudeSuperFilter);
-        if (altitudeFilteredSensorData == null
-                || altitudeFilteredSensorData.getValue() == null
-                || !Double.isFinite(altitudeFilteredSensorData.getValue())) {
-            return;
+        // Accumulate ascent/descent from slew-guarded 21 s filtered altitude with 2.5 m peak-tracking hysteresis (REQ-FIL-102.1, REQ-FIL-092.4)
+        if (mLastHistoryAltitude != null && Double.isFinite(mLastHistoryAltitude)) {
+            updateAscentAndDescent(mLastHistoryAltitude, speed_mps, minSpeed);
         }
-
-        updateAscentAndDescent(altitudeFilteredSensorData.getValue(), speed_mps, minSpeed, maxVerticalStep);
     }
 
     private static final class SlewStepResult {
@@ -551,37 +535,29 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         return new SlewStepResult(lastAccepted, candidateAltitude, false);
     }
 
-    private void updateAscentAndDescent(
-            double superAltitude,
-            double speedMps,
-            double minSpeed,
-            double maxVerticalStep) {
-        if (mLastAltitudeSuperFiltered == null || mLastSlewSuperAltitude == null) {
-            mLastAltitudeSuperFiltered = superAltitude;
-            mLastSlewSuperAltitude = superAltitude;
-            mPendingSuperGlitchAltitude = null;
+    private void updateAscentAndDescent(double filteredAltitude, double speedMps, double minSpeed) {
+        boolean isStationary = Math.abs(speedMps) < minSpeed;
+        if (isStationary && !mWasStationary) {
+            mAscentDescentTrend = 0;
+        }
+        mWasStationary = isStationary;
+        if (mLastAltitudeSuperFiltered == null) {
+            mLastAltitudeSuperFiltered = filteredAltitude;
             return;
         }
-
-        SlewStepResult step = evaluateSlewGuardedStep(
-                superAltitude, mLastSlewSuperAltitude, mPendingSuperGlitchAltitude, maxVerticalStep);
-        mPendingSuperGlitchAltitude = step.nextPendingGlitch;
-        mLastSlewSuperAltitude = step.acceptedAltitude;
-        if (!step.accepted) {
-            return;
-        }
-
-        double deltaFromAnchor = step.acceptedAltitude - mLastAltitudeSuperFiltered;
-        if (Math.abs(speedMps) < minSpeed
-                && Math.abs(deltaFromAnchor) < STATIONARY_ASCENT_DESCENT_HYSTERESIS_METERS) {
-            return;
-        }
-
-        mLastAltitudeSuperFiltered = step.acceptedAltitude;
-        if (deltaFromAnchor > 0.0) {
-            mAscentSensor.increment(deltaFromAnchor);
-        } else if (deltaFromAnchor < 0.0) {
-            mDescentSensor.increment(-deltaFromAnchor);
+        double delta = filteredAltitude - mLastAltitudeSuperFiltered;
+        boolean bookAscent = (mAscentDescentTrend > 0 && delta > 0.0)
+                || (mAscentDescentTrend <= 0 && delta >= ASCENT_DESCENT_HYSTERESIS_METERS);
+        boolean bookDescent = (mAscentDescentTrend < 0 && delta < 0.0)
+                || (mAscentDescentTrend >= 0 && delta <= -ASCENT_DESCENT_HYSTERESIS_METERS);
+        if (bookAscent) {
+            mAscentSensor.increment(delta);
+            mLastAltitudeSuperFiltered = filteredAltitude;
+            mAscentDescentTrend = 1;
+        } else if (bookDescent) {
+            mDescentSensor.increment(-delta);
+            mLastAltitudeSuperFiltered = filteredAltitude;
+            mAscentDescentTrend = -1;
         }
     }
 
@@ -713,11 +689,9 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
      */
     protected synchronized void reseedAltitudeFilters(double rawAlt) {
         BANALService.reseedFilter(cAltitudeFilter, rawAlt);
-        BANALService.reseedFilter(cAltitudeSuperFilter, rawAlt);
 
         mLastAltitudeSuperFiltered = rawAlt;
-        mLastSlewSuperAltitude = rawAlt;
-        mPendingSuperGlitchAltitude = null;
+        mAscentDescentTrend = 0;
         mLastAltitude = rawAlt;
         mLastHistoryAltitude = null;
         mPendingGlitchAltitude = null;
@@ -787,7 +761,7 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     @VisibleForTesting
     void setLastAltitudeSuperFiltered(Double alt) {
         mLastAltitudeSuperFiltered = alt;
-        mLastSlewSuperAltitude = alt;
+        mAscentDescentTrend = 0;
     }
 
     @VisibleForTesting

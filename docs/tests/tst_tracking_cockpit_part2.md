@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.310  
+**Version**: 1.0.312  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1225,21 +1225,25 @@
      • Run `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.tracker.*" --tests "com.atrainingtracker.trainingtracker.database.*" --tests "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.*" --tests "com.atrainingtracker.trainingtracker.build.*"` asserting 100% pass (Localization parity: `N/A - no UI strings`).
 
 
-### TST-FIL-021: **Post-Workout ERTS `VERTICAL_SPEED` `m/h` Conversion, Clamping & Integer Persistence Verification Suite** [Verified]
+### TST-FIL-021: **Post-Workout ERTS `VERTICAL_SPEED` `m/h` Conversion, Asymmetric Clamping & Integer Persistence Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-8577`
+- **Tickets**: `ATT-8577`, `ATT-10888`
 - **Requirement(s)**: `REQ-FIL-021` (`REQ-FIL-021.1`..`REQ-FIL-021.2`)
 - **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/database/ErtsPostWorkoutRecomputerTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/sensor/SensorTypeUnitsContractTest.kt`
 - **Test Type**: Unit / Contract
 - **Verification Method**: Unit
+- **Test Methods**:
+  - `ErtsPostWorkoutRecomputerTest#testBindColumnValue_verticalSpeedScalesRoundsClampsAndHandlesNull`
+  - `ErtsPostWorkoutRecomputerTest#testErtsFastDescentVamUnclippedToMinus8000AndExtremeClamped_tstFil102_2`
+  - `SensorTypeUnitsContractTest#verticalSpeedAsymmetricBounds_matchSensorTypeConstantsAndDocs_tstFil102_3`
 - **Procedure**:
   1. *Positive Climb & Negative Descent `m/h` Scaling & Rounding Test (`TST-FIL-021.1`, `ErtsPostWorkoutRecomputerTest.kt`)*:
-     • Populate `WorkoutSamples.db` with climbing (`+0.2 m/s` / `+0.25 m/s` grade) and descending (`-0.25 m/s` / fractional `m/s`) altitude profiles alongside device-attributed columns.
+     • Populate `WorkoutSamples.db` with climbing (`+0.2 m/s` / `+0.25 m/s` grade) and descending (`-0.25 m/s` / `-1.25 m/s` fast descent) altitude profiles alongside device-attributed columns.
      • Run `ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)`.
-     • Assert canonical `VERTICAL_SPEED` rows store integer `m/h` values matching `Math.round((alt.verticalSpeedMps * 3600.0).coerceIn(-3000.0, 3000.0))` (e.g., positive climb `~720..900 m/h` and negative descent `~-900 m/h`, never raw `m/s` fractional values), while device-attributed columns remain byte-for-byte identical.
-  2. *Boundary Clamping (`[-3000, 3000] m/h`) & Null-Safety Test (`TST-FIL-021.2`, `ErtsPostWorkoutRecomputerTest.kt`)*:
-     • Exercise `ErtsPostWorkoutRecomputer` / `bindColumnValue()` with extreme smoothed vertical speeds (`+3.0 m/s` and `-3.0 m/s` from `ExtendedRtsAltitudeSlopeSmoother` bounds, i.e., `±10800 m/h`) and verify persisted SQLite `VERTICAL_SPEED` values are clamped to `+3000` and `-3000` `m/h` respectively.
-     • Verify `alt == null` binds SQLite `NULL` into `VERTICAL_SPEED`.
+     • Assert canonical `VERTICAL_SPEED` rows store integer `m/h` values matching `Math.round((alt.verticalSpeedMps * 3600.0).coerceIn(-8000.0, 3000.0))` (e.g., positive climb `~720..900 m/h` and negative descent `~-900` / `-4500 m/h`, never raw `m/s` fractional values or clipped at `-3000 m/h`), while device-attributed columns remain byte-for-byte identical.
+  2. *Asymmetric Boundary Clamping (`[-8000, 3000] m/h`) & Null-Safety Test (`TST-FIL-021.2`, `ErtsPostWorkoutRecomputerTest.kt`)*:
+     • Exercise `ErtsPostWorkoutRecomputer` / `bindColumnValue()` with fast descents (`-1.25 m/s -> -4500`, `-1.67 m/s -> -6012`) and extreme smoothed vertical speeds (`+3.0 m/s` and `-3.0 m/s` from `ExtendedRtsAltitudeSlopeSmoother` bounds, i.e., `±10800 m/h`) and verify persisted SQLite `VERTICAL_SPEED` values are clamped to `+3000` and `-8000` `m/h` respectively.
+     • Verify `alt == null` and `Double.NaN` bind SQLite `NULL` into `VERTICAL_SPEED`.
   3. *Unit Contract Doc Parity & Regression Execution (`TST-FIL-021.3`)*:
      • Execute `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputerTest" --tests "com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmootherTest" --tests "com.atrainingtracker.banalservice.sensor.SensorTypeUnitsContractTest"` asserting 100% pass rate (`Localization parity: N/A - no UI strings`).
 
@@ -3157,3 +3161,5 @@
 | `1.0.308` | 2026-12-24 | Lane 3 Author (`ATT-10889`, `--as agent1`) | `ATT-10889` | Promoted `TST-CON-030` (`.4`, symmetric with `REQ-CON-030` `v1.0.177`) to `[Verified]` following `188/188` Tier-1 targeted & contract PASS across `10` suites (`RadarWindowAggregatorTest 20/20`, `BTLERadarDeviceTest 91/91`, `ANTBikeRadarDeviceTest 26/26`, `RadarV2PacketDecoderTest 13/13`, `RadarV2ScanReassemblerTest 3/3`, `RadarPoseTrailBufferTest 7/7`, `RadarTrafficSummaryCalculatorTest 6/6`, `ArchitectureConformanceContractTest 16/16`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`), `:app:detekt` (`0`), SWE.3 `my_btle_device.md` (`v1.0.64`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10889/` (`N/A - 0 string changes`). |
 | `1.0.309` | 2026-12-24 | Lane 1 Author (`ATT-10891`, `--as agent1`) | `ATT-10891` | Amended `TST-TRK-082` (`.2`, `.4`, `[Planned]`, symmetric with `REQ-TRK-082` `v1.0.178`): added unit & visual verification procedures for exact cutoff boundary sharp-edge transitions across standard inclusive-upper (`minVal == cutoff`), `exclusiveUpperCutoffs = true` (`maxVal == cutoff`), and `invertedPolarity = true` (`minVal == t1` / `maxVal == t2`), plus finite/monotonic `[0f, 1f]` & non-finite/overflow guards and `Rule 8.5` Light/Dark/AMOLED `minVal == cutoff` + Z1/Z2 canonical palette screenshot verification (`N/A - 0 string changes`). |
 | `1.0.310` | 2026-12-24 | Lane 1 Author (`ATT-10891`, `--as agent1`) | `ATT-10891` | Promoted `TST-TRK-082` (`.2`, `.4`, symmetric with `REQ-TRK-082` `v1.0.179`) to `[Verified]` following `40/40` Tier-1 targeted PASS across `5` suites (`SensorSparklineViewTest 19/19`, `TrackingViewModelDynamicZoneSparklineTest 8/8`, `EditSensorFieldDialogSparklineTest 8/8`, `SensorFieldViewSparklineLayoutComposeTest 4/4`, `SensorFieldViewDynamicZoneScreenshotTest 1/1`), `Rule 8.5` Light/Dark/AMOLED boundary + Z1/Z2 canonical palette PNG (`720x626`, `179 KB`) inspected via `read_file`, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10891/` (`N/A - 0 string changes`). |
+| `1.0.311` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Refined `TST-FIL-021` (`[Planned]`, symmetric with `REQ-FIL-021` `v1.0.271`): updated ERTS `VERTICAL_SPEED` clamp verification to asymmetric `[-8000.0, 3000.0] m/h` (`-1.25 m/s -> -4500`, `-1.67 m/s -> -6012`, `-3.0 m/s -> -8000`, `+3.0 m/s -> +3000`; `N/A - 0 string changes`). |
+| `1.0.312` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `TST-FIL-021` (symmetric with `REQ-FIL-021` `v1.0.272`) to `[Verified]` (`ErtsPostWorkoutRecomputerTest 40/40`, `SensorTypeUnitsContractTest 3/3`, `203/203` targeted Tier-1 PASS across `10` suites, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/`; `N/A - 0 string changes`). |

@@ -43,7 +43,20 @@ class KinematicDistanceIntegrator {
         const val MAX_RESERVOIR_BLEED_FRACTION = 0.25
         const val MAX_KINEMATIC_DT_SEC = 5.0
         const val GYRO_GAP_FLUSH_INTERVAL_MS = 1_150L
+        const val NS_PER_MS = 1_000_000L
+        const val GYRO_GAP_FLUSH_INTERVAL_NS = GYRO_GAP_FLUSH_INTERVAL_MS * NS_PER_MS
+        private const val MAX_SAFE_NS_MS = Long.MAX_VALUE / NS_PER_MS
         const val POST_PAUSE_CATCHUP_SKIP_FIXES = 3
+
+        private fun msToNs(timestampMs: Long): Long =
+            if (timestampMs == Long.MIN_VALUE) Long.MIN_VALUE
+            else timestampMs.coerceIn(-MAX_SAFE_NS_MS, MAX_SAFE_NS_MS) * NS_PER_MS
+
+        private fun maxEpoch(a: Long, b: Long): Long = when {
+            a == Long.MIN_VALUE -> b
+            b == Long.MIN_VALUE -> a
+            else -> max(a, b)
+        }
         /** GNSS freshness timeout for `STATIONARY` outage ZUPT (`REQ-FIL-081.1`, `ATT-10463`). */
         const val STATIONARY_OUTAGE_GNSS_TIMEOUT_MS = 4_000L
         /** Stale-GNSS ZUPT timeout without wheel or active foot/IMU locomotion (`REQ-FIL-081.2`). */
@@ -92,70 +105,71 @@ class KinematicDistanceIntegrator {
         }
     }
 
-    private var reservoirMeters: Double = 0.0
-    private var pendingStepMeters: Double = 0.0
-    private var lastStepTimestampMs: Long = Long.MIN_VALUE
-    private var lastFlushTimestampMs: Long = Long.MIN_VALUE
-    private var lastStepWasLocationTail: Boolean = false
+    private var reservoirMeters: Double = 0.0; private var pendingStepMeters: Double = 0.0
+    private var lastIntegratedEpochNs: Long = Long.MIN_VALUE; private var pauseFreezeEpochNs: Long = Long.MIN_VALUE
+    private var lastFlushEpochNs: Long = Long.MIN_VALUE; @Volatile private var wasPaused: Boolean = false
     private var postPauseCatchUpSkipFixes: Int = 0
 
     @Synchronized fun currentReservoirMeters(): Double = reservoirMeters
     @Synchronized fun currentPendingDistanceMeters(): Double = pendingStepMeters
+    fun isPausedLatchActive(): Boolean = wasPaused
 
-    /**
-     * Integrates one high-rate (e.g. 50-Hz gyro) kinematic step in the unified monotonic clock domain,
-     * clipping the first step after a GNSS-epoch tail to prevent overlap double-counting. Returns a
-     * positive 1-Hz gap flush strictly when GNSS has been silent `>= GYRO_GAP_FLUSH_INTERVAL_MS`.
-     */
+    /** Integrates one high-rate kinematic step in unified monotonic ns (`REQ-FIL-101.1`, `REQ-FIL-101.2`). */
+    @Synchronized
+    fun onKinematicStepNs(
+        speedMps: Double, dtSec: Double, epochNs: Long,
+        isStationary: Boolean, suppressReservoir: Boolean, isPaused: Boolean, resumeFloorNs: Long = epochNs
+    ): Double {
+        if (isPaused || wasPaused) {
+            wasPaused = isPaused
+            onStationaryOrPausedNs(armPostPauseHold = true, epochNs = maxEpoch(epochNs, resumeFloorNs))
+            return 0.0
+        }
+        if (isStationary) { onStationaryOrPausedNs(armPostPauseHold = true, epochNs = epochNs); return 0.0 }
+        if (!speedMps.isFinite() || !dtSec.isFinite() || dtSec <= 0.0) return 0.0
+        if (pauseFreezeEpochNs != Long.MIN_VALUE && epochNs <= pauseFreezeEpochNs) return 0.0
+        if (lastIntegratedEpochNs != Long.MIN_VALUE && epochNs <= lastIntegratedEpochNs) return 0.0
+        val effDtSec = resolveEffectiveDtSecNs(dtSec, epochNs)
+        if (effDtSec <= 0.0) return 0.0
+        if (effDtSec > MAX_KINEMATIC_DT_SEC) { lastIntegratedEpochNs = epochNs; return 0.0 }
+        integrateStep(speedMps, effDtSec, suppressReservoir)
+        lastIntegratedEpochNs = epochNs
+        return flushIfGnssGapNs(epochNs)
+    }
+
+    /** Millisecond overload delegating to [onKinematicStepNs] (`REQ-FIL-074.1`, `REQ-FIL-101.3`). */
     @Synchronized
     fun onKinematicStep(
         speedMps: Double, dtSec: Double, timestampMs: Long,
         isStationary: Boolean, suppressReservoir: Boolean, isPaused: Boolean
-    ): Double {
-        if (isStationary || isPaused) {
-            onStationaryOrPaused(armPostPauseHold = true)
-            return 0.0
-        }
-        if (!speedMps.isFinite() || !dtSec.isFinite() || dtSec <= 0.0) return 0.0
-        if (lastStepTimestampMs > Long.MIN_VALUE && timestampMs < lastStepTimestampMs) return 0.0
+    ): Double = onKinematicStepNs(speedMps, dtSec, msToNs(timestampMs), isStationary, suppressReservoir, isPaused)
 
-        val effDtSec = resolveEffectiveDtSec(dtSec, timestampMs)
-        if (effDtSec <= 0.0) return 0.0
-        if (effDtSec > MAX_KINEMATIC_DT_SEC) {
-            lastStepTimestampMs = timestampMs
-            return 0.0
+    /** Integrates sub-second tail (or 1-Hz gyro-free step) up to [epochNs] (`REQ-FIL-101.1`, `REQ-FIL-101.2`). */
+    @Synchronized
+    fun advanceToLocationEpochNs(
+        speedMps: Double, epochNs: Long,
+        isStationary: Boolean, suppressReservoir: Boolean, isPaused: Boolean, resumeFloorNs: Long = epochNs
+    ) {
+        if (isPaused) {
+            wasPaused = true; onStationaryOrPausedNs(true, maxEpoch(epochNs, resumeFloorNs)); return
         }
-        integrateStep(speedMps, effDtSec, suppressReservoir)
-        lastStepTimestampMs = timestampMs
-        return flushIfGnssGap(timestampMs)
+        if (wasPaused) { wasPaused = false; onStationaryOrPausedNs(true, maxEpoch(epochNs, resumeFloorNs)) }
+        if (isStationary) { onStationaryOrPausedNs(armPostPauseHold = true, epochNs = epochNs); return }
+        if (!speedMps.isFinite()) return
+        if (pauseFreezeEpochNs != Long.MIN_VALUE && epochNs < pauseFreezeEpochNs) return
+        if (lastIntegratedEpochNs == Long.MIN_VALUE) { lastIntegratedEpochNs = epochNs; return }
+        if (epochNs <= lastIntegratedEpochNs) return
+        val dtTailSec = (epochNs - lastIntegratedEpochNs) * 1e-9
+        if (dtTailSec <= MAX_KINEMATIC_DT_SEC) integrateStep(speedMps, dtTailSec, suppressReservoir)
+        lastIntegratedEpochNs = epochNs
     }
 
-    /** Integrates any remaining sub-second tail (or full 1-Hz step on gyro-free devices) up to [timestampMs]. */
+    /** Millisecond overload delegating to [advanceToLocationEpochNs] (`REQ-FIL-074.1`, `REQ-FIL-101.3`). */
     @Synchronized
     fun advanceToLocationEpoch(
         speedMps: Double, timestampMs: Long,
         isStationary: Boolean, suppressReservoir: Boolean, isPaused: Boolean
-    ) {
-        if (isStationary || isPaused) {
-            onStationaryOrPaused(armPostPauseHold = true)
-            return
-        }
-        if (!speedMps.isFinite()) return
-        if (lastStepTimestampMs == Long.MIN_VALUE) {
-            lastStepTimestampMs = timestampMs
-            lastStepWasLocationTail = false
-            return
-        }
-        if (timestampMs <= lastStepTimestampMs) return
-        val dtTailSec = (timestampMs - lastStepTimestampMs) / 1000.0
-        if (dtTailSec <= MAX_KINEMATIC_DT_SEC) {
-            integrateStep(speedMps, dtTailSec, suppressReservoir)
-            lastStepWasLocationTail = true
-        } else {
-            lastStepWasLocationTail = false
-        }
-        lastStepTimestampMs = timestampMs
-    }
+    ) = advanceToLocationEpochNs(speedMps, msToNs(timestampMs), isStationary, suppressReservoir, isPaused)
 
     /**
      * Deposits `dLong * weight` on open-sky (`<= 10 m`) & `C^0`-tapered Part-6B (`(10, 13) m`) moving fixes
@@ -183,43 +197,70 @@ class KinematicDistanceIntegrator {
         }
     }
 
-    /** Atomically drains pending kinematic distance (m) and records the monotonic flush epoch. */
+    /** Atomically drains pending distance (m) and records monotonic ns flush epoch (`REQ-FIL-101.2`). */
     @Synchronized
-    fun consumePendingDistance(timestampMs: Long): Double {
-        val emitted = pendingStepMeters
-        pendingStepMeters = 0.0
-        if (timestampMs > Long.MIN_VALUE) lastFlushTimestampMs = timestampMs
+    fun consumePendingDistanceNs(epochNs: Long, resumeFloorNs: Long = epochNs): Double {
+        if (wasPaused) {
+            wasPaused = false; onStationaryOrPausedNs(true, maxEpoch(epochNs, resumeFloorNs)); return 0.0
+        }
+        val emitted = pendingStepMeters; pendingStepMeters = 0.0
+        if (epochNs > Long.MIN_VALUE) lastFlushEpochNs = epochNs
         return if (emitted.isFinite() && emitted > 0.0) emitted else 0.0
     }
 
-    /** Clears pending distance, reservoir, and timestamp anchors on standstill, pause, or indoor pin. */
+    /** Millisecond overload delegating to [consumePendingDistanceNs]. */
     @Synchronized
-    fun onStationaryOrPaused(armPostPauseHold: Boolean = true) {
+    fun consumePendingDistance(timestampMs: Long): Double = consumePendingDistanceNs(msToNs(timestampMs))
+
+    /** Atomically latches pause entry or resume transitions inside the leaf lock (`REQ-FIL-101.2`). */
+    @Synchronized
+    fun onPauseStateChangedNs(isPaused: Boolean, freezeFloorNs: Long) {
+        if (isPaused || wasPaused) {
+            wasPaused = isPaused; onStationaryOrPausedNs(armPostPauseHold = true, epochNs = freezeFloorNs)
+        }
+    }
+
+    /** Clears pending/reservoir/step anchors while preserving [pauseFreezeEpochNs] when [epochNs] is omitted. */
+    @Synchronized
+    fun onStationaryOrPausedNs(
+        armPostPauseHold: Boolean = true, epochNs: Long = Long.MIN_VALUE, clearPausedLatch: Boolean = false
+    ) {
         pendingStepMeters = 0.0; reservoirMeters = 0.0
-        lastStepTimestampMs = Long.MIN_VALUE; lastFlushTimestampMs = Long.MIN_VALUE
-        lastStepWasLocationTail = false
+        lastIntegratedEpochNs = Long.MIN_VALUE; lastFlushEpochNs = Long.MIN_VALUE
+        if (epochNs != Long.MIN_VALUE) pauseFreezeEpochNs = maxEpoch(pauseFreezeEpochNs, epochNs)
+        if (clearPausedLatch) wasPaused = false
         if (armPostPauseHold) postPauseCatchUpSkipFixes = POST_PAUSE_CATCHUP_SKIP_FIXES
     }
 
-    /** Resets all state for a new tracking session or shutdown. */
-    @Synchronized fun reset() { onStationaryOrPaused(armPostPauseHold = false); postPauseCatchUpSkipFixes = 0 }
+    /** Clears pending/reservoir/step anchors while preserving any active pause-freeze floor. */
+    @Synchronized
+    fun onStationaryOrPaused(armPostPauseHold: Boolean = true) = onStationaryOrPausedNs(armPostPauseHold)
 
-    private fun resolveEffectiveDtSec(dtSec: Double, timestampMs: Long): Double {
-        if (!lastStepWasLocationTail || lastStepTimestampMs == Long.MIN_VALUE) return dtSec
-        lastStepWasLocationTail = false
-        val sinceTailSec = (timestampMs - lastStepTimestampMs) / 1000.0
-        return if (sinceTailSec <= 0.0) 0.0 else min(dtSec, sinceTailSec)
+    /** Resets all state including pause-freeze floor and pause latch for a new session or shutdown. */
+    @Synchronized
+    fun reset() {
+        onStationaryOrPausedNs(armPostPauseHold = false, epochNs = Long.MIN_VALUE, clearPausedLatch = true)
+        pauseFreezeEpochNs = Long.MIN_VALUE; postPauseCatchUpSkipFixes = 0
     }
 
-    private fun flushIfGnssGap(timestampMs: Long): Double {
-        if (lastFlushTimestampMs == Long.MIN_VALUE) {
-            lastFlushTimestampMs = timestampMs
-            return 0.0
+    private fun resolveEffectiveDtSecNs(dtSec: Double, epochNs: Long): Double = when {
+        lastIntegratedEpochNs != Long.MIN_VALUE -> {
+            val sinceSec = (epochNs - lastIntegratedEpochNs) * 1e-9
+            if (sinceSec <= 0.0) 0.0 else if (sinceSec > MAX_KINEMATIC_DT_SEC) {
+                lastIntegratedEpochNs = epochNs; 0.0
+            } else min(dtSec, sinceSec)
         }
-        if (timestampMs - lastFlushTimestampMs < GYRO_GAP_FLUSH_INTERVAL_MS) return 0.0
-        val flushed = pendingStepMeters
-        pendingStepMeters = 0.0
-        lastFlushTimestampMs = timestampMs
+        pauseFreezeEpochNs != Long.MIN_VALUE -> {
+            val sinceSec = (epochNs - pauseFreezeEpochNs) * 1e-9
+            if (sinceSec <= 0.0) 0.0 else min(dtSec, sinceSec)
+        }
+        else -> dtSec
+    }
+
+    private fun flushIfGnssGapNs(epochNs: Long): Double {
+        if (lastFlushEpochNs == Long.MIN_VALUE) { lastFlushEpochNs = epochNs; return 0.0 }
+        if (epochNs - lastFlushEpochNs < GYRO_GAP_FLUSH_INTERVAL_NS) return 0.0
+        val flushed = pendingStepMeters; pendingStepMeters = 0.0; lastFlushEpochNs = epochNs
         return if (flushed.isFinite() && flushed > 0.0) flushed else 0.0
     }
 

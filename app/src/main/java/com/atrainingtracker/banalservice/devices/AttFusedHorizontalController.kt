@@ -206,11 +206,20 @@ class AttFusedHorizontalController(
         return classifyAndSyncHeadingUnlock(nowMs)
     }
 
-    fun ingestGyroEvent(values: FloatArray, eventTimestampNs: Long, nowMs: Long): Boolean {
+    fun ingestGyroEvent(
+        values: FloatArray, eventTimestampNs: Long, nowMs: Long, resolvedEpochNs: Long = Long.MIN_VALUE
+    ): Boolean {
         if (!AttFusedPreferences.isEffectiveGyroActive(context) || values.size < 3) return false
         val dtSec = if (lastGyroTimestampNs > 0L) (eventTimestampNs - lastGyroTimestampNs) * 1e-9
         else DEFAULT_GYRO_DT_SEC
         lastGyroTimestampNs = eventTimestampNs; if (dtSec !in MIN_GYRO_DT_SEC..MAX_GYRO_DT_SEC) return false
+        val eventEpochNs = when {
+            resolvedEpochNs != Long.MIN_VALUE -> resolvedEpochNs
+            eventTimestampNs > 0L -> timestampNormalizer.resolveSensorEventTimestampNs(
+                android.hardware.Sensor.TYPE_GYROSCOPE, eventTimestampNs
+            )
+            else -> nowMs * AttFusedTimestampNormalizer.NS_PER_MS
+        }
         val dampTau = ImpactGatedAttitudeEstimator.resolveSwingDampingTauSec(currentCarriageMode)
         val estYaw = attitudeEstimator.stepGyroAndProjectYawRate(
             values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), dtSec, nowMs, dampTau
@@ -222,24 +231,23 @@ class AttFusedHorizontalController(
             values[0].toDouble(), values[1].toDouble(), values[2].toDouble(),
             if (estYaw.isFinite()) estYaw else rotYaw, dtSec, nowMs, currentCarriageMode, pdrQuat
         )
-        processWorldYawStep(smoothYaw, computeVectorNorm3(values), dtSec, nowMs, rotYaw)
+        processWorldYawStep(smoothYaw, computeVectorNorm3(values), dtSec, nowMs, rotYaw, eventEpochNs)
         return true
     }
 
     fun ingestImuMeasurement(
-        gameRotationVector: FloatArray,
-        gyroValues: FloatArray,
-        dtSec: Double,
+        gameRotationVector: FloatArray, gyroValues: FloatArray, dtSec: Double,
         timestampMs: Long = timestampNormalizer.currentMonotonicMs()
     ) {
         carriageClassifier.ingestRotationVector(gameRotationVector, timestampMs)
-        if (canopyRecoveryHelper.recordRotationVectorAndCheckShift(
-                gameRotationVector, currentCarriageMode, timestampMs
-            )
-        ) unlockHeadingForTransition(timestampMs)
+        val rotShifted = canopyRecoveryHelper.recordRotationVectorAndCheckShift(
+            gameRotationVector, currentCarriageMode, timestampMs
+        )
+        if (rotShifted) unlockHeadingForTransition(timestampMs)
         val worldYawRate = gyroProjector.projectYawRate(gameRotationVector, gyroValues)
         val rawGyroMag = if (gyroValues.size >= 3) computeVectorNorm3(gyroValues) else abs(worldYawRate)
-        processWorldYawStep(worldYawRate, rawGyroMag, dtSec, timestampMs)
+        val tsNs = timestampMs * AttFusedTimestampNormalizer.NS_PER_MS
+        processWorldYawStep(worldYawRate, rawGyroMag, dtSec, timestampMs, eventEpochNs = tsNs)
     }
 
     /** Buffers `GNSS_FUSED` fixes & publishes guarded Tier-1 blackout fixes (`REQ-FIL-078.2`, `REQ-FIL-083.3`). */
@@ -250,8 +258,7 @@ class AttFusedHorizontalController(
         val acc = if (location.hasAccuracy() && !location.accuracy.isNaN()) location.accuracy.toDouble() else Double.NaN
         val spd = if (location.hasSpeed() && !location.speed.isNaN()) location.speed.toDouble() else Double.NaN
         canopyRecoveryHelper.recordFallbackFusedFix(location.latitude, location.longitude, spd, acc, tsMs)
-        val rLat = refLat
-        val rLon = refLon
+        val rLat = refLat; val rLon = refLon
         if (!hasValidGnssAnchor || rLat == null || rLon == null) return null
         val activeMode = currentCarriageMode
         val wheelState = wheelFreshnessTracker.evaluateAt(tsMs, wheelCalibrator.circumferenceMeters)
@@ -292,18 +299,28 @@ class AttFusedHorizontalController(
         classifyAndSyncHeadingUnlock(nowMs, forceClassify = true)
     }
 
-    /** Consumes pending causal kinematic distance using the unified monotonic clock (`REQ-FIL-074.1`). */
+    private fun pauseFloorNs(eventNs: Long, paused: Boolean = false): Long =
+        if (paused || kinematicDistanceIntegrator.isPausedLatchActive()) {
+            timestampNormalizer.currentMonotonicNs()
+        } else eventNs
+
+    /** Consumes pending causal kinematic distance using unified monotonic ns (`REQ-FIL-074.1`, `REQ-FIL-101`). */
     fun consumePendingKinematicDistance(location: Location): Double {
         val locElapsedNs = try { location.elapsedRealtimeNanos } catch (_: Throwable) { 0L }
-        val monoMs = timestampNormalizer.resolveLocationTimestampMs(locElapsedNs, location.time)
-        return kinematicDistanceIntegrator.consumePendingDistance(monoMs)
+        val monoNs = timestampNormalizer.resolveLocationTimestampNs(locElapsedNs, location.time)
+        if (host.isDistanceAccumulationPaused() || host.isIndoorMode()) {
+            val floorNs = max(monoNs, timestampNormalizer.currentMonotonicNs())
+            kinematicDistanceIntegrator.onPauseStateChangedNs(true, floorNs)
+            return 0.0
+        }
+        return kinematicDistanceIntegrator.consumePendingDistanceNs(monoNs, pauseFloorNs(monoNs))
     }
 
     /** Clears pending kinematic distance and reservoir when stationary/indoor pinning suppresses motion. */
     fun clearPendingKinematicDistance() = kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
 
     private data class LocationInputs(
-        val lat: Double, val lon: Double, val acc: Double, val timestampMs: Long,
+        val lat: Double, val lon: Double, val acc: Double, val timestampMs: Long, val timestampNs: Long,
         val rawAltitudeM: Double?, val hasGpsSpeed: Boolean, val gpsSpeed: Double,
         val gnssDispSpeed: Double?, val validBearing: Double?, val accValid: Boolean,
         val hasTrustedGpsSpeed: Boolean, val speedForClassifier: Double
@@ -313,7 +330,8 @@ class AttFusedHorizontalController(
         val lat = location.latitude; val lon = location.longitude
         val acc = if (location.hasAccuracy() && !location.accuracy.isNaN()) location.accuracy.toDouble() else 10.0
         val locElapsedNs = try { location.elapsedRealtimeNanos } catch (_: Throwable) { 0L }
-        val timestampMs = timestampNormalizer.resolveLocationTimestampMs(locElapsedNs, location.time)
+        val timestampNs = timestampNormalizer.resolveLocationTimestampNs(locElapsedNs, location.time)
+        val timestampMs = timestampNs / AttFusedTimestampNormalizer.NS_PER_MS
         val rawAltitudeM = AttFusedDeviceHardwareHelper.extractRawAltitudeMeters(location, context)
         val hasGpsSpeed = location.hasSpeed() && !location.speed.isNaN() && location.speed >= 0.0f
         val gpsSpeed = if (hasGpsSpeed) location.speed.toDouble() else Double.NaN
@@ -327,7 +345,7 @@ class AttFusedHorizontalController(
             else -> synchronized(ekf) { ekf.speedMps }
         }
         return LocationInputs(
-            lat, lon, acc, timestampMs, rawAltitudeM, hasGpsSpeed, gpsSpeed,
+            lat, lon, acc, timestampMs, timestampNs, rawAltitudeM, hasGpsSpeed, gpsSpeed,
             gnssDispSpeed, validBearing, accValid, hasTrustedGpsSpeed, speedForClassifier
         )
     }
@@ -386,7 +404,7 @@ class AttFusedHorizontalController(
         return finishAnchoredLocationStep(
             location, anchor, inp.acc, inp.timestampMs, inp.rawAltitudeM, activeMode, wheelState, isStat,
             isStatByClf, inp.hasGpsSpeed, inp.hasTrustedGpsSpeed, inp.gpsSpeed, inp.validBearing,
-            inp.gnssDispSpeed, footPodState = footPodState
+            inp.gnssDispSpeed, footPodState = footPodState, timestampNs = inp.timestampNs
         )
     }
 
@@ -484,13 +502,17 @@ class AttFusedHorizontalController(
 
     fun updateObservedSportHint(hint: SportContextHint) = carriageCoordinator.updateObservedSportHint(hint)
 
-    /** Handles `TRACKING_STATE_CHANGED`, re-inflating EKF on `PAUSED -> TRACKING` (`REQ-FIL-071.2`). */
+    /** Handles `TRACKING_STATE_CHANGED`, re-inflating EKF on `PAUSED -> TRACKING` (`REQ-FIL-071.2`, `101.2`). */
     fun onTrackingModeChanged(mode: TrackingMode, timestampMs: Long = timestampNormalizer.currentMonotonicMs()) {
         val prev = lastTrackingMode; lastTrackingMode = mode
+        val epochNs = timestampMs * AttFusedTimestampNormalizer.NS_PER_MS
         if (mode == TrackingMode.PAUSED) {
-            kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
+            val floorNs = max(epochNs, timestampNormalizer.currentMonotonicNs())
+            kinematicDistanceIntegrator.onPauseStateChangedNs(true, floorNs)
             directedBaselineEstimator.clearBaseline()
-        } else if (mode != TrackingMode.TRACKING) kinematicDistanceIntegrator.onStationaryOrPaused(false)
+        } else if (mode != TrackingMode.TRACKING) {
+            kinematicDistanceIntegrator.onStationaryOrPausedNs(armPostPauseHold = false, epochNs = epochNs)
+        }
         if (prev == TrackingMode.PAUSED && mode == TrackingMode.TRACKING) onPauseResumed(timestampMs)
     }
 
@@ -500,7 +522,8 @@ class AttFusedHorizontalController(
         RadarPoseTrailStore.clear(); coldStartHelper.resetHeadingAnchor(); canopyRecoveryHelper.clearChordAnchor()
         stationarySinceMs = Long.MIN_VALUE; lastFreshMovingGnssTimestampMs = Long.MIN_VALUE
         outageZeroSpeedPublished = false; carriageCoordinator.clearLocomotionCorroborationCache()
-        kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
+        val resumeNs = timestampMs * AttFusedTimestampNormalizer.NS_PER_MS
+        kinematicDistanceIntegrator.onStationaryOrPausedNs(true, resumeNs, clearPausedLatch = true)
         directedBaselineEstimator.clearBaseline(); attitudeEstimator.onPauseResumed()
         pocketWalkingPdr.onPauseResumed(); lastGyroTimestampNs = 0L
     }
@@ -534,7 +557,8 @@ class AttFusedHorizontalController(
         hasTrustedGpsSpeed: Boolean, gpsSpeed: Double, validBearing: Double?, gnssDispSpeed: Double?,
         preResolvedFallback: CanopyFallbackDecision? = null,
         footPodState: FootPodSpeedFreshnessTracker.FootPodFreshnessState =
-            FootPodSpeedFreshnessTracker.FootPodFreshnessState()
+            FootPodSpeedFreshnessTracker.FootPodFreshnessState(),
+        timestampNs: Long = timestampMs * AttFusedTimestampNormalizer.NS_PER_MS
     ): LocationFusionResult {
         val rLat = anchor.lat; val rLon = anchor.lon
         handleStandstillResumeTransition(isStationary, timestampMs)
@@ -582,7 +606,7 @@ class AttFusedHorizontalController(
             wheelState.isAnyWheelFreshlyMoving || footPodMoving, poorAnchorAcc
         )
         recordDistanceAndYawPostStep(
-            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive, baselineEst != null,
+            snap, coldStart, effAcc, timestampMs, timestampNs, isStationary, extSpeedActive, baselineEst != null,
             preResolvedFallback == null, activeMode, wheelState.hasStaleHeldWheel, fallback.isCanopyFallbackActive
         )
         if (!snap.gnssAccepted && (isStationary || snap.fusedSpeed <= SPEED_ZERO_THRESHOLD)) {
@@ -597,7 +621,7 @@ class AttFusedHorizontalController(
 
     @Suppress("LongParameterList")
     private fun recordDistanceAndYawPostStep(
-        snap: EkfStepSnapshot, coldStart: ColdStartDecision, effAcc: Double, timestampMs: Long,
+        snap: EkfStepSnapshot, coldStart: ColdStartDecision, effAcc: Double, timestampMs: Long, timestampNs: Long,
         isStationary: Boolean, wheelSuppresses6B: Boolean, hasBaselineEst: Boolean,
         recordPoseTrail: Boolean, activeMode: PhoneCarriageMode, hasStaleHeldWheel: Boolean = false,
         isCanopyFallbackActive: Boolean = false
@@ -616,8 +640,9 @@ class AttFusedHorizontalController(
             snap.dEast, snap.dNorth, snap.fusedHeadingRad, effAcc, effStat,
             wheelSuppresses6B, hasBaselineEst, allowCatchUp, isDistPaused
         )
-        kinematicDistanceIntegrator.advanceToLocationEpoch(
-            snap.fusedSpeed, timestampMs, effStat, wheelSuppresses6B, isDistPaused
+        val floorNs = pauseFloorNs(timestampNs, isDistPaused)
+        kinematicDistanceIntegrator.advanceToLocationEpochNs(
+            snap.fusedSpeed, timestampNs, effStat, wheelSuppresses6B, isDistPaused, floorNs
         )
         carriageCoordinator.latchWorldYawRateForLocationEpoch(timestampMs); currentFusedSpeedMps = snap.fusedSpeed
         if (effStat) canopyRecoveryHelper.clearChordAnchor()
@@ -867,7 +892,8 @@ class AttFusedHorizontalController(
     }
 
     private fun processWorldYawStep(
-        worldYawRate: Double, rawGyroMag: Double, dtSec: Double, timestampMs: Long, clfYaw: Double = worldYawRate
+        worldYawRate: Double, rawGyroMag: Double, dtSec: Double, timestampMs: Long,
+        clfYaw: Double = worldYawRate, eventEpochNs: Long = timestampMs * AttFusedTimestampNormalizer.NS_PER_MS
     ) {
         val wheelState = wheelFreshnessTracker.evaluateAt(
             timestampMs, wheelCalibrator.circumferenceMeters, freshGnssSpeedForBraking(timestampMs)
@@ -890,7 +916,7 @@ class AttFusedHorizontalController(
                 outageZeroSpeedPublished = true; host.onPublishStationaryZeroSpeed()
             }
         }
-        integrateKinematicYawStep(outcome, dtSec, timestampMs, mode, wheelState, extMoving, yawForEkf)
+        integrateKinematicYawStep(outcome, dtSec, timestampMs, eventEpochNs, mode, wheelState, extMoving, yawForEkf)
         if (outcome.outageDrResult != null && !host.isStationaryPinned() && !host.isIndoorMode()) {
             host.onPublishOutageDeadReckonedLocation(outcome.outageDrResult)
         }
@@ -940,8 +966,9 @@ class AttFusedHorizontalController(
         )
     }
 
+    @Suppress("LongParameterList")
     private fun integrateKinematicYawStep(
-        outcome: YawPredictOutcome, dtSec: Double, timestampMs: Long,
+        outcome: YawPredictOutcome, dtSec: Double, timestampMs: Long, eventEpochNs: Long,
         mode: PhoneCarriageMode, wheelState: WheelSpeedFreshnessTracker.WheelFreshnessState,
         extMoving: Boolean, yawForEkf: Double
     ) {
@@ -954,8 +981,10 @@ class AttFusedHorizontalController(
             !extMoving && outcome.speedAfterPredict <= MOVING_GNSS_THRESHOLD_MPS
         val isStat = host.isStationaryPinned() || host.isIndoorMode() || statByClass || outcome.shouldFreezeEkf
         val suppress = extMoving || wheelState.hasStaleHeldWheel
-        val gapFlushM = kinematicDistanceIntegrator.onKinematicStep(
-            outcome.speedAfterPredict, dtSec, timestampMs, isStat, suppress, host.isDistanceAccumulationPaused()
+        val isDistPaused = host.isDistanceAccumulationPaused()
+        val floorNs = pauseFloorNs(eventEpochNs, isDistPaused)
+        val gapFlushM = kinematicDistanceIntegrator.onKinematicStepNs(
+            outcome.speedAfterPredict, dtSec, eventEpochNs, isStat, suppress, isDistPaused, floorNs
         )
         if (gapFlushM > 0.0) host.onEmitKinematicDistance(gapFlushM)
     }

@@ -380,7 +380,7 @@ public enum SensorType
     TORQUE_EFFECTIVENESS_R(SensorCategory.POWER_AND_PEDALING, SensorSubCategory.PEDALING_DYNAMICS, R.string.torque_effectiveness_r, R.string.torque_effectiveness_r_short, R.string.units_percent, SensorValueType.INTEGER, new IntegerFormatter(), true, "%"),
     /**
      * Vertical ascent/descent rate (VAM).
-     * Internal unit: {@code m/h} ({@code INTEGER}, clamped {@code [-3000, 3000]} {@code m/h} across live devices and post-workout ERTS per {@code ATT-8577});
+     * Internal unit: {@code m/h} ({@code INTEGER}, clamped {@code [-8000, 3000]} {@code m/h} across live devices and post-workout ERTS per {@code ATT-8577}/{@code ATT-10888});
      * sentinel: {@code null} -> {@code "--"}; display: {@link IntegerFormatter} ({@code m/h}); export: CSV raw {@code m/h}.
      */
     VERTICAL_SPEED(SensorCategory.ELEVATION, R.string.vertical_speed, R.string.vertical_speed_short, R.string.units_vertical_speed_basic, SensorValueType.INTEGER, new IntegerFormatter(), true, "m/h"),
@@ -519,6 +519,11 @@ public enum SensorType
     public static final java.util.List<SensorType> CORE_METRICS = java.util.Arrays.asList(
             POWER, HR, SPEED_mps, CADENCE, ALTITUDE, TEMPERATURE
     );
+
+    /** Canonical asymmetric physical lower bound for {@link #VERTICAL_SPEED} in m/h ({@code REQ-FIL-102.2}, {@code ATT-10888}). */
+    public static final double MIN_VERTICAL_SPEED_MPH = -8000.0;
+    /** Canonical physical upper bound for {@link #VERTICAL_SPEED} in m/h ({@code REQ-FIL-012.4.2}, {@code REQ-FIL-102.2}). */
+    public static final double MAX_VERTICAL_SPEED_MPH = 3000.0;
 
     // POWER_DIFF      (0x0022, "power differentiation",  "power diff",         "",     SensorValueType.DOUBLE,  new DefaultNumberFormatter()),
 

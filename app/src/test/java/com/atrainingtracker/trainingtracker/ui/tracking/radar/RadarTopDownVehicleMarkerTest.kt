@@ -340,8 +340,8 @@ class RadarTopDownVehicleMarkerTest {
                 }
             }
         }
-        // Settle the 450 ms longitudinal coasting horizon before comparing pixel alpha-pulse stability
-        composeTestRule.mainClock.advanceTimeBy(500L)
+        // Settle the initial appearance fade-in and 450 ms coasting horizon before comparing steady-state alpha stability
+        composeTestRule.mainClock.advanceTimeBy(2_600L)
 
         // 1. Non-pulsing solid opaque FAST_APPROACHING pixels across clock ticks
         val bmpT0 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)

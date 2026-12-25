@@ -504,7 +504,8 @@ class ErtsPostWorkoutRecomputerTest {
         assertTrue("Descent VAM should be negative m/h (~-900), was $descentVams", descentVams.all { it in -1300L..-500L })
     }
 
-    // TST-FIL-021.1 & TST-FIL-021.2: Exact scaling, rounding, [-3000, 3000] clamping & NULL safety
+    // TST-FIL-021.1 & TST-FIL-021.2: Exact scaling, rounding, asymmetric [-8000, 3000] clamping & NULL safety
+    @Tst("TST-FIL-021")
     @Test
     fun testBindColumnValue_verticalSpeedScalesRoundsClampsAndHandlesNull() {
         val baseFileName = "2026-11-17_120500"
@@ -513,16 +514,18 @@ class ErtsPostWorkoutRecomputerTest {
         samplesDbManager.createNewTable(baseFileName, listOf(SensorType.VERTICAL_SPEED))
 
         val cases = listOf(
-            0.25 to 900L,      // exact positive climb
-            -0.25 to -900L,    // exact negative descent
-            0.0004 to 1L,      // 1.44 -> 1
-            -0.0004 to -1L,    // -1.44 -> -1
-            0.0007 to 3L,      // 2.52 -> 3
-            -0.0007 to -3L,    // -2.52 -> -3
-            3.0 to 3000L,      // +10800 m/h clamped to +3000 m/h
-            -3.0 to -3000L,    // -10800 m/h clamped to -3000 m/h
-            Double.NaN to null,// non-finite -> SQLite NULL
-            null to null       // alt == null -> SQLite NULL
+            0.25 to 900L,       // exact positive climb
+            -0.25 to -900L,     // exact negative descent
+            -1.25 to -4500L,    // fast road descent (-10% @ 45 km/h) unclipped
+            -1.67 to -6012L,    // fast steep descent (-12% @ 50 km/h) unclipped
+            0.0004 to 1L,       // 1.44 -> 1
+            -0.0004 to -1L,     // -1.44 -> -1
+            0.0007 to 3L,       // 2.52 -> 3
+            -0.0007 to -3L,     // -2.52 -> -3
+            3.0 to 3000L,       // +10800 m/h clamped to +3000 m/h
+            -3.0 to -8000L,     // -10800 m/h clamped to -8000 m/h
+            Double.NaN to null, // non-finite -> SQLite NULL
+            null to null        // alt == null -> SQLite NULL
         )
 
         val dummyRow = ErtsPostWorkoutRecomputer.RawSampleRow(
@@ -5066,5 +5069,88 @@ class ErtsPostWorkoutRecomputerTest {
         } finally {
             resetOfflineReferenceStores()
         }
+    }
+
+    /**
+     * TST-FIL-102.2 (ErtsPostWorkoutRecomputer): Verifies end-to-end ERTS recomputation persists
+     * fast road descents (-10% @ 45 km/h = -4500 m/h) unclipped below -3000 m/h while clamping
+     * extreme bounds to [-8000, +3000] m/h and preserving device-attributed columns untouched.
+     */
+    @Tst("TST-FIL-102.2")
+    @Test
+    fun testErtsFastDescentVamUnclippedToMinus8000AndExtremeClamped_tstFil102_2() = runBlocking {
+        val baseFileName = "2026-12-24_153000"
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE,
+                SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm,
+                SensorType.DISTANCE_m, SensorType.BEARING,
+                SensorType.ALTITUDE, SensorType.SLOPE,
+                SensorType.VERTICAL_SPEED, SensorType.ASCENT, SensorType.DESCENT
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"VERTICAL_SPEED (GPS)\" REAL")
+
+        // 30 s steady -10% descent at 12.5 m/s (45 km/h) -> -1.25 m/s = -4500 m/h
+        for (sec in 0 until 30) {
+            samplesDb.insert(
+                tableName,
+                null,
+                ContentValues().apply {
+                    put("time", String.format(Locale.US, "2026-12-24 15:30:%02d", sec))
+                    put(SensorType.TIME_TOTAL.name, sec)
+                    put(SensorType.TIME_ACTIVE.name, sec)
+                    put(SensorType.LATITUDE.name, 48.5500 + sec * 0.000112)
+                    put(SensorType.LONGITUDE.name, 9.0500)
+                    put(SensorType.SPEED_mps.name, 12.5)
+                    put(SensorType.PACE_spm.name, 1.0 / 12.5)
+                    put(SensorType.DISTANCE_m.name, sec * 12.5)
+                    put(SensorType.BEARING.name, 0.0)
+                    put(SensorType.ALTITUDE.name, 600.0 - sec * 1.25)
+                    put(SensorType.SLOPE.name, -10.0)
+                    put(SensorType.VERTICAL_SPEED.name, -3000)
+                    put("\"VERTICAL_SPEED (GPS)\"", -4242.0)
+                    put(SensorType.ASCENT.name, 0.0)
+                    put(SensorType.DESCENT.name, sec * 1.25)
+                }
+            )
+        }
+
+        val workoutId = summariesDbManager.database.insert(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+                put(WorkoutSummaries.TIME_TOTAL_s, 30)
+                put(WorkoutSummaries.TIME_ACTIVE_s, 30)
+            }
+        )
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        val midVams = mutableListOf<Long>()
+        val rawDeviceVams = mutableListOf<Double>()
+        samplesDb.query(
+            tableName,
+            arrayOf(SensorType.VERTICAL_SPEED.name, "\"VERTICAL_SPEED (GPS)\""),
+            null, null, null, null, "_id ASC"
+        ).use { c ->
+            var idx = 0
+            while (c.moveToNext()) {
+                if (idx in 8..22) midVams.add(c.getLong(0))
+                rawDeviceVams.add(c.getDouble(1))
+                idx++
+            }
+            assertEquals(30, idx)
+        }
+        assertTrue(
+            "ERTS fast descent VAM must NOT clip at -3000 m/h (expected ~-4500 m/h, was $midVams)",
+            midVams.all { it in -5000L..-3800L }
+        )
+        assertTrue("Device-attributed column must remain immutable", rawDeviceVams.all { it == -4242.0 })
     }
 }

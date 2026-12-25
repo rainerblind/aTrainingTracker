@@ -68,8 +68,8 @@ data class RadarPassingExitTarget(
  * Stabilized overlay session snapshot shared between below-header Smart Overlay chrome
  * (`RadarStatusBadgePill`) and the root-level vehicle travel layer so monotonic
  * 140m/175m range latching, threat-level hysteresis, longitudinal coasting, pass-out exit
- * animations, and traffic-light standstill dimmed-gray holds stay synchronized
- * (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`).
+ * animations, traffic-light standstill dimmed-gray holds, and display presence confidence fades
+ * stay synchronized (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`, `ATT-10926`).
  */
 data class RadarOverlaySessionState(
     val effectiveRadarState: RadarState,
@@ -83,56 +83,56 @@ data class RadarOverlaySessionState(
     val longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     val coastFrameClockMsState: State<Long>? = null,
     val standstillHeldTargetIds: Set<Int> = emptySet(),
-    val hasStandstillHeldTargets: Boolean = standstillHeldTargetIds.isNotEmpty()
+    val hasStandstillHeldTargets: Boolean = standstillHeldTargetIds.isNotEmpty(),
+    val fadingOutGhosts: List<RadarFadingGhostTarget> = emptyList(),
+    val presenceEnvelopeSession: RadarPresenceEnvelopeSession? = null,
+    val presenceFrameClockMsState: State<Long>? = null
 )
 
 /**
  * Remembers plain non-Compose display dropout-hold, standstill dimmed-hold, range-latch,
- * threat-hysteresis, pass-out exit, and 60 fps longitudinal coasting sessions and computes the
- * current [RadarOverlaySessionState] without writing Compose snapshot state during composition
- * (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`, `REQ-TRK-107`, `REQ-TRK-108`,
- * `REQ-TRK-110`).
+ * threat-hysteresis, pass-out exit, presence confidence fade, and 60 fps longitudinal coasting
+ * sessions and computes the current [RadarOverlaySessionState] without writing Compose snapshot
+ * state during composition (`ATT-10549`, `ATT-10550`, `ATT-10608`, `ATT-10631`, `ATT-10894`,
+ * `ATT-10926`, `REQ-TRK-107`, `REQ-TRK-108`, `REQ-TRK-110`, `REQ-TRK-112`).
  */
 @Composable
+@Suppress("LongParameterList")
 fun rememberRadarOverlaySessionState(
     radarState: RadarState,
     isSmartOverlay: Boolean,
     isActive: Boolean = true,
     nowMsProvider: () -> Long = { SystemClock.elapsedRealtime() },
     onCoastFrameTick: (() -> Unit)? = null,
-    isRiderStandstill: Boolean = false
+    isRiderStandstill: Boolean = false,
+    onPresenceFrameTick: (() -> Unit)? = null
 ): RadarOverlaySessionState {
     val isConnected = radarState.connectionState == RadarConnectionState.CONNECTED
     val isConnectedAndActive = isConnected && isActive
     val holdResult = rememberDropoutHeldRadarState(
-        radarState = radarState,
-        isConnectedAndActive = isConnectedAndActive,
-        isActive = isActive,
-        isRiderStandstill = isRiderStandstill,
-        nowMsProvider = nowMsProvider
+        radarState, isConnectedAndActive, isActive, isRiderStandstill, nowMsProvider
     )
     val standstillHeldIds = holdResult.standstillHeldTargetIds
     val (maxRangeMeters, effectiveRadarState) = rememberLatchedAndHysteresisState(
-        heldRadarState = holdResult.radarState,
-        standstillHeldTargetIds = standstillHeldIds,
-        isActive = isActive,
-        isConnectedAndActive = isConnectedAndActive
+        holdResult.radarState, standstillHeldIds, isActive, isConnectedAndActive
     )
     val hasActiveThreats = isConnectedAndActive && (
         effectiveRadarState.overallThreatLevel != ThreatLevel.NONE ||
             effectiveRadarState.targets.any { it.targetId !in standstillHeldIds }
         )
-    val hasStandstillHeldTargets = isConnectedAndActive && standstillHeldIds.isNotEmpty()
     val has2DLateralData = remember(effectiveRadarState, isSmartOverlay) {
         isSmartOverlay && RadarOverlayMath.hasFullScreen2DLateralData(effectiveRadarState)
     }
     val coastSession = remember { RadarLongitudinalCoastSession() }
+    val presenceSession = remember { RadarPresenceEnvelopeSession() }
     val (passingExitTargets, onPassingExitFinished) = rememberPassingExitState(
         effectiveRadarState, standstillHeldIds, maxRangeMeters, has2DLateralData,
         isConnectedAndActive, isSmartOverlay, coastSession, nowMsProvider
     )
-    val coastFrameClockMsState = rememberLongitudinalCoastLoop(
-        effectiveRadarState, holdResult.heldTargetIds, isConnectedAndActive, coastSession, onCoastFrameTick
+    val frameState = rememberPresenceAndFrameLoopState(
+        effectiveRadarState, holdResult.heldTargetIds, standstillHeldIds, maxRangeMeters, has2DLateralData,
+        isConnectedAndActive, isSmartOverlay, coastSession, presenceSession, nowMsProvider,
+        onCoastFrameTick, onPresenceFrameTick
     )
     return RadarOverlaySessionState(
         effectiveRadarState = effectiveRadarState,
@@ -144,10 +144,47 @@ fun rememberRadarOverlaySessionState(
         passingExitTargets = passingExitTargets,
         onPassingExitFinished = onPassingExitFinished,
         longitudinalCoastSession = coastSession,
-        coastFrameClockMsState = coastFrameClockMsState,
+        coastFrameClockMsState = frameState.coastClockMsState,
         standstillHeldTargetIds = standstillHeldIds,
-        hasStandstillHeldTargets = hasStandstillHeldTargets
+        hasStandstillHeldTargets = isConnectedAndActive && standstillHeldIds.isNotEmpty(),
+        fadingOutGhosts = frameState.fadingOutGhosts,
+        presenceEnvelopeSession = presenceSession,
+        presenceFrameClockMsState = frameState.presenceClockMsState
     )
+}
+
+private data class OverlayPresenceFrameState(
+    val fadingOutGhosts: List<RadarFadingGhostTarget>,
+    val coastClockMsState: State<Long>,
+    val presenceClockMsState: State<Long>
+)
+
+@Composable
+@Suppress("LongParameterList")
+private fun rememberPresenceAndFrameLoopState(
+    effectiveRadarState: RadarState,
+    heldTargetIds: Set<Int>,
+    standstillHeldIds: Set<Int>,
+    maxRangeMeters: Float,
+    has2DLateralData: Boolean,
+    isConnectedAndActive: Boolean,
+    isSmartOverlay: Boolean,
+    coastSession: RadarLongitudinalCoastSession,
+    presenceSession: RadarPresenceEnvelopeSession,
+    nowMsProvider: () -> Long,
+    onCoastFrameTick: (() -> Unit)?,
+    onPresenceFrameTick: (() -> Unit)?
+): OverlayPresenceFrameState {
+    var ghostPruneRevision by remember { mutableLongStateOf(0L) }
+    val fadingOutGhosts = rememberPresenceEnvelopeState(
+        effectiveRadarState, standstillHeldIds, maxRangeMeters, has2DLateralData,
+        isConnectedAndActive, isSmartOverlay, coastSession, presenceSession, nowMsProvider, ghostPruneRevision
+    )
+    val (coastClock, presenceClock) = rememberOverlayFrameClockLoop(
+        effectiveRadarState, heldTargetIds, standstillHeldIds, fadingOutGhosts, isConnectedAndActive,
+        coastSession, presenceSession, onCoastFrameTick, onPresenceFrameTick
+    ) { ghostPruneRevision++ }
+    return OverlayPresenceFrameState(fadingOutGhosts, coastClock, presenceClock)
 }
 
 @Composable
@@ -221,54 +258,159 @@ private fun rememberLatchedAndHysteresisState(
 }
 
 @Composable
-private fun rememberLongitudinalCoastLoop(
+@Suppress("LongParameterList")
+private fun rememberPresenceEnvelopeState(
+    effectiveRadarState: RadarState,
+    standstillHeldIds: Set<Int>,
+    maxRangeMeters: Float,
+    has2DLateralData: Boolean,
+    isConnectedAndActive: Boolean,
+    isSmartOverlay: Boolean,
+    coastSession: RadarLongitudinalCoastSession,
+    presenceSession: RadarPresenceEnvelopeSession,
+    nowMsProvider: () -> Long,
+    ghostPruneRevision: Long
+): List<RadarFadingGhostTarget> {
+    remember(
+        effectiveRadarState,
+        standstillHeldIds,
+        maxRangeMeters,
+        has2DLateralData,
+        isConnectedAndActive,
+        isSmartOverlay
+    ) {
+        val nowMs = effectiveRadarState.lastUpdateRealtimeMs.takeIf { it > 0L } ?: nowMsProvider()
+        val isSharpTurn = RadarOverlayExitMath.isSharpRiderTurn(
+            RadarPoseTrailStore.buffer.queryRecentTurnSnapshot(nowMs)
+        )
+        val syncedClockMs = maxOf(coastSession.currentFrameClockMs, presenceSession.currentFrameClockMs)
+        presenceSession.setFrameClockMs(syncedClockMs)
+        presenceSession.ingest(
+            radarState = effectiveRadarState,
+            standstillHeldTargetIds = standstillHeldIds,
+            maxRangeMeters = maxRangeMeters,
+            has2DLateralData = has2DLateralData,
+            isConnectedAndActive = isConnectedAndActive,
+            isSmartOverlay = isSmartOverlay,
+            isSharpRiderTurn = isSharpTurn,
+            nowMs = syncedClockMs
+        ) { targetId, fallbackRange -> coastSession.evaluateRangeMeters(targetId, fallbackRange) }
+    }
+    return remember(effectiveRadarState, standstillHeldIds, isConnectedAndActive, isSmartOverlay, ghostPruneRevision) {
+        if (isConnectedAndActive) presenceSession.currentFadingGhosts() else emptyList()
+    }
+}
+
+private class UnifiedFrameLoopController {
+    var wakeToken: Long = 0L
+    var isLoopRunning: Boolean = false
+
+    fun resolveToken(hasActiveWork: Boolean): Long? {
+        if (!hasActiveWork) return null
+        if (!isLoopRunning) {
+            wakeToken++
+        }
+        return wakeToken
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun rememberOverlayFrameClockLoop(
     effectiveRadarState: RadarState,
     heldTargetIds: Set<Int>,
+    standstillHeldIds: Set<Int>,
+    fadingOutGhosts: List<RadarFadingGhostTarget>,
     isConnectedAndActive: Boolean,
     coastSession: RadarLongitudinalCoastSession,
-    onCoastFrameTick: (() -> Unit)?
-): State<Long> {
-    val frameClockMsState = remember { mutableLongStateOf(0L) }
-    val activeCoastLoopToken = remember(
+    presenceSession: RadarPresenceEnvelopeSession,
+    onCoastFrameTick: (() -> Unit)?,
+    onPresenceFrameTick: (() -> Unit)?,
+    onGhostsPruned: () -> Unit
+): Pair<State<Long>, State<Long>> {
+    val coastFrameClockMsState = remember { mutableLongStateOf(0L) }
+    val presenceFrameClockMsState = remember { mutableLongStateOf(0L) }
+    val loopController = remember { UnifiedFrameLoopController() }
+    val activeFrameLoopToken = remember(
         effectiveRadarState.targets,
         effectiveRadarState.lastUpdateRealtimeMs,
         heldTargetIds,
+        standstillHeldIds,
+        fadingOutGhosts,
         isConnectedAndActive
     ) {
-        coastSession.ingest(
+        val syncedClockMs = maxOf(coastSession.currentFrameClockMs, presenceSession.currentFrameClockMs)
+        coastSession.setFrameClockMs(syncedClockMs)
+        presenceSession.setFrameClockMs(syncedClockMs)
+        val coastActive = coastSession.ingest(
             targets = effectiveRadarState.targets,
             heldTargetIds = heldTargetIds,
+            nowMs = syncedClockMs,
             isConnectedAndActive = isConnectedAndActive
-        )
+        ) != null
+        val presenceActive = isConnectedAndActive && presenceSession.hasActiveAnimationAt(syncedClockMs)
+        loopController.resolveToken(coastActive || presenceActive)
     }
-    val latestOnFrameTick = rememberUpdatedState(onCoastFrameTick)
-    LaunchedEffect(activeCoastLoopToken) {
-        if (activeCoastLoopToken == null) return@LaunchedEffect
+    val latestOnCoastFrameTick = rememberUpdatedState(onCoastFrameTick)
+    val latestOnPresenceFrameTick = rememberUpdatedState(onPresenceFrameTick)
+    val latestOnGhostsPruned = rememberUpdatedState(onGhostsPruned)
+    LaunchedEffect(activeFrameLoopToken) {
+        if (activeFrameLoopToken == null) return@LaunchedEffect
+        loopController.isLoopRunning = true
         coastSession.isLoopRunning = true
         try {
-            var loopStartFrameNanos = -1L
-            val loopStartClockMs = coastSession.currentFrameClockMs
-            while (isActive) {
-                val nextClockMs = withFrameNanos { frameTimeNanos ->
-                    if (loopStartFrameNanos < 0L) {
-                        loopStartFrameNanos = frameTimeNanos
-                        loopStartClockMs
-                    } else {
-                        val elapsedMs = ((frameTimeNanos - loopStartFrameNanos) / NANOS_PER_MILLISECOND)
-                            .coerceAtLeast(0L)
-                        loopStartClockMs + elapsedMs
+            runUnifiedFrameClockLoop(
+                coastSession = coastSession,
+                presenceSession = presenceSession,
+                onCoastTick = { clockMs ->
+                    coastFrameClockMsState.longValue = clockMs
+                    latestOnCoastFrameTick.value?.invoke()
+                },
+                onPresenceTick = { clockMs ->
+                    presenceFrameClockMsState.longValue = clockMs
+                    latestOnPresenceFrameTick.value?.invoke()
+                    if (presenceSession.pruneExpiredGhosts(clockMs)) {
+                        latestOnGhostsPruned.value.invoke()
                     }
                 }
-                coastSession.setFrameClockMs(nextClockMs)
-                frameClockMsState.longValue = nextClockMs
-                latestOnFrameTick.value?.invoke()
-                if (!coastSession.hasActiveMotionAt(nextClockMs)) break
-            }
+            )
         } finally {
+            loopController.isLoopRunning = false
             coastSession.isLoopRunning = false
         }
     }
-    return frameClockMsState
+    return coastFrameClockMsState to presenceFrameClockMsState
+}
+
+private suspend fun runUnifiedFrameClockLoop(
+    coastSession: RadarLongitudinalCoastSession,
+    presenceSession: RadarPresenceEnvelopeSession,
+    onCoastTick: (Long) -> Unit,
+    onPresenceTick: (Long) -> Unit
+) {
+    var loopStartFrameNanos = -1L
+    val loopStartClockMs = maxOf(coastSession.currentFrameClockMs, presenceSession.currentFrameClockMs)
+    while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        val nextClockMs = withFrameNanos { frameTimeNanos ->
+            if (loopStartFrameNanos < 0L) {
+                loopStartFrameNanos = frameTimeNanos
+                loopStartClockMs
+            } else {
+                val elapsedMs = ((frameTimeNanos - loopStartFrameNanos) / NANOS_PER_MILLISECOND)
+                    .coerceAtLeast(0L)
+                loopStartClockMs + elapsedMs
+            }
+        }
+        val coastWasActive = coastSession.hasActiveMotionAt(coastSession.currentFrameClockMs)
+        val presenceWasActive = presenceSession.hasActiveAnimationAt(presenceSession.currentFrameClockMs)
+        coastSession.setFrameClockMs(nextClockMs)
+        presenceSession.setFrameClockMs(nextClockMs)
+        if (coastWasActive) onCoastTick(nextClockMs)
+        if (presenceWasActive) onPresenceTick(nextClockMs)
+        if (!coastSession.hasActiveMotionAt(nextClockMs) && !presenceSession.hasActiveAnimationAt(nextClockMs)) {
+            break
+        }
+    }
 }
 
 @Composable

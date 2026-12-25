@@ -98,6 +98,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
     private var lastPublishedWheelSpeedMps = 0.0
     private var lastWheelMotionTimestampMs = NO_TIMESTAMP
     private var activeDecayStartSec = NO_DECAY_START_SEC
+    private var activeDecayHasZeroRevProof = false
     private var lastWheelPacketTimestampMs = NO_TIMESTAMP
     private var expectedPacketIntervalSec = DEFAULT_PACKET_INTERVAL_SEC
     private var wheelClockInitialized = false
@@ -219,6 +220,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
             lastWheelRevPeriodSec = (timeDiff.toDouble() / wheelTimeResolution) / revDiff.toDouble()
             lastWheelMotionTimestampMs = nowMs
             activeDecayStartSec = NO_DECAY_START_SEC
+            activeDecayHasZeroRevProof = false
         } else {
             clearWheelDecayState()
         }
@@ -275,11 +277,14 @@ class CscRevolutionTracker @JvmOverloads constructor(
             usePacketCadenceGrace -> resolveStalledDecayStartSec()
             else -> lastWheelRevPeriodSec * DECAY_START_PERIOD_MULTIPLIER
         }
+        val applyZeroRevUpperBound = !usePacketCadenceGrace || activeDecayHasZeroRevProof
         return when {
             dtElapsedSec >= ZERO_TIMEOUT_SEC -> snapWheelSpeedToZeroLocked()
             dtElapsedSec <= decayStartSec || !calibrationFactor.isFinite() || calibrationFactor <= 0.0 ->
                 WheelUpdate(status = WheelStatus.NO_UPDATE)
-            else -> computeTaperedDecayUpdateLocked(calibrationFactor, dtElapsedSec, decayStartSec)
+            else -> computeTaperedDecayUpdateLocked(
+                calibrationFactor, dtElapsedSec, decayStartSec, applyZeroRevUpperBound
+            )
         }
     }
 
@@ -312,9 +317,14 @@ class CscRevolutionTracker @JvmOverloads constructor(
     private fun computeTaperedDecayUpdateLocked(
         calibrationFactor: Double,
         dtElapsedSec: Double,
-        decayStartSec: Double
+        decayStartSec: Double,
+        applyZeroRevUpperBound: Boolean
     ): WheelUpdate {
-        val rawUpper = min(lastWheelSpeedMps, calibrationFactor / dtElapsedSec)
+        val rawUpper = if (applyZeroRevUpperBound) {
+            min(lastWheelSpeedMps, calibrationFactor / dtElapsedSec)
+        } else {
+            lastWheelSpeedMps
+        }
         val decayWindowSec = ZERO_TIMEOUT_SEC - decayStartSec
         val progress = if (decayWindowSec > 0.0) {
             ((dtElapsedSec - decayStartSec) / decayWindowSec).coerceIn(0.0, 1.0)
@@ -328,6 +338,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         } else {
             lastPublishedWheelSpeedMps = decayedSpeed
             if (activeDecayStartSec < 0.0) activeDecayStartSec = decayStartSec
+            if (applyZeroRevUpperBound) activeDecayHasZeroRevProof = true
             WheelUpdate(
                 status = WheelStatus.DECAYED,
                 speedMps = decayedSpeed,
@@ -351,6 +362,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         lastPublishedWheelSpeedMps = 0.0
         lastWheelMotionTimestampMs = NO_TIMESTAMP
         activeDecayStartSec = NO_DECAY_START_SEC
+        activeDecayHasZeroRevProof = false
     }
 
     private fun initWheelClockAligner(nowMs: Long) {
@@ -492,8 +504,8 @@ class CscRevolutionTracker @JvmOverloads constructor(
         const val MIN_OBSERVED_PACKET_INTERVAL_SEC = 0.10
         const val MAX_OBSERVED_PACKET_INTERVAL_SEC = 2.0
         const val PACKET_INTERVAL_EWMA_ALPHA = 0.25
-        const val PACKET_CADENCE_JITTER_MULTIPLIER = 1.35
-        const val MIN_STALLED_DECAY_GRACE_SEC = 1.35
+        const val PACKET_CADENCE_JITTER_MULTIPLIER = 1.60
+        const val MIN_STALLED_DECAY_GRACE_SEC = 1.60
         const val MAX_STALLED_DECAY_GRACE_SEC = 2.0
         const val ZERO_TIMEOUT_SEC = 2.5
         const val MIN_DECAYED_SPEED_MPS = 0.5

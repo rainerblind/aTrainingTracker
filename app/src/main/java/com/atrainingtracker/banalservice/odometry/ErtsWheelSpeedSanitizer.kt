@@ -53,6 +53,8 @@ internal object ErtsWheelSpeedSanitizer {
     private const val STAGGERED_STOP_LOOKAHEAD_TICKS = 3
     private const val STAGGERED_STOP_LOOKAHEAD_MS = 3_000L
     private const val DEAD_SENSOR_MIN_CONSECUTIVE_STOP_TICKS = 4
+    private const val SINGLE_TICK_DIP_MAX_RATIO = 0.50
+    private const val STEADY_COMPANION_MIN_RATIO = 0.75
 
     fun sanitize(
         timestampsMs: LongArray, wheelSpeeds: DoubleArray, wheelDistances: DoubleArray?,
@@ -95,10 +97,17 @@ internal object ErtsWheelSpeedSanitizer {
         val outSpeeds = DoubleArray(n) { Double.NaN }; val outStopped = BooleanArray(n)
         for (i in 0 until n) {
             var sum = 0.0; var count = 0; var anyStopped = false
-            for (res in perSensor) {
+            for (s in perSensor.indices) {
+                val res = perSensor[s]
                 val v = res.sanitizedSpeeds[i]
-                if (v.isFinite() && v > SPEED_ZERO_THRESHOLD_MPS) { sum += v; count++ }
-                else if (res.confirmedStoppedMask[i]) anyStopped = true
+                if (v.isFinite() && v > SPEED_ZERO_THRESHOLD_MPS) {
+                    val isGlitchDip = isSingleTickFlatDistanceDip(
+                        s, i, timestampsMs, seriesList, perSensor, gnssSpeeds, pauseGapMask
+                    )
+                    if (!isGlitchDip) { sum += v; count++ }
+                } else if (res.confirmedStoppedMask[i]) {
+                    anyStopped = true
+                }
             }
             if (count > 0) outSpeeds[i] = sum / count else if (anyStopped) { outSpeeds[i] = 0.0; outStopped[i] = true }
         }
@@ -107,6 +116,48 @@ internal object ErtsWheelSpeedSanitizer {
             timestampsMs, seriesList.map { it.distancesM }, deadMask, pauseGapMask, MAX_WHEEL_STEP_DELTA_MPS
         )
         return ErtsWheelSanitizationResult(outSpeeds, outStopped, aggDist)
+    }
+
+    /** Rejects isolated 1-tick flat-distance >50% speed dips corroborated by companion/GNSS (`REQ-FIL-095.3`). */
+    private fun isSingleTickFlatDistanceDip(
+        s: Int, i: Int, timestampsMs: LongArray, seriesList: List<ErtsWheelSeries>,
+        perSensor: List<ErtsWheelSanitizationResult>, gnssSpeeds: DoubleArray?, pauseGapMask: BooleanArray?
+    ): Boolean {
+        val n = timestampsMs.size
+        val interior = perSensor.size >= 2 && i > 0 && i + 1 < n &&
+            !isPauseStep(timestampsMs, pauseGapMask, i) && !isPauseStep(timestampsMs, pauseGapMask, i + 1)
+        val dist = seriesList[s].distancesM
+        val flatDist = interior && dist != null && dist.size >= n &&
+            dist[i - 1].isFinite() && dist[i - 1] >= 0.0 && dist[i].isFinite() && dist[i] >= 0.0 &&
+            abs(dist[i] - dist[i - 1]) <= MIN_DISTANCE_ADVANCE_M
+        val ownSpd = perSensor[s].sanitizedSpeeds
+        val v = ownSpd[i]
+        val ownDip = flatDist && ownSpd[i - 1].isFinite() && ownSpd[i + 1].isFinite() &&
+            v < SINGLE_TICK_DIP_MAX_RATIO * ownSpd[i - 1] && v < SINGLE_TICK_DIP_MAX_RATIO * ownSpd[i + 1]
+        return ownDip && isGnssCorroboratingDip(i, v, gnssSpeeds) &&
+            hasSteadyCompanionCorroboratingDip(s, i, v, perSensor)
+    }
+
+    private fun isGnssCorroboratingDip(i: Int, v: Double, gnssSpeeds: DoubleArray?): Boolean {
+        val g = gnssSpeeds?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 }
+        val gPrev = gnssSpeeds?.getOrNull(i - 1)?.takeIf { it.isFinite() && it > SPEED_ZERO_THRESHOLD_MPS }
+        val gnssSteady = g != null && v < SINGLE_TICK_DIP_MAX_RATIO * g &&
+            (gPrev == null || g >= STEADY_COMPANION_MIN_RATIO * gPrev)
+        return g == null || gnssSteady
+    }
+
+    private fun hasSteadyCompanionCorroboratingDip(
+        s: Int, i: Int, v: Double, perSensor: List<ErtsWheelSanitizationResult>
+    ): Boolean = perSensor.indices.any { o ->
+        if (o == s) {
+            false
+        } else {
+            val other = perSensor[o].sanitizedSpeeds
+            val vOther = other[i]; val vOtherPrev = other[i - 1]
+            vOther.isFinite() && vOther > SPEED_ZERO_THRESHOLD_MPS && v < SINGLE_TICK_DIP_MAX_RATIO * vOther &&
+                vOtherPrev.isFinite() && vOtherPrev > SPEED_ZERO_THRESHOLD_MPS &&
+                vOther >= STEADY_COMPANION_MIN_RATIO * vOtherPrev
+        }
     }
 
     /** Reconstructs monotonic aggregated hardware distance (`REQ-FIL-095.2`), shared by wheel & foot-pod series. */

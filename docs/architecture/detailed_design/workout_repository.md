@@ -1,13 +1,13 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.28  
+**Version**: 1.0.29  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Reviewed (delta since d05af810)  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,101 LOC)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,112 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapSplitAndMoveCalculator`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `WorkoutPowerOutlierQueries`, `PowerOutlierBackfillHelper`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `RadarTrafficSummaryCalculator`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
 **Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-DAT-054`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
@@ -84,7 +84,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,101 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `244 / 480` LoC, `ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,112 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `244 / 480` LoC, `ArchitectureConformanceContractTest`).
 
 ---
 
@@ -133,3 +133,4 @@ stateDiagram-v2
 | `1.0.26` | 2026-12-19 | Lane 3 Author (`ATT-10720`, `--as agent1`) | `ATT-10720` | Wired `samplesManager.ensureColumnsForInsert()` proactively before `insertOrThrow()` in `recordLiveSample()` with rollback/exception cache invalidation and shared `SqliteSchemaUtils` identifier helpers (`5,057 / 5,117` LoC, `REQ-DAT-054`). |
 | `1.0.27` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Updated `hasRadarData()` (`5,071 / 5,117` LoC) and `RadarTrafficSummaryCalculator` (`241 / 480` LoC, adding `fromExtrema()`/`RADAR_PRESENCE_COLUMNS`) to recognize finite `0`-overtake radar extrema (`RADAR_VEHICLE_COUNT >= 0.0`, `RADAR_APPROACH_SPEED_mps >= 0.0`) and radar sample columns while omitting non-radar workouts (`REQ-RAD-005.1`, `REQ-RAD-005.2.1`, `TST-RAD-005`). |
 | `1.0.28` | 2026-12-21 | Lane 1 Author (`ATT-10732`, `--as agent1`) | `ATT-10732` | Stage 6 Bounce 1/5 heal: tightened `hasRadarData()` (`5,101 / 5,117` LoC) to verify at least one non-`NULL` finite value across all 6 `RADAR_PRESENCE_COLUMNS` (`244 / 480` LoC) via row-1 fast path + `WHERE col IS NOT NULL LIMIT 1` mid-ride fallback, rejecting empty and pre-created all-`NULL` non-radar sample tables. |
+| `1.0.29` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Added 3-arg `assignClusterToWorkout(workoutId, clusterId, customWorkoutName)` overload preserving the 2-arg signature and forwarding `customWorkoutName` to `WorkoutClusterEngine.assignClusterToWorkout()` (`<= 5,117` LoC ceiling preserved, `REQ-SET-059.7`). |

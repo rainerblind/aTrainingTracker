@@ -176,7 +176,7 @@ class VerticalSpeedAndSlopeDeviceTest {
             history[i] = 500.0 - (i * 20.0)
         }
         val vamMin = VerticalSpeedAndSlopeDevice.calculateVam(history, windowSize, 0, 5.0, 0.5)
-        assertEquals("Extreme negative jump must be clamped to -3000 m/h", -3000, vamMin)
+        assertEquals("Extreme negative jump must be clamped to -8000 m/h", -8000, vamMin)
     }
 
     @Test
@@ -405,7 +405,7 @@ class VerticalSpeedAndSlopeDeviceTest {
 
         assertEquals("Super-filtered altitude must shift by +25.0m", 525.0, device.lastAltitudeSuperFiltered, 0.001)
         verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 21.0 }, 25.0) }
-        verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, 25.0) }
+        verify(exactly = 0) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, any()) }
 
         device.shutDown()
         unmockkAll()
@@ -512,7 +512,7 @@ class VerticalSpeedAndSlopeDeviceTest {
             assertEquals("Wrapped slot $idx must shift by +100.0m", 438.0, device.getAltitudeHistoryAt(idx), 0.001)
         }
         verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 21.0 }, 100.0) }
-        verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, 100.0) }
+        verify(exactly = 0) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, any()) }
 
         device.shutDown()
         unmockkAll()
@@ -651,7 +651,7 @@ class VerticalSpeedAndSlopeDeviceTest {
         assertEquals("Ascent must stay 0.0m after same-device step reseed", 0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
         assertEquals("Slope must not spike to -203% on same-device step", 0, (device.slopeSensor.value as Number).toInt())
         verify(exactly = 1) { mockFilterManager.reseedFilter(match { it.filterConstant == 21.0 }, 438.0) }
-        verify(exactly = 1) { mockFilterManager.reseedFilter(match { it.filterConstant == 300.0 }, 438.0) }
+        verify(exactly = 0) { mockFilterManager.reseedFilter(match { it.filterConstant == 300.0 }, any()) }
 
         device.shutDown()
         unmockkAll()
@@ -799,9 +799,8 @@ class VerticalSpeedAndSlopeDeviceTest {
 
         assertEquals("Must shift once to 438.0m, never double-shift to 463.0m", 438.0, device.lastAltitudeSuperFiltered, 0.001)
         assertEquals(438.0, filter21, 0.001)
-        assertEquals(438.0, filter300, 0.001)
         verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 21.0 }, 25.0) }
-        verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, 25.0) }
+        verify(exactly = 0) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, any()) }
 
         // Subsequent ticks at calibrated 438.0m produce zero phantom ascent/descent, slope, or VAM
         repeat(3) {
@@ -958,7 +957,6 @@ class VerticalSpeedAndSlopeDeviceTest {
             device.altitudeCorrectionReceiver.onReceive(mockContext, smallIntent)
             assertEquals(421.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(421.0, filter21, 0.001)
-            assertEquals(421.0, filter300, 0.001)
             repeat(3) {
                 device.calculateMetrics()
                 assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
@@ -995,7 +993,6 @@ class VerticalSpeedAndSlopeDeviceTest {
             device.altitudeCorrectionReceiver.onReceive(mockContext, racingIntent)
             assertEquals("Racing broadcast must NOT double-shift 476.0 -> 506.0", 476.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(476.0, filter21, 0.001)
-            assertEquals(476.0, filter300, 0.001)
             repeat(3) {
                 device.calculateMetrics()
                 assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
@@ -1426,23 +1423,23 @@ class VerticalSpeedAndSlopeDeviceTest {
         var speed = 2.0
         val movingDevice = createStandardDevice(altProvider = { alt }, speedProvider = { speed })
         try {
-            // 1. Gentle moving climb: +0.15 m/s (540 m/h) at 2.0 m/s for 10s -> +1.5 m ASCENT, 540 m/h VAM
+            // 1. Gentle moving climb: +0.15 m/s (540 m/h) at 2.0 m/s for 20s -> +3.0 m ASCENT (>= 2.5 m hysteresis), 540 m/h VAM
             movingDevice.calculateMetrics()
-            repeat(10) {
+            repeat(20) {
                 alt += 0.15
                 movingDevice.calculateMetrics()
             }
-            assertEquals(1.5, (movingDevice.ascentSensor.value as Number).toDouble(), 0.01)
+            assertEquals(3.0, (movingDevice.ascentSensor.value as Number).toDouble(), 0.01)
             assertEquals(540, (movingDevice.verticalSpeedSensor.value as Number).toInt())
 
-            // 2. Steep moving descent: -1.5 m/s (-5400 m/h clamped to -3000 m/h) at 5.0 m/s for 10s -> +15.0 m DESCENT, -30% slope
+            // 2. Steep moving descent: -1.5 m/s (-5400 m/h unclipped within [-8000, +3000] m/h) at 5.0 m/s for 15s -> +22.5 m DESCENT, -30% slope
             speed = 5.0
-            repeat(10) {
+            repeat(15) {
                 alt -= 1.5
                 movingDevice.calculateMetrics()
             }
-            assertEquals(15.0, (movingDevice.descentSensor.value as Number).toDouble(), 0.01)
-            assertEquals(-3000, (movingDevice.verticalSpeedSensor.value as Number).toInt())
+            assertEquals(22.5, (movingDevice.descentSensor.value as Number).toDouble(), 0.01)
+            assertEquals(-5400, (movingDevice.verticalSpeedSensor.value as Number).toInt())
             val steepSlope = (movingDevice.slopeSensor.value as Number).toInt()
             assertTrue("Expected steep negative slope <= -20%, was $steepSlope%", steepSlope <= -20)
 
@@ -1474,6 +1471,188 @@ class VerticalSpeedAndSlopeDeviceTest {
         } finally {
             stairDevice.shutDown()
         }
+    }
+
+    /**
+     * TST-FIL-102.1: Verifies 21 s filtered altitude + 2.5 m peak-tracking hysteresis tracks rolling
+     * 1-4 minute hills (~385 m, Schönbuch Runde #5 profile) within +-15% of ground truth while
+     * suppressing 30-min flat baro jitter and post-climb stationary pocket-pressure squeezes.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-102.1")
+    @Test
+    fun testRollingTerrain1To4MinHills_shortWindowHysteresisWithin15PctAndSuppressesJitter_tstFil102_1() {
+        val hills = listOf(
+            60 to 20.0, 90 to 28.0, 120 to 35.0, 180 to 45.0, 240 to 55.0,
+            75 to 22.0, 105 to 30.0, 150 to 40.0, 60 to 18.0, 120 to 32.0,
+            90 to 25.0, 180 to 35.0
+        ) // Ground truth total = 385.0 m up / 385.0 m down
+        val groundTruth = hills.sumOf { it.second }
+        assertEquals(385.0, groundTruth, 1e-6)
+
+        // 1. Smooth rolling hills + realistic barometric noise (+-0.25 m) through real 21 s TimedMovingAverageFilter
+        run {
+            val rng = java.util.Random(42L)
+            val trace = mutableListOf(400.0)
+            for ((dur, gain) in hills) {
+                val base = trace.last()
+                for (t in 1..dur) {
+                    trace.add(base + gain * 0.5 * (1.0 - kotlin.math.cos(Math.PI * t / dur)))
+                }
+                val peak = trace.last()
+                for (t in 1..dur) {
+                    trace.add(peak - gain * 0.5 * (1.0 - kotlin.math.cos(Math.PI * t / dur)))
+                }
+                repeat(20) { trace.add(trace.last()) }
+            }
+            val noisyTrace = trace.map { it + rng.nextGaussian() * 0.25 }
+
+            var clockMs = 1_000L
+            val alt21 = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 21L) { clockMs }
+            val unusedSuper = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 300L) { clockMs }
+            var rawAlt = noisyTrace.first()
+            val device = createFilterBackedDevice(alt21, unusedSuper, { rawAlt }, { 7.0 })
+            try {
+                for ((idx, sample) in noisyTrace.withIndex()) {
+                    clockMs = (idx + 1) * 1_000L
+                    rawAlt = sample
+                    alt21.newValue(sample)
+                    device.calculateMetrics()
+                }
+                val asc = (device.ascentSensor.value as Number).toDouble()
+                val desc = (device.descentSensor.value as Number).toDouble()
+                val minAllowed = groundTruth * 0.85
+                val maxAllowed = groundTruth * 1.15
+                assertTrue("Smooth rolling ASCENT ($asc m) must be within +-15% of $groundTruth m", asc in minAllowed..maxAllowed)
+                assertTrue("Smooth rolling DESCENT ($desc m) must be within +-15% of $groundTruth m", desc in minAllowed..maxAllowed)
+                assertTrue("Closed-loop |ASC - DESC| must stay <= 5.0 m (was ${kotlin.math.abs(asc - desc)})", kotlin.math.abs(asc - desc) <= 5.0)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+
+        // 2. Worst-case sharp triangular 1-4 minute hills totaling 385 m
+        run {
+            val triTrace = mutableListOf(400.0)
+            for ((dur, gain) in hills) {
+                val base = triTrace.last()
+                for (t in 1..dur) triTrace.add(base + gain * t / dur)
+                val peak = triTrace.last()
+                for (t in 1..dur) triTrace.add(peak - gain * t / dur)
+            }
+            var clockMs = 1_000L
+            val alt21 = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 21L) { clockMs }
+            val unusedSuper = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 300L) { clockMs }
+            var rawAlt = triTrace.first()
+            val device = createFilterBackedDevice(alt21, unusedSuper, { rawAlt }, { 7.0 })
+            try {
+                for ((idx, sample) in triTrace.withIndex()) {
+                    clockMs = (idx + 1) * 1_000L
+                    rawAlt = sample
+                    alt21.newValue(sample)
+                    device.calculateMetrics()
+                }
+                val asc = (device.ascentSensor.value as Number).toDouble()
+                val desc = (device.descentSensor.value as Number).toDouble()
+                assertTrue("Triangular rolling ASCENT ($asc m) must be within +-15% of $groundTruth m", asc in (groundTruth * 0.85)..(groundTruth * 1.15))
+                assertTrue("Triangular rolling DESCENT ($desc m) must be within +-15% of $groundTruth m", desc in (groundTruth * 0.85)..(groundTruth * 1.15))
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+
+        // 3. 30-min flat road barometric jitter (+-0.4 m) must accumulate <= 1.0 m phantom climb
+        run {
+            val rng = java.util.Random(42L)
+            var clockMs = 1_000L
+            val alt21 = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 21L) { clockMs }
+            val unusedSuper = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 300L) { clockMs }
+            var rawAlt = 400.0
+            val device = createFilterBackedDevice(alt21, unusedSuper, { rawAlt }, { 7.0 })
+            try {
+                for (sec in 1..1800) {
+                    clockMs = sec * 1_000L
+                    rawAlt = 400.0 + rng.nextGaussian() * 0.4
+                    alt21.newValue(rawAlt)
+                    device.calculateMetrics()
+                }
+                assertTrue("30-min flat baro ASCENT must stay <= 1.0 m", (device.ascentSensor.value as Number).toDouble() <= 1.0)
+                assertTrue("30-min flat baro DESCENT must stay <= 1.0 m", (device.descentSensor.value as Number).toDouble() <= 1.0)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+
+        // 4. Post-climb moving -> stationary stop + 2-tick corroborated +18 m pocket squeeze -> 0.0 m phantom gain
+        run {
+            var alt = 400.0
+            var speed = 5.0
+            val device = createStandardDevice(altProvider = { alt }, speedProvider = { speed })
+            try {
+                device.calculateMetrics()
+                repeat(20) {
+                    alt += 0.5
+                    device.calculateMetrics()
+                }
+                assertEquals(10.0, (device.ascentSensor.value as Number).toDouble(), 0.01)
+
+                // Athlete stops at traffic light and squeezes phone (+18 m held for 2 ticks)
+                speed = 0.0
+                for (sample in listOf(428.0, 428.0, 410.0, 410.0)) {
+                    alt = sample
+                    device.calculateMetrics()
+                }
+                assertEquals("Post-climb stop pocket squeeze must add 0.0 m phantom ascent", 10.0, (device.ascentSensor.value as Number).toDouble(), 0.01)
+                assertEquals("Post-climb stop pocket squeeze must add 0.0 m phantom descent", 0.0, (device.descentSensor.value as Number).toDouble(), 0.01)
+            } finally {
+                device.shutDown()
+                unmockkAll()
+            }
+        }
+    }
+
+    /**
+     * TST-FIL-102.2 (VerticalSpeedAndSlopeDevice): Verifies fast descents (-3200 to -7200 m/h) pass
+     * unclipped under asymmetric [-8000, +3000] m/h bounds while GPS multipath step glitches remain clamped.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-102.2")
+    @Test
+    fun testFastDescentVamUnclippedToMinus8000AndMultipathGlitchClamped_tstFil102_2() {
+        for (targetVam in listOf(-3200, -4500, -6000, -7200)) {
+            val history = DoubleArray(windowSize)
+            val mps = targetVam / 3600.0
+            for (i in 0 until windowSize) {
+                history[i] = 800.0 + i * mps
+            }
+            val actualVam = VerticalSpeedAndSlopeDevice.calculateVam(history, windowSize, 0, 13.5, 0.5, 5.0)
+            assertEquals("Fast descent $targetVam m/h must not clip at -3000 m/h", targetVam, actualVam)
+        }
+
+        // Live 1-Hz calculateMetrics() at 45 km/h (12.5 m/s) on -10% grade (-1.25 m/s = -4500 m/h)
+        var alt = 600.0
+        val device = createStandardDevice(altProvider = { alt }, speedProvider = { 12.5 })
+        try {
+            device.calculateMetrics()
+            repeat(15) {
+                alt -= 1.25
+                device.calculateMetrics()
+            }
+            val liveVam = (device.verticalSpeedSensor.value as Number).toInt()
+            assertEquals("Live -10% @ 45 km/h descent must emit -4500 m/h unclipped", -4500, liveVam)
+        } finally {
+            device.shutDown()
+            unmockkAll()
+        }
+
+        // Multipath glitches (+-20 m/s = +-72,000 m/h) remain strictly bounded to [-8000, +3000] m/h
+        val upGlitch = DoubleArray(windowSize) { i -> 100.0 + i * 20.0 }
+        val downGlitch = DoubleArray(windowSize) { i -> 500.0 - i * 20.0 }
+        assertEquals(3000, VerticalSpeedAndSlopeDevice.calculateVam(upGlitch, windowSize, 0, 12.5, 0.5, 5.0))
+        assertEquals(-8000, VerticalSpeedAndSlopeDevice.calculateVam(downGlitch, windowSize, 0, 12.5, 0.5, 5.0))
     }
 
     @Suppress("DEPRECATION")

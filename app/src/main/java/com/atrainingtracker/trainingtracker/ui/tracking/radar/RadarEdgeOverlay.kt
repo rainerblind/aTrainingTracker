@@ -111,7 +111,8 @@ fun RadarSmartOverlayVehicleLayer(
 ) {
     val hasVisibleMarkers = sessionState.hasActiveThreats ||
         sessionState.hasStandstillHeldTargets ||
-        sessionState.passingExitTargets.isNotEmpty()
+        sessionState.passingExitTargets.isNotEmpty() ||
+        sessionState.fadingOutGhosts.isNotEmpty()
     if (!sessionState.isConnected || !hasVisibleMarkers) {
         return
     }
@@ -130,6 +131,9 @@ fun RadarSmartOverlayVehicleLayer(
         vehicleStyle = vehicleStyle,
         isNightOrTunnel = effectiveNightOrTunnel,
         standstillHeldTargetIds = sessionState.standstillHeldTargetIds,
+        fadingOutGhosts = sessionState.fadingOutGhosts,
+        presenceEnvelopeSession = sessionState.presenceEnvelopeSession,
+        presenceFrameClockMsState = sessionState.presenceFrameClockMsState,
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -204,6 +208,9 @@ fun RadarEdgeOverlay(
             coastFrameClockMsState = resolvedSession.coastFrameClockMsState,
             standstillHeldTargetIds = resolvedSession.standstillHeldTargetIds,
             hasStandstillHeldTargets = resolvedSession.hasStandstillHeldTargets,
+            fadingOutGhosts = resolvedSession.fadingOutGhosts,
+            presenceEnvelopeSession = resolvedSession.presenceEnvelopeSession,
+            presenceFrameClockMsState = resolvedSession.presenceFrameClockMsState,
             modifier = modifier
         )
     }
@@ -233,7 +240,8 @@ private fun SmartRadarEdgeOverlayContent(
     val hasActiveThreats = sessionState.hasActiveThreats
     val hasVisibleVehicles = hasActiveThreats ||
         sessionState.hasStandstillHeldTargets ||
-        sessionState.passingExitTargets.isNotEmpty()
+        sessionState.passingExitTargets.isNotEmpty() ||
+        sessionState.fadingOutGhosts.isNotEmpty()
     val has2DLateralData = sessionState.has2DLateralData
     Box(
         modifier = modifier
@@ -254,6 +262,9 @@ private fun SmartRadarEdgeOverlayContent(
                 vehicleStyle = vehicleStyle,
                 isNightOrTunnel = isNightOrTunnel,
                 standstillHeldTargetIds = sessionState.standstillHeldTargetIds,
+                fadingOutGhosts = sessionState.fadingOutGhosts,
+                presenceEnvelopeSession = sessionState.presenceEnvelopeSession,
+                presenceFrameClockMsState = sessionState.presenceFrameClockMsState,
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -305,6 +316,7 @@ private fun rememberAutoHideRailAlpha(isClear: Boolean): Float {
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun CompactStripRadarEdgeOverlayContent(
     radarState: RadarState,
     maxRangeMeters: Float,
@@ -317,13 +329,14 @@ private fun CompactStripRadarEdgeOverlayContent(
     coastFrameClockMsState: State<Long>? = null,
     standstillHeldTargetIds: Set<Int> = emptySet(),
     hasStandstillHeldTargets: Boolean = false,
+    fadingOutGhosts: List<RadarFadingGhostTarget> = emptyList(),
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession? = null,
+    presenceFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     val railAlpha = rememberAutoHideRailAlpha(isClear && !hasStandstillHeldTargets)
     val pulseAlphaState: State<Float> = rememberFastThreatPulseAlpha(radarState.overallThreatLevel)
-    val has2DData = radarState.targets.any {
-        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
-    }
+    val has2DData = hasCompactStrip2DData(radarState.targets, fadingOutGhosts)
     val containerWidth = if (has2DData) 30.dp else 24.dp
     val edgeHorizontalAlignment = if (edgeSide == RadarEdgeSide.LEFT) Alignment.Start else Alignment.End
 
@@ -360,6 +373,9 @@ private fun CompactStripRadarEdgeOverlayContent(
                 coastFrameClockMsState = coastFrameClockMsState,
                 standstillHeldTargetIds = standstillHeldTargetIds,
                 hasStandstillHeldTargets = hasStandstillHeldTargets,
+                fadingOutGhosts = fadingOutGhosts,
+                presenceEnvelopeSession = presenceEnvelopeSession,
+                presenceFrameClockMsState = presenceFrameClockMsState,
                 modifier = Modifier.width(containerWidth).weight(1f).alpha(railAlpha).padding(bottom = 12.dp)
             )
         } else {
@@ -386,11 +402,77 @@ private fun rememberFastThreatPulseAlpha(threatLevel: ThreatLevel): State<Float>
     }
 }
 
+@Composable
+private fun rememberGhostAlphaProvider(
+    ghost: RadarFadingGhostTarget,
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession?,
+    presenceFrameClockMsState: State<Long>?
+): () -> Float = remember(ghost, presenceEnvelopeSession, presenceFrameClockMsState) {
+    {
+        val clockMs = presenceFrameClockMsState?.value ?: presenceEnvelopeSession?.currentFrameClockMs ?: 0L
+        presenceEnvelopeSession?.evaluateGhostAlpha(ghost, clockMs) ?: 0.0f
+    }
+}
+
+@Composable
+private fun rememberActiveAlphaProvider(
+    targetId: Int,
+    isStandstill: Boolean,
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession?,
+    presenceFrameClockMsState: State<Long>?
+): (() -> Float)? = if (presenceEnvelopeSession != null) {
+    remember(targetId, isStandstill, presenceEnvelopeSession, presenceFrameClockMsState) {
+        {
+            val clockMs = presenceFrameClockMsState?.value ?: presenceEnvelopeSession.currentFrameClockMs
+            presenceEnvelopeSession.evaluateActiveAlpha(targetId, isStandstill, clockMs)
+        }
+    }
+} else {
+    null
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun RadarFullScreenGhostMarkers(
+    fadingOutGhosts: List<RadarFadingGhostTarget>,
+    preferredEdgeSide: RadarEdgeSide,
+    trafficOrientation: RadarTrafficOrientation,
+    usableWidthPx: Float,
+    usableHeightPx: Float,
+    vehicleStyle: RadarSmartOverlayVehicleStyle,
+    isNightOrTunnel: Boolean,
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession?,
+    presenceFrameClockMsState: State<Long>?
+) {
+    val orderedGhosts = remember(fadingOutGhosts) { fadingOutGhosts.sortedByDescending { it.frozenRangeMeters } }
+    orderedGhosts.forEach { ghost ->
+        key("ghost_${ghost.ghostId}") {
+            RadarTopDownVehicleMarker(
+                target = ghost.target,
+                maxRangeMeters = ghost.maxRangeMeters,
+                has2DLateralData = ghost.has2DLateralData,
+                preferredEdgeSide = preferredEdgeSide,
+                trafficOrientation = trafficOrientation,
+                usableWidthPx = usableWidthPx,
+                usableHeightPx = usableHeightPx,
+                overrideStartRangeMeters = ghost.frozenRangeMeters,
+                vehicleStyle = vehicleStyle,
+                isNightOrTunnel = isNightOrTunnel,
+                isStandstillHeld = ghost.isStandstillGhost,
+                presenceAlphaProvider = rememberGhostAlphaProvider(
+                    ghost, presenceEnvelopeSession, presenceFrameClockMsState
+                )
+            )
+        }
+    }
+}
+
 /**
  * Full-screen vehicle threat overlay rendering approaching vehicles directly on top
  * of the Tracking Screen with 100% touch pass-through (REQ-TRK-062.1/.3, REQ-TRK-089).
  */
 @Composable
+@Suppress("LongParameterList")
 private fun RadarFullScreenThreatOverlay(
     radarState: RadarState,
     maxRangeMeters: Float,
@@ -404,6 +486,9 @@ private fun RadarFullScreenThreatOverlay(
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
     isNightOrTunnel: Boolean = false,
     standstillHeldTargetIds: Set<Int> = emptySet(),
+    fadingOutGhosts: List<RadarFadingGhostTarget> = emptyList(),
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession? = null,
+    presenceFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(
@@ -413,13 +498,14 @@ private fun RadarFullScreenThreatOverlay(
     ) {
         val usableHeightPx = constraints.maxHeight.toFloat()
         val usableWidthPx = constraints.maxWidth.toFloat()
-
-        // Draw farthest targets first so closer (higher-urgency) vehicles always render on top
-        val orderedTargets = remember(radarState.targets) {
-            radarState.targets.sortedByDescending { it.rangeMeters }
-        }
+        RadarFullScreenGhostMarkers(
+            fadingOutGhosts, preferredEdgeSide, trafficOrientation, usableWidthPx, usableHeightPx,
+            vehicleStyle, isNightOrTunnel, presenceEnvelopeSession, presenceFrameClockMsState
+        )
+        val orderedTargets = remember(radarState.targets) { radarState.targets.sortedByDescending { it.rangeMeters } }
         orderedTargets.forEach { target ->
             key("active_${target.targetId}") {
+                val isStandstill = target.targetId in standstillHeldTargetIds
                 RadarTopDownVehicleMarker(
                     target = target,
                     maxRangeMeters = maxRangeMeters,
@@ -432,21 +518,18 @@ private fun RadarFullScreenThreatOverlay(
                     coastFrameClockMsState = coastFrameClockMsState,
                     vehicleStyle = vehicleStyle,
                     isNightOrTunnel = isNightOrTunnel,
-                    isStandstillHeld = target.targetId in standstillHeldTargetIds
+                    isStandstillHeld = isStandstill,
+                    presenceAlphaProvider = rememberActiveAlphaProvider(
+                        target.targetId, isStandstill, presenceEnvelopeSession, presenceFrameClockMsState
+                    )
                 )
             }
         }
         passingExitTargets.forEach { exit ->
             key("exit_${exit.exitId}") {
                 RadarPassingExitMarkerItem(
-                    exit = exit,
-                    preferredEdgeSide = preferredEdgeSide,
-                    trafficOrientation = trafficOrientation,
-                    usableWidthPx = usableWidthPx,
-                    usableHeightPx = usableHeightPx,
-                    vehicleStyle = vehicleStyle,
-                    isNightOrTunnel = isNightOrTunnel,
-                    onPassingExitFinished = onPassingExitFinished
+                    exit, preferredEdgeSide, trafficOrientation, usableWidthPx, usableHeightPx,
+                    vehicleStyle, isNightOrTunnel, onPassingExitFinished
                 )
             }
         }
@@ -621,6 +704,7 @@ internal fun rememberSmartOverlayMarkerMotionState(
  * shrunk silhouettes and keeping 60 fps animation reads strictly in layout/draw phases.
  */
 internal fun Modifier.scaledGraphicsLayout(
+    alphaProvider: () -> Float = { 1.0f },
     scaleProvider: () -> Float
 ): Modifier = this.layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -638,6 +722,8 @@ internal fun Modifier.scaledGraphicsLayout(
             translationY = exactDy - dy
             scaleX = scale
             scaleY = scale
+            val rawAlpha = alphaProvider()
+            alpha = if (rawAlpha.isFinite()) rawAlpha.coerceIn(0.0f, 1.0f) else 1.0f
             transformOrigin = TransformOrigin.Center
         }
     }
@@ -691,10 +777,20 @@ internal fun rememberSmartOverlayMarkerPlacementModifier(
     }
 }
 
+private fun hasCompactStrip2DData(
+    targets: List<RadarTarget>,
+    fadingOutGhosts: List<RadarFadingGhostTarget>
+): Boolean = targets.any(::is2DCompactTarget) || fadingOutGhosts.any { is2DCompactTarget(it.target) }
+
+private fun is2DCompactTarget(target: RadarTarget): Boolean =
+    target.lateralOffsetMeters?.isFinite() == true ||
+        target.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
+
 /**
  * Vertical rail track displaying approaching target dots (REQ-TRK-062.1).
  */
 @Composable
+@Suppress("LongParameterList")
 private fun RadarVerticalRail(
     radarState: RadarState,
     maxRangeMeters: Float,
@@ -707,12 +803,12 @@ private fun RadarVerticalRail(
     coastFrameClockMsState: State<Long>? = null,
     standstillHeldTargetIds: Set<Int> = emptySet(),
     hasStandstillHeldTargets: Boolean = false,
+    fadingOutGhosts: List<RadarFadingGhostTarget> = emptyList(),
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession? = null,
+    presenceFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
-    val has2DData = radarState.targets.any {
-        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
-    }
-    val trackWidth = if (has2DData) {
+    val trackWidth = if (hasCompactStrip2DData(radarState.targets, fadingOutGhosts)) {
         RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_2D_DP.dp
     } else {
         RadarOverlayMath.COMPACT_STRIP_TRACK_WIDTH_1D_DP.dp
@@ -729,7 +825,6 @@ private fun RadarVerticalRail(
     } else {
         RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
     }
-    val borderColor = TTColor.RadarRailTrackBorder
 
     Box(modifier = modifier.testTag("RadarVerticalRail"), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -738,32 +833,77 @@ private fun RadarVerticalRail(
                 .fillMaxHeight()
                 .clip(railShape)
                 .background(trackColor)
-                .border(width = 1.dp, color = borderColor, shape = railShape)
+                .border(width = 1.dp, color = TTColor.RadarRailTrackBorder, shape = railShape)
         )
-        if (hasActiveThreats || hasStandstillHeldTargets) {
-            BoxWithConstraints(
-                modifier = Modifier.width(trackWidth).fillMaxHeight().padding(vertical = 4.dp)
-            ) {
-                val usableHeightPx = constraints.maxHeight.toFloat()
-                // Draw farthest targets first so closer (larger, higher-urgency) markers render on top (ATT-10801)
-                val orderedTargets = remember(radarState.targets) {
-                    radarState.targets.sortedByDescending { it.rangeMeters }
-                }
-                orderedTargets.forEach { target ->
-                    key(target.targetId) {
-                        RadarVerticalRailTargetDot(
-                            target = target,
-                            maxRangeMeters = maxRangeMeters,
-                            trackWidthDp = trackWidth.value,
-                            usableHeightPx = usableHeightPx,
-                            trafficOrientation = trafficOrientation,
-                            longitudinalCoastSession = longitudinalCoastSession,
-                            coastFrameClockMsState = coastFrameClockMsState,
-                            isStandstillHeld = target.targetId in standstillHeldTargetIds,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                }
+        if (hasActiveThreats || hasStandstillHeldTargets || fadingOutGhosts.isNotEmpty()) {
+            RadarVerticalRailTargetDotsLayer(
+                radarState = radarState,
+                maxRangeMeters = maxRangeMeters,
+                trackWidth = trackWidth,
+                trafficOrientation = trafficOrientation,
+                longitudinalCoastSession = longitudinalCoastSession,
+                coastFrameClockMsState = coastFrameClockMsState,
+                standstillHeldTargetIds = standstillHeldTargetIds,
+                fadingOutGhosts = fadingOutGhosts,
+                presenceEnvelopeSession = presenceEnvelopeSession,
+                presenceFrameClockMsState = presenceFrameClockMsState
+            )
+        }
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun RadarVerticalRailTargetDotsLayer(
+    radarState: RadarState,
+    maxRangeMeters: Float,
+    trackWidth: androidx.compose.ui.unit.Dp,
+    trafficOrientation: RadarTrafficOrientation,
+    longitudinalCoastSession: RadarLongitudinalCoastSession?,
+    coastFrameClockMsState: State<Long>?,
+    standstillHeldTargetIds: Set<Int>,
+    fadingOutGhosts: List<RadarFadingGhostTarget>,
+    presenceEnvelopeSession: RadarPresenceEnvelopeSession?,
+    presenceFrameClockMsState: State<Long>?
+) {
+    BoxWithConstraints(modifier = Modifier.width(trackWidth).fillMaxHeight().padding(vertical = 4.dp)) {
+        val usableHeightPx = constraints.maxHeight.toFloat()
+        val orderedGhosts = remember(fadingOutGhosts) { fadingOutGhosts.sortedByDescending { it.frozenRangeMeters } }
+        orderedGhosts.forEach { ghost ->
+            key("ghost_${ghost.ghostId}") {
+                RadarVerticalRailTargetDot(
+                    target = ghost.target,
+                    maxRangeMeters = ghost.maxRangeMeters,
+                    trackWidthDp = trackWidth.value,
+                    usableHeightPx = usableHeightPx,
+                    trafficOrientation = trafficOrientation,
+                    overrideRangeMeters = ghost.frozenRangeMeters,
+                    isStandstillHeld = ghost.isStandstillGhost,
+                    presenceAlphaProvider = rememberGhostAlphaProvider(
+                        ghost, presenceEnvelopeSession, presenceFrameClockMsState
+                    ),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+        }
+        val orderedTargets = remember(radarState.targets) { radarState.targets.sortedByDescending { it.rangeMeters } }
+        orderedTargets.forEach { target ->
+            key(target.targetId) {
+                val isStandstill = target.targetId in standstillHeldTargetIds
+                RadarVerticalRailTargetDot(
+                    target = target,
+                    maxRangeMeters = maxRangeMeters,
+                    trackWidthDp = trackWidth.value,
+                    usableHeightPx = usableHeightPx,
+                    trafficOrientation = trafficOrientation,
+                    longitudinalCoastSession = longitudinalCoastSession,
+                    coastFrameClockMsState = coastFrameClockMsState,
+                    isStandstillHeld = isStandstill,
+                    presenceAlphaProvider = rememberActiveAlphaProvider(
+                        target.targetId, isStandstill, presenceEnvelopeSession, presenceFrameClockMsState
+                    ),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }
@@ -799,6 +939,7 @@ private fun resolveRailTargetGeometry(category: VehicleSizeCategory) = when (cat
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun RadarVerticalRailTargetDot(
     target: RadarTarget,
     maxRangeMeters: Float,
@@ -807,15 +948,19 @@ private fun RadarVerticalRailTargetDot(
     trafficOrientation: RadarTrafficOrientation,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
+    overrideRangeMeters: Float? = null,
     isStandstillHeld: Boolean = false,
+    presenceAlphaProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier
 ) {
     val (targetWidthDp, targetHeightDp, targetShape) = resolveRailTargetGeometry(target.vehicleSizeCategory)
     val density = LocalDensity.current
-    val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
+    val effectiveRangeMeters = overrideRangeMeters ?: target.rangeMeters
+    val normalizedY = RadarOverlayMath.normalizeRadarRange(effectiveRangeMeters, maxRangeMeters)
     val animatedFractionState = rememberLongitudinalFractionState(
         target, normalizedY, maxRangeMeters, "target_${target.targetId}_pos",
-        longitudinalCoastSession, coastFrameClockMsState
+        if (overrideRangeMeters == null) longitudinalCoastSession else null,
+        if (overrideRangeMeters == null) coastFrameClockMsState else null
     )
     val targetXOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
     val animatedXOffsetDpState = animateFloatAsState(
@@ -829,7 +974,9 @@ private fun RadarVerticalRailTargetDot(
     } else {
         RadarOverlayMath.resolveThreatColor(target.threatLevel)
     }
-    val dotAlpha = if (isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else 1.0f
+    val resolvedAlphaProvider: () -> Float = presenceAlphaProvider ?: {
+        if (isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else RadarPresenceEnvelopeSession.FULL_PRESENCE_ALPHA
+    }
     val vehicleDesc = when (target.vehicleSizeCategory) {
         VehicleSizeCategory.TRUCK_OR_BUS -> stringResource(R.string.radar_vehicle_size_truck)
         VehicleSizeCategory.CAR -> stringResource(R.string.radar_vehicle_size_car)
@@ -848,10 +995,10 @@ private fun RadarVerticalRailTargetDot(
             .semantics {
                 if (vehicleDesc != null) contentDescription = "$vehicleDesc, $targetDistanceLabel"
                 radarMarkerStandstillHeld = isStandstillHeld
+                radarMarkerPresenceAlphaProvider = resolvedAlphaProvider
             }
             .testTag("RadarRailTarget_${target.targetId}")
-            .alpha(dotAlpha)
-            .scaledGraphicsLayout {
+            .scaledGraphicsLayout(alphaProvider = resolvedAlphaProvider) {
                 resolveCompactStripMarkerScale(
                     animatedFractionState.value, maxRangeMeters, targetWidthDp.value, trackWidthDp
                 )

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.sensor
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -164,5 +165,24 @@ class SensorTypeUnitsContractTest {
         ).forEach { token ->
             assertTrue("docs/architecture/sensor_units.md must document '$token'", docText.contains(token))
         }
+    }
+
+    @Tst("TST-FIL-102.3")
+    @Test
+    fun verticalSpeedAsymmetricBounds_matchSensorTypeConstantsAndDocs_tstFil102_3() {
+        assertEquals(-8000.0, SensorType.MIN_VERTICAL_SPEED_MPH, 1e-9)
+        assertEquals(3000.0, SensorType.MAX_VERTICAL_SPEED_MPH, 1e-9)
+
+        val repoRoot = findRepoRoot()
+        val sensorUnitsFile = File(repoRoot, "docs/architecture/sensor_units.md")
+        val verticalRow = parseDocRows(sensorUnitsFile).first { it.name == SensorType.VERTICAL_SPEED.name }
+        assertTrue(
+            "VERTICAL_SPEED row must document asymmetric [-8000, 3000] bounds (was: ${verticalRow.rangeAndSentinels})",
+            verticalRow.rangeAndSentinels.contains("[-8000, 3000]")
+        )
+        assertTrue(
+            "VERTICAL_SPEED row must retain ATT-8577 and reference ATT-10888",
+            verticalRow.rangeAndSentinels.contains("ATT-8577") && verticalRow.rangeAndSentinels.contains("ATT-10888")
+        )
     }
 }

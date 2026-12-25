@@ -291,12 +291,13 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor == null || mIsShuttingDown) return
-        val nowMs = timestampNormalizer.resolveSensorEventTimestampMs(event.sensor.type, event.timestamp)
+        val eventEpochNs = timestampNormalizer.resolveSensorEventTimestampNs(event.sensor.type, event.timestamp)
+        val nowMs = eventEpochNs / AttFusedTimestampNormalizer.NS_PER_MS
         if (event.sensor.type == Sensor.TYPE_PRESSURE) {
             handlePressureEvent(event.values, nowMs)
         } else if (isPositionFusionEnabled) {
             AttFusedDeviceHardwareHelper.dispatchHorizontalImuEvent(
-                event, nowMs, horizontalController, cadenceController, runningDynamicsController
+                event, nowMs, horizontalController, cadenceController, runningDynamicsController, eventEpochNs
             ) { super.onSensorChanged(it) }
         }
     }
@@ -712,7 +713,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             TrainingApplication.getTrackingMode() == TrackingMode.PAUSED || TrainingApplication.isAutoPaused()
         override fun onEmitKinematicDistance(deltaMeters: Double) {
             val active = isPositionFusionEnabled && !mIsShuttingDown && LocationAvailable
-            val moving = !mIsIndoorMode && !mIsStationaryPinned
+            val moving = !mIsIndoorMode && !mIsStationaryPinned && !isDistanceAccumulationPaused()
             if (!active || !moving) return
             if (deltaMeters.isFinite() && deltaMeters > 0.0) {
                 mDistanceSensor?.increment(deltaMeters)

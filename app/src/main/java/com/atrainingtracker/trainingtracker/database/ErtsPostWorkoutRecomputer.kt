@@ -1068,8 +1068,9 @@ object ErtsPostWorkoutRecomputer {
             }
             SensorType.VERTICAL_SPEED.name -> {
                 if (alt != null && alt.verticalSpeedMps.isFinite()) {
-                    val vamMph = Math.round((alt.verticalSpeedMps * 3600.0).coerceIn(-3000.0, 3000.0))
-                    stmt.bindLong(bindIdx, vamMph)
+                    val clampedVam = (alt.verticalSpeedMps * 3600.0)
+                        .coerceIn(SensorType.MIN_VERTICAL_SPEED_MPH, SensorType.MAX_VERTICAL_SPEED_MPH)
+                    stmt.bindLong(bindIdx, Math.round(clampedVam))
                 } else {
                     stmt.bindNull(bindIdx)
                 }

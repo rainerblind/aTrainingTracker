@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.160  
+**Version**: 1.0.162  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -529,30 +529,21 @@
   • Execute `./gradlew testDebugUnitTest` to ensure zero regressions across all modules.
 
 ### TST-SET-061: **Edit Workout New Cluster Creation & Name Synchronization Verification** [Verified]
-2. Creating a new cluster updates database and UI with the new cluster identity (`forceIdentity = true`).
-3. Non-customized workout names automatically adopt the new cluster name; manually typed custom workout names are safely preserved.]
 - **Requirement(s)**: `REQ-SET-072`
-- **Component**: **Edit Workout New Cluster Creation & Name Synchronization Verification**
-- **Jira**: ``ATT-956``
+- **Component**: `EditWorkoutViewModel.kt`, `WorkoutRepository.kt`, `WorkoutClusterEngine.kt`, `EditWorkoutClusterDialog`
+- **Jira**: `ATT-956`, `ATT-10915`
+- **Target Release**: `V5.0.0`
 - **Test Description**:
   1. *Unit Test `EditWorkoutClusterDialog` Pre-fill*:
   • Open dialog with `initialWorkoutName = "Hausrunde #3"`: verify text field initializes with `"Hausrunde"` (`stripHitCount`).
   • Open dialog with unnumbered name `initialWorkoutName = "Hausrunde"`: verify text field initializes with `"Hausrunde"`.
   2. *Unit Test `WorkoutClusterEngine.createNewClusterFromWorkout` Database Persistence*:
-  • Create new cluster from workout with existing `WORKOUT_NAME = "Hausrunde #3"` and custom cluster name `"Neue Runde"`.
-  • Verify `assignClusterToWorkout` updates `WorkoutSummaries.WORKOUT_NAME` in SQLite to `"Neue Runde"` (with `forceIdentity = true`).
-  • Verify `CLUSTER_ID` is set to the new cluster ID.
-  • Verify old cluster hit count is decremented and new cluster hit count is 1.
-  3. *Unit Test `EditWorkoutViewModel.createNewCluster` UI State & Smart Name Preservation*:
-  • Unmodified name case: User did not edit workout name field. Call `createNewCluster("Neue Runde")`. Verify `_workoutData` immediately reflects `clusterName = "Neue Runde"` and `workoutName = "Neue Runde"`.
-  • User-typed custom name case: User typed `"Mein Spezieller Lauf"` (`updateWorkoutName("Mein Spezieller Lauf")`). Call `createNewCluster("Neue Runde")`. Verify `_workoutData` reflects `clusterName = "Neue Runde"` while preserving `workoutName = "Mein Spezieller Lauf"`.
-  • Repository reload resistance: Simulate background emission from `repository.workout` after reload. Verify user-typed name is not overwritten by the database value.
-  4. *Integration / Manual Verification*:
-  • Open `EditWorkoutScreen` for workout matched to `"Hausrunde #3"`.
-  • Tap Route field to open `EditWorkoutClusterDialog`. Verify new route text field pre-fills `"Hausrunde"`.
-  • Enter `"Neue Abendrunde"`, tap OK.
-  • Verify Edit Workout screen immediately displays `"Neue Abendrunde"` in both Workout Name and Selected Route fields.
-- **Verification Evidence**: Verified (`ATT-8328`, SHA `2a149eca`, Gate 4 `119/119` PASS across 22 suites): `EditWorkoutNewClusterSyncTest.kt` (`EditWorkoutNewClusterSyncTest.editWorkoutClusterDialog_prefillsStrippedHitCountOnCreateNew_TST_SET_061`, `EditWorkoutNewClusterSyncTest.createNewClusterFromWorkout_updatesSqliteNameAndDecrementsOldCluster_TST_SET_061`)
+  • Create new cluster from workout with existing `WORKOUT_NAME = "Hausrunde #3"`, custom cluster name `"Neue Runde"`, and `customWorkoutName = null`: verify `WORKOUT_NAME` in SQLite updates to `"Neue Runde"`.
+  • Create new cluster with `customWorkoutName = "Einkaufstour Heiligabend"`: verify `WORKOUT_NAME` in SQLite persists `"Einkaufstour Heiligabend"` and `CLUSTER_ID` updates to the new cluster ID.
+  3. *Unit Test `EditWorkoutViewModel.createNewCluster` UI State & Manual Name Sovereignty*:
+  • Unmodified name case (`userManuallyChangedWorkoutName == false`): call `createNewCluster("Neue Runde")`. Verify `_workoutData` immediately reflects `clusterName = "Neue Runde"`, `workoutName = "Neue Runde"`, and passes `customWorkoutName = null`.
+  • User-typed custom name case (`userManuallyChangedWorkoutName == true`): type `"Einkaufstour Heiligabend"` (`updateWorkoutName(...)`), then call `createNewCluster("Stadt-Runde")`. Verify `_workoutData` reflects `clusterName = "Stadt-Runde"`, preserves `workoutName = "Einkaufstour Heiligabend"` and `userManuallyChangedWorkoutName == true`, passes `customWorkoutName = "Einkaufstour Heiligabend"` to `repository.createNewClusterFromWorkout`, and survives SQLite/repository reload.
+- **Verification Evidence**: Verified (`ATT-10915`, `80/80 PASS` across 8 targeted suites): `EditWorkoutNewClusterSyncTest#editWorkoutClusterDialog_prefillsStrippedHitCountOnCreateNew_TST_SET_061`, `EditWorkoutNewClusterSyncTest#createNewClusterFromWorkout_updatesSqliteNameAndDecrementsOldCluster_TST_SET_061`, `EditWorkoutNewClusterSyncTest#assignAndCreateClusterWithCustomWorkoutName_preservesCustomTitleInSqlite_TST_SET_061`, `EditWorkoutViewModelTest#testCreateNewCluster_preservesManualNameAndUpdatesUnmodifiedName_TST_SET_061`.
 
 ### TST-SET-062: **Advanced Tuning Preferences Clamping, Persistence, and Reset Verification** [Verified]
 2. Atomic factory reset restores all defaults.
@@ -1299,22 +1290,24 @@
   5. *Inspected Workout Reactive Update Test (`TST-SET-104.5`)*:
   • Verify `inspectedWorkout` in `WorkoutClustersScreen` updates when cluster assignment changes or upon return from editing.
 
-### TST-SET-105: **Immediate Workout Name Synchronization on Route Cluster Change** [Verified]
+### TST-SET-105: **Workout Name Synchronization & Manual Sovereignty on Route Cluster Change** [Verified]
 - **Requirement(s)**: `REQ-SET-059`
-- **Component**: `EditWorkoutViewModel.kt`, `EditWorkoutScreen.kt`, `WorkoutClusterEngine.kt`
-- **Jira**: `ATT-7667`
+- **Component**: `EditWorkoutViewModel.kt`, `EditWorkoutClusterNamingHelper.kt`, `EditWorkoutScreen.kt`, `WorkoutRepository.kt`, `WorkoutClusterEngine.kt`
+- **Jira**: `ATT-7667`, `ATT-10915`
+- **Target Release**: `V5.0.0`
 - **Status**: Verified
 - **Test Description**:
-  1. *Immediate Workout Name Update on Cluster Selection (`TST-SET-105.1`)*:
-  • Verify that calling `applyClusterIdentity(cluster)` immediately sets `workoutName` to the cluster-formatted name in `_workoutData.value` and resets `userManuallyChangedWorkoutName` to `false`.
-  2. *Repository Emission Name Preservation (`TST-SET-105.2`)*:
-  • Verify that asynchronous emissions from `repository.initialWorkoutLoaded` adopt the new cluster's formatted name when `userManuallyChangedWorkoutName` is `false`.
-  3. *Unassign Cluster Name Reversion (`TST-SET-105.3`)*:
-  • Verify that calling `unassignCluster()` resets `clusterId = -1L`, `clusterName = null`, resets `userManuallyChangedWorkoutName = false`, and restores the fallback unclustered workout name.
-  4. *User Manual Override Protection (`TST-SET-105.4`)*:
-  • Verify that calling `onWorkoutNameChanged(...)` after cluster selection sets `userManuallyChangedWorkoutName = true`, and subsequent repository updates do NOT overwrite the manually entered name.
-  5. *New Cluster Creation Name Synchronization (`TST-SET-105.5`)*:
-  • Verify that calling `createNewCluster(...)` immediately sets `workoutName` to the formatted name and resets `userManuallyChangedWorkoutName` to `false`.
+  1. *Non-Customized Cluster Selection Adoption (`TST-SET-105.1`)*:
+  • With `userManuallyChangedWorkoutName == false`, verify `applyClusterIdentity(cluster)` updates `workoutName` to the cluster-formatted name, keeps `userManuallyChangedWorkoutName == false`, and adopts repository reload emissions.
+  2. *Manual Name Sovereignty on Existing Cluster Selection (`TST-SET-105.2`)*:
+  • After `updateWorkoutName("Einkaufstour Heiligabend")` (`userManuallyChangedWorkoutName == true`), verify `applyClusterIdentity(cluster)` updates `clusterId`/`clusterName`, keeps `workoutName == "Einkaufstour Heiligabend"` and `userManuallyChangedWorkoutName == true`, passes `customWorkoutName = "Einkaufstour Heiligabend"` to `repository.assignClusterToWorkout`, and survives SQLite/repository reload.
+  3. *Manual Name Sovereignty on "Offen" (`TST-SET-105.3`)*:
+  • After `updateWorkoutName("Einkaufstour Heiligabend")`, verify `unassignCluster()` sets `clusterId = -1L`, `clusterName = null`, preserves `workoutName == "Einkaufstour Heiligabend"` and `userManuallyChangedWorkoutName == true`, and saves cleanly to SQLite.
+  4. *Off-Main-Thread Lieblingsorte Fallback & FileBaseName Fallback on "Offen" (`TST-SET-105.4`)*:
+  • With `userManuallyChangedWorkoutName == false` and auto-assigned `"Hausrunde #12"` (`clusterName = "Hausrunde"`), verify `unassignCluster()` resolves *Lieblingsorte* auto-name off Main thread via `KnownLocationsRepository` + `WorkoutAutoNamingHelper.generateWorkoutName` (or `fileBaseName` when unrecognized), protects against stale `initialWorkoutLoaded` reload emissions, and cancels/ignores stale IO results if the athlete types or selects a cluster concurrently.
+  5. *Distinct Persisted Custom Name Preservation on "Offen" (`TST-SET-105.5`)*:
+  • With `userManuallyChangedWorkoutName == false` and previously saved distinct custom `workoutName = "Weihnachtseinkauf"` (`clusterName = "Hausrunde"`), verify `unassignCluster()` clears cluster fields while preserving `"Weihnachtseinkauf"` across UI state and background reload emissions.
+- **Verification Evidence**: Verified (`ATT-10915`, `80/80 PASS` across 8 targeted suites): `EditWorkoutViewModelTest#testApplyClusterIdentity_whenNotManuallyEdited_updatesWorkoutName_TST_SET_105_1`, `EditWorkoutViewModelTest#testRepositoryEmission_whenManualFlagFalse_preservesNewClusterName`, `EditWorkoutViewModelTest#testApplyClusterIdentity_whenManuallyEdited_preservesCustomNameAndSurvivesReload_TST_SET_105_2`, `EditWorkoutViewModelTest#testUnassignCluster_whenManuallyEdited_preservesCustomNameAndManualFlag_TST_SET_105_3`, `EditWorkoutViewModelTest#testUnassignCluster_autoNamedWorkout_resolvesLieblingsorteOffMainAndFallsBackToFileBaseName_TST_SET_105_4`, `EditWorkoutViewModelTest#testUnassignCluster_concurrentUserEditCancelsInFlightLieblingsorteLookup_TST_SET_105_4`, `EditWorkoutViewModelTest#testUnassignCluster_previouslySavedDistinctCustomName_isPreserved_TST_SET_105_5`, `EditWorkoutNewClusterSyncTest#editWorkoutScreen_customNamePreservedAcrossOffen_capturesBeforeAfterPng_TST_SET_105_3`, `EditWorkoutClusteringTest` (`10/10`), `WorkoutRepositoryExtremaAndClusterTest` (`5/5`), `EditWorkoutClusterTest` (`13/13`), `ArchitectureConformanceContractTest` (`16/16`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`).
 
 ### TST-SET-106: **Polar H10 Internal RR Recording & GATT Arbitration Test Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-104`
@@ -2475,3 +2468,5 @@
 | `1.0.158` | 2026-12-24 | Lane 1 Author (`ATT-10841`, `--as agent1`) | `ATT-10841` | Promoted `TST-SET-085` (`TST-SET-085.8`) to `[Verified]` (`72/72 PASS` across `ProFeatureManagerTest` `19/19`, `SupporterScreenLayoutUiTest` `23/23`, `SupporterTrialUiTest` `6/6`, `SupporterCopyContractTest` `12/12`, `TranslationParityTest` `12/12`; 4 Robolectric `en`/`de` Light/Dark `360dp` + 1 live `emulator-5554` PNG visually inspected via `read_file`, `CRASH_LOGCAT_COUNT=0`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10841/`). |
 | `1.0.159` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Added `TST-SET-155` (`[Planned]`, `.1`–`.6`, symmetric with `REQ-SET-155` and refined `REQ-HRV-051`, `REQ-SET-112`, `REQ-SET-126`, `REQ-CON-050`) covering `Devices.db` v20->v21 migration & backup parity, Android 13+ bridge selection matrix, independent optical PPI vs. ACC/GYRO stream gating, ordered live toggle handoff, Verity-only UI placement & single consolidated notice, and 9-locale/architecture/ABI contracts. |
 | `1.0.160` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `TST-SET-155` (`.1`–`.6`) to `[Verified]` with verbatim passing `TestClass#method` citations (`230/230 PASS` across 16 targeted suites, `Rule 8.5` PNG audit of `ATT-10903_polar_ppi_en_light_dark.png` & `ATT-10903_polar_ppi_de_360dp_130pct.png` via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10903/`). |
+| `1.0.161` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Refined `TST-SET-105` (`.1`–`.5`, `[Planned]`) and `TST-SET-061` (`[Planned]`) symmetrically with `REQ-SET-059` (`.6`–`.9`) & `REQ-SET-072` (`.3`–`.6`) covering top-to-bottom custom name sovereignty across *Offen*/Create New/existing selection, off-Main-thread *Lieblingsorte* vs. `fileBaseName` fallback, concurrency cancellation, and distinct persisted custom name preservation (`Target Release: V5.0.0`). |
+| `1.0.162` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Promoted `TST-SET-105` (`.1`–`.5`) and `TST-SET-061` to `[Verified]` with verbatim passing `TestClass#method` citations (`80/80 PASS` across 8 targeted unit, Robolectric SQLite/Compose, and contract suites + before/after PNG `ATT-10915_edit_workout_custom_name_offen.png` inspected via `read_file`; `:app:detekt` `0` new violations; `N/A - 0 string changes`). |

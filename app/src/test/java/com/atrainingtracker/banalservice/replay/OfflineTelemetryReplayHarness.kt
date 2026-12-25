@@ -200,6 +200,9 @@ object OfflineTelemetryReplayHarness {
         var hasRotVec = false
         val rotVec = FloatArray(4)
         var lastGyroMs = Long.MIN_VALUE
+        var lastGyroNs = Long.MIN_VALUE
+        val originElapsedNs = if (phoneRows.isNotEmpty()) phoneRows.minOf { it.elapsedRealtimeNs } else Long.MIN_VALUE
+        var lastTRelNs = 0L
         val yawLatchIntegrator = WorldYawRateLatchIntegrator()
         var latchedWorldYawRate = 0.0
         var sportHint = SportContextHint.UNKNOWN
@@ -712,6 +715,12 @@ object OfflineTelemetryReplayHarness {
                 is PhoneEvent -> {
                     phoneEvents++
                     val r = ev.row
+                    val tRelNs = if (r.elapsedRealtimeNs > 0L && originElapsedNs > 0L) {
+                        max(0L, r.elapsedRealtimeNs - originElapsedNs)
+                    } else {
+                        tMs * KinematicDistanceIntegrator.NS_PER_MS
+                    }
+                    if (tRelNs > lastTRelNs) lastTRelNs = tRelNs
                     when (r.channel) {
                         PhoneRawChannel.ACC -> {
                             recordAccRestSample(r.v0, r.v1, r.v2, tMs)
@@ -811,14 +820,18 @@ object OfflineTelemetryReplayHarness {
                                         odometryEkf.speedMps <= 0.25)
                                     val wheelSuppresses6B = wheelStateGyro.isAnyWheelFreshlyMoving ||
                                         wheelStateGyro.hasStaleHeldWheel
-                                    val gapFlush = kinematicDistanceIntegrator.onKinematicStep(
-                                        odometryEkf.speedMps, dt, tMs, isStatPin, wheelSuppresses6B, isPaused = false
+                                    val kinDt = if (lastGyroNs != Long.MIN_VALUE && tRelNs > lastGyroNs) {
+                                        (tRelNs - lastGyroNs) * 1e-9
+                                    } else dt
+                                    val gapFlush = kinematicDistanceIntegrator.onKinematicStepNs(
+                                        odometryEkf.speedMps, kinDt, tRelNs, isStatPin, wheelSuppresses6B, isPaused = false
                                     )
                                     if (gapFlush > 0.0) ekfTotalDistanceM += gapFlush
                                     noteMotion(tMs)
                                 }
                             }
                             lastGyroMs = tMs
+                            lastGyroNs = tRelNs
                         }
                         PhoneRawChannel.BARO -> {
                             val altM = r.v1
@@ -1128,10 +1141,10 @@ object OfflineTelemetryReplayHarness {
                                     )
                                     val isWheelZeroStop = odometryEkf.speedMps <= 0.05 &&
                                         wheelStateGnss.hasStaleHeldWheel && currentMode != PhoneCarriageMode.WALKING_TRANSITION
-                                    kinematicDistanceIntegrator.advanceToLocationEpoch(
-                                        odometryEkf.speedMps, tMs, isStatGnss || isWheelZeroStop, wheelSuppresses6B, isPaused = false
+                                    kinematicDistanceIntegrator.advanceToLocationEpochNs(
+                                        odometryEkf.speedMps, tRelNs, isStatGnss || isWheelZeroStop, wheelSuppresses6B, isPaused = false
                                     )
-                                    ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistance(tMs)
+                                    ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistanceNs(tRelNs)
                                     if (blackoutFb == null) {
                                         yawLatchIntegrator.latchForLocationEpoch(resolveYawWindowSec(tMs), tMs)
                                             ?.let { latchedWorldYawRate = it }
@@ -1236,7 +1249,9 @@ object OfflineTelemetryReplayHarness {
         }
 
         emitUpToSecond(lastTRelMs / 1_000L)
-        ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistance(lastTRelMs)
+        ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistanceNs(
+            max(lastTRelNs, lastTRelMs * KinematicDistanceIntegrator.NS_PER_MS)
+        )
 
         // Post-workout ERTS forward-backward smoothing pass
         var ertsDistM: Double? = null
