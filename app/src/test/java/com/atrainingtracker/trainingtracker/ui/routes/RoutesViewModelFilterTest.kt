@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
@@ -189,6 +191,7 @@ class RoutesViewModelFilterTest {
         }
     }
 
+    @Tst("TST-UI-086")
     @Test
     fun testRoutesFlow_UnfilteredCombinesWithSortOrder() = runTest(testDispatcher) {
         val r1 = createRoute(1L, "Route Zeta", distance = 10000.0)

@@ -500,7 +500,14 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     /**
      * Commits edited location changes including custom geofence radius and home base status (REQ-MAP-034).
      */
-    fun updateLocation(id: Long, name: String, altitude: Double, radius: Int, source: ElevationSource, isHome: Boolean) {
+    fun updateLocation(
+        id: Long,
+        name: String,
+        altitude: Double,
+        radius: Int,
+        source: ElevationSource,
+        isHome: Boolean
+    ) {
         if (id == 0L) {
             val template = _uiState.value.selectedLocationForEdit
             val latLng = template?.latLng ?: LatLng(0.0, 0.0)

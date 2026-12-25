@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
@@ -59,6 +61,7 @@ class RouteFilterCriteriaTest {
         return RouteWithPath(summary = summary, path = emptyList())
     }
 
+    @Tst("TST-UI-086", "TST-UI-380.1", "TST-UI-380.2", "TST-UI-380.5", "TST-UI-389.1", "TST-UI-389.2")
     @Test
     fun testEmptyCriteriaMatchesEverything() {
         val criteria = RouteFilterCriteria()

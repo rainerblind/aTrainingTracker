@@ -24,11 +24,13 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationVisibility
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 
 /**
- * Immutable domain model representing multi-dimensional filter criteria for Known Locations (Lieblingsorte) (REQ-UI-466).
+ * Immutable domain model representing multi-dimensional filter criteria for Known Locations
+ * (Lieblingsorte) (REQ-UI-466).
  *
  * Encapsulates filter dimensions:
  * - [query]: Case-insensitive substring match against location name or coordinates.
- * - [minStarts]: Minimum effective start count threshold (defaults to configured Expert Settings value, null when cleared).
+ * - [minStarts]: Minimum effective start count threshold (defaults to configured Expert Settings value,
+ *   null when cleared).
  * - [alwaysShowManualLocations]: When `true`, manually added/maintained locations
  *   ([KnownLocationVisibilityPolicy.isManualLocation]) bypass the [minStarts] threshold while still obeying [query].
  *   Defaults to `false` (strict `starts >= N` default, `ATT-10333`).

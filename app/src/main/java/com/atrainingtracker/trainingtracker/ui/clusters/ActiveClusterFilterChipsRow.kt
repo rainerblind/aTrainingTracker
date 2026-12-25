@@ -74,7 +74,8 @@ fun ActiveClusterFilterChipsRow(
         }
 
         // Start Location Chip
-        if ((criteria.startLocationLat != null && criteria.startLocationLng != null) || !criteria.startLocationName.isNullOrBlank()) {
+        val hasStartCoords = criteria.startLocationLat != null && criteria.startLocationLng != null
+        if (hasStartCoords || !criteria.startLocationName.isNullOrBlank()) {
             item(key = "startLocation") {
                 val label = if (!criteria.startLocationName.isNullOrBlank()) {
                     criteria.startLocationName

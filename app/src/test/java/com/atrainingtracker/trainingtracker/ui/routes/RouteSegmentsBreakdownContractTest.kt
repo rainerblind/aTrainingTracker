@@ -18,64 +18,70 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.routes.MatchedRouteSegment
+import com.atrainingtracker.trainingtracker.segments.SegmentSummary
+import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test for RouteSegmentsBreakdownSection and RouteOnMapScreen tab coexistence
+ * Behavioral Compose UI tests for [RouteSegmentsBreakdownSection] and [RouteBreakdownTab]
  * (REQ-UI-302, TST-UI-262, ATT-2583).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteSegmentsBreakdownContractTest {
 
-    @Test
-    fun testRouteSegmentsBreakdownSection_isAccessible() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownSectionKt")
-        assertNotNull("RouteSegmentsBreakdownSectionKt class must exist", clazz)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val methods = clazz.declaredMethods
-        val sectionMethod = methods.find { it.name.startsWith("RouteSegmentsBreakdownSection") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteSegmentsBreakdownSection composable must exist and be public", sectionMethod)
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-262", "TST-UI-2815")
     @Test
-    fun testRouteSegmentsBreakdownSection_declaresRequiredParametersAndCard() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownSectionKt")
-        assertNotNull("RouteSegmentsBreakdownSectionKt class must exist", clazz)
+    fun testRouteSegmentsBreakdownSection_rendersSegmentCardAndDispatchesClick() {
+        val summary = SegmentSummary(
+            stravaId = 88L, name = "Isar Sprint South", bSportType = BSportType.BIKE, climbCategory_raw = 0, climbCategory = "",
+            prTime_raw = 90, prTime = "01:30", city = "Munich", distance = "1.1 km", distance_raw = 1100.0,
+            averageGrade_raw = 2.5, averageGrade = "2.5%", maxGrade = "4.0%", elevationGain_raw = 28.0,
+            elevationGain = "28 m", elevationMin = "510 m", elevationMax = "538 m", map_polyline = ""
+        )
+        val matched = MatchedRouteSegment(SegmentWithPath(summary, emptyList()), 2000.0, 3100.0, 10, 20)
+        var clickedSegment: MatchedRouteSegment? = null
 
-        val methods = clazz.declaredMethods
-        val sectionMethod = methods.find { it.name == "RouteSegmentsBreakdownSection" }
-        assertNotNull("RouteSegmentsBreakdownSection composable must exist", sectionMethod)
-
-        val paramTypes = sectionMethod!!.parameterTypes
-        val hasListParam = paramTypes.any { it == java.util.List::class.java }
-        assertTrue("RouteSegmentsBreakdownSection must declare List parameter for segments", hasListParam)
-
-        val hasCallback = paramTypes.any {
-            Function1::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function1")
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSegmentsBreakdownSection(
+                    segments = listOf(matched),
+                    onSegmentClick = { clickedSegment = it }
+                )
+            }
         }
-        assertTrue("RouteSegmentsBreakdownSection must declare onSegmentClick callback parameter", hasCallback)
+
+        composeTestRule.onNodeWithText("Isar Sprint South").assertIsDisplayed().performClick()
+        assertEquals(88L, clickedSegment?.segment?.summary?.stravaId)
     }
 
     @Test
-    fun testRouteOnMapScreen_integratesSegmentsAndTabCoexistence() {
-        val screenClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        assertNotNull("RouteOnMapScreenKt class must exist", screenClazz)
-
-        val screenMethods = screenClazz.declaredMethods
-        val screenMethod = screenMethods.find { it.name.startsWith("RouteOnMapScreen") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteOnMapScreen composable must exist and be public", screenMethod)
-
-        // Verify RouteBreakdownTab enum
-        val tabClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteBreakdownTab")
-        assertNotNull("RouteBreakdownTab enum must exist", tabClass)
-        assertTrue("RouteBreakdownTab must be an enum", tabClass.isEnum)
-
-        val enumConstants = tabClass.enumConstants ?: emptyArray()
-        val names = enumConstants.map { (it as Enum<*>).name }
-        assertTrue("RouteBreakdownTab must contain CLIMBS", names.contains("CLIMBS"))
-        assertTrue("RouteBreakdownTab must contain SEGMENTS", names.contains("SEGMENTS"))
+    fun testRouteBreakdownTab_containsClimbsAndSegments() {
+        assertEquals(listOf("CLIMBS", "SEGMENTS"), RouteBreakdownTab.entries.map { it.name })
     }
 }

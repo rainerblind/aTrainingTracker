@@ -15,109 +15,48 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.util.regex.Pattern
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural, UI disambiguation, and 9-language localization contract tests for [ClusterNamingDialog]
- * ensuring that route assignment and creation sections explicitly label favorite route (Lieblingsstrecke)
- * creation rather than generic naming prompts, resolving visual ambiguity against the workout name field
- * (ATT-5664 / REQ-UI-123 / TST-UI-078).
+ * Behavioral Compose UI and 9-language localization tests for [EditWorkoutClusterDialog]
+ * favorite-route naming prompts (ATT-5664 / REQ-UI-123 / TST-UI-078).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class ClusterNamingDialogLabelsVisualContractTest {
 
-    private val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    private fun findResDirectory(): File {
-        val candidates = listOf(
-            File("src/main/res"),
-            File("app/src/main/res"),
-            File("../app/src/main/res")
-        )
-        return candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("res directory not found in candidate paths: $candidates")
-    }
+    private lateinit var context: Context
 
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../app/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found: $relativePath")
-    }
-
-    private fun extractStringTagRawContent(stringsFile: File, stringKey: String): String? {
-        val content = stringsFile.readText()
-        val regex = Pattern.compile("<string\\s+name=[\"']$stringKey[\"']>(.*?)</string>", Pattern.DOTALL)
-        val matcher = regex.matcher(content)
-        return if (matcher.find()) matcher.group(1) else null
-    }
-
-    @Test
-    fun testClusterNamingStrings_existAcrossAll9Locales() {
-        val resDir = findResDirectory()
-        val keys = listOf(
-            "cluster_naming__assignment_label",
-            "cluster_naming__new_name_prompt",
-            "cluster_naming__new_route_name_label",
-            "cluster_naming__found_recurring"
-        )
-        for (locale in supportedLocales) {
-            val valuesDir = if (locale.isEmpty()) "values" else "values-$locale"
-            val stringsFile = File(resDir, "$valuesDir/strings.xml")
-            assertTrue("File $stringsFile must exist", stringsFile.exists())
-
-            for (key in keys) {
-                val rawContent = extractStringTagRawContent(stringsFile, key)
-                assertNotNull("Key '$key' must exist in $valuesDir/strings.xml", rawContent)
-                assertFalse("Key '$key' in $valuesDir must not be blank", rawContent!!.isBlank())
-            }
-
-            val recurring = extractStringTagRawContent(stringsFile, "cluster_naming__found_recurring")
-            assertTrue(
-                "cluster_naming__found_recurring in $valuesDir must contain '%1\$s'",
-                recurring!!.contains("%1\$s")
-            )
-        }
-    }
-
-    @Test
-    fun testGermanStrings_explicitlyReferenceLieblingsstrecke() {
-        val resDir = findResDirectory()
-        val stringsFile = File(resDir, "values-de/strings.xml")
-
-        val assignmentLabel = extractStringTagRawContent(stringsFile, "cluster_naming__assignment_label")
-        val newNamePrompt = extractStringTagRawContent(stringsFile, "cluster_naming__new_name_prompt")
-        val newRouteNameLabel = extractStringTagRawContent(stringsFile, "cluster_naming__new_route_name_label")
-        val foundRecurring = extractStringTagRawContent(stringsFile, "cluster_naming__found_recurring")
-
-        assertEquals("Bestehende Lieblingsstrecke auswählen:", assignmentLabel)
-        assertEquals("Oder neue Lieblingsstrecke anlegen:", newNamePrompt)
-        assertEquals("Name der neuen Lieblingsstrecke", newRouteNameLabel)
-        assertEquals("Nicht automatisch zuweisbare Strecke vom %1\$s.", foundRecurring)
-    }
-
-    @Test
-    fun testEnglishStrings_explicitlyReferenceFavoriteRoute() {
-        val resDir = findResDirectory()
-        val stringsFile = File(resDir, "values/strings.xml")
-
-        val assignmentLabel = extractStringTagRawContent(stringsFile, "cluster_naming__assignment_label")
-        val newNamePrompt = extractStringTagRawContent(stringsFile, "cluster_naming__new_name_prompt")
-        val newRouteNameLabel = extractStringTagRawContent(stringsFile, "cluster_naming__new_route_name_label")
-        val foundRecurring = extractStringTagRawContent(stringsFile, "cluster_naming__found_recurring")
-
-        assertEquals("Select existing favorite route:", assignmentLabel)
-        assertEquals("Or create a new favorite route:", newNamePrompt)
-        assertEquals("New Favorite Route Name", newRouteNameLabel)
-        assertEquals("Unassigned route from %1\$s.", foundRecurring)
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
     }
 
     private fun containsEmoji(text: String): Boolean {
@@ -126,63 +65,72 @@ class ClusterNamingDialogLabelsVisualContractTest {
         }
     }
 
+    @Tst("TST-UI-078", "TST-UI-2815")
     @Test
-    fun testClusterNamingStrings_containNoEmojisAcrossAll9Locales() {
-        val resDir = findResDirectory()
+    fun testEditWorkoutClusterDialog_rendersFavoriteRouteCreationLabelsAndCreatesNewCluster() {
+        var createdName: String? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                EditWorkoutClusterDialog(
+                    currentClusterId = -1L,
+                    candidates = emptyList(),
+                    initialWorkoutName = "Morning Loop",
+                    onSelectCluster = {},
+                    onUnassignCluster = {},
+                    onCreateNewCluster = { name, _ -> createdName = name },
+                    onDismiss = {},
+                    sportNameResolver = { "Cycling" },
+                    bSportTypeResolver = { BSportType.BIKE }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_naming__create_new))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_naming__new_name_prompt)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_naming__new_route_name_label)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.OK))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+
+        assertEquals("Morning Loop", createdName)
+    }
+
+    @Test
+    fun testClusterNamingStrings_existWithoutEmojisAcrossAll9Locales() {
         val keys = listOf(
             "cluster_naming__assignment_label",
             "cluster_naming__new_name_prompt",
             "cluster_naming__new_route_name_label",
             "cluster_naming__found_recurring"
         )
-
-        for (locale in supportedLocales) {
-            val valuesDir = if (locale.isEmpty()) "values" else "values-$locale"
-            val stringsFile = File(resDir, "$valuesDir/strings.xml")
-
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
             for (key in keys) {
-                val rawContent = extractStringTagRawContent(stringsFile, key)
-                assertNotNull(rawContent)
-                assertFalse(
-                    "String '$key' in $valuesDir must not contain decorative emojis (ATT-5400)",
-                    containsEmoji(rawContent!!)
-                )
+                val rawContent = strings[key]
+                assertNotNull("Key '$key' must exist in $locale/strings.xml", rawContent)
+                assertFalse("Key '$key' in $locale must not be blank", rawContent!!.isBlank())
+                assertFalse("Key '$key' in $locale must not contain emojis (ATT-5400)", containsEmoji(rawContent))
             }
+            val recurring = strings["cluster_naming__found_recurring"]!!
+            assertTrue("cluster_naming__found_recurring in $locale must contain '%1\$s'", recurring.contains("%1\$s"))
         }
     }
 
     @Test
-    fun testCallSites_referenceClusterNamingStringResources() {
-        val importScreen = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt")
-        val importContent = importScreen.readText()
+    fun testGermanAndEnglishStrings_explicitlyReferenceFavoriteRoute() {
+        val de = LocalizationTestCache.getStrings("values-de")
+        assertEquals("Bestehende Lieblingsstrecke auswählen:", de["cluster_naming__assignment_label"])
+        assertEquals("Oder neue Lieblingsstrecke anlegen:", de["cluster_naming__new_name_prompt"])
+        assertEquals("Name der neuen Lieblingsstrecke", de["cluster_naming__new_route_name_label"])
+        assertEquals("Nicht automatisch zuweisbare Strecke vom %1\$s.", de["cluster_naming__found_recurring"])
 
-        assertTrue(
-            "ImportBackupTabsScreen must reference cluster_naming__assignment_label",
-            importContent.contains("R.string.cluster_naming__assignment_label")
-        )
-        assertTrue(
-            "ImportBackupTabsScreen must reference cluster_naming__new_name_prompt",
-            importContent.contains("R.string.cluster_naming__new_name_prompt")
-        )
-        assertTrue(
-            "ImportBackupTabsScreen must reference cluster_naming__new_route_name_label",
-            importContent.contains("R.string.cluster_naming__new_route_name_label")
-        )
-        assertTrue(
-            "ImportBackupTabsScreen must reference cluster_naming__found_recurring",
-            importContent.contains("R.string.cluster_naming__found_recurring")
-        )
-
-        val clusterComponents = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterComponents.kt")
-        val clusterContent = clusterComponents.readText()
-
-        assertTrue(
-            "WorkoutClusterComponents must reference cluster_naming__new_name_prompt",
-            clusterContent.contains("R.string.cluster_naming__new_name_prompt")
-        )
-        assertTrue(
-            "WorkoutClusterComponents must reference cluster_naming__new_route_name_label",
-            clusterContent.contains("R.string.cluster_naming__new_route_name_label")
-        )
+        val en = LocalizationTestCache.getStrings("values")
+        assertEquals("Select existing favorite route:", en["cluster_naming__assignment_label"])
+        assertEquals("Or create a new favorite route:", en["cluster_naming__new_name_prompt"])
+        assertEquals("New Favorite Route Name", en["cluster_naming__new_route_name_label"])
+        assertEquals("Unassigned route from %1\$s.", en["cluster_naming__found_recurring"])
     }
 }

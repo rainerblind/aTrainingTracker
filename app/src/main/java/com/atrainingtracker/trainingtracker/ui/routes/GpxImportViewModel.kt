@@ -108,7 +108,8 @@ class GpxImportViewModel(
     }
 
     /**
-     * Executes headless batch import for multiple [uris], optionally applying [sportType] (REQ-MAP-053.3, REQ-MAP-053.5).
+     * Executes headless batch import for multiple [uris], optionally applying [sportType]
+     * (REQ-MAP-053.3, REQ-MAP-053.5).
      *
      * @param uris List of route [Uri]s to parse and save.
      * @param sportType Target sport type to assign to all imported routes, defaulting to [BSportType.UNKNOWN].

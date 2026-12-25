@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import org.junit.Assert.assertEquals
@@ -62,6 +64,7 @@ class LiveClimbsBrandingTest {
      * exists, is non-empty, and does not contain the ClimbPro trademark or parenthesized branding.
      * Uses XML DOM parsing per coding_standards.md §5.4.
      */
+    @Tst("TST-UI-461", "TST-UI-461.1", "TST-UI-461.3")
     @Test
     fun testTuningShowLiveClimbsTitle_noClimbProAcrossAll9Locales() {
         val resDir = File(projectRoot, "app/src/main/res")

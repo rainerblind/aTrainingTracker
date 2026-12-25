@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -31,6 +33,7 @@ import org.junit.Test
  */
 class KnownLocationsUnitConversionTest {
 
+    @Tst("TST-UI-117.5")
     @Test
     fun testMetricFormatting() {
         assertEquals("520 m", KnownLocationsUnitConversions.formatAltitude(520.0, isMetric = true))

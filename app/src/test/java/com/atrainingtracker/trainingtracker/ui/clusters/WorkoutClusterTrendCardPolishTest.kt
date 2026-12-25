@@ -18,30 +18,47 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 
 /**
- * Architectural, UI layout, and state filtering contract tests for Workout Cluster Trend Card polish
- * (ATT-5852 / REQ-UI-490 / TST-UI-490).
+ * Behavioral Compose UI and filtering logic tests for [WorkoutClusterTrendChartCard]
+ * time-range pills and metric mode switching (ATT-5852 / REQ-UI-490 / TST-UI-490).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class WorkoutClusterTrendCardPolishTest {
 
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../app/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found: $relativePath across candidates $candidates")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
     private fun createWorkout(id: Long, startTimeS: Long, activeTimeSec: Long = 1800L, avgSpeedMps: Double = 7.5): WorkoutData {
@@ -81,105 +98,66 @@ class WorkoutClusterTrendCardPolishTest {
         )
     }
 
+    @Tst("TST-UI-490", "TST-UI-2815")
     @Test
-    fun testLeftGutterSeparationContract() {
-        // REQ-UI-490.1 / TST-UI-490.1: Dedicated 48dp left gutter separates Y-axis labels from X-axis start date
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "WorkoutClusterTrendChartCard must declare leftGutter = 48.dp",
-            content.contains("val leftGutter = 48.dp")
-        )
-        assertTrue(
-            "Y-axis bottom label must be rendered in left gutter",
-            content.contains("drawText(trendSeries.yAxisBottomLabel, 2.dp.toPx()")
-        )
-        assertTrue(
-            "X-axis start label must be rendered at leftPadding along bottom baseline",
-            content.contains("drawText(trendSeries.xAxisStartLabel, leftPadding, size.height - 4.dp.toPx()")
-        )
-    }
-
-    @Test
-    fun testAverageBadgeLegibilityContract() {
-        // REQ-UI-490.2 / TST-UI-490.2: Average label rendered with rounded surface badge on top of lines
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-        val content = file.readText()
-
-        assertTrue(
-            "Average badge must draw a rounded rectangle with surfaceColor",
-            content.contains("drawRoundRect(") && content.contains("color = surfaceColor.copy(alpha = 0.92f)")
-        )
-        assertTrue(
-            "Average badge must be rendered after trend line stroke",
-            content.indexOf("drawRoundRect(") > content.indexOf("drawPath(path = linePath")
-        )
-    }
-
-    @Test
-    fun testTimeRangeFilterPillsAndHeaderDeduplication() {
-        // REQ-UI-490.3 / TST-UI-490.3: Redundant title removed and replaced with time-range filter chips
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-        val content = file.readText()
-
-        // Redundant icon and title header must not exist in card header row
-        assertFalse(
-            "Card must not render redundant ShowChart icon and title in header row",
-            content.contains("Icons.AutoMirrored.Filled.ShowChart")
+    fun testTrendChartCard_rendersTimeRangeChipsAndSwitchesMetricModes() {
+        val nowS = 1_700_000_000L
+        val oneYearS = 365L * 86400L
+        val workouts = listOf(
+            createWorkout(1L, nowS - 4 * oneYearS, 2100L, 6.8),
+            createWorkout(2L, nowS - 2 * oneYearS, 1950L, 7.2),
+            createWorkout(3L, nowS - oneYearS / 2, 1850L, 7.6),
+            createWorkout(4L, nowS, 1780L, 8.0)
         )
 
-        // ClusterTrendTimeRange enum must exist with all 3 tiers
-        assertTrue("ClusterTrendTimeRange must contain ALL", content.contains("ALL"))
-        assertTrue("ClusterTrendTimeRange must contain THREE_YEARS", content.contains("THREE_YEARS"))
-        assertTrue("ClusterTrendTimeRange must contain ONE_YEAR", content.contains("ONE_YEAR"))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterTrendChartCard(
+                    workouts = workouts,
+                    sportType = BSportType.BIKE,
+                    onSelectWorkout = {}
+                )
+            }
+        }
 
-        // Time range filter chips must be rendered
-        assertTrue(
-            "Card must render ClusterTrendTimeRange FilterChips",
-            content.contains("ClusterTrendTimeRange.values().forEach")
-        )
+        val allLabel = context.getString(R.string.cluster_trend_range_all)
+        val threeYearsLabel = context.getString(R.string.cluster_trend_range_3y)
+        val oneYearLabel = context.getString(R.string.cluster_trend_range_1y)
+        val durationLabel = context.getString(R.string.cluster_trend_duration)
+        val speedLabel = context.getString(R.string.cluster_trend_speed)
+
+        composeTestRule.onNodeWithText(allLabel).assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithText(threeYearsLabel).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(threeYearsLabel).assertIsSelected()
+        composeTestRule.onNodeWithText(oneYearLabel).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(oneYearLabel).assertIsSelected()
+
+        composeTestRule.onNodeWithText(durationLabel).assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithText(speedLabel).assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(speedLabel).assertIsSelected()
     }
 
     @Test
     fun testTimeRangeFilteringLogic() {
-        // REQ-UI-490.3 / TST-UI-490.3: Filter workouts relative to latest workout timestamp with safe fallback
         val nowS = 1_700_000_000L
         val oneYearS = 365L * 86400L
         val twoYearsS = 2L * 365L * 86400L
         val fourYearsS = 4L * 365L * 86400L
 
         val workouts = listOf(
-            createWorkout(1L, nowS - fourYearsS), // 4 years ago
-            createWorkout(2L, nowS - twoYearsS),  // 2 years ago
-            createWorkout(3L, nowS - (oneYearS / 2)), // 6 months ago
-            createWorkout(4L, nowS)               // latest
+            createWorkout(1L, nowS - fourYearsS),
+            createWorkout(2L, nowS - twoYearsS),
+            createWorkout(3L, nowS - (oneYearS / 2)),
+            createWorkout(4L, nowS)
         )
 
         val latestTimeS = workouts.maxOf { it.startTimeS }
         assertEquals(nowS, latestTimeS)
 
-        // 1 Year filter: should include workout 3 and 4 (2 workouts)
-        val threshold1YS = latestTimeS - oneYearS
-        val range1Y = workouts.filter { it.startTimeS >= threshold1YS }
-        assertEquals(2, range1Y.size)
+        val range1Y = workouts.filter { it.startTimeS >= latestTimeS - oneYearS }
         assertEquals(listOf(3L, 4L), range1Y.map { it.id })
 
-        // 3 Year filter: should include workout 2, 3, and 4 (3 workouts)
-        val threshold3YS = latestTimeS - (3L * 365L * 86400L)
-        val range3Y = workouts.filter { it.startTimeS >= threshold3YS }
-        assertEquals(3, range3Y.size)
+        val range3Y = workouts.filter { it.startTimeS >= latestTimeS - (3L * 365L * 86400L) }
         assertEquals(listOf(2L, 3L, 4L), range3Y.map { it.id })
-
-        // Fallback test: if only 1 workout matches the 1-year window, fallback to all workouts
-        val sparseWorkouts = listOf(
-            createWorkout(1L, nowS - fourYearsS),
-            createWorkout(2L, nowS - twoYearsS),
-            createWorkout(3L, nowS) // only 1 workout in 1Y
-        )
-        val sparseLatest = sparseWorkouts.maxOf { it.startTimeS }
-        val sparseFiltered = sparseWorkouts.filter { it.startTimeS >= (sparseLatest - oneYearS) }
-        val finalWorkouts = if (sparseFiltered.size >= 2) sparseFiltered else sparseWorkouts
-        assertEquals("Sparse filter with < 2 matches must fallback to all workouts", 3, finalWorkouts.size)
     }
 }

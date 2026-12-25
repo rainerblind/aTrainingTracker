@@ -18,24 +18,57 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and structural contract test suite for REQ-UI-191 / TST-UI-145:
- * Standardize list item heading click behavior across all application lists
- * to "inspection-first", verify dedicated 48dp Material 3 edit button in
- * RouteSummaryHeader, and preserve REQ-UI-061 delete-only context menu.
+ * Behavioral Compose UI tests for [RouteItem] inspection-first click, [RouteSummaryHeader] edit button,
+ * and delete-only long-press context menu (REQ-UI-191 / REQ-UI-061 / TST-UI-145).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteItemClickStandardizationTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
 
     private val sampleSummary = RouteSummary(
         id = 101L,
@@ -49,81 +82,61 @@ class RouteItemClickStandardizationTest {
         source = RouteSource.LOCAL_GPX
     )
 
+    @Tst("TST-UI-145", "TST-UI-2815")
     @Test
-    fun testRouteItemHeaderClickNavigatesToInspectionDetails() {
-        val routeItemClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteItemKt")
-        assertNotNull("RouteItemKt class must exist", routeItemClass)
-
-        val methods = routeItemClass.declaredMethods
-        val routeItemMethod = methods.find { it.name.startsWith("RouteItem") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteItem composable must exist and be public", routeItemMethod)
-
-        val paramTypes = routeItemMethod!!.parameterTypes
-        assertTrue(
-            "RouteItem must accept RouteSummary parameter",
-            paramTypes.any { it == RouteSummary::class.java }
+    fun testRouteItem_clickNavigatesToInspectionAndLongPressShowsDeleteContextMenu() {
+        var inspectedId: Long? = null
+        val path = listOf(
+            PathPoint(0.0, LatLng(48.10, 11.55), 500.0),
+            PathPoint(1000.0, LatLng(48.11, 11.56), 520.0)
         )
-    }
 
-    @Test
-    fun testRouteItemContextMenuPreservesDeleteOnlyInvariant() {
-        val routeItemClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteItemKt")
-        assertNotNull("RouteItemKt class must exist", routeItemClass)
-
-        val methods = routeItemClass.declaredMethods
-        val routeItemMethod = methods.find { it.name.startsWith("RouteItem") }
-        assertNotNull("RouteItem composable must exist", routeItemMethod)
-    }
-
-    @Test
-    fun testRouteSummaryHeaderEditButtonContractAndTouchTarget() {
-        val headerClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSummaryHeaderKt")
-        assertNotNull("RouteSummaryHeaderKt class must exist", headerClass)
-
-        val methods = headerClass.declaredMethods
-        val headerMethod = methods.find { it.name.startsWith("RouteSummaryHeader") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteSummaryHeader composable must exist and be public", headerMethod)
-
-        val paramTypes = headerMethod!!.parameterTypes
-        val hasEditCallback = paramTypes.any {
-            Function0::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function0")
-        }
-        assertTrue("RouteSummaryHeader must declare onEditClick parameter", hasEditCallback)
-    }
-
-    @Test
-    fun testRouteItemInteractionCallbacksSeparation() {
-        var mapClickedId: Long? = null
-        var editClickedId: Long? = null
-        var toggledId: Long? = null
-        var toggledState: Boolean? = null
-
-        val onMapClick: (Long) -> Unit = { mapClickedId = it }
-        val onEditClick: (Long) -> Unit = { editClickedId = it }
-        val onToggleSelection: (Long, Boolean) -> Unit = { id, state ->
-            toggledId = id
-            toggledState = state
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    RouteItem(
+                        summary = sampleSummary,
+                        pathPoints = path,
+                        onMapClick = { inspectedId = it },
+                        onHeaderClick = {},
+                        onToggleSelection = { _, _ -> },
+                        onDeleteConfirmed = {}
+                    )
+                }
+            }
         }
 
-        // Tapping header triggers map click (inspection)
-        onMapClick(sampleSummary.id)
-        assertEquals(101L, mapClickedId)
+        composeTestRule.onNodeWithText("Isar River Gravel Loop").assertIsDisplayed().performClick()
+        assertEquals(101L, inspectedId)
 
-        // Tapping edit button triggers edit click (edit route screen)
-        onEditClick(sampleSummary.id)
-        assertEquals(101L, editClickedId)
+        composeTestRule.onNodeWithText("Isar River Gravel Loop").performTouchInput { longClick() }
+        composeTestRule.onNodeWithText(context.getString(R.string.delete)).assertIsDisplayed()
+    }
 
-        // Toggling selection operates independently
-        onToggleSelection(sampleSummary.id, false)
-        assertEquals(101L, toggledId)
-        assertEquals(false, toggledState)
+    @Test
+    fun testRouteSummaryHeader_editButtonDispatchesOnEditClick() {
+        var editClicked = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSummaryHeader(
+                    summary = sampleSummary,
+                    onToggleSelection = {},
+                    onEditClick = { editClicked = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.route_edit))
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(editClicked)
     }
 
     @Test
     fun testLocalizationParityRouteEditAcross9Locales() {
         for (locale in LocalizationTestCache.LOCALES) {
-            val strings = LocalizationTestCache.getStrings(locale)
-            val value = strings["route_edit"]
+            val value = LocalizationTestCache.getStrings(locale)["route_edit"]
             assertNotNull("route_edit must exist in locale $locale", value)
             assertTrue("route_edit in locale $locale must not be blank", value!!.isNotBlank())
         }

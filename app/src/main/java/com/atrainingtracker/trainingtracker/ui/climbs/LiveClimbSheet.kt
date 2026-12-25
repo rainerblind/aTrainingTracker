@@ -20,11 +20,17 @@ package com.atrainingtracker.trainingtracker.ui.climbs
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Terrain
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,7 +69,8 @@ import kotlin.math.roundToInt
  * Renders:
  * 1. Header with climb name, category badge, and route climb index counter via [ClimbHeader].
  * 2. Elevation profile curve colored dynamically by slope gradient bands with live rider pin.
- * 3. Pacing HUD metrics via [ClimbLiveDetails] (remaining distance, remaining elevation gain, current instantaneous gradient).
+ * 3. Pacing HUD metrics via [ClimbLiveDetails] (remaining distance, remaining elevation gain,
+ *    and current instantaneous gradient).
  *
  * Layout structure is governed by [LiveTrackingEntitySheet] enforcing canonical vertical alignment and divider styling.
  */
@@ -96,7 +103,9 @@ fun LiveClimbSheet(
         },
         elevationContent = {
             val normalizedPoints = climb.normalizedPathPoints.ifEmpty { climb.pathPoints }
-            val currentDistance = if (liveClimb.status == LiveClimbStatus.ON_CLIMB || liveClimb.status == LiveClimbStatus.FINISHED) {
+            val isProgressActive = liveClimb.status == LiveClimbStatus.ON_CLIMB ||
+                liveClimb.status == LiveClimbStatus.FINISHED
+            val currentDistance = if (isProgressActive) {
                 (liveClimb.currentProgressFraction.coerceIn(0f, 1f) * climb.distanceMeters)
             } else null
 
@@ -113,7 +122,8 @@ fun LiveClimbSheet(
 }
 
 /**
- * Header composable for [LiveClimbSheet] rendering climb title, category badge, and status / route counter (REQ-UI-383, ATT-3576).
+ * Header composable for [LiveClimbSheet] rendering climb title, category badge, and status / route counter
+ * (REQ-UI-383, ATT-3576).
  */
 @Composable
 fun ClimbHeader(
@@ -181,7 +191,8 @@ fun ClimbHeader(
 }
 
 /**
- * Live telemetry HUD metrics row for [LiveClimbSheet] displaying distance/elevation progress and gradient (REQ-UI-383, ATT-3576).
+ * Live telemetry HUD metrics row for [LiveClimbSheet] displaying distance/elevation progress and gradient
+ * (REQ-UI-383, ATT-3576).
  */
 @Composable
 fun ClimbLiveDetails(
@@ -248,7 +259,9 @@ fun getClimbCategoryColors(category: ClimbCategory): Triple<Color, Color, Int> {
         ClimbCategory.CAT_2 -> Triple(TTColor.ClimbCategory2, Color.White, R.string.climb_category_cat2)
         ClimbCategory.CAT_3 -> Triple(TTColor.ClimbCategory3, Color.Black, R.string.climb_category_cat3)
         ClimbCategory.CAT_4 -> Triple(TTColor.ClimbCategory4, Color.White, R.string.climb_category_cat4)
-        ClimbCategory.UNCATEGORIZED -> Triple(TTColor.ClimbCategoryUncategorized, Color.White, R.string.climb_category_uc)
+        ClimbCategory.UNCATEGORIZED -> Triple(
+            TTColor.ClimbCategoryUncategorized, Color.White, R.string.climb_category_uc
+        )
     }
 }
 
@@ -314,31 +327,6 @@ private fun ClimbStatusBadge(
  * Harmonized to consume the unified 7-color scale via [getElevationGradeColor].
  */
 fun getClimbGradeColor(gradePercent: Double): Color = getElevationGradeColor(gradePercent)
-
-@Composable
-private fun ClimbHudMetric(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
-}
 
 // =============================================================================
 // Preview Fixtures & Multi-State Previews (REQ-UI-341, ATT-3103)

@@ -19,9 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.foundation.BorderStroke
-import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
-import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
-import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -45,45 +41,48 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
-import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
+import com.atrainingtracker.trainingtracker.ui.map.CleanupMapView
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.CameraPosition
@@ -98,18 +97,25 @@ import java.util.Locale
 import kotlin.math.round
 import kotlin.math.roundToInt
 
+private const val MIN_RADIUS_METERS = 50
+private const val MAX_RADIUS_METERS = 1000
+private const val RADIUS_STEP_METERS = 25f
+private const val RADIUS_SLIDER_STEPS = 37
+private const val MINI_MAP_HEIGHT_DP = 180
+private const val MINI_MAP_DEFAULT_ZOOM = 15f
+private const val MINI_MAP_CIRCLE_RADIUS_FACTOR = 0.35f
+private const val MINI_MAP_HEART_ALPHA = 0.85f
+private const val MINI_MAP_STROKE_WIDTH = 2f
+private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
+private const val PREVIEW_EDIT_ALTITUDE_M = 520.0
+private const val PREVIEW_EDIT_LAT = 48.137154
+private const val PREVIEW_EDIT_LNG = 11.576124
+private const val PREVIEW_EDIT_HITS = 42
+
 /**
- * Modal Bottom Sheet for editing a known start location name, reference altitude, and geofence radius (REQ-UI-165, REQ-UI-179).
- *
- * Key Invariants:
- * - No manual lock checkbox: The user is never burdened with manual locking.
- * - Automatic Write-Protection: Saving a manually edited altitude automatically sets
- *   [ElevationSource.MANUAL_USER] and is_locked = 1.
- * - Configurable map view: Can be shown with or without the embedded map depending on caller context
- *   (e.g., shown with map when triggered from list; shown without map when triggered from map peek).
- * - Real-time geofence preview: Adjusting the radius slider updates the map preview circle dynamically.
- *
- * Traceability: REQ-UI-165, REQ-UI-179, TST-UI-117.8, TST-UI-117.9, TST-UI-131.
+ * Modal Bottom Sheet for editing a known start location name, reference altitude, and geofence radius
+ * (`REQ-UI-165`, `REQ-UI-179`). Delegates directly to [EditKnownLocationSheetContent] so production,
+ * Compose previews, and Compose UI tests share a single authoritative form implementation (`§1.1`, `§1.12`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,206 +123,53 @@ fun EditKnownLocationDialog(
     location: KnownLocationItem,
     isMetric: Boolean,
     showMap: Boolean = false,
-    onConfirm: (id: Long, name: String, altitudeMeters: Double, radiusMeters: Int, source: ElevationSource, isHome: Boolean) -> Unit,
+    onConfirm: (
+        id: Long,
+        name: String,
+        altitudeMeters: Double,
+        radiusMeters: Int,
+        source: ElevationSource,
+        isHome: Boolean
+    ) -> Unit,
     onDismiss: () -> Unit,
-    onFetchDem: (suspend (id: Long, latLng: LatLng) -> ElevationResult)? = null,
     onRadiusChange: ((Int) -> Unit)? = null
 ) {
-    var name by remember { mutableStateOf(location.name) }
-    var altitudeText by remember {
-        mutableStateOf(KnownLocationsUnitConversions.formatAltitudeForEdit(location.altitude, isMetric))
-    }
-    var radiusMeters by remember {
-        mutableFloatStateOf(location.radius.coerceIn(50, 1000).toFloat())
-    }
-    var currentSource by remember { mutableStateOf(location.source) }
-    var isHome by remember { mutableStateOf(location.isHome) }
-    var isAltitudeError by remember { mutableStateOf(false) }
-
-    val context = LocalContext.current
-    val unitSuffix = if (isMetric) "m" else "ft"
-
-    AppModalBottomSheet(
-        title = if (location.id == 0L) {
-            stringResource(id = R.string.known_locations_new_location)
-        } else {
-            stringResource(id = R.string.known_location_edit_title)
-        },
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        icon = if (location.id == 0L) Icons.Default.Add else Icons.Default.Edit,
-        actions = {
-            AppDialogActions.SaveCancel(
-                onSave = {
-                    val parsed = KnownLocationsUnitConversions.parseInputToMeters(altitudeText, isMetric)
-                    if (parsed != null) {
-                        val finalName = if (name.isNotBlank()) {
-                            name.trim()
-                        } else if (location.name.isNotBlank()) {
-                            location.name
-                        } else {
-                            LocationNameResolver.formatFallback(context, location.latLng.latitude, location.latLng.longitude)
-                        }
-                        onConfirm(location.id, finalName, parsed, radiusMeters.roundToInt(), currentSource, isHome)
-                    } else {
-                        isAltitudeError = true
-                    }
-                },
-                onCancel = onDismiss,
-                saveText = stringResource(R.string.save)
-            )
-        }
+        sheetState = sheetState,
+        shape = BottomSheetDesign.SheetShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = BottomSheetDesign.SheetTonalElevation,
+        dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            // Location Name Field
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.name)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_name_input")
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Reference Altitude Field
-            OutlinedTextField(
-                value = altitudeText,
-                onValueChange = {
-                    if (it != altitudeText) {
-                        altitudeText = it
-                        currentSource = ElevationSource.MANUAL_USER
-                    }
-                    isAltitudeError = false
-                },
-                label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
-                singleLine = true,
-                isError = isAltitudeError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_altitude_input")
-            )
-
-            if (isAltitudeError) {
-                Text(
-                    text = "Please enter a valid altitude number",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Home Base Designation Toggle (REQ-MAP-034)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_home_toggle_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Home,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = if (isHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.known_locations_home_base),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.known_locations_home_base_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = isHome,
-                    onCheckedChange = { isHome = it },
-                    modifier = Modifier.testTag("edit_location_home_switch")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Geofence Radius Control (REQ-UI-179)
-            Text(
-                text = stringResource(
-                    R.string.known_location_radius_format,
-                    stringResource(R.string.known_location_radius_label),
-                    KnownLocationsUnitConversions.formatRadius(radiusMeters.roundToInt(), isMetric)
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("edit_location_radius_label")
-            )
-
-            Slider(
-                value = radiusMeters,
-                onValueChange = {
-                    val newRadius = (round(it / 25f) * 25f).coerceIn(50f, 1000f)
-                    radiusMeters = newRadius
-                    onRadiusChange?.invoke(newRadius.roundToInt())
-                },
-                valueRange = 50f..1000f,
-                steps = 37,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_radius_slider")
-            )
-
-            // Embedded Map (shown when requested by caller context)
-            if (showMap) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    LocationMiniMap(
-                        latLng = location.latLng,
-                        radius = radiusMeters.toDouble(),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+        EditKnownLocationSheetContent(
+            location = location,
+            isMetric = isMetric,
+            showMap = showMap,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            onRadiusChange = onRadiusChange
+        )
     }
 }
 
 /**
- * 5-parameter overload for backward compatibility with existing callers/tests.
+ * 5-parameter overload for backward compatibility with map peek callers (`MapScreenWithTrack`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditKnownLocationDialog(
     location: KnownLocationItem,
     isMetric: Boolean,
     showMap: Boolean = false,
-    onConfirm: (id: Long, name: String, altitudeMeters: Double, radiusMeters: Int, source: ElevationSource) -> Unit,
+    onConfirm: (
+        id: Long,
+        name: String,
+        altitudeMeters: Double,
+        radiusMeters: Int,
+        source: ElevationSource
+    ) -> Unit,
     onDismiss: () -> Unit,
-    onFetchDem: (suspend (id: Long, latLng: LatLng) -> ElevationResult)? = null,
     onRadiusChange: ((Int) -> Unit)? = null
 ) {
     EditKnownLocationDialog(
@@ -327,22 +180,27 @@ fun EditKnownLocationDialog(
             onConfirm(id, name, altitudeMeters, radiusMeters, source)
         },
         onDismiss = onDismiss,
-        onFetchDem = onFetchDem,
         onRadiusChange = onRadiusChange
     )
 }
 
-
 /**
- * Standalone bottom sheet content for editing a known start location.
- * Uses [AppBottomSheetContent] so it can be previewed in Android Studio and rendered in bottom sheet dialogs.
+ * Authoritative bottom sheet content for editing a known start location (`REQ-UI-165`, `REQ-UI-179`).
+ * Hosted directly inside [EditKnownLocationDialog] as well as Compose previews and behavioral tests.
  */
 @Composable
 fun EditKnownLocationSheetContent(
     location: KnownLocationItem,
     isMetric: Boolean,
     showMap: Boolean = false,
-    onConfirm: (id: Long, name: String, altitudeMeters: Double, radiusMeters: Int, source: ElevationSource, isHome: Boolean) -> Unit,
+    onConfirm: (
+        id: Long,
+        name: String,
+        altitudeMeters: Double,
+        radiusMeters: Int,
+        source: ElevationSource,
+        isHome: Boolean
+    ) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onRadiusChange: ((Int) -> Unit)? = null
@@ -352,211 +210,229 @@ fun EditKnownLocationSheetContent(
         mutableStateOf(KnownLocationsUnitConversions.formatAltitudeForEdit(location.altitude, isMetric))
     }
     var radiusMeters by remember {
-        mutableFloatStateOf(location.radius.coerceIn(50, 1000).toFloat())
+        mutableFloatStateOf(location.radius.coerceIn(MIN_RADIUS_METERS, MAX_RADIUS_METERS).toFloat())
     }
     var currentSource by remember { mutableStateOf(location.source) }
     var isHome by remember { mutableStateOf(location.isHome) }
     var isAltitudeError by remember { mutableStateOf(false) }
-
     val context = LocalContext.current
-    val unitSuffix = if (isMetric) "m" else "ft"
-
-    AppBottomSheetContent(
-        title = if (location.id == 0L) {
-            stringResource(id = R.string.known_locations_new_location)
+    val onSaveClick = {
+        val parsed = KnownLocationsUnitConversions.parseInputToMeters(altitudeText, isMetric)
+        if (parsed != null) {
+            val finalName = resolveFinalKnownLocationName(context, name, location)
+            onConfirm(location.id, finalName, parsed, radiusMeters.roundToInt(), currentSource, isHome)
         } else {
-            stringResource(id = R.string.known_location_edit_title)
-        },
+            isAltitudeError = true
+        }
+    }
+    AppBottomSheetContent(
+        title = stringResource(
+            if (location.id == 0L) R.string.known_locations_new_location else R.string.known_location_edit_title
+        ),
         onDismissRequest = onDismiss,
         icon = if (location.id == 0L) Icons.Default.Add else Icons.Default.Edit,
         actions = {
             AppDialogActions.SaveCancel(
-                onSave = {
-                    val parsed = KnownLocationsUnitConversions.parseInputToMeters(altitudeText, isMetric)
-                    if (parsed != null) {
-                        val finalName = if (name.isNotBlank()) {
-                            name.trim()
-                        } else if (location.name.isNotBlank()) {
-                            location.name
-                        } else {
-                            LocationNameResolver.formatFallback(context, location.latLng.latitude, location.latLng.longitude)
-                        }
-                        onConfirm(location.id, finalName, parsed, radiusMeters.roundToInt(), currentSource, isHome)
-                    } else {
-                        isAltitudeError = true
-                    }
-                },
-                onCancel = onDismiss,
-                saveText = stringResource(R.string.save)
+                onSave = onSaveClick, onCancel = onDismiss, saveText = stringResource(R.string.save)
             )
         },
         modifier = modifier
     ) {
-        Column(
+        EditKnownLocationFormFields(
+            name = name, onNameChange = { name = it },
+            altitudeText = altitudeText, unitSuffix = if (isMetric) "m" else "ft",
+            isAltitudeError = isAltitudeError,
+            onAltitudeChange = { newText ->
+                if (newText != altitudeText) {
+                    altitudeText = newText
+                    currentSource = ElevationSource.MANUAL_USER
+                }
+                isAltitudeError = false
+            },
+            isHome = isHome, onHomeChange = { isHome = it },
+            radiusMeters = radiusMeters, isMetric = isMetric,
+            onRadiusSliderChange = { sliderVal ->
+                val newRadius = snapKnownLocationRadius(sliderVal)
+                radiusMeters = newRadius
+                onRadiusChange?.invoke(newRadius.roundToInt())
+            },
+            showMap = showMap, latLng = location.latLng
+        )
+    }
+}
+
+private fun snapKnownLocationRadius(sliderVal: Float): Float =
+    (round(sliderVal / RADIUS_STEP_METERS) * RADIUS_STEP_METERS)
+        .coerceIn(MIN_RADIUS_METERS.toFloat(), MAX_RADIUS_METERS.toFloat())
+
+private fun resolveFinalKnownLocationName(
+    context: android.content.Context,
+    editedName: String,
+    location: KnownLocationItem
+): String = when {
+    editedName.isNotBlank() -> editedName.trim()
+    location.name.isNotBlank() -> location.name
+    else -> LocationNameResolver.formatFallback(context, location.latLng.latitude, location.latLng.longitude)
+}
+
+@Composable
+private fun EditKnownLocationFormFields(
+    name: String,
+    onNameChange: (String) -> Unit,
+    altitudeText: String,
+    unitSuffix: String,
+    isAltitudeError: Boolean,
+    onAltitudeChange: (String) -> Unit,
+    isHome: Boolean,
+    onHomeChange: (Boolean) -> Unit,
+    radiusMeters: Float,
+    isMetric: Boolean,
+    onRadiusSliderChange: (Float) -> Unit,
+    showMap: Boolean,
+    latLng: LatLng
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            label = { Text(stringResource(R.string.name)) },
+            singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            // Location Name Field
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.name)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_name_input")
-            )
+                .testTag("edit_location_name_input")
+        )
 
-            Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-            // Reference Altitude Field
-            OutlinedTextField(
-                value = altitudeText,
-                onValueChange = {
-                    if (it != altitudeText) {
-                        altitudeText = it
-                        currentSource = ElevationSource.MANUAL_USER
-                    }
-                    isAltitudeError = false
-                },
-                label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
-                singleLine = true,
-                isError = isAltitudeError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_altitude_input")
-            )
+        OutlinedTextField(
+            value = altitudeText,
+            onValueChange = onAltitudeChange,
+            label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
+            singleLine = true,
+            isError = isAltitudeError,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("edit_location_altitude_input")
+        )
 
-            if (isAltitudeError) {
-                Text(
-                    text = "Please enter a valid altitude number",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Home Base Designation Toggle (REQ-MAP-034)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_home_toggle_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Home,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = if (isHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.known_locations_home_base),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.known_locations_home_base_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = isHome,
-                    onCheckedChange = { isHome = it },
-                    modifier = Modifier.testTag("edit_location_home_switch")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Geofence Radius Control (REQ-UI-179)
+        if (isAltitudeError) {
             Text(
-                text = stringResource(
-                    R.string.known_location_radius_format,
-                    stringResource(R.string.known_location_radius_label),
-                    KnownLocationsUnitConversions.formatRadius(radiusMeters.roundToInt(), isMetric)
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("edit_location_radius_label")
+                text = "Please enter a valid altitude number",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp)
             )
+        }
 
-            Slider(
-                value = radiusMeters,
-                onValueChange = {
-                    val newRadius = (round(it / 25f) * 25f).coerceIn(50f, 1000f)
-                    radiusMeters = newRadius
-                    onRadiusChange?.invoke(newRadius.roundToInt())
-                },
-                valueRange = 50f..1000f,
-                steps = 37,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("edit_location_radius_slider")
+        Spacer(modifier = Modifier.height(16.dp))
+
+        EditKnownLocationHomeToggleRow(isHome = isHome, onHomeChange = onHomeChange)
+        Spacer(modifier = Modifier.height(16.dp))
+        EditKnownLocationRadiusAndMapSection(
+            radiusMeters = radiusMeters,
+            isMetric = isMetric,
+            onRadiusSliderChange = onRadiusSliderChange,
+            showMap = showMap,
+            latLng = latLng
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun EditKnownLocationRadiusAndMapSection(
+    radiusMeters: Float,
+    isMetric: Boolean,
+    onRadiusSliderChange: (Float) -> Unit,
+    showMap: Boolean,
+    latLng: LatLng
+) {
+    Text(
+        text = stringResource(
+            R.string.known_location_radius_format,
+            stringResource(R.string.known_location_radius_label),
+            KnownLocationsUnitConversions.formatRadius(radiusMeters.roundToInt(), isMetric)
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.testTag("edit_location_radius_label")
+    )
+    Slider(
+        value = radiusMeters,
+        onValueChange = onRadiusSliderChange,
+        valueRange = MIN_RADIUS_METERS.toFloat()..MAX_RADIUS_METERS.toFloat(),
+        steps = RADIUS_SLIDER_STEPS,
+        modifier = Modifier.fillMaxWidth().testTag("edit_location_radius_slider")
+    )
+    if (showMap) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(MINI_MAP_HEIGHT_DP.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            LocationMiniMap(
+                latLng = latLng,
+                radius = radiusMeters.toDouble(),
+                modifier = Modifier.fillMaxSize()
             )
-
-            // Embedded Map (shown when requested by caller context)
-            if (showMap) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    LocationMiniMap(
-                        latLng = location.latLng,
-                        radius = radiusMeters.toDouble(),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
-/**
- * 5-parameter overload for backward compatibility with existing callers/tests.
- */
 @Composable
-fun EditKnownLocationSheetContent(
-    location: KnownLocationItem,
-    isMetric: Boolean,
-    showMap: Boolean = false,
-    onConfirm: (id: Long, name: String, altitudeMeters: Double, radiusMeters: Int, source: ElevationSource) -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    onRadiusChange: ((Int) -> Unit)? = null
+private fun EditKnownLocationHomeToggleRow(
+    isHome: Boolean,
+    onHomeChange: (Boolean) -> Unit
 ) {
-    EditKnownLocationSheetContent(
-        location = location,
-        isMetric = isMetric,
-        showMap = showMap,
-        onConfirm = { id, name, altitudeMeters, radiusMeters, source, _ ->
-            onConfirm(id, name, altitudeMeters, radiusMeters, source)
-        },
-        onDismiss = onDismiss,
-        modifier = modifier,
-        onRadiusChange = onRadiusChange
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("edit_location_home_toggle_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Home,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = if (isHome) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Column {
+                Text(
+                    text = stringResource(R.string.known_locations_home_base),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.known_locations_home_base_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Switch(
+            checked = isHome,
+            onCheckedChange = onHomeChange,
+            modifier = Modifier.testTag("edit_location_home_switch")
+        )
+    }
 }
-
 
 /**
  * Inline mini-map showing the known location marker and its geofence radius.
@@ -575,15 +451,13 @@ fun LocationMiniMap(
         rememberGoogleMapsReadinessState()
     }
     if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
-        // Visual schematic map representation for Compose Previews
         Box(
-            modifier = modifier
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val circleRadius = size.minDimension * 0.35f
+                val circleRadius = size.minDimension * MINI_MAP_CIRCLE_RADIUS_FACTOR
                 drawCircle(
                     color = TTColor.GeofenceFill,
                     radius = circleRadius,
@@ -593,7 +467,7 @@ fun LocationMiniMap(
                     color = TTColor.GeofenceStroke,
                     radius = circleRadius,
                     center = center,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = MINI_MAP_STROKE_WIDTH.dp.toPx())
                 )
             }
             Column(
@@ -608,7 +482,13 @@ fun LocationMiniMap(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = String.format(Locale.US, "%.5f, %.5f (r=%.0fm)", latLng.latitude, latLng.longitude, radius),
+                    text = String.format(
+                        Locale.US,
+                        "%.5f, %.5f (r=%.0fm)",
+                        latLng.latitude,
+                        latLng.longitude,
+                        radius
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -619,18 +499,18 @@ fun LocationMiniMap(
 
     val context = LocalContext.current
     val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(latLng, 15f)
+        position = CameraPosition.fromLatLngZoom(latLng, MINI_MAP_DEFAULT_ZOOM)
     }
     val heartMarkerIcon = remember(context) {
         createCenteredHeartGlyphMarker(
             context = context,
             heartColor = TTColor.GeofencePin,
             outlineColor = Color.White,
-            alpha = 0.85f
+            alpha = MINI_MAP_HEART_ALPHA
         )
     }
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE_THRESHOLD
     val offlineBaseMapState = rememberOfflineBaseMapState(
         isDark = isDark,
         targetPoints = remember(latLng) { listOf(latLng) },
@@ -667,7 +547,7 @@ fun LocationMiniMap(
                 radius = radius,
                 fillColor = TTColor.GeofenceFill,
                 strokeColor = TTColor.GeofenceStroke,
-                strokeWidth = 2f
+                strokeWidth = MINI_MAP_STROKE_WIDTH
             )
         }
         DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
@@ -675,17 +555,13 @@ fun LocationMiniMap(
     }
 }
 
-// =============================================================================
-// COMPOSE PREVIEWS (Edit Bottom Sheet)
-// =============================================================================
-
 private val previewEditMockLocation = KnownLocationItem(
     id = 1L,
     name = "Zuhause",
-    altitude = 520.0,
-    radius = 50,
-    latLng = LatLng(48.137154, 11.576124),
-    hitCount = 42,
+    altitude = PREVIEW_EDIT_ALTITUDE_M,
+    radius = MIN_RADIUS_METERS,
+    latLng = LatLng(PREVIEW_EDIT_LAT, PREVIEW_EDIT_LNG),
+    hitCount = PREVIEW_EDIT_HITS,
     isLocked = true,
     source = ElevationSource.MANUAL_USER
 )
@@ -698,7 +574,7 @@ private fun PreviewEditKnownLocationSheetWithoutMapLight() {
             location = previewEditMockLocation,
             isMetric = true,
             showMap = false,
-            onConfirm = { _, _, _, _, _ -> },
+            onConfirm = { _, _, _, _, _, _ -> },
             onDismiss = {}
         )
     }
@@ -712,7 +588,7 @@ private fun PreviewEditKnownLocationSheetWithMapLight() {
             location = previewEditMockLocation,
             isMetric = true,
             showMap = true,
-            onConfirm = { _, _, _, _, _ -> },
+            onConfirm = { _, _, _, _, _, _ -> },
             onDismiss = {}
         )
     }
@@ -726,7 +602,7 @@ private fun PreviewEditKnownLocationSheetWithMapDark() {
             location = previewEditMockLocation,
             isMetric = true,
             showMap = true,
-            onConfirm = { _, _, _, _, _ -> },
+            onConfirm = { _, _, _, _, _, _ -> },
             onDismiss = {}
         )
     }

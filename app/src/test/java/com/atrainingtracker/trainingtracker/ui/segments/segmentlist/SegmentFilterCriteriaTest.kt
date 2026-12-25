@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments.segmentlist
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.segments.SegmentSummary
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
@@ -68,6 +70,7 @@ class SegmentFilterCriteriaTest {
         return SegmentWithPath(summary = summary, path = emptyList())
     }
 
+    @Tst("TST-UI-087")
     @Test
     fun testEmptyCriteriaMatchesEverything() {
         val criteria = SegmentFilterCriteria()

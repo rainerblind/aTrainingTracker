@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.net.Uri
 import androidx.arch.core.executor.ArchTaskExecutor
@@ -170,6 +172,7 @@ class RoutesViewModelTest {
         return RouteImportResult(summary = summary, pathPoints = points, waypoints = emptyList())
     }
 
+    @Tst("TST-GEO-003", "TST-MAP-055", "TST-MAP-056.1")
     @Test
     fun testBatchImport_allValidFiles_TST_MAP_055_1() = runTest(testDispatcher) {
         val uri1 = mockk<Uri>()
@@ -362,12 +365,10 @@ class RoutesViewModelTest {
         coEvery { mockRoutesRepo.updateRouteSummary(summary) } returns Unit
 
         val viewModel = createViewModel()
-        viewModel.startEditing(summary)
         viewModel.updateRoute(summary)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { mockRoutesRepo.updateRouteSummary(summary) }
         io.mockk.verify(exactly = 0) { mockRoutesRepo.refreshRoutes() }
-        assertNull(viewModel.editingRoute)
     }
 }

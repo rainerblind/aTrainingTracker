@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.90  
+**Version**: 1.0.93  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 110
+**Total Tests**: 111
 
 ---
 
@@ -2141,6 +2141,18 @@
 
 ---
 
+### TST-UI-2815: **Monolith Decomposition, Compose/Canvas Perf, Dead Island Excision, Behavioral UI Test Parity & Detekt Burn-Down Suite (`ATT-10277`)** [Verified]
+- **Verifies**: `REQ-UI-2815` (`REQ-UI-2815.1`–`.4`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: Fresh Bounce 1/5 hygiene contract re-run (`16/16` PASS across `DeadCodeEliminationContractTest` `6/6` incl. `testComposePreviewsVisibilityAudit`, `UiReflectionOnlyTestAuditContractTest` `5/5`, `StaticTestHygieneContractTest` `5/5`) + `SourceTextReadingAuditContractTest` (`0` violations across all 5 target packages; pre-existing unrelated `ui/theme/ZoneBackgroundTintAlphaTest.kt` failure from `ATT-10892` @ `f31df5d3` is out of scope) + `404/404` target-package & cross-package regression tests PASS across `87` suites (`ArchitectureConformanceContractTest`, `BottomSheetVisualContractTest`, `EntityDetailSheetScaffoldContractTest`, `SecondaryInteractiveMapsOfflineOsmTest`, `EditWorkoutNewClusterSyncTest`, and all `ui/{climbs,clusters,knownlocations,routes,segments}.*` suites); `:app:detekt` `0` weighted issues (`app/detekt-baseline.xml` `8,168 -> 7,790`, `-378` pure deletions, `+0` added, `DEFAULT_DETEKT_CEILING = 7790`); `app/source-reading-baseline.txt` `99 -> 76` (`-23`, `0` left in 5 packages); `app/ui-reflection-baseline.txt` `171 -> 147` (`-24`, `0` left in 5 packages); `app/tst-annotation-baseline.txt` `1,139 -> 1,062` (`-77`, 100% `@Tst` coverage in 5 packages); `Rule 8.5` Light/Dark `de`/`en` + live `emulator-5554` PNGs (`<= 250 KB`) visually inspected via `read_file`; live `emulator-5554` smoke across `Routes`, `Segments`, `Favorite Tracks`, and `Favorite Locations` (`0` crashes in `logcat -b crash -d`); SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10277/`.
+- **Test Cases**:
+  1. *Monolith Decomposition & Form Deduplication Parity (`TST-UI-2815.1` — `KnownLocationsScreenTest`, `KnownLocationCardComposeUiTest`, `EditKnownLocationDialogTest`, `EditKnownLocationSheetComposeTest`, `WorkoutClusterDialogsUiTest`, `WorkoutClustersTabsUiTest`, `BottomSheetVisualContractTest`, `SecondaryInteractiveMapsOfflineOsmTest`)*: Verify every file in `ui/{knownlocations,clusters,routes,segments,climbs}` is `< 1,000` LoC, `EditKnownLocationDialog` and `EditKnownLocationSheetContent` share one unified form implementation preserving altitude provenance (`REQ-UI-466.1`), geofence radius, and Home toggle behavior, and decomposed cluster/location screens render identically with zero broken callers.
+  2. *Compose & Canvas Performance Hygiene (`TST-UI-2815.2` — `WorkoutClustersTabsUiTest`, `WorkoutClusterTrendCardPolishTest`, `WorkoutClusterTrendLayoutAndVisibilityTest`, `SegmentsTabsScreen` behavioral tests)*: Verify `WorkoutClustersList` / `UnclusteredWorkoutsList` render and preserve item state with stable keys, `WorkoutClusterTrendChartCard` renders trend series & responds cleanly to tap/range/metric switches without per-frame draw allocations or `pointerInput(points)` restart traps, `WorkoutClustersTabsScreen` collects lifecycle-aware flows and switches sport/filter/sort tabs cleanly, and `SegmentsTabsScreen` renders without composition-body logging.
+  3. *Dead Island Excision & `RouteDetailSheet` Non-No-Op Switch Guard (`TST-UI-2815.3` — `RouteDetailSheetContractTest`, `RouteSelectorSheetTest`, `ClimbDetailSheetContractTest`, `LiveClimbSheetLayoutTest`, `SegmentDetailSheetContractTest`, `RoutesViewModelTest`, `RouteProximityRankerTest`, `RouteSelectorViewModelTest`, `WorkoutClustersViewModelTest`, `DeadCodeEliminationContractTest`)*: Verify dead composables/APIs are removed with 0 callers, `RouteDetailSheet` hides the selection `Switch` when `onToggleSelection == null` and invokes `onToggleSelection` when non-null, and `EntityDetailSheetScaffoldContractTest` passes.
+  4. *Behavioral Compose UI Tests, Baseline Ratchets, `Rule 8.5` Screenshots & Live Emulator Smoke (`TST-UI-2815.4` — `SourceTextReadingAuditContractTest`, `UiReflectionOnlyTestAuditContractTest`, `StaticTestHygieneContractTest`, `:app:detekt`, `check_static_analysis_baselines.py`, Live `emulator-5554`)*: Verify all 23 source-reading and 24 reflection-only baseline entries plus 77 `@Tst` gaps in the 5 target packages are eliminated, behavioral `createComposeRule()` suites pass in `ui/segments/` and `ui/climbs/`, Detekt baseline shrinks cleanly with `0` new findings, compressed `Rule 8.5` Light/Dark `de` screenshots (`<= 250 KB`) are inspected via `read_file`, and live `emulator-5554` smoke navigation across Routes/Clusters/KnownLocations/Segments reports `0` crashes in `logcat -b crash -d`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2229,3 +2241,6 @@
 | `1.0.88` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `TST-UI-2814` (`.1`–`.4`, symmetric with `REQ-UI-2814` `v1.0.65`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`78/78` targeted PASS across 6 suites, `:app:detekt` `0` issues, 6 `Rule 8.5` PNGs audited via `read_file`, live `emulator-5554` `crash_buffer_len=0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10870/`). |
 | `1.0.89` | 2026-12-24 | Lane 1 Author (`ATT-10905`, `--as agent1`) | `ATT-10905` | Amended `TST-UI-2814.2` (`[Planned]`, symmetric with `REQ-UI-2814` `v1.0.66`) to cover DataStore default (`false`), ON/OFF persistence across reload, ViewModel startup hydration & toggle persistence, and recreated Compose UI verification of the dashed `28d` curve. |
 | `1.0.90` | 2026-12-24 | Lane 1 Author (`ATT-10905`, `--as agent1`) | `ATT-10905` | Promoted `TST-UI-2814` (`.1`–`.4`, symmetric with `REQ-UI-2814` `v1.0.67`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`72/72` targeted PASS across `8` suites, `:app:detekt` `0` issues, Light/Dark PNGs audited via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10905/`). |
+| `1.0.91` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Added `[Planned]` `TST-UI-2815` (`.1`–`.4`, symmetric with `REQ-UI-2815` `v1.0.68`) covering monolith decomposition & form deduplication parity, Compose/Canvas perf hygiene, dead island excision & `RouteDetailSheet` switch guard, `§5.4`/`REQ-PRO-132`/`@Tst` test modernization & baseline ratchets, Detekt burn-down, `Rule 8.5` screenshots, and live `emulator-5554` smoke verification. |
+| `1.0.92` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Promoted `TST-UI-2815` (`.1`–`.4`, symmetric with `REQ-UI-2815` `v1.0.69`) to `[Verified]` (`404/404` PASS across `87` suites; `:app:detekt` `0` weighted issues with `-378` pure deletions `8,168 -> 7,790`; `source-reading` `-23`, `ui-reflection` `-24`, `tst-annotation` `-77`; `Rule 8.5` PNGs inspected via `read_file`; live `emulator-5554` smoke across all 4 refactored screens `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10277/`). |
+| `1.0.93` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Stage 6 Bounce 1/5 heal on `TST-UI-2815`: fixed `EditKnownLocationDialog.kt:118` KDoc `@Preview` token, re-verified `DeadCodeEliminationContractTest` (`6/6`), `UiReflectionOnlyTestAuditContractTest` (`5/5`), and `StaticTestHygieneContractTest` (`5/5`) (`16/16` fresh PASS), and documented exact `SourceTextReadingAuditContractTest` scope (`0` violations in 5 target packages; pre-existing `ATT-10892` `ZoneBackgroundTintAlphaTest.kt` out of scope). |

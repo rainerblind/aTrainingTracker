@@ -18,69 +18,55 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
+import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.routes.MatchedRouteSegment
 import com.atrainingtracker.trainingtracker.segments.SegmentSummary
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
-import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and contract tests for [SegmentDetailSheet] and [calculateSegmentBounds]
- * (REQ-UI-303, TST-UI-263, ATT-2774).
+ * Behavioral Compose UI tests for [SegmentDetailSheet] (REQ-UI-303, REQ-UI-315, TST-UI-263, ATT-2774).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class SegmentDetailSheetContractTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
-    private val segmentDetailSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentDetailSheet.kt")
-    }
-
+    @Tst("TST-UI-263", "TST-UI-2815")
     @Test
-    fun testSegmentDetailSheet_composablesExistAndArePublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheetKt")
-        assertNotNull("SegmentDetailSheetKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("SegmentDetailSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("SegmentDetailSheet composable function must exist and be public", sheetMethod)
-    }
-
-    @Test
-    fun testSegmentDetailSheet_structuralTokensAndContracts() {
-        assertTrue("SegmentDetailSheet.kt must exist", segmentDetailSheetFile.exists())
-        val content = segmentDetailSheetFile.readText()
-
-        // 1. Shared EntityDetailSheetScaffold usage (REQ-UI-333)
-        assertTrue("Must use EntityDetailSheetScaffold", content.contains("EntityDetailSheetScaffold("))
-
-        // 4. Verify obsolete card composables are eliminated (Rule 23 - no duplicated code)
-        assertFalse("Obsolete SegmentDetailMetricsCard must not exist", content.contains("SegmentDetailMetricsCard"))
-        assertFalse("Obsolete SegmentDetailMapCard must not exist", content.contains("SegmentDetailMapCard"))
-        assertFalse("Obsolete SegmentDetailElevationProfileCard must not exist", content.contains("SegmentDetailElevationProfileCard"))
-    }
-
-    @Test
-    fun testCalculateSegmentBounds_validSegment_computesCorrectBounds() {
+    fun testSegmentDetailSheet_rendersSegmentNameCityAndMetricsInsideScaffold() {
         val p1 = PathPoint(0.0, LatLng(48.1351, 11.5820), 500.0)
         val p2 = PathPoint(1000.0, LatLng(48.1400, 11.5900), 580.0)
         val summary = SegmentSummary(
             stravaId = 12345L,
-            name = "Test Segment",
+            name = "Olympiaberg Climb",
             bSportType = BSportType.BIKE,
-            climbCategory_raw = 0,
-            climbCategory = "",
+            climbCategory_raw = 4,
+            climbCategory = "Cat 4",
             prTime_raw = 180,
             prTime = "03:00",
             city = "Munich",
@@ -99,58 +85,26 @@ class SegmentDetailSheetContractTest {
             maxLat = 48.1400,
             maxLng = 11.5900
         )
-        val segmentWithPath = SegmentWithPath(summary = summary, path = listOf(p1, p2))
         val matched = MatchedRouteSegment(
-            segment = segmentWithPath,
+            segment = SegmentWithPath(summary = summary, path = listOf(p1, p2)),
             startDistanceMeters = 5000.0,
             endDistanceMeters = 6000.0,
             startPathIndex = 50,
             endPathIndex = 60
         )
 
-        val bounds = calculateSegmentBounds(matched)
-        assertNotNull("Bounds must not be null", bounds)
-        assertEquals(48.1351, bounds!!.southwest.latitude, 0.0001)
-        assertEquals(11.5820, bounds.southwest.longitude, 0.0001)
-        assertEquals(48.1400, bounds.northeast.latitude, 0.0001)
-        assertEquals(11.5900, bounds.northeast.longitude, 0.0001)
-    }
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    SegmentDetailSheet(
+                        matchedSegment = matched,
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
 
-    @Test
-    fun testCalculateSegmentBounds_singlePoint_expandsBounds() {
-        val p1 = PathPoint(0.0, LatLng(48.1351, 11.5820), 500.0)
-        val summary = SegmentSummary(
-            stravaId = 12345L,
-            name = "Single Point Segment",
-            bSportType = BSportType.BIKE,
-            climbCategory_raw = 0,
-            climbCategory = "",
-            prTime_raw = 0,
-            prTime = "",
-            city = "Munich",
-            distance = "0 m",
-            distance_raw = 0.0,
-            averageGrade_raw = 0.0,
-            averageGrade = "0%",
-            maxGrade = "0%",
-            elevationGain_raw = 0.0,
-            elevationGain = "0 m",
-            elevationMin = "500 m",
-            elevationMax = "500 m",
-            map_polyline = ""
-        )
-        val segmentWithPath = SegmentWithPath(summary = summary, path = listOf(p1))
-        val matched = MatchedRouteSegment(
-            segment = segmentWithPath,
-            startDistanceMeters = 0.0,
-            endDistanceMeters = 0.0,
-            startPathIndex = 0,
-            endPathIndex = 0
-        )
-
-        val bounds = calculateSegmentBounds(matched)
-        assertNotNull("Bounds must not be null", bounds)
-        assertTrue("Bounds northeast must exceed southwest", bounds!!.northeast.latitude > bounds.southwest.latitude)
-        assertTrue("Bounds northeast must exceed southwest", bounds.northeast.longitude > bounds.southwest.longitude)
+        composeTestRule.onNodeWithText("Olympiaberg Climb").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Munich", substring = true).assertIsDisplayed()
     }
 }

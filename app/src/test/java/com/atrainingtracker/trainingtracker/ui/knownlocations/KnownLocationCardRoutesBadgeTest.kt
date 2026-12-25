@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
@@ -77,6 +79,7 @@ class KnownLocationCardRoutesBadgeTest {
         )
     )
 
+    @Tst("TST-UI-142")
     @Test
     fun testConstructClusterFilterCriteriaFromKnownLocation() {
         val item = sampleItem

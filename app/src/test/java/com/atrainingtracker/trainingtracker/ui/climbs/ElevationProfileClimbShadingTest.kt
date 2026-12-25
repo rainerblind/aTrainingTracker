@@ -18,63 +18,75 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
-import androidx.compose.ui.graphics.Color
+import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.calculateElevationBounds
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and contract tests for [ElevationProfile] slope gradient color shading,
+ * Behavioral Compose and unit tests for [ElevationProfile] slope gradient color shading,
  * [getClimbGradeColor] grade bands, and degenerate geometry safeguards (REQ-UI-352, TST-UI-312.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class ElevationProfileClimbShadingTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-312.1", "TST-UI-2815")
     @Test
     fun testGetClimbGradeColor_allBandsAndBoundaries() {
-        // Band 1: < 2% -> TTColor.Zone1 (Chartreuse)
         assertEquals(TTColor.Zone1, getClimbGradeColor(-5.0))
         assertEquals(TTColor.Zone1, getClimbGradeColor(0.0))
         assertEquals(TTColor.Zone1, getClimbGradeColor(1.99))
 
-        // Band 2: 2% - 5% -> TTColor.Zone2 (Green)
         assertEquals(TTColor.Zone2, getClimbGradeColor(2.0))
         assertEquals(TTColor.Zone2, getClimbGradeColor(3.5))
         assertEquals(TTColor.Zone2, getClimbGradeColor(4.99))
 
-        // Band 3: 5% - 10% -> TTColor.Zone3 (Orange)
         assertEquals(TTColor.Zone3, getClimbGradeColor(5.0))
         assertEquals(TTColor.Zone3, getClimbGradeColor(7.4))
         assertEquals(TTColor.Zone3, getClimbGradeColor(9.99))
 
-        // Band 4: 10% - 15% -> TTColor.Zone4 (Red)
         assertEquals(TTColor.Zone4, getClimbGradeColor(10.0))
         assertEquals(TTColor.Zone4, getClimbGradeColor(12.5))
         assertEquals(TTColor.Zone4, getClimbGradeColor(14.99))
 
-        // Band 5: 15% - 20% -> TTColor.Zone5 (Dark Violet)
         assertEquals(TTColor.Zone5, getClimbGradeColor(15.0))
         assertEquals(TTColor.Zone5, getClimbGradeColor(17.5))
         assertEquals(TTColor.Zone5, getClimbGradeColor(19.99))
 
-        // Band 6: 20% - 25% -> TTColor.Zone6 (Dark Chestnut Brown)
         assertEquals(TTColor.Zone6, getClimbGradeColor(20.0))
         assertEquals(TTColor.Zone6, getClimbGradeColor(22.5))
         assertEquals(TTColor.Zone6, getClimbGradeColor(24.99))
 
-        // Band 7: >= 25% -> TTColor.Zone7 (Black)
         assertEquals(TTColor.Zone7, getClimbGradeColor(25.0))
         assertEquals(TTColor.Zone7, getClimbGradeColor(35.0))
     }
@@ -106,30 +118,38 @@ class ElevationProfileClimbShadingTest {
     }
 
     @Test
-    fun testElevationProfile_contractContainsDegenerateGuardAndClimbShadingParameters() {
-        val elevationProfileFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt")
-        assertTrue("ElevationProfile.kt must exist", elevationProfileFile.exists())
-        val content = elevationProfileFile.readText()
+    fun testElevationProfile_rendersClimbGradientShadingAndHandlesDegeneratePointsSafely() {
+        val climbPoints = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 500.0),
+            PathPoint(distance = 500.0, latLng = LatLng(48.01, 11.01), altitude = 540.0),
+            PathPoint(distance = 1000.0, latLng = LatLng(48.02, 11.02), altitude = 620.0)
+        )
+        var providerInvoked = false
 
-        assertTrue(
-            "ElevationProfile must contain degenerate points guard: pathPoints.size < 2",
-            content.contains("if (pathPoints.size < 2) return")
-        )
-        assertTrue(
-            "ElevationProfile must declare climbGradientShading parameter",
-            content.contains("climbGradientShading: Boolean = false")
-        )
-        assertTrue(
-            "ElevationProfile must declare segmentColorProvider parameter",
-            content.contains("segmentColorProvider: ((Double) -> Color)? = null")
-        )
-        assertTrue(
-            "ElevationProfile must declare fixedHeight parameter",
-            content.contains("fixedHeight: androidx.compose.ui.unit.Dp? = null")
-        )
-        assertTrue(
-            "ElevationProfile must invoke getClimbGradeColor when climbGradientShading is true",
-            content.contains("getClimbGradeColor(grade)")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ElevationProfile(
+                    pathPoints = climbPoints,
+                    currentDistance = null,
+                    climbGradientShading = true,
+                    segmentColorProvider = { grade: Double ->
+                        providerInvoked = true
+                        getClimbGradeColor(grade)
+                    },
+                    fixedHeight = 120.dp,
+                    modifier = Modifier.fillMaxWidth().testTag("climb_elevation_profile")
+                )
+                // Degenerate < 2 points must not crash
+                ElevationProfile(
+                    pathPoints = listOf(climbPoints.first()),
+                    currentDistance = null,
+                    climbGradientShading = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("climb_elevation_profile").assertIsDisplayed()
+        assertTrue("Custom segmentColorProvider should be invoked during shaded draw", providerInvoked)
     }
 }

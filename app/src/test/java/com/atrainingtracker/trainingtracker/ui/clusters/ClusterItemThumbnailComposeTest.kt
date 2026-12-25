@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -217,6 +219,7 @@ class ClusterItemThumbnailComposeTest {
         return File(repoRoot, PREVIEW_PNG_REL_PATH)
     }
 
+    @Tst("TST-SET-004", "TST-SET-026", "TST-UI-493")
     @Test
     fun resolveClusterThumbnailWidthDp_enforces175dpOn411dpAndGuardsNarrowScreens() {
         assertEquals(THUMBNAIL_WIDTH_DP, resolveClusterThumbnailWidthDp(WIDTH_411_DP))

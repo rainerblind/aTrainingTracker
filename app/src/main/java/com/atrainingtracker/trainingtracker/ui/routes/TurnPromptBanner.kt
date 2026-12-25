@@ -26,9 +26,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +66,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * High-visibility turn-by-turn navigation HUD prompt and off-route warning banner (REQ-MAP-028, REQ-UI-287 / ATT-1450, ATT-2632).
+ * High-visibility turn-by-turn navigation HUD prompt and off-route warning banner
+ * (REQ-MAP-028, REQ-UI-287 / ATT-1450, ATT-2632).
  *
  * Appears dynamically when approaching upcoming turn decision points, when executing turns,
  * or when the athlete leaves the defined route corridor.
@@ -107,7 +121,11 @@ private fun TurnCueCard(
     val isTurnNow = navigationState.isTurnNow
     val distanceRemaining = navigationState.distanceToNextCueMeters.roundToInt()
 
-    val containerColor = (if (isTurnNow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+    val containerColor = if (isTurnNow) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
         .copy(alpha = overlayAlpha)
     val borderColor = TTColor.RouteActiveNavigation.copy(alpha = overlayAlpha.coerceAtLeast(0.4f))
 
@@ -129,34 +147,60 @@ private fun TurnCueCard(
             Icon(
                 painter = painterResource(id = cue.direction.iconResId),
                 contentDescription = stringResource(id = cue.direction.displayNameResId),
-                tint = if (isTurnNow) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                tint = if (isTurnNow) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.size(40.dp)
             )
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isTurnNow) {
-                        stringResource(R.string.turn_cue_now)
-                    } else {
-                        LocalMetricFormatter.current.distance.format_with_units(distanceRemaining)
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isTurnNow) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                val cueTitle = if (cue.wayName.isNotBlank()) cue.wayName else stringResource(cue.direction.displayNameResId)
-                Text(
-                    text = cueTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (isTurnNow) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-            }
+            TurnCueTextColumn(
+                cue = cue,
+                isTurnNow = isTurnNow,
+                distanceRemaining = distanceRemaining,
+                modifier = Modifier.weight(1f)
+            )
         }
+    }
+}
+
+private const val TURN_NOW_SUBTITLE_ALPHA = 0.9f
+private const val TURN_UPCOMING_SUBTITLE_ALPHA = 0.8f
+
+@Composable
+private fun TurnCueTextColumn(
+    cue: com.atrainingtracker.trainingtracker.routes.TurnCue,
+    isTurnNow: Boolean,
+    distanceRemaining: Int,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = if (isTurnNow) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(modifier = modifier) {
+        Text(
+            text = if (isTurnNow) {
+                stringResource(R.string.turn_cue_now)
+            } else {
+                LocalMetricFormatter.current.distance.format_with_units(distanceRemaining)
+            },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = primaryColor
+        )
+        val cueTitle = cue.wayName.ifBlank { stringResource(cue.direction.displayNameResId) }
+        Text(
+            text = cueTitle,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = primaryColor.copy(alpha = if (isTurnNow) TURN_NOW_SUBTITLE_ALPHA else TURN_UPCOMING_SUBTITLE_ALPHA)
+        )
     }
 }
 

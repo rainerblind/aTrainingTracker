@@ -18,69 +18,87 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
-import org.junit.Assert.assertNotNull
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Structural and architectural contract test for RouteSelectorSheet mid-ride entry point
- * and design system alignment (REQ-UI-282 / TST-UI-242.1 / ATT-2462).
+ * Behavioral Compose UI tests for [RouteSelectorContent] mid-ride "Take Me Home" entry point
+ * (REQ-UI-282 / TST-UI-242.1 / ATT-2462).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteSelectorMidRideContractTest {
 
-    private val routeSelectorClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetKt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
-    private val trackingTabsClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabsScreenKt")
+    private fun mockSelectorVm(): RouteSelectorViewModel = mockk(relaxed = true) {
+        every { uiState } returns MutableStateFlow(RouteSelectorUiState())
     }
 
+    @Tst("TST-UI-242.1", "TST-UI-2815")
     @Test
-    fun routeSelectorSheet_declaresMidRideParameters() {
-        val methods = routeSelectorClass.declaredMethods
+    fun routeSelectorContent_showsMidRideHeimwegCardOnlyWhenMidRideIsTrue() {
+        var homeTriggered = false
 
-        val sheetMethod = methods.find { it.name == "RouteSelectorModalBottomSheet" }
-        assertNotNull("RouteSelectorModalBottomSheet composable must be declared", sheetMethod)
-        assertTrue(
-            "RouteSelectorModalBottomSheet must accept isMidRide boolean parameter",
-            sheetMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
-
-        val contentMethod = methods.find { it.name == "RouteSelectorContent" }
-        assertNotNull("RouteSelectorContent composable must be declared", contentMethod)
-        assertTrue(
-            "RouteSelectorContent must accept isMidRide boolean parameter",
-            contentMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
-    }
-
-    @Test
-    fun routeSelectorSheet_conditionallyRendersMidRideHeimwegCard() {
-        val methods = routeSelectorClass.declaredMethods
-        val heimwegCardMethod = methods.find { it.name == "MidRideHeimwegCard" }
-        assertNotNull("MidRideHeimwegCard composable must be declared", heimwegCardMethod)
-    }
-
-    @Test
-    fun midRideHeimwegCard_adheresToDesignSystemTokens() {
-        val methods = routeSelectorClass.declaredMethods
-        val heimwegCardMethod = methods.find { it.name == "MidRideHeimwegCard" }
-        assertNotNull("MidRideHeimwegCard composable must be declared", heimwegCardMethod)
-
-        val paramTypes = heimwegCardMethod!!.parameterTypes
-        val hasCallback = paramTypes.any {
-            Function0::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function0")
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSelectorContent(
+                    viewModel = mockSelectorVm(),
+                    onRouteSelected = {},
+                    isMidRide = true,
+                    onTakeMeHome = { homeTriggered = true }
+                )
+            }
         }
-        assertTrue("MidRideHeimwegCard must accept onTakeMeHome callback", hasCallback)
+
+        composeTestRule.onNodeWithText(context.getString(R.string.take_me_home_title))
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("Mid-ride Take Me Home card must invoke onTakeMeHome", homeTriggered)
     }
 
     @Test
-    fun trackingTabsScreen_wiresMidRideReturnNavigation() {
-        assertNotNull("TrackingTabsScreenKt class must exist", trackingTabsClass)
-        val methods = trackingTabsClass.declaredMethods
-        val screenMethod = methods.find { it.name.startsWith("TrackingTabsScreen") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("TrackingTabsScreen composable must be declared and public", screenMethod)
+    fun routeSelectorContent_hidesMidRideHeimwegCardWhenNotMidRide() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSelectorContent(
+                    viewModel = mockSelectorVm(),
+                    onRouteSelected = {},
+                    isMidRide = false,
+                    onTakeMeHome = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.take_me_home_title)).assertDoesNotExist()
     }
 }

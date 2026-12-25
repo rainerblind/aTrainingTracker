@@ -18,22 +18,16 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.unit.dp
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.ui.components.core.EntityDetailSheetScaffold
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
+
+private const val ZERO_AREA_BOUNDS_PAD_DEG = 0.001
 
 /**
  * Computes tight LatLngBounds enclosing the climb path, with zero-area expansion fallback.
@@ -52,8 +46,14 @@ fun calculateClimbBounds(climb: Climb): LatLngBounds? {
         bounds.northeast.longitude == bounds.southwest.longitude
     ) {
         LatLngBounds(
-            LatLng(bounds.southwest.latitude - 0.001, bounds.southwest.longitude - 0.001),
-            LatLng(bounds.northeast.latitude + 0.001, bounds.northeast.longitude + 0.001)
+            LatLng(
+                bounds.southwest.latitude - ZERO_AREA_BOUNDS_PAD_DEG,
+                bounds.southwest.longitude - ZERO_AREA_BOUNDS_PAD_DEG
+            ),
+            LatLng(
+                bounds.northeast.latitude + ZERO_AREA_BOUNDS_PAD_DEG,
+                bounds.northeast.longitude + ZERO_AREA_BOUNDS_PAD_DEG
+            )
         )
     } else {
         bounds
@@ -62,12 +62,6 @@ fun calculateClimbBounds(climb: Climb): LatLngBounds? {
 
 /**
  * Dedicated Climb Detail Bottom Sheet (REQ-UI-300 / REQ-UI-315 / REQ-UI-333 / ATT-3053).
- *
- * Directly hosts [ClimbOnMapScreen] inside [EntityDetailSheetScaffold] to ensure
- * 100% visual and functional identity with the map screen layout and [com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet]:
- * 1. Unified header featuring [ClimbHeader] and [ClimbDetails].
- * 2. Interactive [com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout] with elevation profile scrubbing and collapsible map viewport.
- * 3. Shared [EntityDetailSheetScaffold] with floating overlay close button.
  */
 @Composable
 fun ClimbDetailSheet(
@@ -90,97 +84,5 @@ fun ClimbDetailSheet(
             modifier = Modifier.fillMaxSize(),
             useStatusBarsPadding = false
         )
-    }
-}
-
-/**
- * Isolated zoomed elevation profile canvas for a specific climb (retained for backward compatibility).
- */
-@Composable
-fun ClimbDetailElevationProfile(
-    climb: Climb,
-    modifier: Modifier = Modifier
-) {
-    val pathPoints = climb.pathPoints
-
-    Canvas(modifier = modifier) {
-        val width = size.width
-        val height = size.height
-
-        if (pathPoints.size < 2) {
-            val rampPath = Path().apply {
-                moveTo(0f, height)
-                lineTo(width, 0f)
-                lineTo(width, height)
-                close()
-            }
-            drawPath(
-                path = rampPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(TTColor.ClimbCategory2.copy(alpha = 0.5f), Color.Transparent),
-                    startY = 0f,
-                    endY = height
-                )
-            )
-            drawLine(
-                color = TTColor.ClimbCategory2,
-                start = Offset(0f, height),
-                end = Offset(width, 0f),
-                strokeWidth = 3.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            return@Canvas
-        }
-
-        val startDist = pathPoints.first().distance
-        val totalDist = (pathPoints.last().distance - startDist).coerceAtLeast(1.0)
-        val nonNullAlts = pathPoints.mapNotNull { it.altitude }
-        val minAlt = nonNullAlts.minOrNull() ?: 0.0
-        val maxAlt = nonNullAlts.maxOrNull() ?: 10.0
-        val altSpan = (maxAlt - minAlt).coerceAtLeast(10.0)
-
-        val topPadding = 8f
-        val bottomPadding = 4f
-        val usableHeight = height - topPadding - bottomPadding
-
-        var prevX = 0f
-        var prevY = (height - bottomPadding - ((((pathPoints[0].altitude ?: minAlt) - minAlt) / altSpan) * usableHeight)).toFloat()
-
-        for (i in 1 until pathPoints.size) {
-            val p = pathPoints[i]
-            val pAlt = p.altitude ?: minAlt
-            val prevAlt = pathPoints[i - 1].altitude ?: minAlt
-            val x = (((p.distance - startDist) / totalDist) * width).toFloat().coerceIn(0f, width)
-            val y = (height - bottomPadding - (((pAlt - minAlt) / altSpan) * usableHeight)).toFloat().coerceIn(0f, height)
-
-            val dDist = p.distance - pathPoints[i - 1].distance
-            val dAlt = pAlt - prevAlt
-            val grade = if (dDist > 0) (dAlt / dDist) * 100.0 else 0.0
-
-            val segmentColor = TTColor.getClimbGradeColor(grade)
-
-            val fillPath = Path().apply {
-                moveTo(prevX, height)
-                lineTo(prevX, prevY)
-                lineTo(x, y)
-                lineTo(x, height)
-                close()
-            }
-            drawPath(
-                path = fillPath,
-                color = segmentColor.copy(alpha = 0.35f)
-            )
-
-            drawLine(
-                color = segmentColor,
-                start = Offset(prevX, prevY),
-                end = Offset(x, y),
-                strokeWidth = 3.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            prevX = x
-            prevY = y
-        }
     }
 }

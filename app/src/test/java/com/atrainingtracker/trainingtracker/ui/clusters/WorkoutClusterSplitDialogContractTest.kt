@@ -15,29 +15,46 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
-import org.junit.Assert.assertEquals
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.util.regex.Pattern
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural, state machine contract, and 9-language localization tests for
- * the WorkoutClusters 'Split Cluster' bottom sheet and corridor detection (ATT-5900 / REQ-SET-096 / TST-SET-096.3).
- *
- * Verifies:
- * - CallSplit action eligibility (visible when hitCount >= 2, hidden when hitCount < 2)
- * - State machine contract for split preview lifecycle and sensitivity adjustments
- * - 9-language string parity and positional specifiers for all 8 cluster_split strings
- * - Zero inline emojis across all locales
- * - Structural source compliance in WorkoutClusterSummaryHeader and WorkoutClusterSplitSheet
+ * Behavioral Compose UI and 9-language localization tests for the Split Cluster action
+ * eligibility in [WorkoutClusterSummaryHeader] (ATT-5900 / REQ-SET-096 / TST-SET-096.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class WorkoutClusterSplitDialogContractTest {
 
-    private val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
 
     private val requiredStringKeys = listOf(
         "cluster_split_action",
@@ -50,31 +67,10 @@ class WorkoutClusterSplitDialogContractTest {
         "cluster_split_action_confirm"
     )
 
-    private fun findResDirectory(): File {
-        val candidates = listOf(
-            File("src/main/res"),
-            File("app/src/main/res"),
-            File("../app/src/main/res")
-        )
-        return candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("res directory not found in candidate paths: $candidates")
-    }
-
-    private fun findAppSourceDirectory(): File {
-        val candidates = listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker")
-        )
-        return candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("source directory not found in candidate paths: $candidates")
-    }
-
-    private fun extractStringTagRawContent(stringsFile: File, stringKey: String): String? {
-        val content = stringsFile.readText()
-        val regex = Pattern.compile("<string\\s+name=[\"']$stringKey[\"']>(.*?)</string>", Pattern.DOTALL)
-        val matcher = regex.matcher(content)
-        return if (matcher.find()) matcher.group(1) else null
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
     private fun containsEmoji(text: String): Boolean {
@@ -99,151 +95,83 @@ class WorkoutClusterSplitDialogContractTest {
         )
     }
 
-    /**
-     * Semantic state holder replicating the split preview flow.
-     */
-    private class SplitDialogStateModel {
-        var isSplitPreviewActive = false
-        var showSplitSheet = false
-        var currentThreshold = 400.0
-        var executedSplitCount = 0
-
-        fun openSplitPreview() {
-            isSplitPreviewActive = true
-            showSplitSheet = true
-        }
-
-        fun closeSplitPreview() {
-            isSplitPreviewActive = false
-            showSplitSheet = false
-        }
-
-        fun setThreshold(threshold: Double) {
-            currentThreshold = threshold.coerceIn(250.0, 1500.0)
-        }
-
-        fun executeSplit() {
-            executedSplitCount++
-            closeSplitPreview()
-        }
+    private fun mockVm(): WorkoutClustersViewModel = mockk(relaxed = true) {
+        every { getBSportType(any()) } returns BSportType.BIKE
+        every { getSportName(any()) } returns "Road Bike"
+        every { getLinkedEquipment(any()) } returns emptyList()
+        every { clusterStats } returns MutableStateFlow(emptyMap())
     }
 
+    @Tst("TST-SET-096.3", "TST-UI-2815")
     @Test
-    fun testSplitActionEligibility_onlyWhenHitCountAtLeastTwo() {
-        val singleWorkoutCluster = createCluster(1L, "Solo Run", hitCount = 1)
-        val multiWorkoutCluster = createCluster(2L, "Frequent Commute", hitCount = 5)
-        val emptyCluster = createCluster(3L, "Empty", hitCount = 0)
+    fun testSummaryHeader_showsSplitActionOnlyWhenHitCountAtLeastTwo() {
+        var splitClicked = false
+        val multiCluster = createCluster(2L, "Frequent Commute", hitCount = 5)
 
-        assertFalse("Cluster with hitCount = 1 cannot be split", singleWorkoutCluster.hitCount >= 2)
-        assertFalse("Cluster with hitCount = 0 cannot be split", emptyCluster.hitCount >= 2)
-        assertTrue("Cluster with hitCount >= 2 can be split", multiWorkoutCluster.hitCount >= 2)
-    }
-
-    @Test
-    fun testSplitDialogStateTransitions() {
-        val state = SplitDialogStateModel()
-        assertFalse(state.isSplitPreviewActive)
-        assertFalse(state.showSplitSheet)
-
-        // Open split
-        state.openSplitPreview()
-        assertTrue(state.isSplitPreviewActive)
-        assertTrue(state.showSplitSheet)
-
-        // Adjust threshold
-        state.setThreshold(650.0)
-        assertEquals(650.0, state.currentThreshold, 0.001)
-
-        // Threshold clamping
-        state.setThreshold(100.0)
-        assertEquals(250.0, state.currentThreshold, 0.001)
-
-        state.setThreshold(2000.0)
-        assertEquals(1500.0, state.currentThreshold, 0.001)
-
-        // Dismiss without split
-        state.closeSplitPreview()
-        assertFalse(state.isSplitPreviewActive)
-        assertFalse(state.showSplitSheet)
-        assertEquals(0, state.executedSplitCount)
-
-        // Open and execute
-        state.openSplitPreview()
-        state.executeSplit()
-        assertFalse(state.isSplitPreviewActive)
-        assertFalse(state.showSplitSheet)
-        assertEquals(1, state.executedSplitCount)
-    }
-
-    @Test
-    fun testLocalizationParity_allEightKeysExistInAllNineLocales() {
-        val resDir = findResDirectory()
-
-        for (locale in supportedLocales) {
-            val folderName = if (locale.isEmpty()) "values" else "values-$locale"
-            val stringsFile = File(resDir, "$folderName/strings.xml")
-            assertTrue("strings.xml must exist for locale '$folderName'", stringsFile.exists())
-
-            for (key in requiredStringKeys) {
-                val value = extractStringTagRawContent(stringsFile, key)
-                assertNotNull("Key '$key' must exist in locale '$folderName'", value)
-                assertTrue("Key '$key' in '$folderName' must not be blank", value!!.isNotBlank())
-                assertFalse("Key '$key' in '$folderName' must not contain inline emojis", containsEmoji(value))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterSummaryHeader(
+                    cluster = multiCluster,
+                    viewModel = mockVm(),
+                    isEditing = false,
+                    onBack = {},
+                    onRename = {},
+                    onEditFingerprint = {},
+                    onSaveFingerprint = {},
+                    onSplit = { splitClicked = true },
+                    onDeleteRequest = {},
+                    hasChanges = false
+                )
             }
         }
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.cluster_split_action))
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("Split button must invoke onSplitRequest for hitCount >= 2", splitClicked)
     }
 
     @Test
-    fun testPositionalSpecifiers_inAllLocales() {
-        val resDir = findResDirectory()
+    fun testSummaryHeader_hidesSplitActionWhenHitCountLessThanTwo() {
+        val soloCluster = createCluster(1L, "Solo Run", hitCount = 1)
 
-        for (locale in supportedLocales) {
-            val folderName = if (locale.isEmpty()) "values" else "values-$locale"
-            val stringsFile = File(resDir, "$folderName/strings.xml")
-
-            // cluster_split_corridor_threshold must have %1$s
-            val thresholdLabel = extractStringTagRawContent(stringsFile, "cluster_split_corridor_threshold")!!
-            assertTrue(
-                "cluster_split_corridor_threshold in $folderName must contain %1\$s",
-                thresholdLabel.contains("%1\$s")
-            )
-
-            // cluster_split_primary_label must have %1$d and %2$s
-            val primaryLabel = extractStringTagRawContent(stringsFile, "cluster_split_primary_label")!!
-            assertTrue(
-                "cluster_split_primary_label in $folderName must contain %1\$d and %2\$s",
-                primaryLabel.contains("%1\$d") && primaryLabel.contains("%2\$s")
-            )
-
-            // cluster_split_variant_label must have %1$d, %2$d and %3$s
-            val variantLabel = extractStringTagRawContent(stringsFile, "cluster_split_variant_label")!!
-            assertTrue(
-                "cluster_split_variant_label in $folderName must contain %1\$d, %2\$d, and %3\$s",
-                variantLabel.contains("%1\$d") && variantLabel.contains("%2\$d") && variantLabel.contains("%3\$s")
-            )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterSummaryHeader(
+                    cluster = soloCluster,
+                    viewModel = mockVm(),
+                    isEditing = false,
+                    onBack = {},
+                    onRename = {},
+                    onEditFingerprint = {},
+                    onSaveFingerprint = {},
+                    onSplit = {},
+                    onDeleteRequest = {},
+                    hasChanges = false
+                )
+            }
         }
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.cluster_split_action))
+            .assertDoesNotExist()
     }
 
     @Test
-    fun testSourceCompliance_headerAndSheetStructure() {
-        val srcDir = findAppSourceDirectory()
+    fun testLocalizationParityAndSpecifiers_allEightKeysAcrossAllNineLocales() {
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
+            for (key in requiredStringKeys) {
+                val value = strings[key]
+                assertNotNull("Key '$key' must exist in $locale", value)
+                assertTrue("Key '$key' in $locale must not be blank", value!!.isNotBlank())
+                assertFalse("Key '$key' in $locale must not contain inline emojis", containsEmoji(value))
+            }
 
-        val heatmapScreenFile = File(srcDir, "ui/clusters/WorkoutClusterHeatmapScreen.kt")
-        assertTrue("WorkoutClusterHeatmapScreen.kt must exist", heatmapScreenFile.exists())
-        val heatmapSrc = heatmapScreenFile.readText()
-
-        // Verify CallSplit presence and hitCount guard
-        assertTrue("Heatmap screen must reference CallSplit icon", heatmapSrc.contains("Icons.Default.CallSplit"))
-        assertTrue("Heatmap screen must guard split action with hitCount >= 2", heatmapSrc.contains("cluster.hitCount >= 2"))
-        assertTrue("Heatmap screen must conditionally render splitVariantPaths", heatmapSrc.contains("splitVariantPaths.forEach"))
-
-        val splitSheetFile = File(srcDir, "ui/clusters/WorkoutClusterSplitSheet.kt")
-        assertTrue("WorkoutClusterSplitSheet.kt must exist", splitSheetFile.exists())
-        val splitSheetSrc = splitSheetFile.readText()
-
-        // Verify M3 slider range and step configuration
-        assertTrue("Split sheet must feature Slider with 250f..1500f", splitSheetSrc.contains("250f..1500f"))
-        assertTrue("Split sheet must feature AppModalBottomSheet", splitSheetSrc.contains("AppModalBottomSheet"))
-        assertTrue("Split sheet must feature AppDialogActions.SaveCancel", splitSheetSrc.contains("AppDialogActions.SaveCancel"))
+            assertTrue(strings["cluster_split_corridor_threshold"]!!.contains("%1\$s"))
+            val primary = strings["cluster_split_primary_label"]!!
+            assertTrue(primary.contains("%1\$d") && primary.contains("%2\$s"))
+            val variant = strings["cluster_split_variant_label"]!!
+            assertTrue(variant.contains("%1\$d") && variant.contains("%2\$d") && variant.contains("%3\$s"))
+        }
     }
 }

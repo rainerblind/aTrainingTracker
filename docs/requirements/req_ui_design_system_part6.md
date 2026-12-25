@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.67  
+**Version**: 1.0.69  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 58
+**Total Requirements**: 59
 
 ---
 
@@ -1917,6 +1917,21 @@
 
 ---
 
+### REQ-UI-2815: Modular Architecture, Compose/Canvas Perf Hygiene, Dead Island Excision & Behavioral UI Test Parity in `ui/{routes,clusters,segments,knownlocations,climbs}` (`ATT-10277`) [Verified]
+- **Tests**: `TST-UI-2815`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `KnownLocationsScreen.kt`, `KnownLocationCard.kt`, `KnownLocationMergeDialogs.kt`, `EditKnownLocationDialog.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterComponents.kt`, `WorkoutClusterMapThumbnail.kt`, `WorkoutClusterDialogs.kt`, `WorkoutClustersList.kt`, `WorkoutClusterTrendChartCard.kt`, `WorkoutClustersTabsScreen.kt`, `SegmentsTabsScreen.kt`, `RouteSelectorSheet.kt`, `RouteDetailSheet.kt`, `RouteOnMapScreen.kt`, `RouteTabbedScreen.kt`, `RoutesScreen.kt`, `RoutesViewModel.kt`, `RouteProximityRanker.kt`, `RouteSelectorViewModel.kt`, `WorkoutClustersViewModel.kt`, `SegmentDetailSheet.kt`, `ClimbDetailSheet.kt`, `LiveClimbSheet.kt`
+- **Rationale**: Eliminates monolith complexity (`> 1,000` LoC), verbatim form duplication (`§1.1`), Compose/Canvas per-frame allocation and lifecycle collection traps (`§2.2`), zero-caller dead production islands (`§1.12`), silent empty-lambda switch hazards (`§1.2`), non-behavioral source-reading/reflection tests (`§5.4` / `REQ-PRO-132`), `@Tst` annotation gaps (`REQ-PRO-175.3`), and Detekt baseline debt (`ATT-10175` findings `G-10`..`G-13`).
+- **Description**:
+  1. *Monolith Decomposition & Form Deduplication (`REQ-UI-2815.1`)*: `KnownLocationsScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, and `WorkoutClusterComponents.kt` SHALL be decomposed into cohesive package-local sub-files each strictly below `1,000` LoC while preserving 100% existing user-visible behavior and public package APIs, with `EditKnownLocationDialog` hosting `EditKnownLocationSheetContent` directly to eliminate verbatim form duplication (`§1.1`).
+  2. *Compose & Canvas Performance Hygiene (`REQ-UI-2815.2`)*: The target Compose screens SHALL eliminate hot-path allocation and collection traps (`§2.2`) by supplying stable `key = { it.id }` lambdas to `LazyColumn` `items(...)` in `WorkoutClustersList` and `UnclusteredWorkoutsList`, keying tap gestures via `pointerInput(Unit)` + `rememberUpdatedState` and hoisting reusable `Path`/`PathEffect`/`Stroke`/`Brush` allocations via `drawWithCache` in `WorkoutClusterTrendChartCard`, collecting all state flows via `collectAsStateWithLifecycle()` with hoisted filtering/sorting outside `HorizontalPager` in `WorkoutClustersTabsScreen`, and omitting composition-body `Log.i` in `SegmentsTabsScreen`.
+  3. *Dead Island Excision & Non-No-Op Callback Integrity (`REQ-UI-2815.3`)*: The target 5 UI packages SHALL remove verified zero-caller production composables (`ActiveRouteBanner`, `WorkoutClusterDetails`, `ClimbDetailElevationProfile`, `ClimbHudMetric`) and zero-caller ViewModel/helper APIs (`RoutesViewModel.editingRoute/startEditing/stopEditing`, `RouteProximityRanker.rankRoutes`, `RouteSelectorViewModel.activateCandidate`, `WorkoutClustersViewModel.getStatsForCluster/getLinkedEquipmentSetCached/getStartLocationName`, `calculateRouteBounds`, `calculateSegmentBounds`) (`§1.12`), hide the `RouteDetailSheet`/`RouteOnMapScreen` selection switch whenever `onToggleSelection == null` (`§1.2`), and remove ignored unused parameters (`SegmentDetailSheet`, `RouteTabbedScreen.tuningConfig`, `EditKnownLocationDialog.onFetchDem`, `WorkoutClusterSummaryHeader.onHitCountClick`, `RouteOnMapScreen.isHighlighted`).
+  4. *Behavioral Compose UI Test Modernization, `@Tst` Adoption & Detekt Burn-Down (`REQ-UI-2815.4`)*: The target 5 UI packages (`ui/{climbs,clusters,knownlocations,routes,segments}`) SHALL replace all `23` source-reading (`app/source-reading-baseline.txt`) and `24` reflection-only (`app/ui-reflection-baseline.txt`) test files with behavioral Robolectric `createComposeRule()` / JVM tests (including behavioral Compose UI tests in `ui/segments/` and `ui/climbs/`), annotate all `77` previously untagged test files with `@Tst(...)` (`app/tst-annotation-baseline.txt`), and burn down Detekt baseline debt with `0` new Detekt violations.
+
+---
+
 ## 5. Retired & Superseded Requirements (Traceability Archive)
 *No retired or superseded requirements currently archived in this shard; future retired/superseded IDs SHALL be archived here per `REQ-PRO-161.3`.*
 
@@ -1988,3 +2003,5 @@
 | `1.0.65` | 2026-12-23 | Lane 1 Author (`ATT-10870`, `--as agent1`) | `ATT-10870` | Promoted `REQ-UI-2814` (`.1`–`.4`, symmetric with `TST-UI-2814` `v1.0.88`) to `[Verified]` and grounded `AcwrTrendChartSection.kt`, `PmcAcwrInfoDialog.kt`, and 9-locale `values*/strings_pmc.xml` (`78/78` targeted tests PASS across 6 suites incl. `PerformanceManagementChartCardTest 17/17`, `AthleteMetricsDtoAndMathTest 12/12`, `TranslationParityTest 12/12`, `ThemeColorCentralizationAuditTest 7/7`; `:app:detekt` `0` issues; 6 compressed `Rule 8.5` PNGs incl. live `emulator-5554` Light/Dark `de` `28d` OFF/ON + `(i)` sheet audited via `read_file`, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10870/`). |
 | `1.0.66` | 2026-12-24 | Lane 1 Author (`ATT-10905`, `--as agent1`) | `ATT-10905` | Amended `REQ-UI-2814.2` (`[Planned]`, linked to `TST-UI-2814` `v1.0.89`) to require persistent ON/OFF storage of the `28d` chronic-load overlay toggle across app restarts while defaulting to OFF on fresh installs (`0` new strings). |
 | `1.0.67` | 2026-12-24 | Lane 1 Author (`ATT-10905`, `--as agent1`) | `ATT-10905` | Promoted `REQ-UI-2814` (`.1`–`.5`, symmetric with `TST-UI-2814` `v1.0.90`) to `[Verified]` (`72/72` targeted tests PASS across `8` suites incl. `SettingsDataStorePmcOverlayTest`, `AthleteProfileViewModelPmcOverlayTest`, `PerformanceManagementChartCardTest 20/20`, `AthleteProfileTabFlowIsolationTest 4/4`, `ArchitectureConformanceContractTest 16/16`; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10905/`). |
+| `1.0.68` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Added `[Planned]` `REQ-UI-2815` (`.1`–`.4`, linked to `TST-UI-2815` `v1.0.91`) for monolith decomposition, Compose/Canvas perf hygiene, dead island/unused API excision, `RouteDetailSheet` non-no-op switch guard, `§5.4`/`REQ-PRO-132`/`@Tst` test modernization, and Detekt burn-down across `ui/{routes,clusters,segments,knownlocations,climbs}` (`0` `strings*.xml` edits). |
+| `1.0.69` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Promoted `REQ-UI-2815` (`.1`–`.4`, symmetric with `TST-UI-2815` `v1.0.92`) to `[Verified]` and grounded extracted sub-files `KnownLocationCard.kt`, `KnownLocationMergeDialogs.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterMapThumbnail.kt`, and `WorkoutClusterDialogs.kt` (`404/404` unit/Compose/contract/regression tests PASS across `87` suites; `:app:detekt` `0` weighted issues with `-378` pure deletions `8,168 -> 7,790`; `source-reading-baseline` `99 -> 76` `-23`; `ui-reflection-baseline` `171 -> 147` `-24`; `tst-annotation-baseline` `1,139 -> 1,062` `-77`; max file `< 880` LoC; `Rule 8.5` Light/Dark `de`/`en` + live `emulator-5554` PNGs inspected via `read_file`; live `emulator-5554` smoke across Routes/Segments/Favorite Tracks/Favorite Locations `0` crashes). |

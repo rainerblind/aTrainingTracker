@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +125,7 @@ class KnownLocationCardComposeUiTest {
     /**
      * TST-UI-2785.3 / REQ-UI-2785.1: Verifies that KnownLocationThumbnailMap renders at 175.dp x 120.dp.
      */
+    @Tst("TST-UI-2785.3", "TST-UI-2785.4")
     @Test
     fun testPreviewMapBounds_are175x120Dp() {
         composeTestRule.setContent {

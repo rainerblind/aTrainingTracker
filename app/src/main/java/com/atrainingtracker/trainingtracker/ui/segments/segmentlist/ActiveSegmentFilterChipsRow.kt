@@ -41,6 +41,23 @@ import com.atrainingtracker.trainingtracker.ui.common.filters.RemovableFilterChi
  * allowing single-tap dismissal of individual filter criteria without opening the filter sheet.
  * Returns without rendering anything when [criteria] is empty.
  */
+private const val CLIMB_CAT_4 = 1
+private const val CLIMB_CAT_3 = 2
+private const val CLIMB_CAT_2 = 3
+private const val CLIMB_CAT_1 = 4
+private const val CLIMB_CAT_HC = 5
+private const val METERS_PER_KM = 1000.0
+
+@Composable
+private fun segmentClimbCategoryChipLabel(category: Int): String = when (category) {
+    CLIMB_CAT_4 -> stringResource(R.string.filter_climb_chip_cat4)
+    CLIMB_CAT_3 -> stringResource(R.string.filter_climb_chip_cat3)
+    CLIMB_CAT_2 -> stringResource(R.string.filter_climb_chip_cat2)
+    CLIMB_CAT_1 -> stringResource(R.string.filter_climb_chip_cat1)
+    CLIMB_CAT_HC -> stringResource(R.string.filter_climb_chip_hc)
+    else -> "≥ Cat. $category"
+}
+
 @Composable
 fun ActiveSegmentFilterChipsRow(
     criteria: SegmentFilterCriteria,
@@ -62,46 +79,26 @@ fun ActiveSegmentFilterChipsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Text Query Chip
         if (criteria.query.isNotBlank()) {
-            item("query") {
-                RemovableFilterChip(
-                    label = "\"${criteria.query}\"",
-                    onRemove = onRemoveQuery
-                )
-            }
+            item("query") { RemovableFilterChip(label = "\"${criteria.query}\"", onRemove = onRemoveQuery) }
         }
-
-        // Minimum Climb Category Chip
         if (criteria.minClimbCategory != null) {
             item("climbCategory") {
-                val label = when (criteria.minClimbCategory) {
-                    1 -> stringResource(R.string.filter_climb_chip_cat4)
-                    2 -> stringResource(R.string.filter_climb_chip_cat3)
-                    3 -> stringResource(R.string.filter_climb_chip_cat2)
-                    4 -> stringResource(R.string.filter_climb_chip_cat1)
-                    5 -> stringResource(R.string.filter_climb_chip_hc)
-                    else -> "≥ Cat. ${criteria.minClimbCategory}"
-                }
                 RemovableFilterChip(
-                    label = label,
+                    label = segmentClimbCategoryChipLabel(criteria.minClimbCategory),
                     onRemove = onRemoveClimbCategory
                 )
             }
         }
-
-        // Min Distance Chip
         if (criteria.minDistanceMeters != null) {
             item("minDistance") {
-                val km = (criteria.minDistanceMeters / 1000.0).toInt()
+                val km = (criteria.minDistanceMeters / METERS_PER_KM).toInt()
                 RemovableFilterChip(
                     label = stringResource(R.string.filter_min_distance_format, km.toString()),
                     onRemove = onRemoveMinDistance
                 )
             }
         }
-
-        // Min Elevation Gain Chip
         if (criteria.minElevationGainMeters != null) {
             item("minElevation") {
                 val meters = criteria.minElevationGainMeters.toInt()
@@ -111,18 +108,11 @@ fun ActiveSegmentFilterChipsRow(
                 )
             }
         }
-
-        // Has PR Chip
         if (criteria.hasPR == true) {
             item("hasPR") {
-                RemovableFilterChip(
-                    label = stringResource(R.string.filter_has_pr),
-                    onRemove = onRemoveHasPR
-                )
+                RemovableFilterChip(label = stringResource(R.string.filter_has_pr), onRemove = onRemoveHasPR)
             }
         }
-
-        // Clear All Action Button
         item("clearAll") {
             TextButton(
                 onClick = onClearAll,

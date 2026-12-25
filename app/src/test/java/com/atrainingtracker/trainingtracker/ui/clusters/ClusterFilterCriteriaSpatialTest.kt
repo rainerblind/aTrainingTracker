@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import org.junit.Assert.assertEquals
@@ -50,6 +52,7 @@ class ClusterFilterCriteriaSpatialTest {
         )
     }
 
+    @Tst("TST-UI-139.2")
     @Test
     fun `matches returns true when cluster start matches exact filter center`() {
         val cluster = createCluster(startLat = 48.137154, startLng = 11.576124)

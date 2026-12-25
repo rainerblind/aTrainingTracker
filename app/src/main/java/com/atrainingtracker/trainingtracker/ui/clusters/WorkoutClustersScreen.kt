@@ -223,7 +223,9 @@ fun WorkoutClustersScreen(
             }
 
             if (workoutToCluster != null) {
-                val candidates = remember(workoutToCluster) { viewModel.getCandidateClustersForWorkout(workoutToCluster!!) }
+                val candidates = remember(workoutToCluster) {
+                    viewModel.getCandidateClustersForWorkout(workoutToCluster!!)
+                }
                 WorkoutClusterSelectionDialog(
                     title = stringResource(R.string.cluster_move_workout_title),
                     candidates = candidates,
@@ -270,7 +272,10 @@ fun WorkoutClustersScreen(
                         title = { Text(cluster.name) },
                         navigationIcon = {
                             IconButton(onClick = { viewingWorkoutsForCluster = null }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.back)
+                                )
                             }
                         },
                         actions = {
@@ -291,7 +296,9 @@ fun WorkoutClustersScreen(
                 val clusterWorkoutsFlow = remember(cluster.id) {
                     summariesViewModel.getFilteredWorkouts(clusterId = cluster.id)
                 }
-                val clusterWorkouts by clusterWorkoutsFlow.collectAsStateWithLifecycle(initialValue = emptyList<WorkoutData>())
+                val clusterWorkouts by clusterWorkoutsFlow.collectAsStateWithLifecycle(
+                    initialValue = emptyList<WorkoutData>()
+                )
                 val isPlayAvailable = rememberGoogleMapsReadinessState() != MapsReadinessState.UNAVAILABLE
 
                 Box(modifier = Modifier.padding(padding)) {
@@ -443,7 +450,9 @@ fun WorkoutClustersScreen(
             }
 
             if (workoutToCluster != null) {
-                val candidates = remember(workoutToCluster) { viewModel.getCandidateClustersForWorkout(workoutToCluster!!) }
+                val candidates = remember(workoutToCluster) {
+                    viewModel.getCandidateClustersForWorkout(workoutToCluster!!)
+                }
                 WorkoutClusterSelectionDialog(
                     title = stringResource(R.string.cluster_move_workout_title),
                     candidates = candidates,

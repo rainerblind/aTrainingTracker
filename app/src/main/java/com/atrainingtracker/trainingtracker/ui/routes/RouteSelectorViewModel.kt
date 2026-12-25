@@ -40,7 +40,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * UI State for Quick Route Selector sheet (REQ-MAP-024, REQ-UI-280 / ATT-2459, REQ-UI-281 / ATT-2460, REQ-UI-289 / ATT-2627).
+ * UI State for Quick Route Selector sheet (REQ-MAP-024, REQ-UI-280 / ATT-2459,
+ * REQ-UI-281 / ATT-2460, REQ-UI-289 / ATT-2627).
  */
 data class RouteSelectorUiState(
     val routes: List<RouteWithPath> = emptyList(),
@@ -53,7 +54,8 @@ data class RouteSelectorUiState(
 )
 
 /**
- * ViewModel managing state and user actions for Quick Route Selector & Route Auto Detection (REQ-UI-280, REQ-UI-281, REQ-UI-289).
+ * ViewModel managing state and user actions for Quick Route Selector & Route Auto Detection
+ * (REQ-UI-280, REQ-UI-281, REQ-UI-289).
  */
 class RouteSelectorViewModel(
     private val routesRepository: RoutesRepository,
@@ -201,10 +203,6 @@ class RouteSelectorViewModel(
         if (_autoDetectedCandidate.value?.summary?.id == routeId) {
             _autoDetectedCandidate.value = null
         }
-    }
-
-    fun activateCandidate(routeId: Long) {
-        selectRoute(routeId)
     }
 }
 

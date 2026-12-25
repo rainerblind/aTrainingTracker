@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +43,7 @@ class RouteSegmentsLocalizationTest {
         "routes_segment_counter"
     )
 
+    @Tst("TST-UI-262.3")
     @Test
     fun testRouteSegmentsStringsParityAcrossAll9Locales() {
         val resDir = findResDirectory()

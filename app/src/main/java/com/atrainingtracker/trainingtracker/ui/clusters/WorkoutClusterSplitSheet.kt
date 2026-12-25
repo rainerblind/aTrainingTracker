@@ -16,13 +16,35 @@
 package com.atrainingtracker.trainingtracker.ui.clusters
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallSplit
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +63,8 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 
 /**
- * Interactive bottom sheet dialog for detecting and splitting route sub-corridors into distinct clusters (REQ-SET-096.3, ATT-5900).
+ * Interactive bottom sheet dialog for detecting and splitting route sub-corridors into distinct clusters
+ * (REQ-SET-096.3, ATT-5900).
  *
  * Provides live slider modulation of corridor grouping sensitivity, interactive color-coded preview,
  * customized variant naming, and atomic transaction commit.
@@ -63,23 +86,7 @@ fun WorkoutClusterSplitSheet(
         viewModel.openSplitPreview(cluster)
     }
 
-    val clusterBounds = remember(cluster) {
-        if (cluster.minLat != null && cluster.minLng != null && cluster.maxLat != null && cluster.maxLng != null) {
-            LatLngBounds(LatLng(cluster.minLat, cluster.minLng), LatLng(cluster.maxLat, cluster.maxLng))
-        } else if (cluster.startLat != 0.0 && cluster.startLng != 0.0 && cluster.endLat != 0.0 && cluster.endLng != 0.0) {
-            val builder = LatLngBounds.Builder()
-            builder.include(LatLng(cluster.startLat, cluster.startLng))
-            builder.include(LatLng(cluster.endLat, cluster.endLng))
-            if (cluster.maxDispLat != 0.0 && cluster.maxDispLng != 0.0) {
-                builder.include(LatLng(cluster.maxDispLat, cluster.maxDispLng))
-            }
-            try {
-                builder.build()
-            } catch (_: Exception) {
-                null
-            }
-        } else null
-    }
+    val clusterBounds = remember(cluster) { computeSplitClusterBounds(cluster) }
 
     val selectedVariantIds = remember(variants) {
         mutableStateMapOf<Int, Boolean>().apply {
@@ -335,5 +342,29 @@ fun WorkoutClusterSplitSheet(
 
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+private fun hasNonZeroEndpoints(cluster: WorkoutCluster): Boolean {
+    val hasStart = cluster.startLat != 0.0 && cluster.startLng != 0.0
+    val hasEnd = cluster.endLat != 0.0 && cluster.endLng != 0.0
+    return hasStart && hasEnd
+}
+
+private fun computeSplitClusterBounds(cluster: WorkoutCluster): LatLngBounds? {
+    val sw = cluster.minLat?.let { lat -> cluster.minLng?.let { lng -> LatLng(lat, lng) } }
+    val ne = cluster.maxLat?.let { lat -> cluster.maxLng?.let { lng -> LatLng(lat, lng) } }
+    return when {
+        sw != null && ne != null -> LatLngBounds(sw, ne)
+        hasNonZeroEndpoints(cluster) -> {
+            val builder = LatLngBounds.Builder()
+            builder.include(LatLng(cluster.startLat, cluster.startLng))
+            builder.include(LatLng(cluster.endLat, cluster.endLng))
+            if (cluster.maxDispLat != 0.0 && cluster.maxDispLng != 0.0) {
+                builder.include(LatLng(cluster.maxDispLat, cluster.maxDispLng))
+            }
+            runCatching { builder.build() }.getOrNull()
+        }
+        else -> null
     }
 }

@@ -18,72 +18,111 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.climbs.ClimbDetector
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.routes.MatchedRouteSegment
+import com.atrainingtracker.trainingtracker.segments.SegmentSummary
+import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Locale
 
 /**
- * Architectural contract test for Route Details polish, summit badge clearance,
- * climb iconography disambiguation, and section header deduplication
- * (REQ-UI-489, TST-UI-489, ATT-5853).
+ * Behavioral Compose UI tests for Route Details header disambiguation and section header
+ * deduplication (REQ-UI-489, TST-UI-489, ATT-5853).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteDetailsContractTest {
 
-    @Test
-    fun testElevationProfile_topPaddingAndCanvasHeightCalibration_REQ_UI_489_1() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt class must exist", clazz)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val methods = clazz.declaredMethods
-        val elevationProfileMethod = methods.find {
-            it.name.startsWith("ElevationProfile") && Modifier.isPublic(it.modifiers)
-        }
-        assertNotNull("ElevationProfile composable must exist and be public", elevationProfileMethod)
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-489", "TST-UI-2815")
     @Test
-    fun testRouteSummaryHeader_climbCountIconDisambiguation_REQ_UI_489_2() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSummaryHeaderKt")
-        assertNotNull("RouteSummaryHeaderKt class must exist", clazz)
+    fun testRouteSummaryHeaderAndSectionHeaderDeduplication_REQ_UI_489() {
+        assertTrue("ic_altitude and ic_ascent must be distinct drawables", R.drawable.ic_altitude != R.drawable.ic_ascent)
 
-        val methods = clazz.declaredMethods
-        val headerMethod = methods.find {
-            it.name.startsWith("RouteSummaryHeader") && Modifier.isPublic(it.modifiers)
+        val summary = RouteSummary(
+            id = 5L,
+            externalId = "r-5",
+            name = "Bavarian Foothills",
+            description = "",
+            isSelected = true,
+            distance = 32000.0,
+            elevationGain = 450.0,
+            bSportType = BSportType.BIKE,
+            source = RouteSource.LOCAL_GPX
+        )
+        val climb = Climb(
+            id = 1L,
+            name = "Hill 1",
+            startLat = 48.0,
+            startLng = 11.0,
+            endLat = 48.01,
+            endLng = 11.01,
+            distanceMeters = 1000.0,
+            elevationGainMeters = 80.0,
+            avgGradePercent = 8.0,
+            maxGradePercent = 10.0,
+            category = ClimbCategory.CAT_4,
+            pathPoints = listOf(
+                PathPoint(0.0, LatLng(48.0, 11.0), 500.0),
+                PathPoint(1000.0, LatLng(48.01, 11.01), 580.0)
+            )
+        )
+        val segSummary = SegmentSummary(
+            stravaId = 10L, name = "Sprint 1", bSportType = BSportType.BIKE, climbCategory_raw = 0, climbCategory = "",
+            prTime_raw = 60, prTime = "01:00", city = "Munich", distance = "500 m", distance_raw = 500.0,
+            averageGrade_raw = 2.0, averageGrade = "2%", maxGrade = "3%", elevationGain_raw = 10.0,
+            elevationGain = "10 m", elevationMin = "500 m", elevationMax = "510 m", map_polyline = ""
+        )
+        val matchedSegment = MatchedRouteSegment(SegmentWithPath(segSummary, emptyList()), 0.0, 500.0, 0, 1)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSummaryHeader(summary = summary, climbs = listOf(climb), onToggleSelection = {})
+                RouteClimbsBreakdownSection(climbs = listOf(climb), showHeader = false)
+                RouteSegmentsBreakdownSection(segments = listOf(matchedSegment), showHeader = false)
+            }
         }
-        assertNotNull("RouteSummaryHeader composable must exist and be public", headerMethod)
 
-        // Verify distinct drawable resources exist
-        assertTrue("ic_altitude drawable must exist", R.drawable.ic_altitude != 0)
-        assertTrue("ic_ascent drawable must exist", R.drawable.ic_ascent != 0)
-        assertTrue("ic_altitude and ic_ascent must be distinct resources", R.drawable.ic_altitude != R.drawable.ic_ascent)
-    }
-
-    @Test
-    fun testSectionHeaderDeduplication_parameterAndWiring_REQ_UI_489_3() {
-        // 1. Parameter presence in RouteClimbsBreakdownSection
-        val mapClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        val climbsMethod = mapClazz.declaredMethods.find { it.name == "RouteClimbsBreakdownSection" }
-        assertNotNull("RouteClimbsBreakdownSection composable must exist", climbsMethod)
-        assertTrue(
-            "RouteClimbsBreakdownSection must declare showHeader boolean parameter",
-            climbsMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
-
-        // 2. Parameter presence in RouteSegmentsBreakdownSection
-        val segClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownSectionKt")
-        val segmentsMethod = segClazz.declaredMethods.find { it.name == "RouteSegmentsBreakdownSection" }
-        assertNotNull("RouteSegmentsBreakdownSection composable must exist", segmentsMethod)
-        assertTrue(
-            "RouteSegmentsBreakdownSection must declare showHeader boolean parameter",
-            segmentsMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
+        composeTestRule.onNodeWithText("Bavarian Foothills").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Hill 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sprint 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.routes_climbs_section_title, 1)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.routes_segments_section_title, 1)).assertDoesNotExist()
     }
 
     @Test
@@ -99,14 +138,9 @@ class RouteDetailsContractTest {
             Locale.setDefault(Locale.GERMANY)
             val climbs = ClimbDetector.detectClimbs(samplePoints)
             if (climbs.isNotEmpty()) {
-                val climb = climbs.first()
-                assertTrue(
-                    "Climb name must contain localized grade format: ${climb.name}",
-                    climb.name.contains("%")
-                )
+                assertTrue(climbs.first().name.contains("%"))
             } else {
-                val formatted = String.format(Locale.getDefault(), "%.1f%%", 8.5)
-                assertEquals("8,5%", formatted)
+                assertEquals("8,5%", String.format(Locale.getDefault(), "%.1f%%", 8.5))
             }
         } finally {
             Locale.setDefault(previousLocale)

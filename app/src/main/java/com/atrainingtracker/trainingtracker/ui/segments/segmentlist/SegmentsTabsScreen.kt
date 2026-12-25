@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments.segmentlist
 
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -117,7 +116,6 @@ fun SegmentsTabsScreen(
         CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
     }
 
-    Log.i("SegmentTabsScreen", "scrollToTop=$scrollToTop")
     // Reset scroll position to top when sort order changes
     LaunchedEffect(scrollToTop, sortOrder) {
         if (scrollToTop) {
@@ -236,11 +234,13 @@ fun SegmentsTabsScreen(
                                     containerColor = MaterialTheme.colorScheme.surface
                                 ) {
                                     SegmentSortOrder.entries.forEach { order ->
+                                        val isOrderDisabled =
+                                            order == SegmentSortOrder.DISTANCE_TO_USER && !isLocationAvailable
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
                                                     text = stringResource(order.labelResId),
-                                                    color = if (order == SegmentSortOrder.DISTANCE_TO_USER && !isLocationAvailable) {
+                                                    color = if (isOrderDisabled) {
                                                         MaterialTheme.colorScheme.onSurface.copy(
                                                             alpha = 0.38f
                                                         )
@@ -258,7 +258,7 @@ fun SegmentsTabsScreen(
                                                     Icon(
                                                         Icons.Default.Check,
                                                         contentDescription = null,
-                                                        tint = if (order == SegmentSortOrder.DISTANCE_TO_USER && !isLocationAvailable) {
+                                                        tint = if (isOrderDisabled) {
                                                             MaterialTheme.colorScheme.onSurface.copy(
                                                                 alpha = 0.38f
                                                             )
@@ -268,7 +268,7 @@ fun SegmentsTabsScreen(
                                                     )
                                                 }
                                             },
-                                            enabled = !(order == SegmentSortOrder.DISTANCE_TO_USER && !isLocationAvailable)
+                                            enabled = !isOrderDisabled
                                         )
                                     }
                                 }

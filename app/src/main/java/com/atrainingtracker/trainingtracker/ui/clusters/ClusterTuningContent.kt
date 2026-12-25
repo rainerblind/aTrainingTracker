@@ -18,9 +18,20 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -69,10 +80,14 @@ fun ClusterTuningContent(
     val apexRange = 10f..500f
     val distRange = 0.01f..0.2f
     val altRange = 10f..500f
-    val scoreRange = TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD..TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD
+    val scoreRange = TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD..
+        TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD
 
     // Derived master sensitivity (average of normalized values)
-    val currentMasterValue = remember(endpointTolerance, apexTolerance, distanceTolerance, altitudePositionTolerance, clusterScoreThreshold, useAltitudePosForClustering) {
+    val currentMasterValue = remember(
+        endpointTolerance, apexTolerance, distanceTolerance,
+        altitudePositionTolerance, clusterScoreThreshold, useAltitudePosForClustering
+    ) {
         val nEnd = (endpointTolerance - endRange.start) / (endRange.endInclusive - endRange.start)
         val nApex = (apexTolerance - apexRange.start) / (apexRange.endInclusive - apexRange.start)
         val nDist = (distanceTolerance - distRange.start) / (distRange.endInclusive - distRange.start)
@@ -101,10 +116,13 @@ fun ClusterTuningContent(
                 onValueChange = { sensitivity ->
                     onEndpointToleranceChange(endRange.start + (endRange.endInclusive - endRange.start) * sensitivity)
                     onApexToleranceChange(apexRange.start + (apexRange.endInclusive - apexRange.start) * sensitivity)
-                    onDistanceToleranceChange(distRange.start + (distRange.endInclusive - distRange.start) * sensitivity)
-                    onClusterScoreThresholdChange(scoreRange.start + (scoreRange.endInclusive - scoreRange.start) * sensitivity)
+                    val nextDist = distRange.start + (distRange.endInclusive - distRange.start) * sensitivity
+                    onDistanceToleranceChange(nextDist)
+                    val nextScore = scoreRange.start + (scoreRange.endInclusive - scoreRange.start) * sensitivity
+                    onClusterScoreThresholdChange(nextScore)
                     if (useAltitudePosForClustering) {
-                        onAltitudePositionToleranceChange(altRange.start + (altRange.endInclusive - altRange.start) * sensitivity)
+                        val nextAlt = altRange.start + (altRange.endInclusive - altRange.start) * sensitivity
+                        onAltitudePositionToleranceChange(nextAlt)
                     }
                 },
                 onValueChangeFinished = onValueChangeFinished,
@@ -143,7 +161,9 @@ fun ClusterTuningContent(
         if (showDetails) {
             val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
             val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
-            val lengthUnit = stringResource(if (isImperial) R.string.units_distance_imperial else R.string.units_distance_metric)
+            val lengthUnit = stringResource(
+                if (isImperial) R.string.units_distance_imperial else R.string.units_distance_metric
+            )
             val lengthMultiplier = if (isImperial) (1.0 / BANALService.METER_PER_MILE).toFloat() else 0.001f
 
             // A. Switches above sliders
@@ -192,7 +212,9 @@ fun ClusterTuningContent(
 
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_distance_label),
-                valueText = String.format(locale, "%.0f %s", distanceTolerance * 100f, stringResource(R.string.units_percent)),
+                valueText = String.format(
+                    locale, "%.0f %s", distanceTolerance * 100f, stringResource(R.string.units_percent)
+                ),
                 helperText = "",
                 defaultText = "",
                 value = distanceTolerance,

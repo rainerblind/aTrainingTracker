@@ -43,7 +43,8 @@ data class RouteFilterCriteria(
 ) {
     /**
      * Total count of distinct active filter dimensions.
-     * Distance interval (min or max) and elevation interval (min or max) each count as a single active filter dimension (REQ-UI-417.1, REQ-UI-425).
+     * Distance interval (min or max) and elevation interval (min or max) each count as a single
+     * active filter dimension (REQ-UI-417.1, REQ-UI-425).
      */
     val activeFilterCount: Int
         get() {
@@ -140,7 +141,8 @@ data class RouteFilterCriteria(
         /**
          * Reconstructs a [RouteFilterCriteria] instance from its persisted JSON representation.
          * Returns an empty criteria instance if [jsonStr] is null, empty, or unparseable.
-         * Gracefully handles legacy JSON missing [maxDistanceMeters] or [maxElevationGainMeters] by falling back to null (REQ-UI-417.1, REQ-UI-425).
+         * Gracefully handles legacy JSON missing [maxDistanceMeters] or [maxElevationGainMeters]
+         * by falling back to null (REQ-UI-417.1, REQ-UI-425).
          */
         fun fromJson(jsonStr: String?): RouteFilterCriteria {
             if (jsonStr.isNullOrBlank()) return RouteFilterCriteria()
@@ -150,10 +152,14 @@ data class RouteFilterCriteria(
                     query = json.optString("query", ""),
                     source = if (json.has("source")) RouteSource.fromString(json.getString("source")) else null,
                     isSelected = if (json.has("isSelected")) json.getBoolean("isSelected") else null,
-                    minDistanceMeters = if (json.has("minDistanceMeters")) json.getDouble("minDistanceMeters") else null,
-                    maxDistanceMeters = if (json.has("maxDistanceMeters")) json.getDouble("maxDistanceMeters") else null,
-                    minElevationGainMeters = if (json.has("minElevationGainMeters")) json.getDouble("minElevationGainMeters") else null,
-                    maxElevationGainMeters = if (json.has("maxElevationGainMeters")) json.getDouble("maxElevationGainMeters") else null
+                    minDistanceMeters = json.optDouble("minDistanceMeters").takeIf { json.has("minDistanceMeters") },
+                    maxDistanceMeters = json.optDouble("maxDistanceMeters").takeIf { json.has("maxDistanceMeters") },
+                    minElevationGainMeters = if (json.has("minElevationGainMeters")) {
+                        json.getDouble("minElevationGainMeters")
+                    } else null,
+                    maxElevationGainMeters = if (json.has("maxElevationGainMeters")) {
+                        json.getDouble("maxElevationGainMeters")
+                    } else null
                 )
             } catch (_: Exception) {
                 RouteFilterCriteria()

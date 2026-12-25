@@ -18,26 +18,15 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * 9-Language Localization Parity Test for Climb Detail view strings (REQ-UI-300, TST-UI-260).
  */
 class ClimbDetailLocalizationTest {
-
-    private val supportedLocales = listOf(
-        "values",
-        "values-de",
-        "values-es",
-        "values-fr",
-        "values-it",
-        "values-ja",
-        "values-nl",
-        "values-pl",
-        "values-pt"
-    )
 
     private val requiredKeys = listOf(
         "routes_climb_max_grade",
@@ -47,30 +36,16 @@ class ClimbDetailLocalizationTest {
         "climb_route_counter"
     )
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
-
+    @Tst("TST-UI-260", "TST-UI-2815")
     @Test
     fun testClimbDetailLocalization_allKeysExistAcrossAll9Languages() {
-        val resDir = File(projectRoot, "app/src/main/res")
-        assertTrue("app/src/main/res must exist", resDir.exists())
-
-        for (locale in supportedLocales) {
-            val stringsFile = File(resDir, "$locale/strings.xml")
-            assertTrue("strings.xml must exist for locale $locale at ${stringsFile.absolutePath}", stringsFile.exists())
-            val content = stringsFile.readText()
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
+            assertTrue("strings.xml must exist and contain keys for locale $locale", strings.isNotEmpty())
 
             for (key in requiredKeys) {
-                val pattern = Regex("<string\\s+name=\"$key\"[^>]*>(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
-                val match = pattern.find(content)
-                assertTrue("Locale '$locale' must define string resource '$key'", match != null)
-                val text = match!!.groupValues[1].trim()
-                assertTrue("Locale '$locale' key '$key' must not be empty", text.isNotEmpty())
+                val text = strings[key]?.trim()
+                assertTrue("Locale '$locale' must define non-empty string resource '$key'", !text.isNullOrEmpty())
             }
         }
     }

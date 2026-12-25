@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,6 +32,7 @@ import org.junit.Test
  */
 class ActiveClusterFilterChipsRowLocationTest {
 
+    @Tst("TST-UI-141.4")
     @Test
     fun testStartLocationFilterActive_identifiesChipPresence() {
         val criteriaWithName = ClusterFilterCriteria(

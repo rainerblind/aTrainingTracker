@@ -18,11 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.util.regex.Pattern
 
 /**
  * Localization parity and correctness test for live segment details across all 9 supported locales
@@ -30,50 +30,14 @@ import java.util.regex.Pattern
  */
 class SegmentLiveDetailsLocalizationTest {
 
-    private val locales = listOf(
-        "",      // default (EN)
-        "-de",   // German
-        "-es",   // Spanish
-        "-fr",   // French
-        "-it",   // Italian
-        "-ja",   // Japanese
-        "-nl",   // Dutch
-        "-pl",   // Polish
-        "-pt"    // Portuguese
-    )
-
-    private fun getProjectRootDir(): File {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        return dir
-    }
-
-    private fun getStringsFile(localeSuffix: String): File {
-        val rootDir = getProjectRootDir()
-        return File(rootDir, "app/src/main/res/values$localeSuffix/strings.xml")
-    }
-
-    private fun extractStringResource(content: String, name: String): String? {
-        val regex = Pattern.compile("<string\\s+name=\"$name\"[^>]*>(.*?)</string>", Pattern.DOTALL)
-        val matcher = regex.matcher(content)
-        return if (matcher.find()) matcher.group(1)?.trim() else null
-    }
-
+    @Tst("TST-UI-342", "TST-UI-2815")
     @Test
     fun testPastFinishString_existsAndHasSpecifierInAllNineLocales() {
-        for (suffix in locales) {
-            val file = getStringsFile(suffix)
-            assertTrue("Strings file must exist for locale values$suffix", file.exists())
-            val content = file.readText()
-            val value = extractStringResource(content, "segment_status_past_finish")
+        for (locale in LocalizationTestCache.LOCALES) {
+            val value = LocalizationTestCache.getStrings(locale)["segment_status_past_finish"]
+            assertTrue("segment_status_past_finish must exist and not be empty in $locale", !value.isNullOrBlank())
             assertTrue(
-                "segment_status_past_finish must exist and not be empty in values$suffix",
-                !value.isNullOrBlank()
-            )
-            assertTrue(
-                "segment_status_past_finish in values$suffix must contain %1\$s placeholder, got: '$value'",
+                "segment_status_past_finish in $locale must contain %1\$s placeholder, got: '$value'",
                 value!!.contains("%1\$s")
             )
         }
@@ -81,17 +45,11 @@ class SegmentLiveDetailsLocalizationTest {
 
     @Test
     fun testPrDeltaString_existsAndHasSpecifierInAllNineLocales() {
-        for (suffix in locales) {
-            val file = getStringsFile(suffix)
-            assertTrue("Strings file must exist for locale values$suffix", file.exists())
-            val content = file.readText()
-            val value = extractStringResource(content, "segment_status_pr_delta")
+        for (locale in LocalizationTestCache.LOCALES) {
+            val value = LocalizationTestCache.getStrings(locale)["segment_status_pr_delta"]
+            assertTrue("segment_status_pr_delta must exist and not be empty in $locale", !value.isNullOrBlank())
             assertTrue(
-                "segment_status_pr_delta must exist and not be empty in values$suffix",
-                !value.isNullOrBlank()
-            )
-            assertTrue(
-                "segment_status_pr_delta in values$suffix must contain %1\$s placeholder, got: '$value'",
+                "segment_status_pr_delta in $locale must contain %1\$s placeholder, got: '$value'",
                 value!!.contains("%1\$s")
             )
         }
@@ -99,10 +57,7 @@ class SegmentLiveDetailsLocalizationTest {
 
     @Test
     fun testSegmentOffset_japaneseMistranslationFixed() {
-        val jaFile = getStringsFile("-ja")
-        assertTrue("values-ja/strings.xml must exist", jaFile.exists())
-        val content = jaFile.readText()
-        val value = extractStringResource(content, "segment_status_offset")
+        val value = LocalizationTestCache.getStrings("values-ja")["segment_status_offset"]
         assertTrue("segment_status_offset must exist in values-ja", !value.isNullOrBlank())
         assertFalse(
             "values-ja segment_status_offset must NOT use misleading 'タイム差' (time difference)",
@@ -116,13 +71,11 @@ class SegmentLiveDetailsLocalizationTest {
 
     @Test
     fun testSegmentOffset_refinedAcrossAllLocales() {
-        for (suffix in locales) {
-            val file = getStringsFile(suffix)
-            val content = file.readText()
-            val value = extractStringResource(content, "segment_status_offset")
-            assertTrue("segment_status_offset must exist in values$suffix", !value.isNullOrBlank())
+        for (locale in LocalizationTestCache.LOCALES) {
+            val value = LocalizationTestCache.getStrings(locale)["segment_status_offset"]
+            assertTrue("segment_status_offset must exist in $locale", !value.isNullOrBlank())
             assertTrue(
-                "segment_status_offset in values$suffix must contain %1\$s placeholder",
+                "segment_status_offset in $locale must contain %1\$s placeholder",
                 value!!.contains("%1\$s")
             )
         }

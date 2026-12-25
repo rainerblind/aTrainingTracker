@@ -124,7 +124,8 @@ fun RouteSelectorModalBottomSheet(
 }
 
 /**
- * Bottom Sheet content for Quick Route Selector and Route Auto Detection (REQ-MAP-024, REQ-UI-280, REQ-UI-282 / ATT-2459, ATT-2462).
+ * Bottom Sheet content for Quick Route Selector and Route Auto Detection
+ * (REQ-MAP-024, REQ-UI-280, REQ-UI-282 / ATT-2459, ATT-2462).
  */
 @Composable
 fun RouteSelectorContent(
@@ -255,49 +256,6 @@ fun RouteSelectorContent(
 }
 
 @Composable
-fun ActiveRouteBanner(
-    route: RouteWithPath,
-    onStopRoute: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = route.summary.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = formatDistanceAndElevation(route.summary.distance, route.summary.elevationGain),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(
-                onClick = onStopRoute,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) {
-                Text(stringResource(id = R.string.route_action_clear))
-            }
-        }
-    }
-}
-
-@Composable
 fun RouteCard(
     route: RouteWithPath,
     isActive: Boolean,
@@ -313,7 +271,11 @@ fun RouteCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = if (isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+            containerColor = if (isActive) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
         )
     ) {
         Row(

@@ -18,67 +18,90 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Component and architectural contract tests for [BatchImportSportTypeDialog]
+ * Behavioral Compose UI and 9-locale localization tests for [BatchImportSportTypeDialog]
  * (REQ-MAP-053.6, TST-MAP-056.4).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class BatchImportSportTypeDialogTest {
 
-    private val dialogClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.trainingtracker.ui.routes.BatchImportSportTypeDialogKt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
     }
 
+    @Tst("TST-MAP-056.4", "TST-UI-2815")
     @Test
     fun testBatchSportModeEnum_containsExpectedVariants() {
-        val values = BatchSportMode.values().map { it.name }
-        assertEquals(2, values.size)
-        assertTrue("BatchSportMode must contain ALL", values.contains("ALL"))
-        assertTrue("BatchSportMode must contain INDIVIDUAL", values.contains("INDIVIDUAL"))
+        val values = BatchSportMode.entries.map { it.name }
+        assertEquals(listOf("ALL", "INDIVIDUAL"), values)
     }
 
     @Test
-    fun testBatchImportSportTypeDialog_sourceArchitectureAndTokens() {
-        assertNotNull("BatchImportSportTypeDialogKt class must exist", dialogClass)
-        val methods = dialogClass.declaredMethods
+    fun testBatchImportSportTypeDialog_togglesModesAndDispatchesCallbacks() {
+        var confirmedMode: BatchSportMode? = null
+        var confirmedSport: BSportType? = null
+        var dismissed = false
 
-        val dialogMethod = methods.find {
-            it.name.startsWith("BatchImportSportTypeDialog") && Modifier.isPublic(it.modifiers)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                BatchImportSportTypeDialog(
+                    routeCount = 4,
+                    onConfirm = { mode, sport ->
+                        confirmedMode = mode
+                        confirmedSport = sport
+                    },
+                    onDismiss = { dismissed = true }
+                )
+            }
         }
-        assertNotNull("BatchImportSportTypeDialog composable must exist and be public", dialogMethod)
 
-        val paramTypes = dialogMethod!!.parameterTypes
-        assertTrue(
-            "BatchImportSportTypeDialog must accept routeCount integer parameter",
-            paramTypes.contains(Int::class.javaPrimitiveType)
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.batch_import_dialog_title_format, 4)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.batch_import_mode_individual))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.batch_import_action_continue))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
 
-        val hasConfirmCallback = paramTypes.any {
-            Function2::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function2")
-        }
-        assertTrue(
-            "BatchImportSportTypeDialog must accept onConfirm callback",
-            hasConfirmCallback
-        )
+        assertEquals(BatchSportMode.INDIVIDUAL, confirmedMode)
+        assertEquals(BSportType.UNKNOWN, confirmedSport)
 
-        val hasDismissCallback = paramTypes.any {
-            Function0::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function0")
-        }
-        assertTrue(
-            "BatchImportSportTypeDialog must accept onDismiss callback",
-            hasDismissCallback
-        )
-
-        // Verify preview methods exist
-        val previewMethods = methods.filter { it.name.contains("Preview") }
-        assertTrue("BatchImportSportTypeDialog must provide preview composables", previewMethods.isNotEmpty())
+        composeTestRule.onNodeWithText(context.getString(R.string.cancel))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertTrue(dismissed)
     }
 
     @Test

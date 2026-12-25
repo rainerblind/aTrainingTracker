@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import org.junit.Assert.assertEquals
@@ -76,6 +78,7 @@ class WorkoutClusterTrendMathTest {
         )
     }
 
+    @Tst("TST-SET-078", "TST-SET-078.7", "TST-SET-078.8")
     @Test
     fun testChronologicalSortingAndCleansing() {
         val w1 = createWorkout(id = 1L, startTimeS = 3000L, activeTimeSec = 1800L, avgSpeedMps = 7.5)

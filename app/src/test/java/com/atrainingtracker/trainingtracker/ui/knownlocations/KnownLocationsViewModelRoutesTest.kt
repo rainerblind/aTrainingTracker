@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
@@ -110,6 +112,7 @@ class KnownLocationsViewModelRoutesTest {
         clearAllMocks()
     }
 
+    @Tst("TST-UI-139.3")
     @Test
     fun `clustersByLocationId maps clusters starting within location geofence`() = runTest {
         val home = KnownLocationItem(

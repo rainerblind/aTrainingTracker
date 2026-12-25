@@ -18,108 +18,119 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
-import org.junit.Assert.assertFalse
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.elevation.ElevationSource
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural contract test verifying UI, Dialog, and ViewModel integration for Home-Base selection.
- *
- * Traceability:
- * - REQ-MAP-034: Designated Home-Base Selection for Return Navigation & Substring Disambiguation.
- * - REQ-MAP-036: Known Locations: Heim-Basis Redundant Badge Excision & Start-Count Home Resolution Alignment.
- * - TST-MAP-036.4, TST-MAP-038.3: UI & Dialog Contract Tests.
+ * Behavioral Compose UI tests verifying Home-Base indicator, clean context menu, and
+ * edit-sheet Home toggle (REQ-MAP-034, REQ-MAP-036, TST-MAP-036.4, TST-MAP-038.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class KnownLocationHomeContractTest {
 
-    private fun loadFileSource(relativeSubpath: String): String {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/$relativeSubpath"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/$relativeSubpath"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/$relativeSubpath")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found for: $relativeSubpath")
-        return file.readText()
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
+
+    private fun homeItem(): KnownLocationItem = KnownLocationItem(
+        id = 15L,
+        name = "Home Base",
+        altitude = 515.0,
+        radius = 150,
+        latLng = LatLng(48.13, 11.57),
+        hitCount = 25,
+        isLocked = true,
+        source = ElevationSource.MANUAL_USER,
+        isHome = true
+    )
+
+    @Tst("TST-MAP-036.4", "TST-MAP-038.3", "TST-UI-2815")
+    @Test
+    fun testKnownLocationCard_showsHomeTitleIconWithoutRedundantBadgeOrHomeContextMenuItems() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    KnownLocationCard(
+                        item = homeItem(),
+                        isMetric = true,
+                        onEdit = {},
+                        onDelete = {},
+                        initialShowContextMenu = false
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("location_home_icon_15", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("location_home_badge_15", useUnmergedTree = true).assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("location_card_15").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("location_merge_action_15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("location_delete_action_15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("location_set_home_action_15").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("location_clear_home_action_15").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_set_home)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_remove_home)).assertDoesNotExist()
     }
 
     @Test
-    fun testKnownLocationsScreen_containsHomeTitleIconAndNoRedundantBadge() {
-        val content = loadFileSource("ui/knownlocations/KnownLocationsScreen.kt")
+    fun testEditKnownLocationSheetContent_displaysHomeBaseSwitchAndPersistsState() {
+        var savedIsHome = false
 
-        // Verifies Home icon is rendered for home location (REQ-MAP-034, REQ-MAP-036)
-        assertTrue(
-            "KnownLocationsScreen must render Icons.Default.Home next to title",
-            content.contains("Icons.Default.Home")
-        )
-        assertTrue(
-            "KnownLocationsScreen must render title Home icon with test tag",
-            content.contains("location_home_icon_\${item.id}")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                EditKnownLocationSheetContent(
+                    location = homeItem(),
+                    isMetric = true,
+                    showMap = false,
+                    onConfirm = { _, _, _, _, _, isHome -> savedIsHome = isHome },
+                    onDismiss = {}
+                )
+            }
+        }
 
-        // Verifies redundant home badge is cleanly excised (REQ-MAP-036, ATT-2629)
-        assertFalse(
-            "KnownLocationsScreen must NOT render redundant home badge with test tag",
-            content.contains("location_home_badge_\${item.id}")
-        )
-
-        // REQ-MAP-036.6 / ATT-6209: Verifies context menu no longer contains redundant set/remove home actions
-        assertFalse(
-            "KnownLocationsScreen must NOT offer known_locations_set_home in dropdown",
-            content.contains("R.string.known_locations_set_home")
-        )
-        assertFalse(
-            "KnownLocationsScreen must NOT offer known_locations_remove_home in dropdown",
-            content.contains("R.string.known_locations_remove_home")
-        )
-        assertFalse(
-            "KnownLocationsScreen must NOT render location_set_home_action_ test tag",
-            content.contains("location_set_home_action_")
-        )
-        assertFalse(
-            "KnownLocationsScreen must NOT render location_clear_home_action_ test tag",
-            content.contains("location_clear_home_action_")
-        )
-
-        // Context menu must retain merge and delete actions (REQ-SET-095, REQ-UI-061)
-        assertTrue(
-            "KnownLocationsScreen must retain merge action in context menu",
-            content.contains("location_merge_action_\${item.id}")
-        )
-        assertTrue(
-            "KnownLocationsScreen must retain delete action in context menu",
-            content.contains("location_delete_action_\${item.id}")
-        )
-    }
-
-    @Test
-    fun testEditKnownLocationDialog_containsHomeBaseToggle() {
-        val content = loadFileSource("ui/knownlocations/EditKnownLocationDialog.kt")
-
-        // Verifies toggle switch row exists for home base
-        assertTrue(
-            "EditKnownLocationDialog must reference known_locations_home_base",
-            content.contains("R.string.known_locations_home_base")
-        )
-        assertTrue(
-            "EditKnownLocationDialog must contain Switch for home base",
-            content.contains("isHome") && content.contains("Switch(")
-        )
-    }
-
-    @Test
-    fun testKnownLocationsViewModel_exposesHomeMethods() {
-        val content = loadFileSource("ui/knownlocations/KnownLocationsViewModel.kt")
-
-        // Verifies ViewModel exposes setHomeLocation and clearHomeLocation
-        assertTrue(
-            "KnownLocationsViewModel must declare setHomeLocation",
-            content.contains("fun setHomeLocation(id: Long)")
-        )
-        assertTrue(
-            "KnownLocationsViewModel must declare clearHomeLocation",
-            content.contains("fun clearHomeLocation()")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_home_base)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.save))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertTrue("Saving home location must emit isHome = true", savedIsHome)
     }
 }

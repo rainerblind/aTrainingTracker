@@ -24,11 +24,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +63,8 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 @Composable
 fun ReturnNavigationHud(
     navigationState: ReturnNavigationState,
-    overlayAlpha: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_TRANSPARENCY,
+    overlayAlpha: Float =
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_TRANSPARENCY,
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit = {}
 ) {
@@ -85,7 +99,11 @@ fun ReturnNavigationHud(
                         painterResource(id = R.drawable.ic_navigation_arrow)
                     },
                     contentDescription = null,
-                    tint = if (navigationState.isHomeDestination) TTColor.RouteSelected else MaterialTheme.colorScheme.primary,
+                    tint = if (navigationState.isHomeDestination) {
+                        TTColor.RouteSelected
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.size(24.dp)
                 )
 
@@ -128,7 +146,8 @@ fun ReturnNavigationHud(
                         // ETA
                         if (navigationState.formattedClockTime.isNotBlank()) {
                             Text(
-                                text = "•  ${navigationState.formattedClockTime} (${navigationState.formattedDuration})",
+                                text = "•  ${navigationState.formattedClockTime} " +
+                                    "(${navigationState.formattedDuration})",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
