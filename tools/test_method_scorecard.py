@@ -3269,6 +3269,100 @@ class TestAtt10789DualProbeScorecardVerification(unittest.TestCase):
         self.assertEqual(edge_prov["dual_probe_verification_failure_count"], 1)
         self.assertEqual(edge_prov["dual_probe_verification_failures"][0]["ticket"], "ATT-3006")
 
+    def test_c51_09_scorecard_persists_population_query_and_consumes_android_python_breakdown(self):
+        """ATT-10799 / C51-09: Scorecard persists explicit population_query & window definitions and surfaces Android vs Python breakdown."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "weekly_2026_KW51.json"), "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW51",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 12146, "passed": 12146, "failures": 0, "errors": 0, "skipped": 0},
+                    "android_tests": {"total": 11085, "passed": 11085, "failures": 0, "errors": 0, "skipped": 0},
+                    "python_tests": {"total": 1061, "passed": 1061, "failures": 0, "errors": 0, "skipped": 0},
+                    "coverage": {"global": {"line_percent": 90.92, "branch_percent": 71.6}},
+                }, f)
+
+            tier_a_issue = {
+                "key": "ATT-9001",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-18T10:00:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            }
+
+            def _fake_jql(jql, fields_arg, role="coordinator", config=None):
+                if "Final Review (Human)" in jql:
+                    return [tier_a_issue]
+                return []
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={}), \
+                 patch("jira_util.paged_jql_search", side_effect=_fake_jql):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW51",
+                    repo_root=tmp,
+                    query_jira=True,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    flake_register_path="/nonexistent/flake.jsonl",
+                    post_hoc_rereview_queue_path="/nonexistent/queue.md",
+                )
+
+            pop_q = card.get("population_query") or {}
+            self.assertEqual(pop_q["iso_week"], "2026-KW51")
+            self.assertEqual(pop_q["window_start"], "2026-12-14")
+            self.assertEqual(pop_q["window_end"], "2026-12-20")
+            self.assertEqual(pop_q["window_end_exclusive"], "2026-12-21")
+            self.assertEqual(pop_q["snapshot_timestamp_field"], "recorded_at")
+            s6_pq = pop_q["independent_stage6_rate"]
+            self.assertIn("Final Review (Human)", s6_pq["population_query"])
+            self.assertIn("2026-12-14", s6_pq["population_query"])
+            self.assertIn("2026-12-21", s6_pq["population_query"])
+            self.assertEqual(s6_pq["window_semantics"], "updated_in_iso_week_point_in_time_snapshot")
+            self.assertEqual(card["stage_6_cold_review"]["population_query"], s6_pq)
+            self.assertIn("population_definition", card["stage_6_cold_review"]["provenance"])
+
+            wte = card["weekly_test_evidence"]
+            self.assertEqual(wte["total_tests"], 12146)
+            self.assertEqual(wte["android_total_tests"], 11085)
+            self.assertEqual(wte["python_total_tests"], 1061)
+            self.assertTrue(wte["unit_tests_is_combined"])
+
+            # Idempotency check across distinct recorded_at timestamps
+            out_jsonl = os.path.join(tmp, "method_scorecard.jsonl")
+            card["recorded_at"] = "2026-12-20T14:06:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card, out_jsonl)
+            card2 = json.loads(json.dumps(card))
+            card2["recorded_at"] = "2026-12-20T18:00:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card2, out_jsonl)
+            with open(out_jsonl, "r", encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f if line.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recorded_at"], "2026-12-20T14:06:00+00:00")
+
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("KPI Population & Snapshot (`population_query`)", md)
+            self.assertIn("11,085 Android + 1,061 Python", md)
+
 
 if __name__ == "__main__":
     unittest.main()

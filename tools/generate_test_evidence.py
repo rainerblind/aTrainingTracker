@@ -456,8 +456,17 @@ def compute_baseline_drift(
     }
 
 
-def _find_prior_weekly_baseline(output_directory: str, current_file_stem: str) -> Optional[Tuple[str, str]]:
-    """Finds the latest prior weekly_*.json (excluding *.manifest.json) and returns (target_id, commit_sha)."""
+def _find_prior_weekly_baseline(
+    output_directory: str,
+    current_file_stem: str,
+    repo_root: Optional[str] = None,
+) -> Optional[Tuple[str, str]]:
+    """
+    Finds the latest prior weekly_*.json (excluding *.manifest.json) and returns (target_id, commit_sha).
+    Prefers integrated_commit (top-level or commit_metadata.integrated_commit) when present, falling back
+    to commit only when integrated_commit is absent/empty (and resolving orphaned pre-squash commits via git
+    history when repo_root is available) (ATT-10799 / C51-13).
+    """
     if not output_directory or not os.path.isdir(output_directory):
         return None
     current_json = f"{current_file_stem}.json"
@@ -479,9 +488,41 @@ def _find_prior_weekly_baseline(output_directory: str, current_file_stem: str) -
                 data = json.load(fh)
             if not isinstance(data, dict):
                 continue
-            sha = str(data.get("integrated_commit") or data.get("commit") or "").strip()
-            if sha and sha != "UNKNOWN_COMMIT":
-                return str(data.get("target") or fn[:-5]), sha
+            target_label = str(data.get("target") or fn[:-5])
+            commit_meta = data.get("commit_metadata") if isinstance(data.get("commit_metadata"), dict) else {}
+            integrated_sha = str(
+                data.get("integrated_commit") or commit_meta.get("integrated_commit") or ""
+            ).strip()
+            if integrated_sha and integrated_sha != "UNKNOWN_COMMIT":
+                return target_label, integrated_sha
+
+            fallback_sha = str(data.get("commit") or "").strip()
+            if fallback_sha and fallback_sha != "UNKNOWN_COMMIT":
+                if repo_root and is_git_worktree(repo_root):
+                    is_anc = subprocess.run(
+                        ["git", "merge-base", "--is-ancestor", fallback_sha, "HEAD"],
+                        cwd=repo_root,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if is_anc.returncode != 0:
+                        rel_fp = os.path.relpath(fp, repo_root)
+                        for log_args in (
+                            ["git", "log", "-n", "1", "--diff-filter=A", "--format=%H", "--", rel_fp],
+                            ["git", "log", "-n", "1", "--format=%H", "--", rel_fp],
+                        ):
+                            landed = subprocess.run(
+                                log_args,
+                                cwd=repo_root,
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                            landed_sha = (landed.stdout or "").strip()
+                            if landed.returncode == 0 and landed_sha and _is_valid_git_commit(repo_root, landed_sha):
+                                return target_label, landed_sha
+                return target_label, fallback_sha
         except Exception:
             continue
     return None
@@ -1037,6 +1078,7 @@ def render_markdown_evidence(
     integrated_commit: Optional[str] = None,
     drift_since_baseline: Optional[Dict[str, Any]] = None,
     single_full_green_run: bool = False,
+    android_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -1045,6 +1087,7 @@ def render_markdown_evidence(
     passed = test_summary.get("passed", 0)
     skipped = test_summary.get("skipped", 0)
     time_sec = test_summary.get("time", 0.0)
+    is_weekly_target = str(target_id or "").startswith("weekly_")
 
     overall_result = derive_overall_test_result(
         test_summary,
@@ -1082,10 +1125,15 @@ def render_markdown_evidence(
             )
         else:
             first_run_note = f"; first-run had {int(rerun_provenance['first_run_failures'])} failure(s) before targeted re-run"
-    md.extend([
-        f"- **Timestamp**: `{timestamp}`",
-        f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s){first_run_note})",
-    ])
+    md.append(f"- **Timestamp**: `{timestamp}`")
+    if is_weekly_target:
+        as_of_sha = integrated_commit or commit_sha
+        short_as_of = as_of_sha[:8] if as_of_sha and as_of_sha != "UNKNOWN_COMMIT" else as_of_sha
+        md.append(
+            f"- **Evidence As-Of**: `{timestamp}` @ `{as_of_sha}` "
+            f"(snapshot as of `{short_as_of}`; commits landed later are outside this run)"
+        )
+    md.append(f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s){first_run_note})")
     if drift_since_baseline is not None:
         md.append(format_drift_since_baseline_line(drift_since_baseline))
     md.extend([
@@ -1093,28 +1141,56 @@ def render_markdown_evidence(
         "---",
         "",
         "## 1. Unit Test Metrics",
-        f"- **Total Tests Executed**: {total:,}",
-        f"- **Passed**: {passed:,}",
-        f"- **Failures**: {failures:,}",
-        f"- **Errors**: {errors:,}",
-        f"- **Skipped**: {skipped:,}",
-        f"- **Execution Duration**: {time_sec:.2f}s",
     ])
+    has_python = bool(python_summary and int(python_summary.get("total", 0) or 0) > 0)
+    if has_python:
+        py_total = int(python_summary.get("total", 0) or 0)
+        py_passed = int(python_summary.get("passed", 0) or 0)
+        py_fail = int(python_summary.get("failures", 0) or 0)
+        py_err = int(python_summary.get("errors", 0) or 0)
+        py_skip = int(python_summary.get("skipped", 0) or 0)
+        if android_summary is not None:
+            and_total = int(android_summary.get("total", 0) or 0)
+            and_passed = int(android_summary.get("passed", 0) or 0)
+            and_fail = int(android_summary.get("failures", 0) or 0)
+            and_err = int(android_summary.get("errors", 0) or 0)
+            and_skip = int(android_summary.get("skipped", 0) or 0)
+        else:
+            and_total = max(0, int(total) - py_total)
+            and_passed = max(0, int(passed) - py_passed)
+            and_fail = max(0, int(failures) - py_fail)
+            and_err = max(0, int(errors) - py_err)
+            and_skip = max(0, int(skipped) - py_skip)
+        md.extend([
+            f"- **Combined Total Tests Executed (Android + Python)**: {total:,} ({and_total:,} Android + {py_total:,} Python)",
+            f"- **Android-Only Unit Tests**: {and_passed:,}/{and_total:,} passed ({and_fail} fail, {and_err} err, {and_skip} skipped)",
+            f"- **Python Tooling Tests Included**: {py_passed:,}/{py_total:,} passed ({py_fail} fail, {py_err} err, {py_skip} skipped)",
+            f"- **Passed (Combined)**: {passed:,}",
+            f"- **Failures (Combined)**: {failures:,}",
+            f"- **Errors (Combined)**: {errors:,}",
+            f"- **Skipped (Combined)**: {skipped:,}",
+            f"- **Execution Duration**: {time_sec:.2f}s",
+        ])
+    else:
+        md.extend([
+            f"- **Total Tests Executed**: {total:,}",
+            f"- **Passed**: {passed:,}",
+            f"- **Failures**: {failures:,}",
+            f"- **Errors**: {errors:,}",
+            f"- **Skipped**: {skipped:,}",
+            f"- **Execution Duration**: {time_sec:.2f}s",
+        ])
     if rerun_provenance:
         fr_fail = int(rerun_provenance.get("first_run_failures") or 0)
         suites = rerun_provenance.get("targeted_rerun_suites") or []
         suites_str = ", ".join(f"`{s}`" for s in suites) if suites else "None"
         md.append(f"- **First-Run Failures (Pre-Rerun)**: {fr_fail:,}")
         md.append(f"- **Targeted Re-Run Suites**: {suites_str}")
+        if rerun_provenance.get("first_run_failed_tests"):
+            fr_tests_str = ", ".join(f"`{t}`" for t in rerun_provenance["first_run_failed_tests"])
+            md.append(f"- **First-Run Failed Tests Logged to Flake Register**: {fr_tests_str}")
         if rerun_provenance.get("rerun_note"):
             md.append(f"- **Re-Run Provenance Note**: {rerun_provenance['rerun_note']}")
-    if python_summary and int(python_summary.get("total", 0) or 0) > 0:
-        md.append(
-            f"- **Python Tooling Tests Included**: {int(python_summary.get('passed', 0)):,}/"
-            f"{int(python_summary.get('total', 0)):,} passed "
-            f"({int(python_summary.get('failures', 0))} fail, {int(python_summary.get('errors', 0))} err, "
-            f"{int(python_summary.get('skipped', 0))} skipped)"
-        )
     md.extend([
         "",
         "---",
@@ -1386,6 +1462,315 @@ def archive_batch_results(
     return archive_dir, synced
 
 
+DEFAULT_FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
+_WEEKLY_TARGET_ISO_RE = re.compile(r"^weekly_(\d{4})_(?:KW|W)(\d{2})$", re.IGNORECASE)
+_TICKET_KEY_RE = re.compile(r"\b(ATT-\d+)\b", re.IGNORECASE)
+
+
+def _normalize_first_run_failed_tests(items: Optional[List[str]]) -> List[str]:
+    """Normalizes repeatable/comma-separated failing test IDs while preserving order."""
+    return _normalize_targeted_rerun_suites(items)
+
+
+def _iso_week_for_weekly_target(target_id: str, timestamp: str) -> str:
+    """Resolves canonical YYYY-KWww from target_id (preferred) or UTC timestamp."""
+    m = _WEEKLY_TARGET_ISO_RE.match(str(target_id or "").strip())
+    if m:
+        return f"{m.group(1)}-KW{int(m.group(2)):02d}"
+    try:
+        parsed = datetime.datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+        iso = parsed.date().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+    except Exception:
+        iso = datetime.date.today().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+
+
+def _resolve_ticket_key_for_flake(
+    repo_root: str,
+    commit_sha: str,
+    commit_metadata: Optional[Dict[str, Any]],
+    explicit_ticket: Optional[str] = None,
+) -> Optional[str]:
+    """Resolves governing ATT-xxxx key from explicit arg, branch name, or commit subject."""
+    if explicit_ticket and str(explicit_ticket).strip():
+        return str(explicit_ticket).strip().upper()
+    branch = str((commit_metadata or {}).get("branch") or "")
+    m = _TICKET_KEY_RE.search(branch)
+    if m:
+        return m.group(1).upper()
+    if repo_root and commit_sha and commit_sha != "UNKNOWN_COMMIT" and is_git_worktree(repo_root):
+        try:
+            res = subprocess.run(
+                ["git", "log", "-1", "--format=%s", commit_sha],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0:
+                m_subj = _TICKET_KEY_RE.search(res.stdout or "")
+                if m_subj:
+                    return m_subj.group(1).upper()
+        except Exception:
+            pass
+    return None
+
+
+def _collect_prior_junit_failures(source_dirs: List[str]) -> List[Dict[str, Any]]:
+    """
+    Scans JUnit TEST-*.xml files in source_dirs BEFORE merge overwrites earlier failing XMLs,
+    returning failing testcases with XML mtime UTC timestamps (ATT-10799 / C51-10).
+    """
+    found: List[Dict[str, Any]] = []
+    seen = set()
+    for sdir in source_dirs:
+        if not sdir or not os.path.isdir(sdir):
+            continue
+        for dirpath, _, filenames in os.walk(sdir):
+            for fname in sorted(filenames):
+                if not (fname.startswith("TEST-") and fname.endswith(".xml")):
+                    continue
+                xml_path = os.path.join(dirpath, fname)
+                try:
+                    mtime_ts = datetime.datetime.fromtimestamp(
+                        os.path.getmtime(xml_path), tz=datetime.timezone.utc
+                    ).isoformat()
+                except OSError:
+                    mtime_ts = None
+                try:
+                    tree = ET.parse(xml_path)
+                    root_el = tree.getroot()
+                except Exception:
+                    continue
+                suites = [root_el] if root_el.tag == "testsuite" else list(root_el.findall(".//testsuite"))
+                for suite in suites:
+                    suite_cls = (suite.attrib.get("name") or "").strip()
+                    for tc in suite.findall("testcase"):
+                        fail_el = tc.find("failure")
+                        err_el = tc.find("error")
+                        if fail_el is None and err_el is None:
+                            continue
+                        cls_name = (tc.attrib.get("classname") or suite_cls).strip()
+                        m_name = (tc.attrib.get("name") or "").strip()
+                        if not cls_name or not m_name:
+                            continue
+                        test_id = f"{cls_name}.{m_name}"
+                        key = (test_id, mtime_ts)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        found.append({
+                            "domain": "android",
+                            "test_id": test_id,
+                            "test_class": cls_name,
+                            "test_method": m_name,
+                            "failed_at_utc": mtime_ts,
+                        })
+    return found
+
+
+def _extract_test_ids_from_rerun_note(
+    rerun_note: Optional[str],
+    passed_methods_by_class: Dict[str, List[str]],
+) -> List[Dict[str, str]]:
+    """
+    Safely extracts canonical test IDs from rerun_note ONLY when they match a passing
+    testcase in passed_methods_by_class, avoiding false positives on free prose.
+    """
+    if not rerun_note or not passed_methods_by_class:
+        return []
+    simple_to_fqcns: Dict[str, List[str]] = {}
+    for fqcn in passed_methods_by_class:
+        simple = fqcn.rsplit(".", 1)[-1]
+        simple_to_fqcns.setdefault(simple, []).append(fqcn)
+
+    matched: List[Dict[str, str]] = []
+    seen = set()
+    # Match Python tools/test_*.py::Class.method or Android Class.method / Class#method
+    for m in re.finditer(r"([A-Za-z0-9_./-]+\.py::[A-Za-z0-9_.]+)", rerun_note):
+        raw_tid = m.group(1).strip()
+        if raw_tid not in seen:
+            seen.add(raw_tid)
+            matched.append({"domain": "python", "test_id": raw_tid})
+    for m in re.finditer(r"([A-Za-z_][A-Za-z0-9_.$]*)[.#]([A-Za-z_][A-Za-z0-9_]*)", rerun_note):
+        cls_tok, meth_tok = m.group(1), m.group(2)
+        if cls_tok in passed_methods_by_class and meth_tok in passed_methods_by_class[cls_tok]:
+            tid = f"{cls_tok}.{meth_tok}"
+            if tid not in seen:
+                seen.add(tid)
+                matched.append({"domain": "android", "test_id": tid})
+        else:
+            cand_fqcns = simple_to_fqcns.get(cls_tok) or []
+            if len(cand_fqcns) == 1 and meth_tok in passed_methods_by_class.get(cand_fqcns[0], []):
+                tid = f"{cand_fqcns[0]}.{meth_tok}"
+                if tid not in seen:
+                    seen.add(tid)
+                    matched.append({"domain": "android", "test_id": tid})
+    return matched
+
+
+def _fallback_split_and_validate_flake(test_id: str, domain: str) -> Tuple[Optional[str], Optional[str], bool]:
+    """Splits and validates a test_id using auto_gate helpers when available (DRY), with clean fallback."""
+    ag_mod = _load_sibling_auto_gate()
+    if ag_mod is not None and hasattr(ag_mod, "is_authentic_flake_test_id") and hasattr(ag_mod, "_split_test_id"):
+        if not ag_mod.is_authentic_flake_test_id(test_id, domain=domain):
+            return None, None, False
+        cls_name, m_name = ag_mod._split_test_id(test_id, domain=domain)
+        return cls_name, m_name, bool(cls_name and m_name)
+    raw = str(test_id or "").strip()
+    if not raw or "exited non-zero" in raw:
+        return None, None, False
+    if "::" in raw:
+        cls_name, m_name = raw.split("::", 1)
+        return cls_name.strip(), m_name.strip(), bool(cls_name.strip() and m_name.strip())
+    if "#" in raw:
+        cls_name, m_name = raw.split("#", 1)
+        return cls_name.strip(), m_name.strip(), bool(cls_name.strip() and m_name.strip())
+    if "." in raw:
+        cls_name, m_name = raw.rsplit(".", 1)
+        return cls_name.strip(), m_name.strip(), bool(cls_name.strip() and m_name.strip())
+    return None, None, False
+
+
+def _resolve_tst_id_for_test(
+    test_class: str,
+    test_method: str,
+    method_links: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """Looks up TST-XXX ID from method_links when available."""
+    if not method_links or not test_class or not test_method:
+        return None
+    full_hash = f"{test_class}#{test_method}"
+    full_dot = f"{test_class}.{test_method}"
+    for tid, links in sorted(method_links.items()):
+        if isinstance(links, (list, tuple, set)):
+            for item in links:
+                item_s = str(item)
+                if item_s in (full_hash, full_dot, test_method):
+                    return tid
+        elif isinstance(links, dict):
+            methods = links.get("methods") or links.get("testcases") or []
+            for item in methods:
+                if str(item) in (full_hash, full_dot, test_method):
+                    return tid
+    return None
+
+
+def append_weekly_flake_register_entries(
+    candidates: List[Dict[str, Any]],
+    flake_register_path: str,
+    target_id: str,
+    commit_sha: str,
+    passed_at_utc: str,
+    ticket_key: Optional[str] = None,
+    method_links: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Idempotently records weekly full-suite first-run failures in flake_register.jsonl with
+    detection_mode='weekly_first_run' (ATT-10799 / C51-10).
+    Deduplicates on both (detection_mode, iso_week, commit_sha, test_id) and
+    (ticket_key, commit_sha, test_id, failed_at_utc).
+    """
+    if not candidates or not flake_register_path:
+        return []
+    iso_week = _iso_week_for_weekly_target(target_id, passed_at_utc)
+
+    prepared: List[Dict[str, Any]] = []
+    batch_seen = set()
+    for cand in candidates:
+        raw_tid = str(cand.get("test_id") or "").strip()
+        if not raw_tid:
+            continue
+        domain = cand.get("domain") or (
+            "python" if ("::" in raw_tid or raw_tid.endswith(".py") or raw_tid.startswith("tools/")) else "android"
+        )
+        norm_tid = raw_tid.replace("#", ".") if (domain == "android" and "#" in raw_tid) else raw_tid
+        cls_name, m_name, is_valid = _fallback_split_and_validate_flake(norm_tid, domain=domain)
+        if not is_valid or not cls_name or not m_name:
+            continue
+        if norm_tid in batch_seen:
+            continue
+        batch_seen.add(norm_tid)
+        fail_ts = cand.get("failed_at_utc") or passed_at_utc
+        tst_id = cand.get("tst_id") or _resolve_tst_id_for_test(cls_name, m_name, method_links)
+        short_sha = commit_sha[:12] if commit_sha and commit_sha != "UNKNOWN_COMMIT" else commit_sha
+        ticket_note = f" ({ticket_key})" if ticket_key else ""
+        prepared.append({
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "commit_sha": commit_sha,
+            "domain": domain,
+            "test_id": norm_tid,
+            "test_class": cls_name,
+            "test_method": m_name,
+            "tst_id": tst_id,
+            "transition": "FULL_RUN_FAIL->TARGETED_PASS",
+            "detection_mode": "weekly_first_run",
+            "failed_at_utc": fail_ts,
+            "passed_at_utc": passed_at_utc,
+            "iso_week": iso_week,
+            "root_cause_status": "open",
+            "notes": (
+                f"Detected by generate_test_evidence.py (weekly_first_run) on {target_id}{ticket_note} "
+                f"@ {short_sha}; failed in initial full-suite run and passed on targeted rerun."
+            ),
+        })
+
+    if not prepared:
+        return []
+
+    os.makedirs(os.path.dirname(os.path.abspath(flake_register_path)), exist_ok=True)
+    seen_exact = set()
+    seen_weekly = set()
+    if os.path.isfile(flake_register_path):
+        with open(flake_register_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                seen_exact.add((
+                    rec.get("ticket_key"),
+                    rec.get("commit_sha"),
+                    rec.get("test_id"),
+                    rec.get("failed_at_utc"),
+                ))
+                if rec.get("detection_mode") == "weekly_first_run":
+                    seen_weekly.add((
+                        rec.get("detection_mode"),
+                        rec.get("iso_week"),
+                        rec.get("commit_sha"),
+                        rec.get("test_id"),
+                    ))
+
+    appended: List[Dict[str, Any]] = []
+    with open(flake_register_path, "a", encoding="utf-8") as fh:
+        for item in prepared:
+            exact_key = (
+                item.get("ticket_key"),
+                item.get("commit_sha"),
+                item.get("test_id"),
+                item.get("failed_at_utc"),
+            )
+            weekly_key = (
+                item.get("detection_mode"),
+                item.get("iso_week"),
+                item.get("commit_sha"),
+                item.get("test_id"),
+            )
+            if exact_key in seen_exact or weekly_key in seen_weekly:
+                continue
+            seen_exact.add(exact_key)
+            seen_weekly.add(weekly_key)
+            fh.write(json.dumps(item, sort_keys=True) + "\n")
+            appended.append(item)
+    return appended
+
+
 def generate_test_evidence(
     target_id: str,
     target_type: str = "sprint",
@@ -1414,6 +1799,9 @@ def generate_test_evidence(
     integrated_commit: Optional[str] = None,
     baseline_commit: Optional[str] = None,
     single_full_green_run: bool = False,
+    flake_register_path: Optional[str] = None,
+    first_run_failed_tests: Optional[List[str]] = None,
+    ticket_key: Optional[str] = None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
     Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124 / ATT-10512).
@@ -1520,6 +1908,7 @@ def generate_test_evidence(
             clear_batch_archive(root, target_id, commit)
         batch_archive_dir = resolve_batch_archive_dir(root, target_id, commit)
 
+    prior_junit_failures: List[Dict[str, Any]] = []
     try:
         ordered_dirs: List[str] = []
         prior_archived = bool(batch_archive_dir and _has_junit_xmls(batch_archive_dir))
@@ -1535,6 +1924,8 @@ def generate_test_evidence(
             if default_dir and os.path.isdir(default_dir) and default_dir not in ordered_dirs:
                 ordered_dirs.append(default_dir)
             if ordered_dirs:
+                if is_weekly_target and len(ordered_dirs) > 1:
+                    prior_junit_failures = _collect_prior_junit_failures(ordered_dirs[:-1])
                 temp_merge_dir = tempfile.mkdtemp(prefix="att_junit_merge_")
                 merged_suites = merge_junit_xml_directories(ordered_dirs, temp_merge_dir)
                 if prior_archived:
@@ -1549,6 +1940,16 @@ def generate_test_evidence(
                 archive_path=archive_path,
                 repo_root=root,
             )
+
+        pre_py_sum = parsed_junit.get("summary") or {}
+        android_summary: Dict[str, Any] = {
+            "total": int(pre_py_sum.get("total", 0) or 0),
+            "passed": int(pre_py_sum.get("passed", 0) or 0),
+            "failures": int(pre_py_sum.get("failures", 0) or 0),
+            "errors": int(pre_py_sum.get("errors", 0) or 0),
+            "skipped": int(pre_py_sum.get("skipped", 0) or 0),
+            "time": round(float(pre_py_sum.get("time", 0.0) or 0.0), 6),
+        }
 
         # 1b. Ingest structured Python unittest results (ATT-10106 / Q49-04)
         explicit_py_paths: List[str] = []
@@ -1760,7 +2161,7 @@ def generate_test_evidence(
             eff_base_target = target_id
             eff_target_ref = head_commit
         elif not eff_base:
-            prior_info = _find_prior_weekly_baseline(output_directory, file_stem)
+            prior_info = _find_prior_weekly_baseline(output_directory, file_stem, repo_root=root)
             if prior_info:
                 eff_base_target, eff_base = prior_info
         drift_since_baseline = compute_baseline_drift(
@@ -1770,6 +2171,70 @@ def generate_test_evidence(
             baseline_target=eff_base_target,
         )
 
+    # 3b. Weekly First-Run Flake Registration (ATT-10799 / C51-10)
+    recorded_weekly_flakes: List[Dict[str, Any]] = []
+    if is_weekly_target and total_failures == 0 and total_errors == 0:
+        flake_candidates: List[Dict[str, Any]] = []
+        seen_cand_ids = set()
+        for pf in prior_junit_failures:
+            p_cls = pf.get("test_class") or ""
+            p_meth = pf.get("test_method") or ""
+            if p_cls and p_meth and p_meth in passed_methods_by_class.get(p_cls, []):
+                tid = pf["test_id"]
+                if tid not in seen_cand_ids:
+                    seen_cand_ids.add(tid)
+                    flake_candidates.append(pf)
+        for explicit_tid in _normalize_first_run_failed_tests(first_run_failed_tests):
+            norm_explicit = explicit_tid.replace("#", ".") if ("::" not in explicit_tid and "#" in explicit_tid) else explicit_tid
+            if norm_explicit not in seen_cand_ids:
+                seen_cand_ids.add(norm_explicit)
+                flake_candidates.append({"test_id": explicit_tid})
+        if int(first_run_failures or 0) > 0 and rerun_note:
+            for note_item in _extract_test_ids_from_rerun_note(rerun_note, passed_methods_by_class):
+                if note_item["test_id"] not in seen_cand_ids:
+                    seen_cand_ids.add(note_item["test_id"])
+                    flake_candidates.append(note_item)
+        if flake_candidates:
+            eff_flake_path = flake_register_path or os.path.join(root, DEFAULT_FLAKE_REGISTER_REL_PATH)
+            resolved_ticket = _resolve_ticket_key_for_flake(
+                repo_root=root,
+                commit_sha=commit,
+                commit_metadata=commit_metadata,
+                explicit_ticket=ticket_key,
+            )
+            recorded_weekly_flakes = append_weekly_flake_register_entries(
+                candidates=flake_candidates,
+                flake_register_path=eff_flake_path,
+                target_id=target_id,
+                commit_sha=commit,
+                passed_at_utc=ts,
+                ticket_key=resolved_ticket,
+                method_links=method_links,
+            )
+            if flake_candidates:
+                if rerun_provenance is None:
+                    rerun_provenance = {
+                        "had_first_run_failures": True,
+                        "first_run_failures": len(flake_candidates),
+                        "targeted_rerun_suites": normalized_rerun_suites,
+                        "rerun_note": str(rerun_note).strip() if rerun_note and str(rerun_note).strip() else None,
+                        "single_full_green_run": bool(single_full_green_run),
+                    }
+                    overall_result = derive_overall_test_result(
+                        test_summary,
+                        rerun_provenance=rerun_provenance,
+                        single_full_green_run=single_full_green_run,
+                    )
+                rerun_provenance["first_run_failed_tests"] = [
+                    c.get("test_id") for c in flake_candidates if c.get("test_id")
+                ]
+                rerun_provenance["weekly_flake_register_appended"] = len(recorded_weekly_flakes)
+
+    py_breakdown = (
+        dict(python_summary)
+        if (python_summary is not None and int(python_summary.get("total", 0) or 0) > 0)
+        else {"total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0}
+    )
     payload = {
         "target": target_id,
         "type": target_type,
@@ -1779,6 +2244,13 @@ def generate_test_evidence(
         "overall_result": overall_result,
         "correlation_mode": "method_level",
         "unit_tests": test_summary,
+        "android_tests": android_summary,
+        "test_totals_breakdown": {
+            "android": android_summary,
+            "python": py_breakdown,
+            "combined": dict(test_summary),
+            "unit_tests_is_combined": True,
+        },
         "coverage": coverage_summary,
         "tst_results": tst_clean_results,
         "passed_methods": passed_methods_by_class,
@@ -1826,6 +2298,7 @@ def generate_test_evidence(
         integrated_commit=resolved_integrated_commit,
         drift_since_baseline=drift_since_baseline,
         single_full_green_run=single_full_green_run,
+        android_summary=android_summary,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)
@@ -2037,6 +2510,24 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Certify a single full green run on the integrated SHA, overriding PASS (reconciled) to PASS (ATT-10512).",
     )
     parser.add_argument(
+        "--flake-register",
+        type=str,
+        default=None,
+        help="Custom path to flake_register.jsonl for weekly first-run failure registration (ATT-10799 / C51-10).",
+    )
+    parser.add_argument(
+        "--first-run-failed-tests",
+        action="append",
+        default=None,
+        help="Explicit first-run failing test ID(s) (comma-separated or repeatable) to log with detection_mode='weekly_first_run' (ATT-10799).",
+    )
+    parser.add_argument(
+        "--ticket",
+        type=str,
+        default=None,
+        help="Optional Jira ticket key (e.g. ATT-10755) recorded on weekly_first_run flake_register entries.",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Force sprint evidence export even when baseline_manager.check_tier2_mode resolves merge-safety (ATT-10562).",
@@ -2139,6 +2630,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             integrated_commit=args.integrated_commit,
             baseline_commit=args.baseline_commit,
             single_full_green_run=args.single_full_green_run,
+            flake_register_path=args.flake_register,
+            first_run_failed_tests=args.first_run_failed_tests,
+            ticket_key=args.ticket,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

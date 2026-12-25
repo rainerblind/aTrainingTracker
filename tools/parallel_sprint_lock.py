@@ -1445,7 +1445,7 @@ def _compute_staged_non_evidence_tree_sha(cwd):
 
 
 def _upsert_weekly_markdown_integration_lines(md_text, integrated_commit, sprint_ref, drift_line):
-    """Updates or inserts Integrated Commit and Drift Since Baseline lines in weekly_*.md."""
+    """Updates or inserts Integrated Commit, Evidence As-Of SHA, and Drift Since Baseline lines in weekly_*.md."""
     lines = md_text.splitlines()
     int_line = f"- **Integrated Commit**: `{integrated_commit}` (`{sprint_ref}`)"
 
@@ -1461,6 +1461,17 @@ def _upsert_weekly_markdown_integration_lines(md_text, integrated_commit, sprint
         lines.append(new_line)
 
     _upsert_after("- **Integrated Commit**:", "- **Git Commit**:", int_line)
+    short_int = integrated_commit[:8] if integrated_commit else ""
+    for idx, ln in enumerate(lines):
+        if ln.startswith("- **Evidence As-Of**:"):
+            m_ts = re.match(r"^- \*\*Evidence As-Of\*\*:\s*`([^`]+)`\s*@\s*`[^`]+`", ln)
+            if m_ts:
+                ts_val = m_ts.group(1)
+                lines[idx] = (
+                    f"- **Evidence As-Of**: `{ts_val}` @ `{integrated_commit}` "
+                    f"(snapshot as of `{short_int}`; commits landed later are outside this run)"
+                )
+            break
     if drift_line:
         _upsert_after("- **Drift Since Baseline**:", "- **Overall Test Result**:", drift_line)
     return "\n".join(lines) + ("\n" if md_text.endswith("\n") or lines else "")

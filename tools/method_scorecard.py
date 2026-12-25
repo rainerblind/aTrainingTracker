@@ -736,6 +736,11 @@ def compute_independent_stage6_metrics(
         "single_probe_legacy_count": single_probe_legacy_count,
         "dual_probe_verification_failures": dual_probe_verification_failures,
         "dual_probe_verification_failure_count": len(dual_probe_verification_failures),
+        "population_definition": {
+            "numerator": "tier_a_independent (latest [STAGE6-PROVENANCE ...] comment per tier-a issue with independent=true, vendor != author_vendor, and matching plan_model vendor)",
+            "denominator": "tier_a_total (tier-a issues in evaluated population carrying >= 1 [STAGE6-PROVENANCE ...] comment)",
+            "rate_formula": "round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None",
+        },
     }
 
 
@@ -1204,6 +1209,15 @@ def collect_jira_metrics(
         "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
         "stage_6_provenance": stage6_provenance,
         "stage6_by_reviewer_model": stage6_provenance["stage6_by_reviewer_model"],
+        "queries": {
+            "tier_jql": tier_jql,
+            "escape_jql": escape_jql,
+            "field_jql": field_jql,
+            "followup_jql": followup_jql,
+            "beifang_jql": beifang_jql_primary,
+            "non_accepted_po_jql": non_accepted_po_jql_primary,
+            "excludes": ["Sub-tasks", "Epics", "Review & Retro", "Wochen Review & Retro"],
+        },
     }
 
 
@@ -1430,6 +1444,20 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
 
     cov_glob = (data.get("coverage") or {}).get("global") or {}
     drift = data.get("drift_since_baseline")
+    breakdown = data.get("test_totals_breakdown") if isinstance(data.get("test_totals_breakdown"), dict) else {}
+    py_data = data.get("python_tests") if isinstance(data.get("python_tests"), dict) else (breakdown.get("python") if isinstance(breakdown.get("python"), dict) else None)
+    and_data = data.get("android_tests") if isinstance(data.get("android_tests"), dict) else (breakdown.get("android") if isinstance(breakdown.get("android"), dict) else None)
+    py_total = int((py_data or {}).get("total", 0) or 0)
+    py_passed = int((py_data or {}).get("passed", 0) or 0)
+    if and_data is not None:
+        and_total = int(and_data.get("total", 0) or 0)
+        and_passed = int(and_data.get("passed", 0) or 0)
+    elif py_total > 0:
+        and_total = max(0, total - py_total)
+        and_passed = max(0, passed - py_passed)
+    else:
+        and_total = total
+        and_passed = passed
     return {
         "target": str(data.get("target") or target_slug),
         "path": json_path,
@@ -1441,6 +1469,11 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
         "integrated_commit": data.get("integrated_commit"),
         "total_tests": total,
         "passed_tests": passed,
+        "android_total_tests": and_total,
+        "android_passed_tests": and_passed,
+        "python_total_tests": py_total,
+        "python_passed_tests": py_passed,
+        "unit_tests_is_combined": True,
         "failures": failures,
         "errors": errors,
         "line_coverage_percent": cov_glob.get("line_percent"),
@@ -1652,8 +1685,78 @@ def compute_scorecard(
     for item in comparisons.values():
         item["delta"] = _delta(item["current"], item["baseline"])
 
+    end_plus_one_s = (end_date + dt.timedelta(days=1)).isoformat()
+    start_s = start_date.isoformat()
+    end_s = end_date.isoformat()
+    jira_queries = jira_stats.get("queries") or {}
+    default_tier_jql = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() AND status in ('Final Review (Human)', 'Erledigt') "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one_s}'"
+    )
+    eff_tier_jql = jira_queries.get("tier_jql") or default_tier_jql
+    eff_excludes = jira_queries.get("excludes") or ["Sub-tasks", "Epics", "Review & Retro", "Wochen Review & Retro"]
+
+    population_query = {
+        "schema_version": "1.0.0",
+        "iso_week": week_label,
+        "window_start": start_s,
+        "window_end": end_s,
+        "window_end_exclusive": end_plus_one_s,
+        "snapshot_timestamp_field": "recorded_at",
+        "git_ref_requested": ref,
+        "git_ref_resolved": resolved_git_ref,
+        "jira_queried": bool(query_jira),
+        "independent_stage6_rate": {
+            "numerator": "tier_a_independent (latest [STAGE6-PROVENANCE ...] comment per tier-a issue with independent=true, vendor != author_vendor, and matching plan_model vendor)",
+            "denominator": "tier_a_total (tier-a issues in parent_issues carrying >= 1 [STAGE6-PROVENANCE ...] comment)",
+            "population_query": eff_tier_jql,
+            "excludes": eff_excludes,
+            "window_semantics": "updated_in_iso_week_point_in_time_snapshot",
+            "reconciliation_note": (
+                "Point-in-time snapshot at row 'recorded_at'; re-renders or QA sprint-cohort queries can differ "
+                "when tickets are subsequently updated/accepted or filtered by sprint cohort rather than updated timestamp."
+            ),
+        },
+        "tiers": {
+            "population_query": eff_tier_jql,
+            "excludes": eff_excludes,
+            "window_semantics": "updated_in_iso_week_point_in_time_snapshot",
+        },
+        "po_acceptance_split": {
+            "population_query": f"({eff_tier_jql}) AND status = 'Erledigt'",
+            "excludes": eff_excludes,
+            "window_semantics": "accepted_subset_of_tier_population",
+        },
+        "throughput": {
+            "source": "docs/engineering/metrics/process_metrics.jsonl",
+            "window_semantics": f"closed_schicht_records_in_[{start_s},{end_s}]",
+        },
+        "escapes": {
+            "process_escape_query": jira_queries.get("escape_jql") or (
+                f"project = ATT AND (labels = process-escape OR issuetype = Bug) AND created >= '{start_s}' AND created < '{end_plus_one_s}'"
+            ),
+            "field_escape_query": jira_queries.get("field_jql") or (
+                f"project = ATT AND issuetype = Bug AND labels = field-escape AND created >= '{start_s}' AND created < '{end_plus_one_s}'"
+            ),
+            "followup_query": jira_queries.get("followup_jql") or "project = ATT AND labels = po-review-followup",
+            "window_semantics": "created_in_iso_week",
+        },
+        "git_effort_split": {
+            "command": f"git log --no-merges --numstat --since='{start_s} 00:00:00' --until='{end_s} 23:59:59' {resolved_git_ref or ref}",
+            "excludes": ["docs/engineering/test_evidence/tickets/** (machine_evidence_bundles)"],
+        },
+        "weekly_test_evidence": {
+            "source": f"docs/engineering/test_evidence/weekly_{week_label.replace('-', '_')}.json",
+            "unit_tests_is_combined": True,
+            "note": "Distinguishes android_tests (Android-only) vs python_tests (Python tooling) vs combined unit_tests total.",
+        },
+    }
+
     stage6_cold_review = dict(pm_stats["stage_6_cold_review"])
     stage6_cold_review["independent_stage6_rate"] = jira_stats.get("independent_stage6_rate")
+    stage6_cold_review["window_start"] = start_s
+    stage6_cold_review["window_end"] = end_s
+    stage6_cold_review["population_query"] = population_query["independent_stage6_rate"]
     if jira_stats.get("stage_6_provenance") is not None:
         stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
     if jira_stats.get("stage6_by_reviewer_model") is not None:
@@ -1740,6 +1843,7 @@ def compute_scorecard(
         "post_hoc_claude_rereview_queue": rereview_queue_summary,
         "weekly_test_evidence": weekly_test_evidence,
         "advisory_health_signals": advisory_health,
+        "population_query": population_query,
         "comparisons": comparisons,
     }
 
@@ -2062,9 +2166,25 @@ def render_scorecard_markdown(card):
                 f" | Drift: `{drift.get('app_src_main_changed_count', 0)}` main / "
                 f"`{drift.get('app_src_test_changed_count', 0)}` test"
             )
+        py_tot = int(wte.get("python_total_tests") or 0)
+        and_tot = int(wte.get("android_total_tests") or 0)
+        if py_tot > 0:
+            split_note = f" [{and_tot:,} Android + {py_tot:,} Python]"
+        else:
+            split_note = ""
         lines.append(
             f"**Weekly Test Suite (`{wte.get('target')}`)**: `{wte.get('overall_result')}` "
-            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{fr_note}){drift_note}"
+            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{split_note}{fr_note}){drift_note}"
+        )
+    pop_q = card.get("population_query")
+    if isinstance(pop_q, dict) and pop_q:
+        s6_pq = pop_q.get("independent_stage6_rate") or {}
+        snap_ts = card.get("recorded_at") or "n/a"
+        lines.append(
+            f"**KPI Population & Snapshot (`population_query`)**: Snapshot `{snap_ts}` | "
+            f"Window `[{pop_q.get('window_start')}, {pop_q.get('window_end')}]` (`updated < {pop_q.get('window_end_exclusive')}`) | "
+            f"`independent_stage6_rate` (`Tier A`): `{s6_pq.get('population_query', 'n/a')}` "
+            f"(`{s6_pq.get('window_semantics', 'updated_in_iso_week_point_in_time_snapshot')}`)"
         )
     adv = card.get("advisory_health_signals") or evaluate_advisory_efficiency_signals(
         card.get("commits"), card.get("gates_1_to_5")
