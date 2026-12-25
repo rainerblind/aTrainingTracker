@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
+import com.atrainingtracker.trainingtracker.settings.RadarSmartOverlayVehicleStyle
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 private const val NEON_FILL_ALPHA = 0.18f
@@ -604,13 +605,14 @@ private fun resolveRetroPixelPalette(
  */
 internal fun DrawScope.drawNeonWireframeVehicle(
     spec: SmartOverlayVehicleRenderSpec,
-    cache: NeonVehicleDrawCache
+    cache: NeonVehicleDrawCache,
+    includeNightBeams: Boolean = true
 ) {
     cache.ensureStrokes(density)
     val geometry = cache.getOrCreateGeometry(size.width, size.height, spec.silhouette)
     val neonColor = resolveNeonWireframeColor(spec.threatLevel, spec.baseThreatColor, spec.isStandstillHeld)
     val showNightBeams = spec.isNightOrTunnel && !spec.isStandstillHeld
-    if (showNightBeams) {
+    if (showNightBeams && includeNightBeams) {
         drawNeonHeadlightBeams(cache.reusablePath, geometry)
     }
     when (spec.silhouette) {
@@ -623,20 +625,61 @@ internal fun DrawScope.drawNeonWireframeVehicle(
     }
 }
 
+/**
+ * Renders unclipped forward night headlight beams in a dedicated layer (`alpha = 1.0f`) while
+ * scaling beam opacity directly by [presenceAlpha] (`ATT-10926` Bounce 1/5). Keeps beams projecting
+ * above `y = 0` visible throughout the entire `~2.5 s` fade-in/fade-out without `saveLayerAlpha`
+ * clipping.
+ */
+private fun SmartOverlayVehicleRenderSpec.showsNightHeadlightBeams(): Boolean =
+    isDarkSurface && isNightOrTunnel && !isStandstillHeld
+
+internal fun DrawScope.drawSmartOverlayNightHeadlightBeams(
+    vehicleStyle: RadarSmartOverlayVehicleStyle,
+    spec: SmartOverlayVehicleRenderSpec,
+    cache: NeonVehicleDrawCache,
+    presenceAlpha: Float
+) {
+    val clampedAlpha = if (presenceAlpha.isFinite()) presenceAlpha.coerceIn(0.0f, 1.0f) else 1.0f
+    if (!spec.showsNightHeadlightBeams() || clampedAlpha <= 0.0f) {
+        return
+    }
+    cache.ensureStrokes(density)
+    when (vehicleStyle) {
+        RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES -> {
+            val geometry = cache.getOrCreateGeometry(size.width, size.height, spec.silhouette)
+            drawNeonHeadlightBeams(cache.reusablePath, geometry, alpha = clampedAlpha)
+        }
+        RadarSmartOverlayVehicleStyle.RETRO_PIXEL -> {
+            val grid = retroPixelGridFor(spec.silhouette)
+            val rows = grid.size
+            val cols = grid[0].length
+            drawRetroPixelHeadlightBeams(
+                cols = cols,
+                cellW = size.width / cols.toFloat(),
+                cellH = size.height / rows.toFloat(),
+                presenceAlpha = clampedAlpha
+            )
+        }
+    }
+}
+
 private fun DrawScope.drawNeonHeadlightBeams(
     reusablePath: Path,
-    geometry: NeonVehicleGeometryCache
+    geometry: NeonVehicleGeometryCache,
+    alpha: Float = 1.0f
 ) {
-    drawSingleBeamCone(reusablePath, geometry.leftOuterCone, geometry.outerBrush)
-    drawSingleBeamCone(reusablePath, geometry.rightOuterCone, geometry.outerBrush)
-    drawSingleBeamCone(reusablePath, geometry.leftCoreCone, geometry.coreBrush)
-    drawSingleBeamCone(reusablePath, geometry.rightCoreCone, geometry.coreBrush)
+    drawSingleBeamCone(reusablePath, geometry.leftOuterCone, geometry.outerBrush, alpha)
+    drawSingleBeamCone(reusablePath, geometry.rightOuterCone, geometry.outerBrush, alpha)
+    drawSingleBeamCone(reusablePath, geometry.leftCoreCone, geometry.coreBrush, alpha)
+    drawSingleBeamCone(reusablePath, geometry.rightCoreCone, geometry.coreBrush, alpha)
 }
 
 private fun DrawScope.drawSingleBeamCone(
     path: Path,
     cone: BeamConeGeometry,
-    brush: Brush
+    brush: Brush,
+    alpha: Float = 1.0f
 ) {
     val halfLamp = cone.lampWidth * HALF
     path.reset()
@@ -645,7 +688,7 @@ private fun DrawScope.drawSingleBeamCone(
     path.lineTo(cone.lampCenterX + halfLamp + cone.rightSpread, cone.beamTopY)
     path.lineTo(cone.lampCenterX - halfLamp - cone.leftSpread, cone.beamTopY)
     path.close()
-    drawPath(path = path, brush = brush)
+    drawPath(path = path, brush = brush, alpha = alpha)
 }
 
 private fun DrawScope.drawNeonChassis(
@@ -989,7 +1032,8 @@ private fun DrawScope.drawNeonTruckRearTires(
  */
 internal fun DrawScope.drawRetroPixelVehicle(
     spec: SmartOverlayVehicleRenderSpec,
-    cache: NeonVehicleDrawCache
+    cache: NeonVehicleDrawCache,
+    includeNightBeams: Boolean = true
 ) {
     cache.ensureStrokes(density)
     val grid = retroPixelGridFor(spec.silhouette)
@@ -998,7 +1042,7 @@ internal fun DrawScope.drawRetroPixelVehicle(
     val cellW = size.width / cols.toFloat()
     val cellH = size.height / rows.toFloat()
 
-    if (spec.isDarkSurface && spec.isNightOrTunnel && !spec.isStandstillHeld) {
+    if (includeNightBeams && spec.showsNightHeadlightBeams()) {
         drawRetroPixelHeadlightBeams(cols = cols, cellW = cellW, cellH = cellH)
     }
 
@@ -1036,14 +1080,15 @@ internal fun DrawScope.drawRetroPixelVehicle(
 private fun DrawScope.drawRetroPixelHeadlightBeams(
     cols: Int,
     cellW: Float,
-    cellH: Float
+    cellH: Float,
+    presenceAlpha: Float = 1.0f
 ) {
     val rightLampStart = (cols - RETRO_BEAM_RIGHT_COL_OFFSET).toFloat()
     val beamStepHeight = cellH * RETRO_BEAM_STEP_HEIGHT_CELLS
 
     for (step in 0 until RETRO_BEAM_STEPS) {
         val progress = step.toFloat() / (RETRO_BEAM_STEPS - 1).toFloat()
-        val alpha = RETRO_BEAM_START_ALPHA * (1f - progress) + RETRO_BEAM_END_ALPHA * progress
+        val alpha = (RETRO_BEAM_START_ALPHA * (1f - progress) + RETRO_BEAM_END_ALPHA * progress) * presenceAlpha
         val spreadCols = step.toFloat() * RETRO_BEAM_SPREAD_PER_STEP
         val bandTopY = -(step + 1) * beamStepHeight + cellH
         val bandColor = TTColor.RadarNeonHeadlightCore.copy(alpha = alpha.coerceIn(0f, 1f))

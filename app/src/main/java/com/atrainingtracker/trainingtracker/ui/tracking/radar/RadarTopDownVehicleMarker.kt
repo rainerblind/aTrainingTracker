@@ -32,7 +32,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -129,6 +128,7 @@ internal fun calculateVerticalRailTargetOffsetPx(
 }
 
 @Composable
+@Suppress("LongParameterList")
 internal fun RadarTopDownVehicleMarker(
     target: RadarTarget,
     maxRangeMeters: Float,
@@ -144,7 +144,8 @@ internal fun RadarTopDownVehicleMarker(
     overrideStartRangeMeters: Float? = null,
     vehicleStyle: RadarSmartOverlayVehicleStyle = RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES,
     isNightOrTunnel: Boolean = false,
-    isStandstillHeld: Boolean = false
+    isStandstillHeld: Boolean = false,
+    presenceAlphaProvider: (() -> Float)? = null
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
@@ -164,6 +165,9 @@ internal fun RadarTopDownVehicleMarker(
         isNightOrTunnel = isNightOrTunnel,
         isStandstillHeld = isStandstillHeld
     )
+    val resolvedAlphaProvider: () -> Float = presenceAlphaProvider ?: {
+        if (isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else RadarPresenceEnvelopeSession.FULL_PRESENCE_ALPHA
+    }
     val motionState = rememberSmartOverlayMarkerMotionState(
         target = target,
         maxRangeMeters = maxRangeMeters,
@@ -184,11 +188,19 @@ internal fun RadarTopDownVehicleMarker(
             .semantics(mergeDescendants = true) {
                 contentDescription = "$vehicleDesc, $distanceLabel"
                 radarMarkerStandstillHeld = isStandstillHeld
+                radarMarkerPresenceAlphaProvider = resolvedAlphaProvider
             }
             .testTag("RadarFullScreenMarker_${target.targetId}"),
         contentAlignment = Alignment.Center
     ) {
-        RadarTopDownSilhouetteCanvas(target.targetId, spec, vehicleStyle, renderSpec, motionState)
+        RadarTopDownSilhouetteCanvas(
+            targetId = target.targetId,
+            spec = spec,
+            vehicleStyle = vehicleStyle,
+            renderSpec = renderSpec,
+            motionState = motionState,
+            presenceAlphaProvider = resolvedAlphaProvider
+        )
     }
 }
 
@@ -198,30 +210,51 @@ private fun RadarTopDownSilhouetteCanvas(
     spec: TopDownVehicleVisualSpec,
     vehicleStyle: RadarSmartOverlayVehicleStyle,
     renderSpec: SmartOverlayVehicleRenderSpec,
-    motionState: SmartOverlayMarkerMotionState
+    motionState: SmartOverlayMarkerMotionState,
+    presenceAlphaProvider: () -> Float
 ) {
     val drawCache = remember { NeonVehicleDrawCache() }
-    val markerAlpha = if (renderSpec.isStandstillHeld) RADAR_STANDSTILL_MARKER_ALPHA else 1.0f
+    val beamDrawCache = remember { NeonVehicleDrawCache() }
+    val showNightBeams = renderSpec.isDarkSurface && renderSpec.isNightOrTunnel && !renderSpec.isStandstillHeld
+    val scaleProvider: () -> Float = {
+        RadarOverlayMath.resolveTopDownSilhouetteScale(
+            motionState.animatedFractionState.value,
+            motionState.normalizedY,
+            motionState.maxRangeMeters,
+            motionState.exitProgressState?.value,
+            motionState.exitStyle
+        )
+    }
+    if (showNightBeams) {
+        // Underlay kept at layer alpha = 1.0f so forward y < 0 beams avoid saveLayerAlpha clipping (ATT-10926).
+        Canvas(
+            modifier = Modifier
+                .scaledGraphicsLayout(scaleProvider = scaleProvider)
+                .size(width = spec.canvasWidth, height = spec.canvasHeight)
+        ) {
+            drawSmartOverlayNightHeadlightBeams(
+                vehicleStyle = vehicleStyle,
+                spec = renderSpec,
+                cache = beamDrawCache,
+                presenceAlpha = presenceAlphaProvider()
+            )
+        }
+    }
     Canvas(
         modifier = Modifier
             .testTag("RadarTopDownCanvas_$targetId")
-            .alpha(markerAlpha)
-            .scaledGraphicsLayout {
-                RadarOverlayMath.resolveTopDownSilhouetteScale(
-                    motionState.animatedFractionState.value,
-                    motionState.normalizedY,
-                    motionState.maxRangeMeters,
-                    motionState.exitProgressState?.value,
-                    motionState.exitStyle
-                )
-            }
+            .scaledGraphicsLayout(
+                scaleProvider = scaleProvider,
+                alphaProvider = presenceAlphaProvider
+            )
             .size(width = spec.canvasWidth, height = spec.canvasHeight)
     ) {
         when (vehicleStyle) {
-            RadarSmartOverlayVehicleStyle.RETRO_PIXEL -> drawRetroPixelVehicle(renderSpec, drawCache)
+            RadarSmartOverlayVehicleStyle.RETRO_PIXEL ->
+                drawRetroPixelVehicle(renderSpec, drawCache, includeNightBeams = !showNightBeams)
             RadarSmartOverlayVehicleStyle.TOP_DOWN_VEHICLES -> {
                 if (renderSpec.isDarkSurface) {
-                    drawNeonWireframeVehicle(renderSpec, drawCache)
+                    drawNeonWireframeVehicle(renderSpec, drawCache, includeNightBeams = !showNightBeams)
                 } else {
                     when (spec.silhouette) {
                         TopDownSilhouetteKind.COMPACT_VEHICLE ->
