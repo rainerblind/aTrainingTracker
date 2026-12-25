@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.243  
+**Version**: 1.0.245  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 173
+**Total Tests**: 174
 **Total Tests**: 169
 
 ---
@@ -3183,10 +3183,32 @@
 
 ---
 
+### TST-PRO-179: **Coordinator Authorship, Full Section Body & `cmd_move` Guard in `post-weekly-rollup` and `close-retro` Suite (`ATT-10791`, Finding `Q51-04`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-179` (`REQ-PRO-179.1`, `REQ-PRO-179.2`, `REQ-PRO-179.3`, `REQ-PRO-179.4`)
+- **Component**: `tools/jira_util.py`, `tools/test_retro_rollup.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `docs/engineering/retros/Sprint_Review_and_Retro_ATT-10614.md`
+- **Jira**: `ATT-10791`
+- **Test Description**:
+  1. *`post-weekly-rollup` Role Guard & Full 4-Section Extraction (`TST-PRO-179.1`, `tools/test_retro_rollup.py`)*:
+     • Verify `post_weekly_retro_rollup()` rejects `agent1`, `agent2`, and `qa` roles (`SystemExit`), extracts full non-empty bodies for Delivery Summary (`ATT-10507`), Proposals, QA Findings, and Risk Review, fails loudly when the retro file or any required section is missing/empty/placeholder-only, supports `--weekly-key` / `--no-scorecard`, and ignores prior `Agent 1` / stub markers so Coordinator backfill succeeds. Tag `@tst("TST-PRO-179.1")`.
+  2. *`close-retro` Coordinator Authorship & Section-Body Validation (`TST-PRO-179.2`, `tools/test_retro_rollup.py`)*:
+     • Verify `close_retro_ticket()` rejects `[Schicht-Retro-Rollup: ...]` comments authored by `AI Agent 1 (Implementer)` or non-coordinator accounts (even with spoofed body text), rejects `< 300`-char stubs (`ATT-10614` 195-char pattern) and heading-only/missing Proposals, QA Findings, or Risk Review sections, and accepts a valid Coordinator-authored full rollup comment (even when an older `Agent 1` stub precedes it, across paginated comments). Tag `@tst("TST-PRO-179.2")`.
+  3. *`cmd_move` `Final Review (Human)` Guard (`TST-PRO-179.3`, `tools/test_retro_rollup.py`)*:
+     • Verify `cmd_move()` blocks `agent1` (and `qa`) from moving a ticket directly to `Final Review (Human)` (including aliases `"final review"`, `"human_review"`, `"i.o."`) while allowing `coordinator` and `agent2` (`final-review-verdict PASS`). Tag `@tst("TST-PRO-179.3")`.
+  4. *`ATT-10614` Backfill, `tools/jira_util.py` LoC Ceiling & Governance Parity (`TST-PRO-179.4`, `tools/test_retro_rollup.py`, `tools/verify_requirement_governance.py`, `tools/check_static_analysis_baselines.py`)*:
+     • Verify `Sprint_Review_and_Retro_ATT-10614.md` passes `extract_retro_highlights_markdown()` with all 4 non-empty sections, `tools/jira_util.py <= 13,540` LoC, `verify_requirement_governance.py --base-ref sprint/2026-12-25_01_Früh` passes, and live `ATT-10536` shows the Coordinator-authored `2026-12-16_02_Spät` rollup. Tag `@tst("TST-PRO-179.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.245` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` after `test_retro_rollup.py` (`7/7`), `test_jira_util.py`, `test_jira_accounts.py`, and `ATT-10536` backfill + idempotency checks passed. |
+| `1.0.244` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `Q51-04`) covering `post-weekly-rollup` role/4-section extraction & stub supersession, `close-retro` Coordinator authorship & section-body enforcement, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill + LoC ceiling verification. |
 | `1.0.243` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `TST-PRO-178` (`TST-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python unit tests PASS across all 4 suites (`0` fail, `0` err, `0` skip) and governance checks PASS. |
 | `1.0.242` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Added `[Planned]` `TST-PRO-178` (`TST-PRO-178.1`–`.3`) covering dual Sonnet+Opus probe IDs & `0`-step `M402` validation, `400`-char `quota_probe` cap (`ATT-10503`), mandatory `probe_ts` & `> 5 min` `--circuit-breaker` hygiene, canonical `--model` enum (`Q51-09`), and `method_scorecard.py` dual-probe verification. |
 | `1.0.241` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `TST-PRO-177` (`TST-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full Python discovery PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |

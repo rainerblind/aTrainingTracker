@@ -354,7 +354,7 @@ class TestRolePrecedenceAndAttribution(unittest.TestCase):
                 # 3rd call: post transition
                 {}
             ]
-            jira_util.transition_issue("ATT-1508", "final review", role="agent1")
+            jira_util.transition_issue("ATT-1508", "final review", role="agent1", allow_direct_human_review=True)
             mock_assign.assert_called_once_with("ATT-1508", "human", role="agent1")
 
 
@@ -1572,7 +1572,9 @@ class TestJiraCliTooling(unittest.TestCase):
                     "## 3. Retrospective Insights & Proposed Tooling/Governance Improvements\n"
                     "- Auto-prepend ticket key in --merge-ticket.\n\n"
                     "## 4. QA Findings & Corrective Actions\n"
-                    "- QA Audit: COMPLIANT (2/2).\n"
+                    "- QA Audit: COMPLIANT (2/2).\n\n"
+                    "## 5. Per-Sprint Risk Review\n"
+                    "- RISK-001..012 stable; 0 High-exposure risks.\n"
                 )
 
             key = jira_util.post_weekly_retro_rollup(
@@ -3516,7 +3518,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
         self.assertIn("resolution-duplicate", put_payload["fields"]["labels"])
         self.assertIn("duplicate-of-ATT-800", put_payload["fields"]["labels"])
         mock_comment.assert_called()
-        mock_transition.assert_called_with("ATT-910", "final review (human)", role="agent1", inject_context=False)
+        mock_transition.assert_called_with("ATT-910", "final review (human)", role="agent1", inject_context=False, allow_direct_human_review=True)
 
         # 3. Rejected & Cannot Reproduce
         for arg, expected_lbl in [("rejected", "resolution-rejected"), ("cannot-reproduce", "resolution-cannot-reproduce")]:
@@ -3548,7 +3550,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
                 {"fields": {"labels": ["severity-major"], "comment": {"comments": []}, "subtasks": []}},
             ]
             with self.assertRaises(SystemExit) as cm:
-                jira_util.transition_issue("ATT-911", "final review (human)", role="agent1")
+                jira_util.transition_issue("ATT-911", "final review (human)", role="agent1", allow_direct_human_review=True)
             self.assertEqual(cm.exception.code, 1)
 
             # Bug with resolution-fixed label advances cleanly to Final Review (Human)
@@ -3558,7 +3560,7 @@ class TestSup9ProblemResolution(unittest.TestCase):
                 {"fields": {"labels": ["severity-major", "resolution-fixed"], "comment": {"comments": []}, "subtasks": []}},
                 {},
             ]
-            jira_util.transition_issue("ATT-911", "final review (human)", role="agent1")
+            jira_util.transition_issue("ATT-911", "final review (human)", role="agent1", allow_direct_human_review=True)
 
         # Gate 5 Stage 5 [Test] rejects Bug pass lacking fix-verification evidence
         with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
@@ -4708,7 +4710,7 @@ class TestMultiHopParentStageTransitions(unittest.TestCase):
         with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
              patch("jira_util.jira_request", side_effect=fake_req), \
              patch("jira_util.assign_issue"):
-            jira_util.transition_issue("ATT-9997", "final review (human)", role="agent1", inject_context=False)
+            jira_util.transition_issue("ATT-9997", "final review (human)", role="coordinator", inject_context=False)
 
         self.assertEqual(state["transitions_posted"], [])
         self.assertEqual(state["status"], "Analysis")
@@ -5710,10 +5712,14 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
                     return {
                         "comments": [
                             {
+                                "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
                                 "body": (
                                     "h3. [Schicht-Retro-Rollup: 2026-11-27_01_Früh]\n"
-                                    "* *Source Retro*: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9784.md`)"
-                                )
+                                    "* *Source Retro*: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9784.md`)\n"
+                                    "h4. Proposals & Retrospective Insights\n* Proposal P1: Keep rollup complete.\n"
+                                    "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT (zero CAs).\n"
+                                    "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero high-exposure items."
+                                ),
                             }
                         ]
                     }
@@ -5767,10 +5773,14 @@ class TestATT9800RetroLifecycle(unittest.TestCase):
         weekly_comments_payload = {
             "comments": [
                 {
+                    "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
                     "body": _adf_doc(
                         "h3. [Schicht-Retro-Rollup: 2026-11-27_01_Früh] (ATT-9735)\n"
-                        "* Source Retro: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9735.md`)"
-                    )
+                        "* Source Retro: Sprint Review & Retrospective (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-9735.md`)\n"
+                        "h4. Proposals & Retrospective Insights\n* Proposal P1: Keep ADF rollup complete.\n"
+                        "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT (zero CAs).\n"
+                        "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero high-exposure items."
+                    ),
                 }
             ]
         }

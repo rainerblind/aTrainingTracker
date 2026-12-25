@@ -1547,7 +1547,12 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     sys.exit(1)
 
 
-def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None):
+def cmd_move(issue_key, target_status, role="agent1"):
+    """CLI entrypoint for `move` (delegates to transition_issue with role-scoped Final Review (Human) guard)."""
+    return transition_issue(issue_key, target_status, role=role)
+
+
+def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None, allow_direct_human_review=None):
     config = get_config()
     # Check if issue is a subtask, its current status, summary, labels, and parent
     issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{RISK_TIER_FIELD_ID},{STORY_POINTS_FIELD}"
@@ -1580,86 +1585,45 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
                   file=sys.stderr)
             sys.exit(1)
 
-    aliases = {}
-    if is_subtask:
-        aliases = {
-            "todo": "zu erledigen",
-            "in_progress": "in bearbeitung",
-            "in_review": "in überprüfung",
-            "review": "in überprüfung",
-            "freigabe": "freigabe",
-            "human": "freigabe",
-            "done": "freigabe",
-            "erledigt": "freigabe",
-            "revision": "in bearbeitung",
-            "rework": "in bearbeitung",
-            "nochmals von vorne": "in bearbeitung",
-            "überarbeitung notwendig": "in bearbeitung"
+    aliases = (
+        {
+            "todo": "zu erledigen", "in_progress": "in bearbeitung", "in_review": "in überprüfung",
+            "review": "in überprüfung", "freigabe": "freigabe", "human": "freigabe",
+            "done": "freigabe", "erledigt": "freigabe", "revision": "in bearbeitung",
+            "rework": "in bearbeitung", "nochmals von vorne": "in bearbeitung",
+            "überarbeitung notwendig": "in bearbeitung",
         }
-    else:
-        aliases = {
-            "todo": "zu erledigen",
-            "zu erledigen": "zu erledigen",
-            "zurück zum start": "zu erledigen",
-            "1": "analysis",
-            "stage1": "analysis",
-            "stage 1": "analysis",
-            "analysis": "analysis",
-            "2": "test spec",
-            "stage2": "test spec",
-            "stage 2": "test spec",
-            "test_spec": "test spec",
-            "test spec": "test spec",
-            "test-spec": "test spec",
-            "req-test-spec": "test spec",
-            "spec": "test spec",
-            "3": "implementation plan",
-            "stage3": "implementation plan",
-            "stage 3": "implementation plan",
-            "plan": "implementation plan",
-            "impl-plan": "implementation plan",
-            "impl_plan": "implementation plan",
-            "implementation_plan": "implementation plan",
-            "implementation plan": "implementation plan",
-            "4": "implementation",
-            "stage4": "implementation",
-            "stage 4": "implementation",
-            "implementation": "implementation",
-            "impl": "implementation",
-            "zurück zur implementierung": "implementation",
-            "5": "test",
-            "stage5": "test",
-            "stage 5": "test",
-            "test": "test",
-            "testing": "test",
-            "verification": "test",
-            "final_review_agent": "final review (agent)",
-            "final review (agent)": "final review (agent)",
-            "final review agent": "final review (agent)",
-            "agent_review": "final review (agent)",
-            "agent review": "final review (agent)",
-            "stage6": "final review (agent)",
-            "stage 6": "final review (agent)",
-            "final_review": "final review (human)",
-            "final review": "final review (human)",
-            "final_review_human": "final review (human)",
-            "final review (human)": "final review (human)",
-            "final review human": "final review (human)",
-            "review": "final review (human)",
-            "human": "final review (human)",
-            "human_review": "final review (human)",
-            "human review": "final review (human)",
-            "i.o.": "final review (human)",
-            "revision": "implementation",
-            "rework": "implementation"
+        if is_subtask
+        else {
+            "todo": "zu erledigen", "zu erledigen": "zu erledigen", "zurück zum start": "zu erledigen",
+            "1": "analysis", "stage1": "analysis", "stage 1": "analysis", "analysis": "analysis",
+            "2": "test spec", "stage2": "test spec", "stage 2": "test spec", "test_spec": "test spec",
+            "test spec": "test spec", "test-spec": "test spec", "req-test-spec": "test spec", "spec": "test spec",
+            "3": "implementation plan", "stage3": "implementation plan", "stage 3": "implementation plan",
+            "plan": "implementation plan", "impl-plan": "implementation plan", "impl_plan": "implementation plan",
+            "implementation_plan": "implementation plan", "implementation plan": "implementation plan",
+            "4": "implementation", "stage4": "implementation", "stage 4": "implementation",
+            "implementation": "implementation", "impl": "implementation", "zurück zur implementierung": "implementation",
+            "5": "test", "stage5": "test", "stage 5": "test", "test": "test",
+            "testing": "test", "verification": "test",
+            "final_review_agent": "final review (agent)", "final review (agent)": "final review (agent)",
+            "final review agent": "final review (agent)", "agent_review": "final review (agent)",
+            "agent review": "final review (agent)", "stage6": "final review (agent)", "stage 6": "final review (agent)",
+            "final_review": "final review (human)", "final review": "final review (human)",
+            "final_review_human": "final review (human)", "final review (human)": "final review (human)",
+            "final review human": "final review (human)", "review": "final review (human)",
+            "human": "final review (human)", "human_review": "final review (human)",
+            "human review": "final review (human)", "i.o.": "final review (human)",
+            "revision": "implementation", "rework": "implementation",
         }
-        if (allow_epic_close and is_epic) or is_allowed_retro_close:
-            aliases["erledigt"] = "erledigt"
-            aliases["done"] = "erledigt"
-            aliases["freigabe"] = "erledigt"
-            aliases["close"] = "erledigt"
-            aliases["closed"] = "erledigt"
+    )
+    if not is_subtask and ((allow_epic_close and is_epic) or is_allowed_retro_close):
+        aliases.update({"erledigt": "erledigt", "done": "erledigt", "freigabe": "erledigt", "close": "erledigt", "closed": "erledigt"})
     normalized_target = aliases.get(normalized_input, normalized_input)
+    can_human_review = (role in ("agent2", "coordinator")) if allow_direct_human_review is None else bool(allow_direct_human_review)
+    if not is_subtask and normalized_target == "final review (human)" and not can_human_review:
+        print(f"ERROR: Role '{role}' cannot move parent ticket '{issue_key}' directly to 'Final Review (Human)' (restricted to coordinator/agent2).", file=sys.stderr)
+        sys.exit(1)
 
     # Complexity split guardrail on parent tickets (Fibonacci scale: 0-5 SP direct, 8 SP PO decision, > 8 SP mandatory split)
     if not is_subtask and (
@@ -1766,6 +1730,9 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
 
     target_name = chosen_trans.get("to", {}).get("name", "").lower()
     trans_name = chosen_trans.get("name", "").lower()
+    if not is_subtask and target_name == "final review (human)" and not can_human_review:
+        print(f"ERROR: Role '{role}' cannot transition parent ticket '{issue_key}' directly to 'Final Review (Human)'.", file=sys.stderr)
+        sys.exit(1)
     if not is_subtask and (target_name == "erledigt" or trans_name == "freigabe erteilt"):
         if not ((allow_epic_close and is_epic) or is_allowed_retro_close):
             print(f"ERROR: Transition '{chosen_trans['name']}' to '{chosen_trans.get('to', {}).get('name')}' is strictly prohibited for AI agents on parent tickets.\n"
@@ -5034,7 +5001,7 @@ def resolve_bug(issue_key, resolution_arg, duplicate_of=None, reason=None, role=
 
     cur_status = str((fields_data.get("status") or {}).get("name", "")).strip().lower()
     if advance_to_human and cur_status not in ("final review (human)", "erledigt", "closed", "done"):
-        transition_issue(issue_key, "final review (human)", role=role, inject_context=False)
+        transition_issue(issue_key, "final review (human)", role=role, inject_context=False, allow_direct_human_review=True)
     print(f"BUG_RESOLVED: {issue_key} -> {display_res} (label={res_label}, jira_resolution={matched_jira_res or 'label-only'}).")
     return {"key": issue_key, "resolution": display_res, "label": res_label, "jira_resolution": matched_jira_res}
 
@@ -7060,59 +7027,155 @@ def resolve_weekly_retro_ticket_for_post(target_week, role="coordinator"):
     return ensure_weekly_retro_ticket(role=role, target_week=week_label)
 
 
-def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
-    """
-    Searches comments on `weekly_key` for `marker` and returns the latest matching
-    comment dict (`{"id": ..., "body": ..., "text": ..., "author_account_id": ...}`),
-    preferring the latest comment authored by `role` (so EDIT_OWN_COMMENTS permissions
-    always update an editable comment in place) before falling back to the latest match
-    by any author, or None if absent.
-    """
-    try:
+def _fetch_all_issue_comments(issue_key, role="coordinator", config=None, api_ver=2):
+    """Paginates Jira issue comments (REST v2 or v3) across >100-comment tickets."""
+    if config is None:
         config = get_config()
-        base = config["JIRA_URL"].rstrip("/")
-        role_account_id = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
-        start_at = 0
-        page_size = 100
-        latest_any = None
-        latest_own = None
-        while True:
-            res = jira_request(
-                f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start_at}&maxResults={page_size}",
-                role=role,
-            )
-            comments = (res or {}).get("comments", [])
-            for c in comments:
-                text = extract_text_from_comment_body(c.get("body", ""))
-                if marker in text:
-                    author_id = (c.get("author") or {}).get("accountId")
-                    rec = {
-                        "id": c.get("id"),
-                        "body": c.get("body"),
-                        "text": text,
-                        "author_account_id": author_id,
-                    }
-                    latest_any = rec
-                    if role_account_id and author_id == role_account_id:
-                        latest_own = rec
-            total = int((res or {}).get("total", len(comments)) or 0)
-            start_at += len(comments)
-            if not comments or start_at >= total:
-                break
+    base = config["JIRA_URL"].rstrip("/")
+    all_c, start_at = [], 0
+    while True:
+        res = jira_request(f"{base}/rest/api/{api_ver}/issue/{issue_key}/comment?startAt={start_at}&maxResults=100", role=role)
+        batch = (res or {}).get("comments") or []
+        all_c.extend(batch)
+        total = int((res or {}).get("total", len(all_c)) or 0)
+        start_at += len(batch)
+        if not batch or start_at >= total:
+            break
+    return all_c
+
+
+def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
+    """Returns latest comment matching `marker`, preferring comments authored by `role`, or None."""
+    try:
+        role_acc = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
+        latest_any = latest_own = None
+        for c in _fetch_all_issue_comments(weekly_key, role=role, api_ver=2):
+            text = extract_text_from_comment_body(c.get("body", ""))
+            if marker in text:
+                acc_id = (c.get("author") or {}).get("accountId")
+                rec = {"id": c.get("id"), "body": c.get("body"), "text": text, "author_account_id": acc_id}
+                latest_any = rec
+                if role_acc and acc_id == role_acc:
+                    latest_own = rec
         return latest_own if latest_own is not None else latest_any
     except Exception:
         return None
 
 
-def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator"):
-    """Checks whether a rollup comment containing `marker` is already present on `weekly_key`."""
+MIN_RETRO_ROLLUP_BODY_CHARS = 300
+_RETRO_PLACEHOLDER_RE = re.compile(r"^(?:[-*_.]+|tbd|todo|n/?a|none|pending|\.\.\.)$", re.IGNORECASE)
+_NON_COORDINATOR_DISP_RE = re.compile(r"\b(?:agent\s*[12]|implementer|reviewer|auditor|qa)\b", re.IGNORECASE)
+
+
+def _has_substantive_section_body(body_lines):
+    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars)."""
+    kept = [str(ln or "").strip() for ln in (body_lines or ()) if str(ln or "").strip() and not _RETRO_PLACEHOLDER_RE.match(str(ln or "").strip())]
+    return len(re.sub(r"[^A-Za-z0-9]", "", "\n".join(kept))) >= 10
+
+
+def _is_coordinator_comment(comment, config=None):
+    """Verifies Jira comment authorship against Coordinator accountId/displayName (rejects missing/spoofed authors)."""
+    author = (comment or {}).get("author") or {}
+    acc_id = str(author.get("accountId") or "").strip()
+    disp = str(author.get("displayName") or author.get("name") or "").strip()
+    coord_id = str(((config or {}).get("JIRA_COORDINATOR_ACCOUNT_ID") or ROLE_ACCOUNT_IDS.get("coordinator") or "")).strip()
+    if acc_id:
+        if coord_id:
+            return acc_id == coord_id
+        non_coord_ids = {str(v).strip() for k, v in ROLE_ACCOUNT_IDS.items() if k != "coordinator" and str(v or "").strip()}
+        if acc_id in non_coord_ids:
+            return False
+    if disp:
+        if _NON_COORDINATOR_DISP_RE.search(disp):
+            return False
+        return "coordinator" in disp.lower()
+    return False
+
+
+def _adf_body_to_lines(body):
+    """Converts Jira Cloud v3 ADF dict (preserving heading levels, inlineCard URLs, and block newlines) or raw text to lines."""
+    if not isinstance(body, dict):
+        return str(body or "")
+    block_types = {"paragraph", "listItem", "codeBlock", "blockquote"}
+    lines = []
+    def _inline(n):
+        if isinstance(n, list):
+            return "".join(_inline(c) for c in n)
+        if not isinstance(n, dict):
+            return ""
+        nt, attrs = n.get("type"), n.get("attrs") or {}
+        if nt == "hardBreak": return "\n"
+        if nt == "text": return str(n.get("text") or "")
+        if nt in ("inlineCard", "blockCard", "embedCard"): return str(attrs.get("url") or attrs.get("text") or "")
+        if nt in ("mention", "emoji"): return str(attrs.get("text") or attrs.get("shortName") or "")
+        return _inline(n.get("content") or ())
+    def _walk(n):
+        if isinstance(n, list):
+            for c in n: _walk(c)
+            return
+        if not isinstance(n, dict):
+            return
+        nt = n.get("type")
+        if nt == "heading":
+            t = _inline(n.get("content") or ()).strip()
+            if t: lines.append(f"h{(n.get('attrs') or {}).get('level', 4)}. {t}")
+        elif nt == "tableRow":
+            cells = [_inline(c).strip() for c in (n.get("content") or ()) if isinstance(c, dict)]
+            if any(cells): lines.append(" | ".join(cells))
+        elif nt in block_types:
+            kids = n.get("content") or ()
+            if nt == "listItem" and any(isinstance(k, dict) and k.get("type") in (block_types | {"bulletList", "orderedList", "heading"}) for k in kids):
+                _walk(kids)
+            else:
+                t = _inline(kids).strip()
+                if t: lines.append(t)
+        else:
+            _walk(n.get("content") or ())
+    _walk(body)
+    return "\n".join(lines)
+
+
+def _validate_retro_rollup_comment(comment, sprint_name=None, retro_key=None, retro_filename=None, config=None):
+    """Validates matching [Schicht-Retro-Rollup] comment for Coordinator authorship, >= 300 chars, and non-empty Proposals/QA Findings/Risk Review."""
+    txt = _adf_body_to_lines((comment or {}).get("body", ""))
+    if "[Schicht-Retro-Rollup:" not in txt:
+        return False, None
+    if not (bool(sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt) or bool((retro_key and retro_key in txt) or (retro_filename and retro_filename in txt))):
+        return False, None
+    if not _is_coordinator_comment(comment, config=config):
+        author = (comment or {}).get("author") or {}
+        return False, f"non-coordinator author '{author.get('displayName') or author.get('accountId') or 'unknown'}'"
+    body_clean = re.sub(r"^\s*\[Automated comment by [^\]]+\]\s*", "", txt).strip()
+    if len(body_clean) < MIN_RETRO_ROLLUP_BODY_CHARS:
+        return False, f"body too short ({len(body_clean)} < {MIN_RETRO_ROLLUP_BODY_CHARS} chars)"
+    sections, cur_sec = {"proposals": [], "qa_findings": [], "risk_review": []}, None
+    for raw_ln in body_clean.splitlines():
+        s = raw_ln.strip()
+        m_h = re.match(r"^(?:h[1-6]\.\s*|#{1,6}\s*|\*\s+\*|\*\*)([^\n]+)$", s)
+        if m_h:
+            low = m_h.group(1).lower()
+            if re.search(r"\bproposals?\b", low):
+                cur_sec = "proposals"; continue
+            if re.search(r"\bqa\s+findings\b", low):
+                cur_sec = "qa_findings"; continue
+            if re.search(r"\brisk\s+(?:register\s+)?review\b", low):
+                cur_sec = "risk_review"; continue
+            if s.startswith(("h1.", "h2.", "h3.", "h4.", "## ")):
+                cur_sec = None; continue
+        if cur_sec is not None:
+            sections[cur_sec].append(raw_ln)
+    missing = [k for k in ("proposals", "qa_findings", "risk_review") if not _has_substantive_section_body(sections[k])]
+    return (False, f"missing/empty required sections ({', '.join(missing)})") if missing else (True, "ok")
+
+
+def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator", require_valid_retro_rollup=False, sprint_name=None):
+    """Checks whether a rollup comment containing `marker` (optionally validated) is already present."""
     try:
         config = get_config()
-        base = config["JIRA_URL"].rstrip("/")
-        res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
-        for c in (res or {}).get("comments", []):
-            text = extract_text_from_comment_body(c.get("body", ""))
-            if marker in text:
+        for c in _fetch_all_issue_comments(weekly_key, role=role, config=config, api_ver=3):
+            if marker not in extract_text_from_comment_body(c.get("body", "")):
+                continue
+            if not require_valid_retro_rollup or _validate_retro_rollup_comment(c, sprint_name=sprint_name, config=config)[0]:
                 return True
     except Exception:
         pass
@@ -7199,29 +7262,32 @@ def post_metrics_rollup_to_weekly_retro(metrics, spc=None, retro_key=None, role=
     return weekly_key
 
 
-def extract_retro_highlights_markdown(retro_file_path):
+def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     """
-    Extracts key qualitative findings from docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
-    (Delivered headline, Retrospective Insights/Proposals, and QA Findings & Corrective Actions)
-    for automated rollup into the rolling Wochen Review & Retro ticket.
+    Extracts full non-empty Delivery Summary (ATT-10507), Proposals, QA Findings, and Risk Review
+    sections from docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md.
+    When require_complete=True, raises ValueError if any of the 4 required sections is missing/empty.
     """
     if not retro_file_path or not os.path.isfile(retro_file_path):
+        if require_complete:
+            raise ValueError(f"Retro file not found: {retro_file_path}")
         return ""
     with open(retro_file_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
 
     title = ""
-    delivered_heading = ""
-    captured_sections = []
-    current_heading = None
-    current_body = []
+    sections = {}
+    cur_key = None
+    cur_heading = None
+    cur_body = []
 
     def _flush():
-        nonlocal current_heading, current_body
-        if current_heading and any(ln.strip() for ln in current_body):
-            captured_sections.append((current_heading, list(current_body)))
-        current_heading = None
-        current_body = []
+        nonlocal cur_key, cur_heading, cur_body
+        if cur_key and cur_heading and _has_substantive_section_body(cur_body):
+            sections[cur_key] = (cur_heading, list(cur_body))
+        cur_key = None
+        cur_heading = None
+        cur_body = []
 
     for line in lines:
         stripped = line.strip()
@@ -7232,26 +7298,47 @@ def extract_retro_highlights_markdown(retro_file_path):
             _flush()
             heading = stripped[3:].strip()
             low = heading.lower()
-            if "sprint review" in low or "delivered" in low:
-                delivered_heading = heading
-            elif any(tok in low for tok in ("retrospective", "insight", "proposal", "improvement", "qa findings", "corrective action", "escalation", "anomaly", "anomalies", "spot-check")):
-                current_heading = heading
+            if ("sprint review" in low or "delivered" in low or "delivery" in low) and "risk" not in low:
+                cur_key, cur_heading = "delivery_summary", heading
+            elif any(tok in low for tok in ("proposal", "retrospective", "insight", "improvement")):
+                cur_key, cur_heading = "proposals", heading
+            elif any(tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")):
+                cur_key, cur_heading = "qa_findings", heading
+            elif any(tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")):
+                cur_key, cur_heading = "risk_review", heading
             continue
-        if current_heading is not None:
-            if stripped == "---":
+        if stripped.startswith("### ") and "risk_review" not in sections and cur_key != "risk_review":
+            sub_h = stripped[4:].strip()
+            if any(tok in sub_h.lower() for tok in ("risk review", "risk register")):
+                _flush()
+                cur_key, cur_heading = "risk_review", sub_h
                 continue
-            current_body.append(line)
+        if cur_key is not None:
+            if stripped != "---":
+                cur_body.append(line)
     _flush()
+
+    required_specs = (
+        ("delivery_summary", "Delivery Summary", ("delivery",)),
+        ("proposals", "Proposals & Retrospective Insights", ("proposal",)),
+        ("qa_findings", "QA Findings & Corrective Actions", ("qa findings",)),
+        ("risk_review", "Risk Review", ("risk review", "risk register")),
+    )
+    missing = [label for key, label, _ in required_specs if key not in sections]
+    if require_complete and missing:
+        raise ValueError(f"Retro file '{retro_file_path}' missing or empty required section(s): {', '.join(missing)}")
 
     out = []
     if title:
-        out.append(f"* *Source Retro*: {title} (`{os.path.relpath(retro_file_path)}`)" if os.path.isabs(retro_file_path) else f"* *Source Retro*: {title} (`{retro_file_path}`)")
-    if delivered_heading:
-        out.append(f"* *Delivery Summary*: {delivered_heading}")
-    for heading, body_lines in captured_sections:
-        out.append("")
-        out.append(f"h4. {heading}")
-        out.extend(body_lines)
+        disp_path = os.path.relpath(retro_file_path) if os.path.isabs(retro_file_path) else retro_file_path
+        out.append(f"* *Source Retro*: {title} (`{disp_path}`)")
+    for key, label, match_tokens in required_specs:
+        if key not in sections:
+            continue
+        heading, body_lines = sections[key]
+        low_h = heading.lower()
+        rendered_h = heading if any(tok in low_h for tok in match_tokens) else f"{label} — {heading}"
+        out.extend(["", f"h4. {rendered_h}", *body_lines])
     return "\n".join(out).strip()
 
 
@@ -7348,12 +7435,19 @@ def post_weekly_retro_rollup(
     role="coordinator",
     sync_scorecard=False,
     repo_root=None,
+    weekly_key=None,
 ):
     """
-    Extracts qualitative retrospective insights, tooling/governance proposals, and QA findings
-    from the closing Schicht's Sprint_Review_and_Retro_<KEY>.md deliverable and idempotently posts
-    them onto the active rolling 'Wochen Review & Retro' ticket (Interactive-PO / ATT-8223).
+    Requires --as coordinator; extracts full Delivery Summary, Proposals, QA Findings, and Risk Review
+    sections from Sprint_Review_and_Retro_<KEY>.md and idempotently posts them onto Wochen Review & Retro.
     """
+    if role != "coordinator":
+        print(
+            f"ERROR: Role '{role}' is not authorized to run 'post-weekly-rollup'. Restricted strictly to '--as coordinator' (Q51-04).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     config = get_config()
     base = config["JIRA_URL"].rstrip("/")
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
@@ -7381,30 +7475,32 @@ def post_weekly_retro_rollup(
             candidate = os.path.join(effective_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
             if os.path.isfile(candidate):
                 retro_file = candidate
+    else:
+        m_rk = re.search(r"Sprint_Review_and_Retro_(ATT-\d+)\.md$", os.path.basename(retro_file))
+        if m_rk:
+            retro_key = m_rk.group(1)
+
+    try:
+        extracted = extract_retro_highlights_markdown(retro_file, require_complete=True)
+    except ValueError as exc:
+        print(f"ERROR: post-weekly-rollup rejected incomplete retro deliverable: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     marker = f"[Schicht-Retro-Rollup: {s_name}]"
-    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
-    if not weekly_key:
+    resolved_weekly_key = weekly_key or ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
+    if not resolved_weekly_key:
         print("Warning: Could not resolve rolling Wochen Review & Retro ticket.", file=sys.stderr)
         return None
-    if _weekly_rollup_already_posted(weekly_key, marker, role=role):
-        print(f"Weekly retro findings rollup for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
+    if _weekly_rollup_already_posted(
+        resolved_weekly_key, marker, role=role, require_valid_retro_rollup=True, sprint_name=s_name
+    ):
+        print(f"Weekly retro findings rollup for '{s_name}' already posted by Coordinator to {resolved_weekly_key}; skipping duplicate.")
     else:
-        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
-        if retro_file:
-            extracted = extract_retro_highlights_markdown(retro_file)
-            if extracted:
-                parts.append(extracted)
-            else:
-                parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
+        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else ""), extracted]
         if note:
             parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
-        if len(parts) == 1:
-            parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
-
-        comment_body = "\n".join(parts)
-        add_comment(weekly_key, comment_body, role=role)
-        print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
+        add_comment(resolved_weekly_key, "\n".join(parts), role=role)
+        print(f"Posted weekly retro findings rollup for '{s_name}' to {resolved_weekly_key}.")
 
     if sync_scorecard:
         try:
@@ -7416,7 +7512,7 @@ def post_weekly_retro_rollup(
             )
         except Exception as exc:
             print(f"Warning: Failed to sync weekly method scorecard: {exc}", file=sys.stderr)
-    return weekly_key
+    return resolved_weekly_key
 
 
 def format_schicht_handoff_comment(
@@ -7611,29 +7707,33 @@ def close_retro_ticket(
         sys.exit(1)
 
     try:
-        w_res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
-        w_comments = (w_res or {}).get("comments") or []
+        w_comments = _fetch_all_issue_comments(weekly_key, role=role, config=config, api_ver=3)
     except Exception:
         w_comments = []
 
     expected_retro_filename = os.path.basename(expected_retro_path)
     rollup_verified = False
+    rejection_reasons = []
     for c in w_comments:
-        txt = extract_text_from_comment_body(c.get("body", ""))
-        if "[Schicht-Retro-Rollup:" not in txt:
-            continue
-        if sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt:
+        ok, reason = _validate_retro_rollup_comment(
+            c,
+            sprint_name=sprint_name,
+            retro_key=retro_key,
+            retro_filename=expected_retro_filename,
+            config=config,
+        )
+        if ok:
             rollup_verified = True
             break
-        if retro_key in txt or expected_retro_filename in txt:
-            rollup_verified = True
-            break
+        if reason:
+            rejection_reasons.append(reason)
 
     if not rollup_verified:
         sprint_hint = f" for Schicht '{sprint_name}'" if sprint_name else ""
+        reason_detail = f" Rejected candidate(s): {'; '.join(rejection_reasons)}." if rejection_reasons else ""
         print(
             f"ERROR: Cannot close '{retro_key}' — rolling Wochen Review & Retro ticket '{weekly_key}' "
-            f"lacks '[Schicht-Retro-Rollup: ...]' confirmation{sprint_hint}.\n"
+            f"lacks a valid Coordinator-authored full '[Schicht-Retro-Rollup: ...]' comment{sprint_hint}.{reason_detail}\n"
             f"Run 'python3 tools/jira_util.py --as coordinator post-weekly-rollup --retro-file {os.path.relpath(expected_retro_path, repo_root)}' first.",
             file=sys.stderr,
         )
@@ -12269,7 +12369,7 @@ USAGE_TEXT = (
     "  close-retro KEY [--sprint <ID|NAME>] [--retro-file <FILE>]\n"
     "                                                        Close a per-Schicht Review & Retro ticket to Erledigt after verifying rollup evidence (coordinator only)\n"
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
-    "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
+    "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>] [--weekly-key <KEY>] [--no-scorecard]\n"
     "  post-schicht-handoff --schicht <NAME> [--sha <SHA>] [--tier2-mode <MODE>] [--tier2-status <STATUS>] [--delivered <CSV>] [--sp <N>] [--wip <CSV>] [--apk <STATUS>] [--archived-453 <N>] [--blockers <CSV>] [--week <YYYY-KWww>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
     "  ensure-weekly-reviews [--force] [--claude-completion]\n"
@@ -12438,36 +12538,26 @@ if __name__ == "__main__":
             idx += 1
         ensure_weekly_retro_ticket(role=active_role, sprint_name=sprint_arg, target_week=week_arg)
     elif cmd in ("post-weekly-rollup", "post_weekly_rollup"):
-        sprint_arg = None
-        retro_file_arg = None
-        note_arg = None
-        idx = 1
+        opts = {"sprint": None, "retro-file": None, "note": None, "weekly-key": None}
+        no_scorecard, idx = False, 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
-            if a.startswith("--sprint="):
-                sprint_arg = a.split("=", 1)[1]
-            elif a == "--sprint" and idx + 1 < len(remaining_argv):
-                sprint_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--retro-file="):
-                retro_file_arg = a.split("=", 1)[1]
-            elif a == "--retro-file" and idx + 1 < len(remaining_argv):
-                retro_file_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--note="):
-                note_arg = a.split("=", 1)[1]
-            elif a == "--note" and idx + 1 < len(remaining_argv):
-                note_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif not a.startswith("--") and not sprint_arg:
-                sprint_arg = a
+            if a == "--no-scorecard":
+                no_scorecard = True
+            else:
+                matched = False
+                for k in opts:
+                    if a.startswith(f"--{k}=") or (a == f"--{k}" and idx + 1 < len(remaining_argv)):
+                        opts[k] = a.split("=", 1)[1] if "=" in a else remaining_argv[idx + 1]
+                        idx += 0 if "=" in a else 1
+                        matched = True
+                        break
+                if not matched and not a.startswith("--") and not opts["sprint"]:
+                    opts["sprint"] = a
             idx += 1
         post_weekly_retro_rollup(
-            sprint_arg=sprint_arg,
-            retro_file=retro_file_arg,
-            note=note_arg,
-            role=active_role,
-            sync_scorecard=True,
+            sprint_arg=opts["sprint"], retro_file=opts["retro-file"], note=opts["note"],
+            role=active_role, sync_scorecard=(not no_scorecard), weekly_key=opts["weekly-key"],
         )
     elif cmd in ("post-schicht-handoff", "post_schicht_handoff"):
         opts = {"schicht": None, "sha": "", "tier2-mode": "merge-safety", "tier2-status": "PASS", "sp": None, "apk": "N/A", "archived-453": "0", "week": None}
@@ -12806,7 +12896,7 @@ if __name__ == "__main__":
     elif cmd in ("upload", "upload-attachment", "attach") and len(remaining_argv) == 3:
         upload_attachment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "move" and (len(remaining_argv) == 3 or (len(remaining_argv) == 4 and "--force" in remaining_argv)):
-        transition_issue(remaining_argv[1], remaining_argv[2], role=active_role)
+        cmd_move(remaining_argv[1], remaining_argv[2], role=active_role)
     elif (cmd == "comment" or cmd == "add-comment") and len(remaining_argv) == 3:
         add_comment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "search" and len(remaining_argv) == 2:

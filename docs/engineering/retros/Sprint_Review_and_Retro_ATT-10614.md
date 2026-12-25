@@ -78,3 +78,11 @@
   * **`0` open QA Corrective Action tickets** (`ATT-10568` & `ATT-10566` already merged & awaiting PO sign-off in `453`).
   * **`ATT-10639`** *(Newly filed `process-escape` Bug via `--as qa file-process-escape` at Daily Tier-2)*: Pre-existing `WrongConstant` Android Lint errors in `RadarAudioFocusBoostController.kt:164,177` introduced in `2026-12-16_01_Früh` (`ATT-10218 @ 68d5765c`, passed `01_Früh` Fast Merge-Safety Gate and caught immediately by `02_Spät` Daily Tier-2 `:app:lintPlayDebug`, queued at top of Backlog for next PO review/pickup).
   * **`ATT-10240` / `ATT-10491`** *(Pre-existing `NonObservableLocale` lint errors in `EditSensorFieldDialog.kt:596`, `GroundContactBalanceBar.kt:109`, `OfflineMapSportStylesSection.kt:81`)*: Tracked open in Backlog (`0` NEW lint errors introduced in `2026-12-16_02_Spät`).
+
+---
+
+## 5. Per-Sprint Risk Review (`MAN.5.BP6` / `REQ-STP-010.2`)
+
+* **Risk Register Review (`docs/engineering/risk_register_archive_2026.md` `v1.3.102`–`v1.3.103`)**: `RISK-001`..`RISK-012` reviewed at Ceremony 1 and Ceremony 2; **`0` High-exposure risks** (`No Change / Risks Monitored & Stable`).
+* **Risk Mitigations Landed**: `ATT-10447` completed repo-wide Q1–Q5 requirement quality enforcement (`RISK-002`, `0` legacy exemptions across `1,606` REQs); `ATT-10235`, `ATT-10232`, `ATT-10247`, `ATT-10250`, and `ATT-10234` mitigated critical chart, offline-map, segment, climb, and map-lifecycle hazards.
+* **Active Operational Risk (`RISK-011` Anthropic Upstream Outage)**: Confirmed across `4` fresh `ATT-10563` parallel 3-minute Sonnet (`M405`) + Opus (`M402`) probes (`15:54Z`, `16:56Z`, `18:08Z`, `19:20Z`); all `5` merged `tier-a` same-vendor fallbacks reconciled in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` (`v1.0.16`).

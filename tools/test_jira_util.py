@@ -106,7 +106,13 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             retro_path = os.path.join(tmpdir, "Sprint_Review_and_Retro_ATT-9898.md")
             with open(retro_path, "w", encoding="utf-8") as f:
-                f.write("# Retro\n\n## 3. Retrospective Insights\n- ISO week strictness.\n")
+                f.write(
+                    "# Retro\n\n"
+                    "## 1. Sprint Delivery Summary\n- Delivered 2/2 tickets cleanly.\n\n"
+                    "## 3. Retrospective Insights & Proposals\n- ISO week strictness.\n\n"
+                    "## 4. QA Findings & Corrective Actions\n- QA Audit: 2/2 COMPLIANT.\n\n"
+                    "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable, 0 High risks.\n"
+                )
 
             key = jira_util.post_weekly_retro_rollup(
                 sprint_arg="2026-11-29_03_Nacht", retro_file=retro_path, role="coordinator"
@@ -264,7 +270,20 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
                     "isLast": True,
                 }
             if "/rest/api/3/issue/ATT-9740/comment" in url:
-                return {"comments": [{"body": "h3. [Schicht-Retro-Rollup: 2026-11-29_03_Nacht] (ATT-9898)"}]}
+                return {
+                    "comments": [
+                        {
+                            "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
+                            "body": (
+                                "h3. [Schicht-Retro-Rollup: 2026-11-29_03_Nacht] (ATT-9898)\n"
+                                "h4. Delivery Summary\n* Delivered 2/2 tickets cleanly.\n"
+                                "h4. Proposals & Retrospective Insights\n* Enforced strict ISO week routing.\n"
+                                "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT with zero CAs.\n"
+                                "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero high-exposure items."
+                            ),
+                        }
+                    ]
+                }
             if "/rest/api/3/issue/ATT-9898/transitions" in url:
                 if method == "GET":
                     return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
@@ -379,7 +398,13 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_root:
             retro_path = os.path.join(tmp_root, "Sprint_Review_and_Retro_ATT-9919.md")
             with open(retro_path, "w", encoding="utf-8") as f:
-                f.write("# Retro\n\n## 3. Retrospective Insights\n- Automated scorecard.\n")
+                f.write(
+                    "# Retro\n\n"
+                    "## 1. Sprint Delivery Summary\n- Delivered 3/3 tickets cleanly.\n\n"
+                    "## 3. Retrospective Insights & Proposals\n- Automated scorecard.\n\n"
+                    "## 4. QA Findings & Corrective Actions\n- QA Audit: 2/2 COMPLIANT.\n\n"
+                    "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable, 0 High risks.\n"
+                )
             fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
 
             with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \

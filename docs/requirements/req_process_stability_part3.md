@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.119  
+**Version**: 1.0.121  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 56
+**Total Requirements**: 57
 **Total Requirements**: 52
 
 ---
@@ -1540,6 +1540,33 @@
 
 ---
 
+### REQ-PRO-179: Coordinator Authorship, Full Section Body & `cmd_move` Guard in `post-weekly-rollup` and `close-retro` (`ATT-10791`, Finding `Q51-04`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-179`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `docs/engineering/retros/Sprint_Review_and_Retro_ATT-10614.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW51` (`ATT-10701`, Finding `Q51-04`) discovered that `ATT-10614` (`2026-12-16_02_Spät`) closed via `close-retro` on a 195-character stub comment posted by `AI Agent 1 (Implementer)` onto `ATT-10536`, dropping the full 15,492-byte retro (`Proposals`, `QA Findings`, `Risk Review`), while `extract_retro_highlights_markdown()` dropped Section 1 body lines (`ATT-10507`) and `ATT-10644` was moved to `Final Review (Human)` by `Agent 1` instead of `Coordinator`.
+- **Description**: Enforce Coordinator-only authorship, full non-empty section extraction/validation across `post-weekly-rollup` and `close-retro`, stub supersession during idempotency checks, and `cmd_move` `Final Review (Human)` role protection.
+  1. *Coordinator-Only `post-weekly-rollup` & Full Section Extraction (`REQ-PRO-179.1`, `tools/jira_util.py`)*: `post_weekly_retro_rollup()` SHALL require `role == "coordinator"` (exiting non-zero for `agent1`, `agent2`, `qa`, or other roles), extract full non-empty section bodies for **Delivery Summary** (including body lines, unifying cleanly with `ATT-10507`), **Proposals**, **QA Findings**, and **Risk Review** from `docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md`, fail loudly (`sys.exit(1)`) when the retro file or any of the 4 required sections is missing or empty/placeholder-only, support targeted backfill via `--weekly-key` / `--no-scorecard`, and ignore invalid non-coordinator or stub comments during idempotency checks so a valid Coordinator rollup supersedes broken stubs.
+  2. *Coordinator Authorship & Full Body Enforcement in `close-retro` (`REQ-PRO-179.2`, `tools/jira_util.py`)*: `close_retro_ticket()` SHALL paginate comments on the target ISO-week rolling `Wochen Review & Retro` ticket and verify BOTH (a) **Coordinator authorship** (comment `author.accountId` / `displayName` / role matching Coordinator identity, rejecting `AI Agent 1 (Implementer)` and non-coordinator comments even with spoofed body prefixes) AND (b) **full non-empty section body** (`>= 300` chars minimum length and non-empty substantive content under **Proposals**, **QA Findings**, and **Risk Review** headings, rejecting 195-char stubs or heading-only placeholders), while passing when a valid Coordinator rollup supersedes an older non-coordinator stub on the same ticket.
+  3. *`cmd_move` `Final Review (Human)` Role Guard (`REQ-PRO-179.3`, `tools/jira_util.py`)*: `cmd_move()` SHALL reject `agent1` (and non-`agent2`/`coordinator` roles) attempting to transition a ticket directly to `Final Review (Human)` (including aliases `"final review"`, `"final_review"`, `"human_review"`, `"i.o."`) while preserving legitimate `coordinator`, Stage 6 `agent2`, and internal `resolve_bug` workflows.
+  4. *`ATT-10614` Backfill & `2026-12-25_01_Früh` Readiness (`REQ-PRO-179.4`, `docs/engineering/retros/Sprint_Review_and_Retro_ATT-10614.md`, `.agents/skills/sprint-planner/SKILL.md`)*: `Sprint_Review_and_Retro_ATT-10614.md`, `ATT-10536`, and `.agents/skills/sprint-planner/SKILL.md` SHALL record the grounded Section 5 Risk Review from `docs/engineering/risk_register_archive_2026.md` (`v1.3.102`–`v1.3.103`), carry the backfilled Coordinator-authored `2026-12-16_02_Spät` rollup, and align with the 4-section rollup contract while keeping `tools/jira_util.py <= 13,540` LoC (`ATT-10413`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `[Verified]` `REQ-PRO-139` (`ATT-9800`) and `REQ-PRO-117` (`ATT-8584` / `ATT-8223`) in `tools/jira_util.py`.
+  2. *Historical Origin & Commit Trace*: `dffb02be` (`ATT-8223`) added `post_weekly_retro_rollup()` and `extract_retro_highlights_markdown()`; `ATT-9800` added `close_retro_ticket()`.
+  3. *Root Reason for Existing Formulation*: Presence-only `[Schicht-Retro-Rollup:` matching and optional retro-file fallback were built for initial rollout before `Q51-04` exposed silent stub rollups and non-coordinator role leakage.
+  4. *Preservation of Core Invariants*: Preserves `Rule 3.1` Human Decision Gate on product & rolling weekly retro tickets, `ATT-10664` `post-schicht-handoff`, `agent2` Stage 6 `final-review-verdict PASS`, `coordinator` transitions, `resolve_bug` paths, and `tools/jira_util.py <= 13,540` LoC (`0` new non-test `tools/*.py` scripts).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `post-weekly-rollup` invoked as `agent1`/`agent2`/`qa` or against a retro file missing Delivery Summary, Proposals, QA Findings, or Risk Review, *When* executed, *Then* it exits non-zero without posting a stub; *Given* `--as coordinator` with all 4 non-empty sections (even when an older `Agent 1` stub exists on the weekly ticket), *When* executed, *Then* it posts the full Coordinator rollup comment.
+  • *Given* `close-retro` checking a rolling weekly ticket holding only an `AI Agent 1` stub or a comment lacking `Proposals`/`QA Findings`/`Risk Review` body content or `< 300` chars, *When* executed, *Then* it exits non-zero; *Given* a valid Coordinator-authored full rollup comment (with or without an older stub), *When* executed, *Then* it closes the per-Schicht retro ticket to `Erledigt`.
+  • *Given* `cmd_move` invoked as `agent1` targeting `Final Review (Human)`, *When* executed, *Then* it exits non-zero without transitioning Jira status.
+- **Invariants**: Zero `app/` edits; zero new non-test `tools/*.py` scripts (`Rule 8.10`); `tools/jira_util.py <= 13,540` LoC; `ATT-10507` Jira ticket untouched; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1550,6 +1577,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.121` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `REQ-PRO-179` (`REQ-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` and ensured single-`SHALL` Q2 atomicity on `REQ-PRO-179.4` within `tools/jira_util.py` (`13,502 <= 13,540` LoC). |
+| `1.0.120` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `REQ-PRO-179` (`REQ-PRO-179.1`–`.4`, `Q51-04`) for Coordinator-only `post-weekly-rollup` with full 4-section extraction/validation (Delivery Summary, Proposals, QA Findings, Risk Review; unified with `ATT-10507`), `close-retro` Coordinator authorship + section-body validation, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.119` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `REQ-PRO-178` (`REQ-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python tests PASS (`test_jira_util.py`, `test_jira_story_points.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`), `tools/jira_util.py` at `13,378` LoC (`< 13,540` LoC), and `verify_requirement_governance.py` PASS. |
 | `1.0.118` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Added `[Planned]` `REQ-PRO-178` (`REQ-PRO-178.1`–`.3`) for dual Sonnet (`M405`) + Opus (`M402`) probe IDs & `0`-step `agentapi` validation, `400`-char `quota_probe` cap (`ATT-10503`), mandatory `probe_ts` + `> 5 min` `--circuit-breaker` hygiene & canonical `--model` enum (`Q51-09`), and `method_scorecard.py` dual-probe verification within `tools/jira_util.py < 13,540` LoC (`ATT-10406`). |
 | `1.0.117` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `REQ-PRO-177` (`REQ-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full `tools/test_*.py` PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, `docs/management/risk_register.md` compacted to `26,914` bytes (`<= 30 KB`), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |
