@@ -8,8 +8,8 @@
     "cache_reused_xml_count": 0,
     "details": "600 Android unit tests passed (70 JUnit XML, 2 batch(es)).",
     "failing_tests": [],
-    "passed": true,
-    "ran": 600,
+    "passed": 601,
+    "ran": 601,
     "reused_xml_count": 0,
     "stale_reasons": {},
     "stale_xml_rejected_count": 0
@@ -118,8 +118,8 @@
     "failures": 0,
     "skipped": 0,
     "source_xml_count": 70,
-    "suites": 70,
-    "tests": 600,
+    "suites": 71,
+    "tests": 601,
     "time_seconds": 556.195
   },
   "junit_xml_files": [],
