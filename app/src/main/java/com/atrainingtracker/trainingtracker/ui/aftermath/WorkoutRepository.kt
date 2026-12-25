@@ -4949,22 +4949,17 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         routesRepo.insertRoute(routeSummary, points)
     }
 
-    /**
-     * Manually assigns a Workout Cluster to a specific session.
-     *
-     * Implementation: Updates the database link and triggers a full identity
-     * re-evaluation to propagate inferred sport and gear settings.
-     *
-     * @param workoutId Target workout session.
-     * @param clusterId Target route family (cluster).
-     */
-    fun assignClusterToWorkout(workoutId: Long, clusterId: Long) {
-        launch(ioDispatcher) {
-            WorkoutClusterEngine.getInstance(application)
-                .assignClusterToWorkout(application, workoutId, clusterId, forceIdentity = true)
-            WorkoutClusterRepository.getInstance(application).refreshClusters()
+    /** Assigns [clusterId] to [workoutId] and refreshes cluster/workout caches (REQ-SET-059). */
+    fun assignClusterToWorkout(workoutId: Long, clusterId: Long) =
+        assignClusterToWorkout(workoutId, clusterId, customWorkoutName = null)
 
-            // Single coalesced DB reload updating both _allWorkouts and _initialWorkoutLoaded (ATT-8128)
+    /** Assigns [clusterId] to [workoutId], preserving [customWorkoutName] when non-null. */
+    fun assignClusterToWorkout(workoutId: Long, clusterId: Long, customWorkoutName: String?) {
+        launch(ioDispatcher) {
+            WorkoutClusterEngine.getInstance(application).assignClusterToWorkout(
+                application, workoutId, clusterId, forceIdentity = true, customWorkoutName = customWorkoutName
+            )
+            WorkoutClusterRepository.getInstance(application).refreshClusters()
             reloadWorkoutDataInternal(workoutId, notifyInitialLoaded = true)
         }
     }

@@ -127,6 +127,8 @@ class EditWorkoutViewModel @JvmOverloads constructor(
 
     private var userManuallyChangedEquipment: Boolean = false
     private var userManuallyChangedCluster: Boolean = false
+    private var preserveWorkoutNameOnClusterReload: Boolean = false
+    private var unassignAutoNameJob: Job? = null
     private var userManuallyChangedCommuteOrTrainer: Boolean = false
     private var userManuallyChangedUploadToStrava: Boolean = false
     private var userManuallyChangedExcludeFromPrs: Boolean = false
@@ -333,7 +335,11 @@ class EditWorkoutViewModel @JvmOverloads constructor(
                     // If we already have data and are just updating identity (e.g. createNewCluster), merge it
                     if (current != null) {
                         current.copy(
-                            workoutName = if (userManuallyChangedWorkoutName) current.workoutName else data.workoutName,
+                            workoutName = if (userManuallyChangedWorkoutName || preserveWorkoutNameOnClusterReload) {
+                                current.workoutName
+                            } else {
+                                data.workoutName
+                            },
                             sportId = data.sportId,
                             sportName = data.sportName,
                             bSportType = data.bSportType,
@@ -458,7 +464,9 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     }
 
     fun updateWorkoutName(newName: String) {
+        unassignAutoNameJob?.cancel()
         userManuallyChangedWorkoutName = true
+        preserveWorkoutNameOnClusterReload = false
         _workoutData.update { it?.copy(workoutName = newName) }
     }
 
@@ -979,89 +987,96 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     }
 
     fun applyClusterIdentity(cluster: WorkoutCluster) {
+        unassignAutoNameJob?.cancel()
         userManuallyChangedCluster = true
-        userManuallyChangedWorkoutName = false
-        val displayCount = cluster.hitCount + 1
+        val preserveManualName = userManuallyChangedWorkoutName
+        preserveWorkoutNameOnClusterReload = false
+        val preservedWorkoutName = _workoutData.value?.workoutName
         val formattedName = WorkoutClusterEngine.formatClusterWorkoutName(
-            application, cluster.name, displayCount, cluster.hasCounter
+            application, cluster.name, cluster.hitCount + 1, cluster.hasCounter
         )
         _workoutData.update { current ->
-            current?.copy(
-                clusterId = cluster.id,
-                clusterName = cluster.name,
-                workoutName = formattedName,
-                sportId = cluster.probableSportId,
-                bSportType = cluster.bSportType
-            )
+            current?.let {
+                EditWorkoutClusterNamingHelper.applyClusterState(it, cluster, formattedName, preserveManualName)
+            }
         }
-        // Sync secondary UI states without blocking Main on SQLite (REQ-STB-038.1)
         currentBSportType = cluster.bSportType
-        val cachedName = sportTypesById[cluster.probableSportId]?.name
-        if (cachedName != null) {
-            suggestedSportTypeName = cachedName
-        }
+        sportTypesById[cluster.probableSportId]?.name?.let { suggestedSportTypeName = it }
         viewModelScope.launch {
             ensureSnapshotsLoaded()
             val resolvedName = sportTypesById[cluster.probableSportId]?.name
-                ?: withContext(ioDispatcher) {
-                    sportTypesRepository.getUIName(cluster.probableSportId)
-                }
+                ?: withContext(ioDispatcher) { sportTypesRepository.getUIName(cluster.probableSportId) }
             if (_workoutData.value?.clusterId == cluster.id && resolvedName.isNotBlank()) {
                 suggestedSportTypeName = resolvedName
             }
             if (!showingAllSportTypes) {
                 _workoutData.value?.let { current ->
-                    val effectiveData = if (resolvedName.isNotBlank() && current.clusterId == cluster.id) {
+                    val effective = if (resolvedName.isNotBlank() && current.clusterId == cluster.id) {
                         current.copy(sportName = resolvedName)
                     } else {
                         current
                     }
-                    updateSuggestedSportTypeNames(
-                        effectiveData,
-                        explicitClusterProbableSportId = cluster.probableSportId
-                    )
+                    updateSuggestedSportTypeNames(effective, explicitClusterProbableSportId = cluster.probableSportId)
                 }
             }
         }
-
-        // ATT-388: Persist the new cluster identity immediately
-        repository.assignClusterToWorkout(workoutId, cluster.id)
+        if (preserveManualName && preservedWorkoutName != null) {
+            repository.assignClusterToWorkout(workoutId, cluster.id, preservedWorkoutName)
+        } else {
+            repository.assignClusterToWorkout(workoutId, cluster.id)
+        }
     }
 
     fun unassignCluster() {
+        unassignAutoNameJob?.cancel()
         userManuallyChangedCluster = true
-        userManuallyChangedWorkoutName = false
+        preserveWorkoutNameOnClusterReload = true
+        val snapshot = _workoutData.value
+        val recomputeFallback = !userManuallyChangedWorkoutName &&
+            snapshot != null &&
+            EditWorkoutClusterNamingHelper.shouldRecomputeNameOnUnassign(snapshot)
         _workoutData.update { current ->
-            val fallbackName = current?.fileBaseName?.takeIf { it.isNotBlank() } ?: current?.sportName ?: current?.workoutName ?: ""
-            current?.copy(
-                clusterId = -1L,
-                clusterName = null,
-                workoutName = fallbackName
-            )
+            current?.let { EditWorkoutClusterNamingHelper.unassignClusterState(it, recomputeFallback) }
         }
         repository.unassignClusterFromWorkout(workoutId)
+        if (recomputeFallback && EditWorkoutClusterNamingHelper.hasAnyEndpoint(snapshot)) {
+            unassignAutoNameJob = viewModelScope.launch {
+                val autoName = EditWorkoutClusterNamingHelper
+                    .resolveLieblingsorteAutoName(application, snapshot, ioDispatcher) ?: return@launch
+                _workoutData.update { latest ->
+                    if (latest != null && latest.clusterId == -1L && !userManuallyChangedWorkoutName) {
+                        latest.copy(workoutName = autoName)
+                    } else {
+                        latest
+                    }
+                }
+            }
+        }
     }
 
     fun createNewCluster(customName: String, hasCounter: Boolean = true) {
         val trimmedName = customName.trim()
         if (trimmedName.isEmpty()) return
+        unassignAutoNameJob?.cancel()
         val current = _workoutData.value
         userManuallyChangedCluster = true
-        userManuallyChangedWorkoutName = false
-        val resolvedWorkoutName = WorkoutClusterEngine.formatClusterWorkoutName(application, trimmedName, 1, hasCounter)
-
-        // Synchronous in-memory update so UI reflects the new route and name immediately (REQ-SET-072)
+        val preserveManualName = userManuallyChangedWorkoutName
+        preserveWorkoutNameOnClusterReload = false
+        val customWorkoutName = if (preserveManualName) current?.workoutName else null
+        val resolvedWorkoutName = WorkoutClusterEngine.formatClusterWorkoutName(
+            application, trimmedName, 1, hasCounter
+        )
         _workoutData.update { curr ->
-            curr?.copy(
-                clusterName = trimmedName,
-                workoutName = resolvedWorkoutName
-            )
+            curr?.let {
+                EditWorkoutClusterNamingHelper.createNewClusterState(
+                    it, trimmedName, resolvedWorkoutName, preserveManualName
+                )
+            }
         }
-
         if (current != null) {
-            repository.createNewClusterFromWorkout(current, trimmedName, hasCounter, null)
+            repository.createNewClusterFromWorkout(current, trimmedName, hasCounter, customWorkoutName)
         } else {
-            repository.createNewClusterFromWorkout(workoutId, trimmedName, hasCounter, null)
+            repository.createNewClusterFromWorkout(workoutId, trimmedName, hasCounter, customWorkoutName)
         }
     }
 

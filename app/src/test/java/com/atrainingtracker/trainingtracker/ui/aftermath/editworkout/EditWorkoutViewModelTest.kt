@@ -28,11 +28,15 @@ import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscov
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -100,6 +104,13 @@ class EditWorkoutViewModelTest {
             val count = formatArgs[1]
             "$name #$count"
         }
+        every {
+            mockApplication.getString(R.string.workout_name_ride_from_with_distance, *anyVararg())
+        } answers {
+            val formatArgs = args[1] as Array<*>
+            "Fahrt ab ${formatArgs[0]} (${formatArgs[1]})"
+        }
+        every { TrainingApplication.getUnit() } returns com.atrainingtracker.trainingtracker.MyUnits.METRIC
 
         mockWorkoutRepository = mockk(relaxed = true)
         mockEquipmentRepository = mockk(relaxed = true)
@@ -139,6 +150,7 @@ class EditWorkoutViewModelTest {
         SportTypeDatabaseManager.resetForTesting(null)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
         WorkoutClusterEngine.resetForTesting(null)
+        KnownLocationsRepository.resetForTesting(null)
 
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
@@ -270,16 +282,14 @@ class EditWorkoutViewModelTest {
         assertFalse("Trainer must remain false", updated.trainer)
     }
 
-    // --- TST-SET-105: Immediate Workout Name Synchronization on Route Cluster Change (ATT-7667) ---
+    // --- TST-SET-105 & TST-SET-061: Workout Name Sovereignty & Lieblingsorte Fallback (ATT-10915) ---
 
     @Test
-    fun testApplyClusterIdentity_updatesWorkoutName_andResetsManualFlag() {
-        // Given: ViewModel loaded with existing workout and user manually modified workout name (TST-SET-105.1)
+    @Tst("TST-SET-105.1")
+    fun testApplyClusterIdentity_whenNotManuallyEdited_updatesWorkoutName_TST_SET_105_1() {
         val initial = createTestWorkout()
         val viewModel = createViewModel(initial)
-        viewModel.onWorkoutNameChanged("Manual User Title")
-        assertTrue("User manual flag must be true after typing", viewModel.userManuallyChangedWorkoutName)
-        assertEquals("Manual User Title", viewModel.workoutData.value?.workoutName)
+        assertFalse(viewModel.userManuallyChangedWorkoutName)
 
         val targetCluster = WorkoutCluster(
             id = 55L,
@@ -297,28 +307,27 @@ class EditWorkoutViewModelTest {
             probableSportId = 1L
         )
 
-        // When: User explicitly applies cluster identity
         viewModel.applyClusterIdentity(targetCluster)
 
-        // Then: Workout name must update immediately to formatted name ("Morning Route #3"), and manual flag resets
-        val updated = viewModel.workoutData.value
-        assertNotNull(updated)
-        assertEquals("Morning Route #3", updated!!.workoutName)
+        val updated = viewModel.workoutData.value!!
+        assertEquals("Morning Route #3", updated.workoutName)
         assertEquals(55L, updated.clusterId)
         assertEquals("Morning Route", updated.clusterName)
-        assertFalse("User manual flag must be reset to false after selecting cluster", viewModel.userManuallyChangedWorkoutName)
+        assertFalse(viewModel.userManuallyChangedWorkoutName)
         verify { mockWorkoutRepository.assignClusterToWorkout(initial.id, 55L) }
     }
 
     @Test
-    fun testRepositoryEmission_whenManualFlagFalse_preservesNewClusterName() {
-        // Given: Cluster identity applied and manual flag false (TST-SET-105.2)
+    @Tst("TST-SET-105.2")
+    fun testApplyClusterIdentity_whenManuallyEdited_preservesCustomNameAndSurvivesReload_TST_SET_105_2() {
         val initial = createTestWorkout()
         val viewModel = createViewModel(initial)
+        viewModel.updateWorkoutName("Einkaufstour Heiligabend")
+        assertTrue(viewModel.userManuallyChangedWorkoutName)
 
         val targetCluster = WorkoutCluster(
             id = 55L,
-            name = "Morning Route",
+            name = "Pendelstrecke",
             startLat = 48.0,
             startLng = 11.0,
             endLat = 48.01,
@@ -331,93 +340,198 @@ class EditWorkoutViewModelTest {
             bSportType = BSportType.BIKE,
             probableSportId = 1L
         )
+
         viewModel.applyClusterIdentity(targetCluster)
-        assertFalse(viewModel.userManuallyChangedWorkoutName)
 
-        // When: Repository emits an update with saved cluster data
-        val repoWorkoutUpdate = initial.copy(
+        val updated = viewModel.workoutData.value!!
+        assertEquals(55L, updated.clusterId)
+        assertEquals("Pendelstrecke", updated.clusterName)
+        assertEquals("Einkaufstour Heiligabend", updated.workoutName)
+        assertTrue(viewModel.userManuallyChangedWorkoutName)
+        verify { mockWorkoutRepository.assignClusterToWorkout(initial.id, 55L, "Einkaufstour Heiligabend") }
+
+        // Background reload with stale or updated cluster name must preserve typed name
+        initialWorkoutLoadedLiveEvent.value = initial.copy(
             clusterId = 55L,
-            clusterName = "Morning Route",
-            workoutName = "Morning Route #3"
+            clusterName = "Pendelstrecke",
+            workoutName = "Pendelstrecke #3"
         )
-        initialWorkoutLoadedLiveEvent.value = repoWorkoutUpdate
         testDispatcher.scheduler.advanceUntilIdle()
-
-        // Then: Formatted cluster name is preserved (not overwritten by stale name)
-        assertEquals("Morning Route #3", viewModel.workoutData.value?.workoutName)
-        assertEquals(55L, viewModel.workoutData.value?.clusterId)
+        assertEquals("Einkaufstour Heiligabend", viewModel.workoutData.value?.workoutName)
+        assertTrue(viewModel.userManuallyChangedWorkoutName)
     }
 
     @Test
-    fun testUnassignCluster_resetsManualFlag_andRevertsToFallbackName() {
-        // Given: Workout with assigned cluster and manual flag set (TST-SET-105.3)
+    @Tst("TST-SET-105.3")
+    fun testUnassignCluster_whenManuallyEdited_preservesCustomNameAndManualFlag_TST_SET_105_3() {
         val initial = createTestWorkout().copy(
             clusterId = 55L,
-            clusterName = "Morning Route",
-            workoutName = "Morning Route #3",
+            clusterName = "Hausrunde",
+            workoutName = "Hausrunde #12",
             fileBaseName = "test_42"
         )
         val viewModel = createViewModel(initial)
-        viewModel.onWorkoutNameChanged("Custom Title")
+        viewModel.updateWorkoutName("Einkaufstour Heiligabend")
         assertTrue(viewModel.userManuallyChangedWorkoutName)
 
-        // When: Unassigning cluster
         viewModel.unassignCluster()
-
-        // Then: Cluster cleared, manual flag reset, and name reverted to fallback fileBaseName
-        val updated = viewModel.workoutData.value
-        assertNotNull(updated)
-        assertEquals(-1L, updated!!.clusterId)
-        assertNull(updated.clusterName)
-        assertEquals("test_42", updated.workoutName)
-        assertFalse("Manual flag must be reset to false on unassign", viewModel.userManuallyChangedWorkoutName)
-        verify { mockWorkoutRepository.unassignClusterFromWorkout(initial.id) }
-    }
-
-    @Test
-    fun testOnWorkoutNameChanged_setsManualFlag_andProtectsAgainstRepoEmissions() {
-        // Given: Workout with assigned cluster (TST-SET-105.4)
-        val initial = createTestWorkout().copy(
-            clusterId = 55L,
-            clusterName = "Morning Route",
-            workoutName = "Morning Route #3"
-        )
-        val viewModel = createViewModel(initial)
-
-        // When: User types a custom workout name
-        viewModel.onWorkoutNameChanged("Custom Athlete Title")
-        assertTrue(viewModel.userManuallyChangedWorkoutName)
-        assertEquals("Custom Athlete Title", viewModel.workoutData.value?.workoutName)
-
-        // And: Background repository emits an update with default/cluster name
-        val repoWorkoutUpdate = initial.copy(
-            workoutName = "Morning Route #3"
-        )
-        initialWorkoutLoadedLiveEvent.value = repoWorkoutUpdate
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // Then: Custom athlete title must be protected against repo overwrite
-        assertEquals("Custom Athlete Title", viewModel.workoutData.value?.workoutName)
+        val updated = viewModel.workoutData.value!!
+        assertEquals(-1L, updated.clusterId)
+        assertNull(updated.clusterName)
+        assertEquals("Einkaufstour Heiligabend", updated.workoutName)
+        assertTrue(viewModel.userManuallyChangedWorkoutName)
+        verify { mockWorkoutRepository.unassignClusterFromWorkout(initial.id) }
+
+        // Background reload emitted by unassignClusterFromWorkout must preserve custom name
+        initialWorkoutLoadedLiveEvent.value = initial.copy(clusterId = -1L, clusterName = null)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Einkaufstour Heiligabend", viewModel.workoutData.value?.workoutName)
     }
 
     @Test
-    fun testCreateNewCluster_resetsManualFlag_andUpdatesWorkoutName() {
-        // Given: Workout loaded and user had previously modified workout name (TST-SET-105.5)
-        val initial = createTestWorkout()
+    @Tst("TST-SET-105.4")
+    fun testUnassignCluster_autoNamedWorkout_resolvesLieblingsorteOffMainAndFallsBackToFileBaseName_TST_SET_105_4() {
+        val homeLatLng = LatLng(48.1000, 11.5000)
+        val homeLoc = KnownLocationsDatabaseManager.MyLocation(
+            1L, homeLatLng.latitude, homeLatLng.longitude, "Zuhause", 500.0, 200, 10, false,
+            com.atrainingtracker.trainingtracker.elevation.ElevationSource.MANUAL_USER
+        )
+        val mockKnownRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        every { mockKnownRepo.getMyLocation(homeLatLng) } returns homeLoc
+        KnownLocationsRepository.resetForTesting(mockKnownRepo)
+
+        val initial = createTestWorkout().copy(
+            clusterId = 55L,
+            clusterName = "Hausrunde",
+            workoutName = "Hausrunde #12",
+            fileBaseName = "2026-12-24_08-00",
+            totalDistance = 14200.0,
+            startLatLng = homeLatLng,
+            endLatLng = homeLatLng
+        )
         val viewModel = createViewModel(initial)
-        viewModel.onWorkoutNameChanged("Stale Custom Name")
+
+        viewModel.unassignCluster()
+        // Synchronous immediate fallback before ioDispatcher executes
+        assertEquals(-1L, viewModel.workoutData.value?.clusterId)
+        assertNull(viewModel.workoutData.value?.clusterName)
+        verify(exactly = 0) { mockKnownRepo.getMyLocation(any()) }
+
+        // Off-Main ioDispatcher resolves Lieblingsorte auto-name
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(atLeast = 1) { mockKnownRepo.getMyLocation(homeLatLng) }
+        val expectedAutoName = viewModel.workoutData.value?.workoutName ?: ""
+        assertTrue("Expected localized Zuhause 14.2 km name, got '$expectedAutoName'",
+            expectedAutoName.contains("Zuhause") && expectedAutoName.contains("14"))
+
+        // Stale initialWorkoutLoaded from unassignClusterFromWorkout must NOT revert to "Hausrunde #12"
+        initialWorkoutLoadedLiveEvent.value = initial.copy(
+            clusterId = -1L,
+            clusterName = null,
+            workoutName = "Hausrunde #12"
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(expectedAutoName, viewModel.workoutData.value?.workoutName)
+
+        // When no Lieblingsort matches, falls back to fileBaseName
+        every { mockKnownRepo.getMyLocation(any()) } returns null
+        val noLocViewModel = createViewModel(initial)
+        noLocViewModel.unassignCluster()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("2026-12-24_08-00", noLocViewModel.workoutData.value?.workoutName)
+    }
+
+    @Test
+    @Tst("TST-SET-105.4")
+    fun testUnassignCluster_concurrentUserEditCancelsInFlightLieblingsorteLookup_TST_SET_105_4() {
+        val homeLatLng = LatLng(48.1000, 11.5000)
+        val homeLoc = KnownLocationsDatabaseManager.MyLocation(
+            1L, homeLatLng.latitude, homeLatLng.longitude, "Zuhause", 500.0, 200, 10, false,
+            com.atrainingtracker.trainingtracker.elevation.ElevationSource.MANUAL_USER
+        )
+        val mockKnownRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        every { mockKnownRepo.getMyLocation(homeLatLng) } returns homeLoc
+        KnownLocationsRepository.resetForTesting(mockKnownRepo)
+
+        val initial = createTestWorkout().copy(
+            clusterId = 55L,
+            clusterName = "Hausrunde",
+            workoutName = "Hausrunde #12",
+            fileBaseName = "2026-12-24_08-00",
+            totalDistance = 14200.0,
+            startLatLng = homeLatLng,
+            endLatLng = homeLatLng
+        )
+        val viewModel = createViewModel(initial)
+
+        viewModel.unassignCluster()
+        // User immediately types custom name before ioDispatcher completes
+        viewModel.updateWorkoutName("Typed During Lookup")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Typed During Lookup", viewModel.workoutData.value?.workoutName)
         assertTrue(viewModel.userManuallyChangedWorkoutName)
+    }
 
-        // When: Creating a new cluster with counter
-        viewModel.createNewCluster("Morning Loop", hasCounter = true)
+    @Test
+    @Tst("TST-SET-105.5")
+    fun testUnassignCluster_previouslySavedDistinctCustomName_isPreserved_TST_SET_105_5() {
+        val initial = createTestWorkout().copy(
+            clusterId = 55L,
+            clusterName = "Hausrunde",
+            workoutName = "Weihnachtseinkauf",
+            fileBaseName = "2026-12-24_08-00"
+        )
+        val viewModel = createViewModel(initial)
+        assertFalse(viewModel.userManuallyChangedWorkoutName)
 
-        // Then: Workout name updates to new cluster formatted name and manual flag is reset
-        val updated = viewModel.workoutData.value
-        assertNotNull(updated)
-        assertEquals("Morning Loop", updated!!.clusterName)
-        assertEquals("Morning Loop", updated.workoutName)
-        assertFalse("Manual flag must be reset to false on creating new cluster", viewModel.userManuallyChangedWorkoutName)
+        viewModel.unassignCluster()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val updated = viewModel.workoutData.value!!
+        assertEquals(-1L, updated.clusterId)
+        assertNull(updated.clusterName)
+        assertEquals("Weihnachtseinkauf", updated.workoutName)
+
+        // Stale reload must also keep "Weihnachtseinkauf"
+        initialWorkoutLoadedLiveEvent.value = initial.copy(
+            clusterId = -1L,
+            clusterName = null,
+            workoutName = "Hausrunde"
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Weihnachtseinkauf", viewModel.workoutData.value?.workoutName)
+    }
+
+    @Test
+    @Tst("TST-SET-061")
+    fun testCreateNewCluster_preservesManualNameAndUpdatesUnmodifiedName_TST_SET_061() {
+        // Unmodified workout adopts new cluster name
+        val unmodified = createTestWorkout()
+        val vmUnmodified = createViewModel(unmodified)
+        vmUnmodified.createNewCluster("Morning Loop", hasCounter = true)
+        assertEquals("Morning Loop", vmUnmodified.workoutData.value?.clusterName)
+        assertEquals("Morning Loop", vmUnmodified.workoutData.value?.workoutName)
+        assertFalse(vmUnmodified.userManuallyChangedWorkoutName)
         verify { mockWorkoutRepository.createNewClusterFromWorkout(any<WorkoutData>(), "Morning Loop", true, null) }
+
+        // Manually edited workout preserves custom title and passes customWorkoutName
+        val edited = createTestWorkout().copy(id = 43L)
+        val vmEdited = createViewModel(edited)
+        vmEdited.updateWorkoutName("Einkaufstour Heiligabend")
+        vmEdited.createNewCluster("Stadt-Runde", hasCounter = true)
+
+        val updated = vmEdited.workoutData.value!!
+        assertEquals("Stadt-Runde", updated.clusterName)
+        assertEquals("Einkaufstour Heiligabend", updated.workoutName)
+        assertTrue(vmEdited.userManuallyChangedWorkoutName)
+        verify {
+            mockWorkoutRepository.createNewClusterFromWorkout(
+                any<WorkoutData>(), "Stadt-Runde", true, "Einkaufstour Heiligabend"
+            )
+        }
     }
 
     @Test

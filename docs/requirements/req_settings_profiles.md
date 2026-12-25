@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.157  
+**Version**: 1.0.159  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1346,37 +1346,36 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `WorkoutClusterComponents.kt`, `WorkoutClusterEngine.kt`, `WorkoutRepository.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersViewModel.kt`
-- **Rationale**: The system SHALL provide an explicit, dedicated cluster management selector within `EditWorkoutScreen` positioned immediately below the workout name input field.
+- **Implementation**: `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutClusterNamingHelper.kt`, `WorkoutClusterComponents.kt`, `WorkoutClusterEngine.kt`, `WorkoutRepository.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersViewModel.kt`
+- **Rationale**: The system SHALL provide an explicit, dedicated cluster management selector within `EditWorkoutScreen` positioned immediately below the workout name input field while respecting manual workout name sovereignty across top-to-bottom edits and smart *Lieblingsorte* fallback on unassignment.
 - **Description**:
   1. *Harmonized Selector UI (`REQ-SET-059.1`)*: The editor SHALL display an explicit cluster selector field displaying the route cluster icon (`ic_favorite_route`), label (`cluster_naming__selected_route_label`), and current cluster name (or `cluster_naming__leave_unclustered` / `unclustered` if unassigned), matching the look and feel of the TCX import naming dialog.
   2. *Unified Assignment Dialog (`REQ-SET-059.2`)*: Tapping the cluster selector SHALL present an assignment dialog providing: **Leave Unclustered ("Kein Cluster")**: An explicit action to unassign the workout (`clusterId = -1L`), atomically decrementing the previous cluster's hit count; **Create New ("Neuer Cluster...")**: An explicit action to create a brand new Workout Cluster from the workout session's spatial fingerprint (Start, End, Apex, Distance) and assign it to the workout; **Candidate Clusters**: Spatially similar cluster candidates sorted by similarity score, displaying hit counts and sport types.
   3. *Atomic Hit Count & Identity Maintenance (`REQ-SET-059.3`)*: Reassigning or clearing a cluster SHALL atomically synchronize `WorkoutSummaries.CLUSTER_ID` and update cluster hit counts in `WorkoutClusterDatabaseManager`.
   4. *Move Workout Dialog Unassignment & Reactive State Synchronization (`REQ-SET-059.4`)*: Tapping the "Einheit verschieben" button (`R.string.cluster_move_workout_title`) across `WorkoutClustersScreen` and `WorkoutClusterHeatmapScreen` SHALL present the cluster selection sheet (`WorkoutClusterSelectionDialog`) offering: **Leave Unclustered ("Keiner Route zuordnen")**: Rendered when the workout is currently assigned to a cluster (`clusterId > 0`), which unassigns the session (`clusterId = -1L`), atomically decrements the previous cluster's hit count, and triggers reactive refresh of `WorkoutClusterRepository`; **Create New ("Neue Lieblingsstrecke erstellen")**: Creates a new cluster from the workout's spatial fingerprint.
   5. *Move Workout Dialog Unassignment & Reactive State Synchronization (`REQ-SET-059.5`)*: **Reactive Inspection State Sync**: When returning from `EditWorkoutScreen` or modifying cluster assignments in `WorkoutClustersScreen`, `inspectedWorkout` SHALL immediately update its state to reflect the latest workout summary.
-  6. *Immediate Workout Name Update on Cluster Assignment & Reassignment (`REQ-SET-059.6`)*: Selecting or creating a route cluster in `EditWorkoutScreen` SHALL immediately update the workout name input field to the cluster-formatted name (or resolved custom cluster name) and reset the internal manual-edit tracking flag (`userManuallyChangedWorkoutName = false`), ensuring subsequent background repository flow emissions adopt the newly assigned cluster identity.
-  7. *Immediate Workout Name Update on Cluster Assignment & Reassignment (`REQ-SET-059.7`)*: Unassigning a cluster SHALL reset `userManuallyChangedWorkoutName = false`, clear cluster fields (`clusterId = -1L`, `clusterName = null`), and restore the unclustered default workout name if the user had not manually typed a custom name post-selection.
-  8. *Immediate Workout Name Update on Cluster Assignment & Reassignment (`REQ-SET-059.8`)*: Explicit manual text edits entered into the workout name field post-cluster-selection SHALL re-engage manual tracking (`userManuallyChangedWorkoutName = true`).
-  9. *Immediate Workout Name Update on Cluster Assignment & Reassignment (`REQ-SET-059.9`)*: The updated workout name SHALL NOT be overwritten by subsequent background repository updates.
+  6. *Non-Customized Workout Name Adoption on Cluster Assignment (`REQ-SET-059.6`)*: When `userManuallyChangedWorkoutName == false`, selecting or creating a route cluster in `EditWorkoutScreen` SHALL immediately update the workout name input field to the cluster-formatted name and keep `userManuallyChangedWorkoutName = false` so subsequent background repository flow emissions adopt the newly assigned cluster identity.
+  7. *Manual Name Sovereignty Across All Cluster Actions (`REQ-SET-059.7`)*: When `userManuallyChangedWorkoutName == true` (the athlete manually edited the Workout Name field), selecting an existing cluster (`applyClusterIdentity`), creating a new cluster (`createNewCluster`), or selecting *"Offen"* (`unassignCluster`) SHALL preserve `workoutName` and `userManuallyChangedWorkoutName = true` in UI state and persisted SQLite/reload flows.
+  8. *Off-Main-Thread Lieblingsorte Fallback on Unassign (`REQ-SET-059.8`)*: When `userManuallyChangedWorkoutName == false` and the athlete unassigns a cluster (`unassignCluster`) whose prior `workoutName` was blank, equaled `fileBaseName`, or matched `clusterName` via `WorkoutClusterEngine.stripHitCount`, `EditWorkoutViewModel` SHALL clear cluster fields (`clusterId = -1L`, `clusterName = null`) and resolve the localized *Lieblingsorte* auto-name off the Main thread via `KnownLocationsRepository` and `WorkoutAutoNamingHelper.generateWorkoutName` (falling back to `fileBaseName` or `sportName` only when unrecognized) while cancelling or ignoring stale lookups if the athlete edits `workoutName` or picks a cluster concurrently.
+  9. *Preservation of Distinct Persisted Custom Name on Unassign (`REQ-SET-059.9`)*: When `userManuallyChangedWorkoutName == false` and the athlete unassigns a cluster (`unassignCluster`) whose previously saved `workoutName` is distinct from `clusterName` (via `stripHitCount`) and `fileBaseName`, the system SHALL preserve that existing `workoutName` and protect it against stale background repository reload emissions.
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: `REQ-SET-059.6`–`.9` (*Immediate Workout Name Update on Cluster Assignment & Reassignment*).
+2. *Historical Origin & Commit Trace*: `ATT-7667` (and wave restructure `654efabd` under `ATT-10446`).
+3. *Root Reason for Existing Formulation*: `ATT-7667` reset `userManuallyChangedWorkoutName = false` on `applyClusterIdentity`, `createNewCluster`, and `unassignCluster` so selecting a different cluster would not leave an outdated *auto-generated* title behind. However, `EditWorkoutScreen` places Workout Name (#1) above *Lieblingsstrecke* (#2); resetting the flag unconditionally destroyed custom titles typed top-to-bottom and persisted custom names on *"Offen"*, while unassigning bypassed *Lieblingsorte* auto-naming.
+4. *Preservation of Core Invariants*: When `userManuallyChangedWorkoutName == false`, selecting or creating a cluster still updates `workoutName` to the new cluster identity; atomic hit count recomputation, `clusterId = -1L` persistence, and off-Main-thread IO dispatch (`REQ-STB-038.1`) remain preserved.
 **Acceptance Criteria**:
 • *Given* `EditWorkoutScreen` for any workout,
 • *When* viewed,
 • *Then* the cluster selector SHALL be prominently visible below the workout name displaying the current assignment with leading icon `ic_favorite_route`.
-• *Given* the cluster assignment dialog,
-• *When* the user chooses "Leave Unclustered",
-• *Then* the workout SHALL be unassigned from any cluster (`clusterId = -1L`).
-• *Given* the cluster assignment dialog,
-• *When* the user chooses "Create New" with a name,
-• *Then* a new cluster SHALL be created from the workout and assigned to it.
-• *Given* `EditWorkoutScreen` with a workout assigned to a cluster or unclustered,
-• *When* the user selects a different route cluster or creates a new cluster,
-• *Then* the workout name SHALL immediately update to the cluster's formatted name and subsequent repository data emissions SHALL retain that name.
-• *Given* `EditWorkoutScreen` with a cluster assigned,
-• *When* the user chooses "Leave Unclustered",
-• *Then* the workout SHALL be unassigned from any cluster (`clusterId = -1L`) and the name SHALL revert to the default unclustered seed name.
-• *Given* `EditWorkoutScreen` after selecting a cluster,
-• *When* the user types a custom workout name into the text field,
-• *Then* subsequent repository emissions SHALL preserve the user's custom workout name.
+• *Given* `EditWorkoutScreen` where the athlete manually types `"Einkaufstour Heiligabend"` (`userManuallyChangedWorkoutName == true`),
+• *When* the athlete selects *"Offen"* (`unassignCluster`), creates a new *Lieblingsstrecke*, or selects an existing *Lieblingsstrecke*,
+• *Then* the cluster assignment updates cleanly while `workoutName` remains `"Einkaufstour Heiligabend"` in UI state and persisted SQLite/reload flows.
+• *Given* `EditWorkoutScreen` with a workout assigned to `"Hausrunde"` and auto-assigned name `"Hausrunde #12"` (`userManuallyChangedWorkoutName == false`),
+• *When* the athlete chooses *"Offen"* (`unassignCluster`),
+• *Then* `clusterId` becomes `-1L` and `workoutName` updates to the localized *Lieblingsorte* auto-name (or `fileBaseName` when no *Lieblingsort* matches).
+• *Given* `EditWorkoutScreen` opened on a workout assigned to `"Hausrunde"` with previously saved distinct custom name `"Weihnachtseinkauf"`,
+• *When* the athlete chooses *"Offen"* (`unassignCluster`) without editing the Workout Name field,
+• *Then* `workoutName` remains `"Weihnachtseinkauf"`.
 **Invariants**: Existing sport type and equipment selections MUST NOT be mutated without user confirmation; non-target workout metrics MUST be preserved; existing hit count recalculation logic MUST NOT be corrupted.
 
 ### REQ-SET-060: Selectable Cluster Markers [Verified]
@@ -1677,24 +1676,29 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterComponents.kt`, `WorkoutRepository.kt`
+- **Implementation**: `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `EditWorkoutClusterNamingHelper.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterComponents.kt`, `WorkoutRepository.kt`
 - **Rationale**: The system SHALL ensure that creating a new cluster from within the Edit Workout dialog cleanly updates both the cluster assignment and the workout name in accordance with user intent.
 - **Description**:
   1. *Dialog Pre-fill Ergonomics (`REQ-SET-072.1`)*: When opening the "Create New Route" section in `EditWorkoutClusterDialog`, the new route name field SHALL pre-fill with the base name stripped of any numerical counter suffix (`WorkoutClusterEngine.stripHitCount(initialWorkoutName)`).
-  2. *Deterministic Database Synchronization (`REQ-SET-072.2`)*: `WorkoutClusterEngine.createNewClusterFromWorkout` SHALL invoke `assignClusterToWorkout` with `forceIdentity = true`, ensuring `WorkoutSummaries.WORKOUT_NAME` and `CLUSTER_ID` are updated in SQLite to the newly created cluster's identity.
-  3. *Smart Workout Name Preservation vs. Auto-Naming (`REQ-SET-072.3`)*: If the user has manually typed a custom workout name on `EditWorkoutScreen` (`userManuallyChangedWorkoutName == true`), that typed name SHALL be preserved.
-  4. *Smart Workout Name Preservation vs. Auto-Naming (`REQ-SET-072.4`)*: That manually typed workout name SHALL NOT be overwritten by the new cluster's name or background database reload.
-  5. *Smart Workout Name Preservation vs. Auto-Naming (`REQ-SET-072.5`)*: If the workout name was not manually typed (i.e., it still reflected the old cluster's name or default pattern), creating a new cluster SHALL automatically update the workout name to the new cluster's formatted name (e.g. `"Neue Hausrunde"` without `#1` suffix per `REQ-SET-066`).
-  6. *Reactive UI State Consistency (`REQ-SET-072.6`)*: `EditWorkoutViewModel.createNewCluster` SHALL update `_workoutData` in memory synchronously so that `currentClusterName` and `workoutName` immediately reflect the new route upon dialog dismissal.
+  2. *Deterministic Database Synchronization (`REQ-SET-072.2`)*: `WorkoutClusterEngine.createNewClusterFromWorkout` SHALL invoke `assignClusterToWorkout` with `forceIdentity = true`, ensuring `WorkoutSummaries.WORKOUT_NAME` and `CLUSTER_ID` are updated in SQLite to the newly created cluster's identity unless `customWorkoutName` is supplied.
+  3. *Manual Workout Name Sovereignty on New Cluster (`REQ-SET-072.3`)*: If the athlete has manually typed a custom workout name on `EditWorkoutScreen` (`userManuallyChangedWorkoutName == true`), `EditWorkoutViewModel.createNewCluster` SHALL preserve `workoutName` and keep `userManuallyChangedWorkoutName = true` while passing `customWorkoutName = workoutName` to `WorkoutRepository.createNewClusterFromWorkout`.
+  4. *Database Reload Protection for Manual Names (`REQ-SET-072.4`)*: Passing `customWorkoutName` to `WorkoutRepository.createNewClusterFromWorkout` SHALL persist the athlete's custom `WORKOUT_NAME` in SQLite so background database reloads never overwrite it with the new cluster's name.
+  5. *Automatic Cluster Name Adoption When Unmodified (`REQ-SET-072.5`)*: If `userManuallyChangedWorkoutName == false`, `EditWorkoutViewModel.createNewCluster` SHALL automatically update `workoutName` to the new cluster's formatted name (e.g. `"Neue Hausrunde"` without `#1` suffix per `REQ-SET-066`) and pass `customWorkoutName = null`.
+  6. *Reactive UI State Consistency (`REQ-SET-072.6`)*: `EditWorkoutViewModel.createNewCluster` SHALL update `_workoutData` in memory synchronously so that `clusterName` (and `workoutName` when `userManuallyChangedWorkoutName == false`) immediately reflect the new route upon dialog dismissal.
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: `REQ-SET-072.3`–`.6` (*Edit Workout New Cluster Creation & Name Synchronization*).
+2. *Historical Origin & Commit Trace*: `ATT-956` / `ATT-8328` (later overwritten by `ATT-7667` resetting `userManuallyChangedWorkoutName = false` and passing `customWorkoutName = null` in `EditWorkoutViewModel.createNewCluster`).
+3. *Root Reason for Existing Formulation*: `REQ-SET-072.3`–`.4` originally specified preserving `userManuallyChangedWorkoutName == true` on `createNewCluster`, while `REQ-SET-072.2` documented `forceIdentity = true` in `WorkoutClusterEngine`.
+4. *Preservation of Core Invariants*: Non-customized workouts still adopt the newly created cluster name in UI state and SQLite (`forceIdentity = true` with `customWorkoutName = null`), while `WorkoutClusterEngine.createNewClusterFromWorkout` honors non-null `customWorkoutName` in SQLite.
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a workout matched to cluster `"Hausrunde #3"` where the user did not edit the workout name field,
 • *When* the user creates a new cluster named `"Neue Runde"` from `EditWorkoutClusterDialog`,
 • *Then* the workout name SHALL become `"Neue Runde"` and the Selected Route field SHALL display `"Neue Runde"` immediately on `EditWorkoutScreen` and in SQLite.
 • *Given* a workout where the user manually typed `"My Special Ride"` on `EditWorkoutScreen`,
 • *When* the user creates a new cluster named `"Sunday Loop"`,
-• *Then* the workout name SHALL remain `"My Special Ride"` while the Selected Route field updates to `"Sunday Loop"`.
+• *Then* the workout name SHALL remain `"My Special Ride"` in UI state and SQLite/reload while the Selected Route field updates to `"Sunday Loop"`.
 
-**Invariants**: Previous cluster hit count decrement and atomic new cluster creation MUST be preserved; existing manual cluster selection flows MUST NOT be altered.
+**Invariants**: Previous cluster hit count decrement and atomic new cluster creation MUST be preserved; existing non-customized cluster selection flows MUST NOT be altered.
 
 ### REQ-SET-041: Unified Spatial Markers [Verified]
 - **Tests**: `TST-SET-031`
@@ -3912,3 +3916,5 @@
 | `1.0.155` | 2026-12-24 | Lane 1 Author (`ATT-10841`, `--as agent1`) | `ATT-10841` | Promoted `REQ-SET-085` (`REQ-SET-085.12`–`.13`, Q1–Q5 atomic) to `[Verified]` following Stage 4/5 construction & verification (`ProFeatureManager.kt` `427/440` LoC, `SupporterScreen.kt` `348/360` LoC, `SupporterComponents.kt` `810/820` LoC, 9/9 `values*/strings.xml`; `72/72 PASS` across 5 targeted unit/Compose/contract/9-locale parity suites: `ProFeatureManagerTest` `19/19`, `SupporterScreenLayoutUiTest` `23/23`, `SupporterTrialUiTest` `6/6`, `SupporterCopyContractTest` `12/12`, `TranslationParityTest` `12/12`; 4 Robolectric `de`/`en` Light/Dark `360dp` + 1 live `emulator-5554` PNG visually inspected via `read_file` with `CRASH_LOGCAT_COUNT=0`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10841/`). |
 | `1.0.156` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Added `REQ-SET-155` (`[Planned]`, `.1`–`.6`, Q1–Q5 atomic `SHALL`, `SYSREQ-TRK-002`/`SYSREQ-TRK-012`) and refined `REQ-SET-112` (`.3`/`.4`/`.6`) and `REQ-SET-126` (`.1`) to `[Planned]` for independent Polar Verity Sense optical PPI opt-in (`Devices.db` v20->v21, Verity default `1`), Android 13+ bridge selection matrix, independent PPI vs. ACC/GYRO stream gating, live toggle teardown/recreate, Verity-only UI placement above Live IMU with one consolidated notice, and 9-locale `strings_devices.xml` parity (`Rule 8.7`: net-new Stage 4 helper filenames deferred). |
 | `1.0.157` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-SET-155` (`.1`–`.6`), `REQ-SET-112`, and `REQ-SET-126` to `[Verified]` (grounding `DevicesDatabaseMigrationV21Helper.kt`, `PolarBridgeStreamPolicy.kt`, `EditDevicePolarSection.kt` per `Rule 8.7`) following `230/230` targeted unit, migration, Compose UI, 9-locale parity, and architectural contract tests PASS across 16 suites, `Rule 8.5` PNG audit (`en` Light/Dark API 33+/`<13`/H10 & `de-rDE-w360dp @ 130%`), SWE.3 design sync (`banal_service.md` `v1.0.60`, `my_btle_device.md` `v1.0.63`, `persistence_managers.md` `v1.0.29`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10903/`). |
+| `1.0.158` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Refined `REQ-SET-059` (`.6`–`.9`) and `REQ-SET-072` (`.3`–`.6`) to `[Planned]` (with 4-field Chesterton's Fence audits and atomic single-`SHALL` Q1–Q5 compliance) for manual workout name sovereignty across *Lieblingsstrecke* actions (*Offen*, *Create New*, existing selection) and off-Main-thread *Lieblingsorte* fallback vs. distinct saved custom name preservation on *Offen* (`N/A - 0 string changes`). |
+| `1.0.159` | 2026-12-25 | Lane 2 Author (`ATT-10915`, `--as agent1`) | `ATT-10915` | Promoted `REQ-SET-059` (`.6`–`.9`) and `REQ-SET-072` (`.3`–`.6`) to `[Verified]` (`EditWorkoutViewModel.kt` `1,103 / 1,500` LoC, `EditWorkoutClusterNamingHelper.kt` `112 / 1,500` LoC, `WorkoutRepository.kt` `5,112 / 5,117` LoC, SWE.3 `workout_repository.md` `v1.0.29`; `80/80 PASS` across 8 targeted unit, Robolectric SQLite/Compose, and contract suites; `:app:detekt` `0` new violations; `N/A - 0 string changes`). |
