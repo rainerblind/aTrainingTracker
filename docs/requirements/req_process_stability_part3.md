@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.115  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 54
+**Total Requirements**: 55
 **Total Requirements**: 52
 
 ---
@@ -1487,6 +1487,34 @@
 
 ---
 
+### REQ-PRO-177: Streamlined Per-Schicht Handoff Cadence (21x/wk -> Weekly Formal Ceremony) & `risk_register.md` Compaction (`ATT-10664`, Epic `ATT-10406` Wave 1.2) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-177`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/baseline_manager.py`, `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/schichtbetrieb.md`, `docs/management/risk_register.md`, `docs/engineering/risk_register_archive_2026.md`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Running full Ceremony 1 & Ceremony 2 overhead 21×/week inflated pure ceremony/baseline/sprint-merge commits from `26.1%` (KW48) to `42.0%` (KW51) and `45.5%` (KW52), grew `docs/management/risk_register.md` to `726 KB`, and generated 178 retro files, 104+ sprint manifests, and 175+ `sprint/*` tags (`Rule 8.10`), whereas ASPICE 4.0 CL1/CL2 (`MAN.3`, `MAN.5`, `SUP.1`, `SUP.8`) requires planned periodic reviews and baselines on a weekly and per-release cadence.
+- **Description**: Separate lightweight 3×/day `Schicht` handoffs from weekly (`1×/week`) formal ceremonies and compact `docs/management/risk_register.md` while preserving Two-Mode Tier-2 rollover, `develop` direct-commit audits, and backwards compatibility.
+  1. *Lightweight Per-`Schicht` Handoff CLI & Protocol (`REQ-PRO-177.1`, `tools/jira_util.py`)*: `tools/jira_util.py` SHALL provide `post-schicht-handoff` using paginated `find_weekly_rollup_comment()` idempotency to post an append-only handoff comment (`[Schicht-Handoff: <SCHICHT>]`, strictly `<= 15` non-empty lines summarizing `develop` SHA, Tier-2 mode/result, delivered tickets/SP, active carryover WIP snapshots, APK/`453` status, and blockers) directly onto the rolling `Wochen Review & Retro - <YYYY>-KW<ww>` ticket without creating per-`Schicht` Jira `Review & Retro` tickets, `Sprint_Review_and_Retro_*.md` files, `chore(ceremony1/2/baseline)` commits, per-`Schicht` `docs/releases/sprint_*/manifest.md` files, or `sprint/*` git tags, while keeping existing legacy ceremony subcommands functional for weekly/release use and active `2026-12-25_01_Früh` closeout.
+  2. *Host-Local Daily Tier-2 Recency State & Test Isolation (`REQ-PRO-177.2`, `tools/baseline_manager.py`)*: `tools/baseline_manager.py` SHALL thread `state_file` (`--state-file` / `ATT_TIER2_STATE_FILE`) through `record_tier2_pass()`, `find_latest_daily_tier2_baseline()`, `determine_tier2_gate_mode()`, `check_tier2_mode()`, and `generate_baseline_manifest()` to persist Daily Tier-2 pass records atomically in `~/.cache/att_schicht_apks/tier2_state.json` (auto-writing the default host cache from `generate_baseline_manifest()` only when `realpath(repo_root) == realpath(REPO_ROOT)`), parse `weekly_*/manifest.md` (`is_daily_tier2 = True` when carrying valid non-`NONE` `weekly_` evidence), skip `exclude_baseline`-matching state entries, and resolve the chronologically newest valid Daily/Weekly Tier-2 baseline across `tier2_state.json` (verified via `_ref_exists(commit_sha)`), `docs/releases/sprint_*/manifest.md`, and `docs/releases/weekly_*/manifest.md` without requiring per-`Schicht` `sprint/*` tags or manifests.
+  3. *Weekly Formal Ceremony, Stratified `>= 5%` QA Audit & Weekly `SUP.8` Baseline (`REQ-PRO-177.3`, `tools/baseline_manager.py`, `tools/jira_util.py`, `tools/verify_requirement_governance.py`)*: Weekly ceremony tooling SHALL support `weekly/YYYY-KWww` `SUP.8` baseline tags and `Type: weekly` manifests (`docs/releases/weekly_YYYY-KWww/manifest.md`, bridging Pillar 4 `docs/engineering/test_evidence/weekly_YYYY_KWww.{json,md}` via hyphen-to-underscore normalization in both `baseline_manager.py` and `verify_requirement_governance.py` `verify_test_evidence()`), `--weekly <YYYY-KWww>` stratified `>= max(2, ceil(N * 0.05))` QA auditing in `tools/jira_util.py` reusing `select_stratified_weekly_qa_sample()` and writing non-colliding `docs/engineering/qa_audits/weekly_audit_<YYYY>_<KWww>.md` (validated by `verify_qa_audits()`/`_validate_single_qa_audit()` with the `>= 5%` threshold while preserving `weekly_qa_*.md` exclusively for Pillar 5 `_validate_weekly_qa_sample()`), and prior-baseline resolution across both `refs/tags/sprint/*` and `refs/tags/weekly/*` in `_collect_develop_commits_since_prior_baseline()`.
+  4. *`docs/management/risk_register.md` Compaction & Verbatim Archival (`REQ-PRO-177.4`, `docs/management/risk_register.md`, `docs/engineering/risk_register_archive_2026.md`, `tools/verify_requirement_governance.py`)*: `docs/management/risk_register.md` SHALL be compacted to `<= 30 KB` retaining `DOC-MGT-RISK` headers, 5×5 scoring rubric, active risks `RISK-001`..`RISK-013`, weekly review log table (preserving `2026-46.1`/`2026-11-10`, `2026-46.6`/`SKIPPED`, and Change History `1.2.0` `Rule 3.4 / Rule 83`), while preserving 100% of archived historical per-`Schicht` Sprint Review Log and Change History rows verbatim in `docs/engineering/risk_register_archive_2026.md` registered in `ALLOWED_ENGINEERING_ENTRIES` and `RETRO_PROTECTED_EXACT`.
+  5. *Governance Rules, Skills & `schichtbetrieb.md` Synchronization (`REQ-PRO-177.5`, `.agents/rules/aspice_governance.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/schichtbetrieb.md`)*: Governing rules, skills, and `schichtbetrieb.md` SHALL codify the lightweight 3×/day `Schicht` handoff plus 1×/week formal `Wochen Review & Retro` + per-release ceremony cadence with zero new `tools/*.py` scripts (`Rule 8.10`) while preserving all `REQ-PRO-117`, `REQ-PRO-162`, `REQ-STP-010`, and `verify_skills.py` contracts.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-177` (`.1`–`.5`), refining `[Verified]` `REQ-PRO-119`, `REQ-PRO-162`, `REQ-PRO-091`, `REQ-PRO-139`, and `REQ-STP-010`.
+  2. *Historical Origin & Commit Trace*: `ATT-6151`/`ec57013f` (`ATT-8167`), `ATT-8163`, `ATT-8584`, `ATT-9800`, `ATT-10424`, `ATT-10517`, `ATT-10562`.
+  3. *Root Reason for Existing Formulation*: Early sprints ran 1–2×/week so tying full ceremonies, risk-register edits, and SUP.8 manifests/tags to every sprint boundary matched weekly ASPICE cadence; scaling to 3×/day `Schichten` multiplied overhead 21× without extra CL1/CL2 value.
+  4. *Preservation of Core Invariants*: Preserves 3-`Schicht` autonomous cadence, pre-`kill_all` WIP snapshot, orphan Gradle/emulator cleanup, Two-Mode Lean Tier-2 (`Merge-Safety` + `02_Spät` Daily / `>24h` rollover), merge `--no-ff` to `develop`, `archive-apk`, `archive-po-acceptance` (`453`), Tier-A Gate 3 & Stage 6 Cold Review, weekly formal review/SUP.8 baseline, and release `Erledigt` gates.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a closing `Schicht` under the streamlined cadence, *When* lightweight handoff runs via `post-schicht-handoff` and `record-tier2-pass`, *Then* zero per-`Schicht` Jira `Review & Retro` tickets, zero `Sprint_Review_and_Retro_*.md` files, zero per-`Schicht` `risk_register.md` edits, zero `docs/releases/sprint_*/manifest.md` files, and zero `sprint/*` tags are generated while an idempotent `<= 15`-line handoff comment lands on `Wochen Review & Retro` and `check-tier2-mode` accurately tracks `< 24h` vs. `> 24h` Daily Tier-2 recency.
+  • *Given* a weekly `Wochen Review & Retro` boundary (`YYYY-KWww`), *When* weekly formal ceremony commands run (`baseline_manager.py tag/manifest weekly/YYYY-KWww`, `qa-audit --weekly YYYY-KWww`, `export-gates`, `sprint-metrics`, `risk_register.md` review), *Then* a `Type: weekly` SUP.8 manifest + tag, stratified `>= 5%` QA audit, and `develop` first-parent commit audit anchored on `weekly/*` or `sprint/*` succeed cleanly.
+  • *Given* compacted `docs/management/risk_register.md`, *When* measured and checked by contract tests, *Then* file size is `<= 30 KB`, `RISK-001`..`RISK-013` and all `ReleaseCiAndLintConfigContractTest` / `test_aspice_swe_audit.py` invariants pass, and 100% of archived historical entries reside in `docs/engineering/risk_register_archive_2026.md` accepted by `verify_requirement_governance.py`.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new standalone `tools/*.py` scripts (`Rule 8.10`, `ATT-10406`); backwards compatibility for active `2026-12-25_01_Früh` closeout and existing CLI commands; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1497,6 +1525,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.117` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `REQ-PRO-177` (`REQ-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full `tools/test_*.py` PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, `docs/management/risk_register.md` compacted to `26,914` bytes (`<= 30 KB`), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |
+| `1.0.116` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Added `[Planned]` `REQ-PRO-177` (`REQ-PRO-177.1`–`.5`, incl. Gate 3 Rev 1 hardening) streamlining per-`Schicht` ceremony cadence (21×/wk -> weekly formal ceremony + paginated `<= 15`-line handoff), host-local Daily Tier-2 state (`tier2_state.json` with `state_file` threading & host-cache isolation), `weekly/YYYY-KWww` SUP.8 baseline + `weekly_audit_<YYYY>_<KWww>.md` stratified `>= 5%` QA audit + `verify_test_evidence()` hyphen-to-underscore normalization, and `docs/management/risk_register.md` compaction (`<= 30 KB`) with verbatim archival in `docs/engineering/risk_register_archive_2026.md`. |
 | `1.0.112` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`) for configurable 1-of-3 process-lane capacity cap + product-empty fallback in `pack-sprint`, CL1/CL2 pragmatism filter on weekly QA/ASPICE audit ticket filing, and non-blocking advisory `CommitProd%` / `Gate 3` revision rate warnings. |
 | `1.0.113` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after `350/350` Python unit tests (`93 + 38 + 38 + 34 + 147`) PASS, `verify_skills.py` (`12/12`) PASS, `check_secrets_hygiene.py` PASS, and governance verification PASS. |
 | `1.0.113` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Promoted `REQ-PRO-175` (`REQ-PRO-175.1`–`.4`) to `[Verified]` after targeted unit/Compose/contract verification (`StaticTestHygieneContractTest`, G-08, G-10 suites) and governance validation. |

@@ -28,6 +28,10 @@ _SWEEP_VERDICT_RE = re.compile(r"\*\*Verdict\*\*:\s*`?([A-Za-z0-9_-]+)`?")
 _SWEEP_ROW_VERDICT_RE = re.compile(r"\|\s*`(PASS|FAIL)`\s*\|")
 DEFAULT_MAX_ARCHIVED_APKS = 10
 DEFAULT_MAX_ARCHIVED_BETA_BUNDLES = 10
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DEFAULT_TIER2_STATE_FILENAME = "tier2_state.json"
+TIER2_STATE_ENV_VAR = "ATT_TIER2_STATE_FILE"
+_WEEKLY_HYPHEN_STEM_RE = re.compile(r"^(weekly_\d{4})-(KW\d{2})$", re.IGNORECASE)
 _ARCHIVE_APK_FILENAME_RE = re.compile(r"^aTrainingTracker-.+\.apk$")
 _BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*bump\s+versionCode\b", re.IGNORECASE)
 _BETA_NOISE_COMMIT_RE = re.compile(
@@ -601,6 +605,12 @@ def _collect_test_evidence(
         slash_norm = baseline.replace("/", "_")
         if slash_norm not in stems:
             stems.append(slash_norm)
+        for existing_stem in list(stems):
+            u_stem = _WEEKLY_HYPHEN_STEM_RE.sub(r"\1_\2", existing_stem)
+            if u_stem not in stems:
+                stems.append(u_stem)
+            if u_stem.lower() not in stems:
+                stems.append(u_stem.lower())
 
         eff_sprint_id = str(sprint_id).strip() if sprint_id is not None and str(sprint_id).strip() else _lookup_sprint_id_from_metrics(repo_root, baseline)
         if eff_sprint_id:
@@ -1058,18 +1068,26 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
     dirname = os.path.basename(os.path.dirname(manifest_path))
     if not baseline and dirname.startswith("sprint_"):
         baseline = "sprint/" + dirname[len("sprint_"):]
+    elif not baseline and dirname.startswith("weekly_"):
+        baseline = "weekly/" + dirname[len("weekly_"):]
 
     tier2_lower = tier2_mode_raw.lower()
     if tier2_mode_raw:
         is_daily = ("daily" in tier2_lower) and ("merge-safety" not in tier2_lower)
     else:
-        # Pre-ATT-10424 historical manifests lacked Tier-2 Mode; treat 02_Spät or sprint-evidence baselines as Daily Tier-2.
+        # Pre-ATT-10424 historical manifests lacked Tier-2 Mode; treat 02_Spät, sprint-evidence,
+        # or weekly-evidence baselines as Daily/Weekly Tier-2.
         has_sprint_ev = bool(
             evidence_artifact
             and evidence_artifact != "NONE"
             and evidence_artifact.startswith("docs/engineering/test_evidence/sprint_")
         )
-        is_daily = _is_02_spaet_schicht(baseline or dirname) or has_sprint_ev
+        has_weekly_ev = bool(
+            evidence_artifact
+            and evidence_artifact != "NONE"
+            and evidence_artifact.startswith("docs/engineering/test_evidence/weekly_")
+        )
+        is_daily = _is_02_spaet_schicht(baseline or dirname) or has_sprint_ev or has_weekly_ev
 
     return {
         "baseline": baseline,
@@ -1090,32 +1108,130 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
     }
 
 
-def find_latest_daily_tier2_baseline(
-    repo_root: str = ".",
-    exclude_baseline: Optional[str] = None,
+def get_default_tier2_state_path() -> str:
+    return os.path.join(get_default_apk_cache_dir(), DEFAULT_TIER2_STATE_FILENAME)
+
+
+def _resolve_tier2_state_path(state_file: Optional[str] = None) -> Tuple[str, bool]:
+    if state_file and str(state_file).strip():
+        return os.path.expanduser(str(state_file).strip()), True
+    env_val = (os.environ.get(TIER2_STATE_ENV_VAR) or "").strip()
+    return (os.path.expanduser(env_val), True) if env_val else (get_default_tier2_state_path(), False)
+
+
+def _normalize_baseline_key(raw: Optional[str]) -> str:
+    s = (raw or "").strip()
+    for prefix in ("sprint/", "sprint_", "weekly/", "weekly_"):
+        if s.lower().startswith(prefix):
+            return s[len(prefix):].lower()
+    return s.lower()
+
+
+def record_tier2_pass(
+    schicht: str, mode: str = TIER2_MODE_DAILY, target_ref: str = "HEAD",
+    evidence_path: Optional[str] = None, state_file: Optional[str] = None,
+    repo_root: str = ".", recorded_utc: Optional[str] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """ATT-10664 / REQ-PRO-177.2: Atomically records Tier-2 pass into tier2_state.json."""
+    cleaned_schicht = (schicht or "").strip()
+    if not cleaned_schicht:
+        return False, {}, "ERROR: Schicht or baseline name cannot be empty."
+    eff_mode = (mode or TIER2_MODE_DAILY).strip().lower()
+    if eff_mode not in (TIER2_MODE_DAILY, TIER2_MODE_MERGE_SAFETY):
+        return False, {}, f"ERROR: Invalid Tier-2 mode '{mode}' (expected daily|merge-safety)."
+    commit_sha, short_sha = _resolve_git_sha_pair(target_ref, repo_root)
+    if not commit_sha:
+        return False, {}, f"ERROR: Target ref '{target_ref}' is not a valid commit in '{repo_root}'."
+    ts = (recorded_utc or "").strip() or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if _parse_utc_iso8601(ts) is None:
+        return False, {}, f"ERROR: Invalid UTC timestamp '{ts}'."
+    target_state_path, _ = _resolve_tier2_state_path(state_file)
+    existing: Dict[str, Any] = {}
+    if os.path.isfile(target_state_path):
+        try:
+            with open(target_state_path, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                existing = loaded
+        except Exception:
+            existing = {}
+    entry = {
+        "schicht": cleaned_schicht, "mode": eff_mode, "commit_sha": commit_sha,
+        "short_sha": short_sha, "generated_utc": ts, "evidence_path": (evidence_path or "").strip() or "NONE",
+    }
+    payload: Dict[str, Any] = dict(existing)
+    payload["schema_version"] = "1.0"
+    payload["last_run"] = entry
+    if eff_mode == TIER2_MODE_DAILY:
+        payload["last_daily"] = entry
+        payload.update(entry)
+    _atomic_write_json(target_state_path, payload)
+    return True, {"state_file": target_state_path, "entry": entry, "last_daily": payload.get("last_daily")}, f"RECORDED Tier-2 pass ({eff_mode}) for '{cleaned_schicht}' @ {short_sha} -> {target_state_path}"
+
+
+def _load_daily_tier2_state(
+    repo_root: str = ".", exclude_baseline: Optional[str] = None, state_file: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """
-    Scans docs/releases/sprint_*/manifest.md in descending chronological order
-    and returns metadata for the most recent Daily Tier-2 baseline.
-    """
-    releases_dir = os.path.join(repo_root, "docs", "releases")
-    if not os.path.isdir(releases_dir):
+    state_path, _ = _resolve_tier2_state_path(state_file)
+    if not state_path or not os.path.isfile(state_path):
         return None
-    exclude_dir = sanitize_baseline_dirname(exclude_baseline) if exclude_baseline else None
-    candidates = sorted(
-        (
-            d for d in os.listdir(releases_dir)
-            if d.startswith("sprint_") and os.path.isfile(os.path.join(releases_dir, d, "manifest.md"))
-        ),
-        reverse=True,
-    )
-    for d in candidates:
-        if exclude_dir and d == exclude_dir:
-            continue
-        meta = _parse_manifest_metadata(os.path.join(releases_dir, d, "manifest.md"), repo_root)
-        if meta.get("is_daily_tier2"):
-            return meta
-    return None
+    try:
+        with open(state_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    rec = data.get("last_daily")
+    if not isinstance(rec, dict):
+        rec = data if str(data.get("mode") or "").strip().lower() == TIER2_MODE_DAILY else None
+    if not isinstance(rec, dict) or str(rec.get("mode") or "").strip().lower() != TIER2_MODE_DAILY:
+        return None
+    schicht_name = str(rec.get("schicht") or "").strip()
+    commit_sha = str(rec.get("commit_sha") or "").strip()
+    generated_utc = str(rec.get("generated_utc") or "").strip()
+    generated_dt = _parse_utc_iso8601(generated_utc)
+    if not schicht_name or not commit_sha or generated_dt is None:
+        return None
+    if exclude_baseline and _normalize_baseline_key(schicht_name) == _normalize_baseline_key(exclude_baseline):
+        return None
+    if not _ref_exists(f"{commit_sha}^{{commit}}", repo_root):
+        return None
+    ev_path = str(rec.get("evidence_path") or "NONE").strip() or "NONE"
+    return {
+        "baseline": schicht_name, "dirname": sanitize_baseline_dirname(schicht_name), "manifest_rel": state_path,
+        "commit_sha": commit_sha, "generated_utc": generated_utc, "generated_dt": generated_dt,
+        "governance_status": "PASS", "governance_disposition": "", "has_valid_fail_disposition": False,
+        "tier2_mode_raw": TIER2_MODE_LABEL_DAILY, "is_daily_tier2": True, "test_evidence_artifact": ev_path,
+        "test_evidence_summary": f"Recorded Daily Tier-2 pass ({schicht_name} @ {commit_sha[:8]})", "source": "tier2_state",
+    }
+
+
+def find_latest_daily_tier2_baseline(
+    repo_root: str = ".", exclude_baseline: Optional[str] = None, state_file: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """ATT-10424 / ATT-10664: Resolves newest valid Daily/Weekly Tier-2 baseline across tier2_state.json, sprint_*, and weekly_* manifests."""
+    candidates_meta: List[Dict[str, Any]] = []
+    state_meta = _load_daily_tier2_state(repo_root=repo_root, exclude_baseline=exclude_baseline, state_file=state_file)
+    if state_meta is not None:
+        candidates_meta.append(state_meta)
+    releases_dir = os.path.join(repo_root, "docs", "releases")
+    if os.path.isdir(releases_dir):
+        exclude_dir = sanitize_baseline_dirname(exclude_baseline) if exclude_baseline else None
+        excl_norm = _normalize_baseline_key(exclude_baseline) if exclude_baseline else ""
+        for d in sorted(
+            (d for d in os.listdir(releases_dir) if d.startswith(("sprint_", "weekly_")) and os.path.isfile(os.path.join(releases_dir, d, "manifest.md"))),
+            reverse=True,
+        ):
+            if (exclude_dir and d == exclude_dir) or (excl_norm and _normalize_baseline_key(d) == excl_norm):
+                continue
+            meta = _parse_manifest_metadata(os.path.join(releases_dir, d, "manifest.md"), repo_root)
+            if meta.get("is_daily_tier2"):
+                candidates_meta.append(meta)
+    if not candidates_meta:
+        return None
+    epoch_min = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    return max(candidates_meta, key=lambda m: (m.get("generated_dt") or epoch_min, str(m.get("dirname") or "")))
 
 
 def determine_tier2_gate_mode(
@@ -1126,16 +1242,21 @@ def determine_tier2_gate_mode(
     now_utc: Optional[datetime.datetime] = None,
     max_age_hours: float = DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
     force_mode: Optional[str] = None,
+    state_file: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    ATT-10424 / REQ-PRO-162.1: Deterministically resolves Ceremony 2 gate cadence:
+    ATT-10424 / ATT-10664 / REQ-PRO-162.1 / REQ-PRO-177.2: Deterministically resolves Ceremony 2 gate cadence:
       - 02_Spät: Daily Tier-2 Gate evaluating cumulative diff since latest Daily Tier-2 baseline.
       - 01_Früh / 03_Nacht: Fast Merge-Safety Gate unless > max_age_hours (24h) elapsed since
         latest Daily Tier-2 baseline (or none exists) AND cumulative app/ changes exist.
     """
     cleaned = (schicht_or_baseline or "").strip()
     is_02_spaet = _is_02_spaet_schicht(cleaned)
-    latest_daily = find_latest_daily_tier2_baseline(repo_root=repo_root, exclude_baseline=cleaned)
+    latest_daily = find_latest_daily_tier2_baseline(
+        repo_root=repo_root,
+        exclude_baseline=cleaned,
+        state_file=state_file,
+    )
 
     eff_now = now_utc or datetime.datetime.now(datetime.timezone.utc)
     if eff_now.tzinfo is None:
@@ -1257,9 +1378,10 @@ def check_tier2_mode(
     now_utc: Optional[datetime.datetime] = None,
     max_age_hours: float = DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
     force_mode: Optional[str] = None,
+    state_file: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    ATT-10562 / REQ-PRO-162: Programmatic entrypoint matching CLI `check-tier2-mode`.
+    ATT-10562 / ATT-10664 / REQ-PRO-162 / REQ-PRO-177.2: Programmatic entrypoint matching CLI `check-tier2-mode`.
     Delegates to `determine_tier2_gate_mode(...)`.
     """
     return determine_tier2_gate_mode(
@@ -1270,6 +1392,7 @@ def check_tier2_mode(
         now_utc=now_utc,
         max_age_hours=max_age_hours,
         force_mode=force_mode,
+        state_file=state_file,
     )
 
 
@@ -1528,6 +1651,7 @@ def generate_baseline_manifest(
     release_artifacts_path: Optional[str] = None,
     governance_diagnostics: Optional[List[str]] = None,
     governance_disposition: Optional[str] = None,
+    state_file: Optional[str] = None,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -1561,7 +1685,12 @@ def generate_baseline_manifest(
         tag_type = t_res.stdout.strip() or "UNKNOWN"
 
     norm_dir = sanitize_baseline_dirname(baseline_name)
-    baseline_type = "sprint" if (baseline_name.startswith("sprint/") or baseline_name.startswith("sprint_")) else "release"
+    if baseline_name.startswith(("sprint/", "sprint_")):
+        baseline_type = "sprint"
+    elif baseline_name.startswith(("weekly/", "weekly_")):
+        baseline_type = "weekly"
+    else:
+        baseline_type = "release"
 
     req_counts = _parse_master_index_counts(os.path.join(repo_root, "docs", "requirements.md"), "req")
     tst_counts = _parse_master_index_counts(os.path.join(repo_root, "docs", "tests.md"), "tst")
@@ -1576,7 +1705,7 @@ def generate_baseline_manifest(
         repo_root,
         override=governance_status,
         base_ref=gov_base_ref,
-        exclude_baseline=baseline_name if baseline_type == "sprint" else None,
+        exclude_baseline=baseline_name if baseline_type in ("sprint", "weekly") else None,
     )
     gov_diags: List[str] = []
     for item in list(governance_diagnostics or []) + list(resolved_gov_diags or []):
@@ -1608,6 +1737,7 @@ def generate_baseline_manifest(
             develop_ref=base_ref,
             repo_root=repo_root,
             force_mode=force_arg,
+            state_file=state_file,
         )
         ticket_bundles = _collect_ticket_evidence_bundles(
             repo_root=repo_root,
@@ -1781,6 +1911,24 @@ def generate_baseline_manifest(
 
     with open(target_file, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+    # ATT-10664 / REQ-PRO-177.2: Auto-update Tier-2 recency state on daily/weekly baselines,
+    # guarding the default host cache path strictly to the live REPO_ROOT so temp-repo tests stay isolated.
+    if (baseline_type == "weekly") or (gate_info and gate_info.get("mode") == TIER2_MODE_DAILY):
+        resolved_state, is_explicit_state = _resolve_tier2_state_path(state_file)
+        if is_explicit_state or os.path.realpath(repo_root) == os.path.realpath(REPO_ROOT):
+            try:
+                record_tier2_pass(
+                    schicht=baseline_name,
+                    mode=TIER2_MODE_DAILY,
+                    target_ref=commit_sha,
+                    evidence_path=evidence.get("rel_path"),
+                    state_file=resolved_state,
+                    repo_root=repo_root,
+                    recorded_utc=generated_utc,
+                )
+            except Exception:
+                pass
 
     remote_warn = remote_sync_info.get("warning")
     if remote_lag_exceeded:
@@ -3670,54 +3818,34 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_man.add_argument("--allow-failed-governance", action="store_true", help="Allow manifest emission even if governance verification failed")
     p_man.add_argument("--allow-missing-evidence", action="store_true", help="Allow manifest emission even if test evidence artifact is missing (NONE)")
     p_man.add_argument("--prune-stale-branches", action="store_true", help="Prune merged stale local branches after generating manifest")
-    p_man.add_argument(
-        "--tier2-mode",
-        choices=["auto", TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY],
-        default="auto",
-        help="Tier-2 gate mode for sprint manifests (default: auto)",
-    )
-    p_man.add_argument(
-        "--tickets",
-        nargs="*",
-        default=None,
-        help="Optional explicit ticket keys (ATT-*) whose SHA-256 evidence bundles should be linked in manifest.md",
-    )
+    p_man.add_argument("--tier2-mode", choices=["auto", TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY], default="auto", help="Tier-2 gate mode for sprint manifests (default: auto)")
+    p_man.add_argument("--tickets", nargs="*", default=None, help="Optional explicit ticket keys (ATT-*) whose SHA-256 evidence bundles should be linked in manifest.md")
     p_man.add_argument("--base-ref", default="develop", help="Base integration branch for Schicht diff & ticket extraction (default: develop)")
     p_man.add_argument("--release-artifacts", default=None, help="Optional path to staged release_artifacts.json for release manifests")
-    p_man.add_argument(
-        "--governance-disposition",
-        default=None,
-        help="Explicit disposition when Governance Status is FAIL (accepted-deviation:<KEY> or fixed-by:<sha>)",
-    )
+    p_man.add_argument("--governance-disposition", default=None, help="Explicit disposition when Governance Status is FAIL (accepted-deviation:<KEY> or fixed-by:<sha>)")
     p_man.add_argument("--out", default=None, help="Explicit output path")
+    p_man.add_argument("--state-file", default=None, help="Optional path to host-local tier2_state.json")
 
-    p_disp = sub.add_parser(
-        "set-manifest-disposition",
-        help="Record an explicit accepted-deviation:<KEY> or fixed-by:<sha> disposition on an existing FAIL manifest.md (ATT-10795).",
-    )
+    p_disp = sub.add_parser("set-manifest-disposition", help="Record accepted-deviation:<KEY> or fixed-by:<sha> on an existing FAIL manifest.md (ATT-10795).")
     p_disp.add_argument("target", help="Baseline name (e.g. sprint/2026-12-19_02_Spät) or path to manifest.md")
     p_disp.add_argument("--disposition", required=True, help="Canonical disposition (accepted-deviation:ATT-<N> or fixed-by:<sha>)")
 
-    p_t2 = sub.add_parser(
-        "check-tier2-mode",
-        help="Resolve Ceremony 2 gate mode (merge-safety vs daily), cumulative diff base, and conditional test triggers (ATT-10424).",
-    )
+    p_t2 = sub.add_parser("check-tier2-mode", help="Resolve Ceremony 2 gate mode (merge-safety vs daily), cumulative diff base, and conditional test triggers (ATT-10424).")
     p_t2.add_argument("schicht", help="Closing Schicht or baseline name (e.g. 2026-12-10_03_Nacht or sprint/2026-12-10_02_Spät)")
     p_t2.add_argument("--target", default="HEAD", help="Target commit/ref of the closing Schicht (default: HEAD)")
     p_t2.add_argument("--develop", default="develop", help="Integration branch ref (default: develop)")
-    p_t2.add_argument(
-        "--max-age-hours",
-        type=float,
-        default=DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
-        help="Rollover age threshold in hours when 02_Spät is skipped (default: 24.0)",
-    )
-    p_t2.add_argument(
-        "--force-mode",
-        choices=[TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY],
-        default=None,
-        help="Force a specific Tier-2 gate mode",
-    )
+    p_t2.add_argument("--max-age-hours", type=float, default=DEFAULT_DAILY_TIER2_MAX_AGE_HOURS, help="Rollover age threshold in hours when 02_Spät is skipped (default: 24.0)")
+    p_t2.add_argument("--force-mode", choices=[TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY], default=None, help="Force a specific Tier-2 gate mode")
+    p_t2.add_argument("--state-file", default=None, help="Optional path to host-local tier2_state.json")
     p_t2.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_rec = sub.add_parser("record-tier2-pass", help="Record a completed Daily/Merge-Safety Tier-2 pass into host-local tier2_state.json (ATT-10664).")
+    p_rec.add_argument("--schicht", required=True, help="Schicht or weekly baseline name (e.g. 2026-12-25_02_Spät)")
+    p_rec.add_argument("--mode", choices=[TIER2_MODE_DAILY, TIER2_MODE_MERGE_SAFETY], default=TIER2_MODE_DAILY, help="Completed Tier-2 gate mode (default: daily)")
+    p_rec.add_argument("--sha", "--target", dest="target_ref", default="HEAD", help="Target commit SHA or ref (default: HEAD)")
+    p_rec.add_argument("--evidence", default=None, help="Optional test evidence path")
+    p_rec.add_argument("--state-file", default=None, help="Optional override path for tier2_state.json")
+    p_rec.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_clean = sub.add_parser("cleanup-audit", help="Dry-run-by-default branch and tag hygiene audit.")
     p_clean.add_argument("--base", default="develop", help="Base integration branch (default: develop)")
@@ -3861,6 +3989,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             base_ref=args.base_ref,
             release_artifacts_path=args.release_artifacts,
             governance_disposition=args.governance_disposition,
+            state_file=args.state_file,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
@@ -3878,6 +4007,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             repo_root=args.repo_root,
             max_age_hours=args.max_age_hours,
             force_mode=args.force_mode,
+            state_file=args.state_file,
         )
         if args.json:
             print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -3891,6 +4021,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"run_python_tests={report['run_python_tests']}"
             )
         return 0
+
+    if args.command == "record-tier2-pass":
+        ok, report, msg = record_tier2_pass(
+            schicht=args.schicht, mode=args.mode, target_ref=args.target_ref,
+            evidence_path=args.evidence, state_file=args.state_file, repo_root=args.repo_root,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if (args.json and ok) else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
 
     if args.command == "cleanup-audit":
         if args.prune_stale_branches:

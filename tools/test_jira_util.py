@@ -5128,5 +5128,132 @@ class TestAtt10767HeliumM562Provenance(unittest.TestCase):
         self.assertEqual(cm.exception.code, 1)
 
 
+class TestAtt10664StreamlinedCeremonyCadence(unittest.TestCase):
+    """ATT-10664 / REQ-PRO-177 / TST-PRO-177.1 & TST-PRO-177.3: Lightweight handoff & weekly stratified QA audit."""
+
+    @tst("TST-PRO-177.1")
+    def test_post_schicht_handoff_compact_cap_and_paginated_idempotency(self):
+        from unittest import mock
+        # 1. <= 15 non-empty lines even with 12 delivered tickets, 6 WIP items, 5 blockers
+        body = jira_util.format_schicht_handoff_comment(
+            schicht_name="2026-12-25_02_Spät",
+            develop_sha="abcdef1234567890",
+            tier2_mode="daily",
+            tier2_status="PASS",
+            delivered=[f"ATT-{1000 + i}" for i in range(12)],
+            delivered_sp="28.0",
+            wip=[f"feature/ATT-{2000 + i}@sha{i}" for i in range(6)],
+            apk_status="5.0.0-dev-2026-12-25_02_Spaet-abcdef12",
+            archived_453=12,
+            blockers=[f"blk-{i}" for i in range(5)],
+        )
+        non_empty = [ln for ln in body.splitlines() if ln.strip()]
+        self.assertLessEqual(len(non_empty), 15)
+        self.assertIn("[Schicht-Handoff: 2026-12-25_02_Spät]", body)
+        self.assertIn("(+6 more)", body)
+        self.assertIn("(+2 more)", body)
+        self.assertIn("(+2 more)", body)
+        self.assertIn("28.0 SP", body)
+
+        # 2. First post writes onto rolling Wochen Review & Retro; second post deduplicates via paginated find_weekly_rollup_comment
+        with mock.patch.object(jira_util, "ensure_weekly_retro_ticket", return_value="ATT-10812") as mock_ensure, \
+             mock.patch.object(jira_util, "find_weekly_rollup_comment", side_effect=[None, {"id": "999", "text": "[Schicht-Handoff: 2026-12-25_02_Spät]"}]) as mock_find, \
+             mock.patch.object(jira_util, "add_comment") as mock_add:
+            res1 = jira_util.post_schicht_handoff(
+                schicht_name="2026-12-25_02_Spät",
+                develop_sha="abcdef12",
+                tier2_mode="daily",
+                tier2_status="PASS",
+                delivered=["ATT-10664"],
+                delivered_sp="3.0",
+                archived_453=1,
+            )
+            res2 = jira_util.post_schicht_handoff(
+                schicht_name="2026-12-25_02_Spät",
+                develop_sha="abcdef12",
+                tier2_mode="daily",
+                tier2_status="PASS",
+                delivered=["ATT-10664"],
+                delivered_sp="3.0",
+                archived_453=1,
+            )
+            self.assertTrue(res1["posted"])
+            self.assertFalse(res2["posted"])
+            self.assertEqual(mock_add.call_count, 1)
+            self.assertEqual(mock_find.call_count, 2)
+            mock_ensure.assert_called()
+
+    @tst("TST-PRO-177.3")
+    def test_qa_audit_weekly_mode_stratified_5pct_and_non_colliding_output(self):
+        from unittest import mock
+        parsed = jira_util.parse_qa_audit_cli_args(["qa-audit", "--weekly", "2026-KW52", "--seed=42", "--model=gemini-4-neon-high", "--vendor=google"])
+        self.assertEqual(parsed["weekly"], "2026-KW52")
+        self.assertEqual(parsed["seed"], 42)
+
+        # Build 40 completed tickets across 2 Schichten in 2026-KW52 (tier-a, tier-b, tier-c) -> ceil(40*0.05)=2
+        def _mk_issue(num, tier):
+            return {
+                "key": f"ATT-{num}",
+                "fields": {
+                    "summary": f"Ticket {num}",
+                    "description": "",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "priority": {"name": "Medium"},
+                    "labels": [tier],
+                    "subtasks": [],
+                    "comment": {"comments": [], "total": 0},
+                },
+            }
+
+        sprint1_issues = [_mk_issue(11000 + i, "tier-a" if i < 4 else "tier-b") for i in range(20)]
+        sprint2_issues = [_mk_issue(11020 + i, "tier-c") for i in range(20)]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.email", "t@e.com"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.name", "Test"], cwd=tmpdir)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-11000: init"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+
+            fake_sprints = [
+                {"id": 600, "name": "2026-12-24_02_Spät", "state": "closed"},
+                {"id": 601, "name": "2026-12-24_03_Nacht", "state": "closed"},
+                {"id": 590, "name": "2026-12-17_01_Früh", "state": "closed"},  # KW51 - excluded
+            ]
+
+            def _fake_jira_req(url, *args, **kwargs):
+                if url.endswith("/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                return {"comments": []}
+
+            with mock.patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://mock.atlassian.net", "JIRA_QA_USER": "qa@example.com", "JIRA_USER": "a1@example.com"}), \
+                 mock.patch.object(jira_util, "jira_request", side_effect=_fake_jira_req), \
+                 mock.patch.object(jira_util, "fetch_all_sprint_issues", side_effect=lambda _b, sid, *_a, **_k: sprint1_issues if sid == 600 else sprint2_issues), \
+                 mock.patch.object(jira_util, "create_issue", return_value="ATT-19999"), \
+                 mock.patch.object(jira_util, "paged_jql_search", return_value=[]):
+                out_path, results = jira_util.qa_audit(
+                    weekly="2026-KW52",
+                    role="qa",
+                    repo_root=tmpdir,
+                    seed=202652,
+                    allow_detached=True,
+                    model="gemini-4-neon-high",
+                    vendor="google",
+                )
+            self.assertTrue(out_path.endswith(os.path.join("docs", "engineering", "qa_audits", "weekly_audit_2026_KW52.md")))
+            self.assertNotIn("weekly_qa_", os.path.basename(out_path))
+            self.assertEqual(len(results), 2)
+            with open(out_path, "r", encoding="utf-8") as fh:
+                md = fh.read()
+            self.assertIn("# Weekly QA Process-Compliance Audit: 2026-KW52", md)
+            self.assertIn(">= 5% stratified dynamic threshold enforced", md)
+            self.assertNotIn(">= 10%", md)
+
+
 if __name__ == "__main__":
     unittest.main()

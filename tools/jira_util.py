@@ -7362,6 +7362,58 @@ def post_weekly_retro_rollup(
     return weekly_key
 
 
+def format_schicht_handoff_comment(
+    schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
+    delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
+    archived_453=0, blockers=None, max_lines=15,
+):
+    """ATT-10664 / REQ-PRO-177.1: Concise <= 15-line per-Schicht handoff for rolling Wochen Review & Retro."""
+    s_name = str(schicht_name or "").strip()
+    deliv_items = [str(x).strip() for x in (delivered or []) if str(x).strip()]
+    deliv_str = (", ".join(deliv_items[:6]) + f" (+{len(deliv_items) - 6} more)") if len(deliv_items) > 6 else (", ".join(deliv_items) or "None")
+    sp_suffix = f" ({delivered_sp} SP)" if delivered_sp is not None and str(delivered_sp).strip() != "" else ""
+    wip_items = [str(x).strip() for x in (wip or []) if str(x).strip()]
+    wip_str = ("; ".join(wip_items[:4]) + f" (+{len(wip_items) - 4} more)") if len(wip_items) > 4 else ("; ".join(wip_items) or "None")
+    blk_items = [str(x).strip() for x in (blockers or []) if str(x).strip()]
+    blk_str = ("; ".join(blk_items[:3]) + f" (+{len(blk_items) - 3} more)") if len(blk_items) > 3 else ("; ".join(blk_items) or "None")
+    lines = [
+        f"h4. [Schicht-Handoff: {s_name}]",
+        f"* *develop SHA*: `{str(develop_sha or 'UNKNOWN').strip()[:12]}` | *Tier-2*: `{str(tier2_mode or 'merge-safety').strip()}` ({str(tier2_status or 'PASS').strip()})",
+        f"* *Delivered*: {len(deliv_items)} ticket(s){sp_suffix} — {deliv_str}",
+        f"* *Carryover WIP*: {wip_str}",
+        f"* *APK / 453*: {str(apk_status or 'N/A').strip()} | Archived to `453`: {int(archived_453 or 0)}",
+        f"* *Blockers / Notes*: {blk_str}",
+    ]
+    cap = max(1, min(int(max_lines or 15), 15))
+    return "\n".join([ln for ln in lines if ln.strip()][:cap])
+
+
+def post_schicht_handoff(
+    schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
+    delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
+    archived_453=0, blockers=None, target_week=None, role="coordinator",
+):
+    """ATT-10664 / REQ-PRO-177.1: Posts idempotent <= 15-line handoff onto rolling Wochen Review & Retro (paginated dedup)."""
+    s_name = str(schicht_name or "").strip()
+    if not s_name:
+        raise ValueError("Error: --schicht is required for post-schicht-handoff.")
+    marker = f"[Schicht-Handoff: {s_name}]"
+    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name, target_week=target_week)
+    if not weekly_key:
+        raise RuntimeError(f"Error: Could not resolve rolling Wochen Review & Retro ticket for '{s_name}'.")
+    if find_weekly_rollup_comment(weekly_key, marker, role=role) is not None:
+        print(f"Schicht handoff for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
+        return {"weekly_key": weekly_key, "posted": False, "marker": marker}
+    body = format_schicht_handoff_comment(
+        schicht_name=s_name, develop_sha=develop_sha, tier2_mode=tier2_mode, tier2_status=tier2_status,
+        delivered=delivered, delivered_sp=delivered_sp, wip=wip, apk_status=apk_status,
+        archived_453=archived_453, blockers=blockers,
+    )
+    add_comment(weekly_key, body, role=role)
+    print(f"Posted lightweight Schicht handoff for '{s_name}' to {weekly_key}.")
+    return {"weekly_key": weekly_key, "posted": True, "marker": marker, "body": body}
+
+
 def _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=None, role="coordinator"):
     """Best-effort resolution of the Schicht/Sprint name associated with a per-Schicht retro ticket."""
     if sprint_arg:
@@ -10891,7 +10943,7 @@ def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pa
     return deliv_str, gate_str
 
 
-def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None, provenance=None):
+def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None, provenance=None, sample_rate=0.10, is_weekly=False):
     import datetime
     date_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     s_id = sprint_info.get("id")
@@ -10905,7 +10957,8 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     prov = provenance if isinstance(provenance, dict) else resolve_qa_audit_provenance({})
 
     sampled_keys = [r["key"] for r in audit_results]
-    sampled_keys_str = ", ".join(sampled_keys) if sampled_keys else "N/A (0 merged tickets in sprint)"
+    sampled_keys_str = ", ".join(sampled_keys) if sampled_keys else ("N/A (0 merged tickets in week)" if is_weekly else "N/A (0 merged tickets in sprint)")
+    pct_int = int(round(float(sample_rate) * 100))
     if total_tickets == 0 and total_sampled == 0:
         sample_size_str = "0 / 0 merged tickets (N/A (0 merged tickets in sprint))"
         compliant_summary_str = "0 / 0 (N/A)"
@@ -10913,11 +10966,13 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
         sample_size_str = f"{total_sampled} / {total_tickets} merged ticket (all merged tickets audited)"
         compliant_summary_str = f"{compliant_count} / {total_sampled}"
     else:
-        sample_size_str = f"{total_sampled} / {total_tickets} tickets (>= 10% dynamic threshold enforced)"
+        qual = "stratified " if is_weekly else ""
+        sample_size_str = f"{total_sampled} / {total_tickets} tickets (>= {pct_int}% {qual}dynamic threshold enforced)"
         compliant_summary_str = f"{compliant_count} / {total_sampled}"
 
+    title_line = f"# Weekly QA Process-Compliance Audit: {s_name}" if is_weekly else f"# Sprint QA Process-Compliance Audit: Sprint {s_name} (ID: {s_id})"
     lines = [
-        f"# Sprint QA Process-Compliance Audit: Sprint {s_name} (ID: {s_id})",
+        title_line,
         "",
         f"**Date**: {date_str}  ",
         f"**Auditor Role**: `{auditor_role}`  ",
@@ -11321,28 +11376,18 @@ def extract_concrete_req_ids(text):
 
 
 def qa_audit(
-    sprint_arg=None,
-    sample_size=None,
-    out_path=None,
-    role="qa",
-    as_role=None,
-    repo_root=None,
-    seed=None,
-    allow_detached=False,
-    model=None,
-    vendor=None,
-    author_vendor="google",
+    sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None,
+    repo_root=None, seed=None, allow_detached=False, model=None, vendor=None,
+    author_vendor="google", weekly=None, sample_rate=None,
 ):
     """
-    REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
-    Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an ASPICE SUP.1 QA process-compliance audit.
-    Requires dedicated 'qa' role (--as qa), refusing agent1/agent2/coordinator (ATT-9517 / SUP.1.BP1).
-    Generates structured markdown report in docs/engineering/qa_audits/<sprint>.md.
+    REQ-PRO-061.1 / REQ-PRO-091 / REQ-PRO-177.3:
+    Per-sprint (>= 10%) or weekly (--weekly YYYY-KWww, stratified >= 5% -> weekly_audit_<YYYY>_<KWww>.md)
+    ASPICE SUP.1 QA process-compliance audit. Strictly requires --as qa.
     """
     if as_role:
         role = as_role
-    norm_role = (role or "").strip().lower()
-    if norm_role != "qa":
+    if (role or "").strip().lower() != "qa":
         raise ValueError(
             f"Error: Auditor role cannot be '{role}'. "
             "Under ASPICE SUP.1.BP1 (ATT-9517, REQ-PRO-091), QA audit must be performed strictly by the dedicated 'qa' role (--as qa); 'agent1', 'agent2', and 'coordinator' are prohibited."
@@ -11369,12 +11414,7 @@ def qa_audit(
         provenance_config = get_config(role="qa", strip_other_roles=False)
     except TypeError:
         provenance_config = config
-    provenance = resolve_qa_audit_provenance(
-        config=provenance_config,
-        model=model,
-        vendor=vendor,
-        author_vendor=author_vendor,
-    )
+    provenance = resolve_qa_audit_provenance(config=provenance_config, model=model, vendor=vendor, author_vendor=author_vendor)
     base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -11382,86 +11422,81 @@ def qa_audit(
         sys.exit(1)
     board_id = boards[0]["id"]
 
-    target_sprint = resolve_sprint_object(base, board_id, sprint_arg=sprint_arg, role=role)
-    if not target_sprint:
-        s_desc = sprint_arg if sprint_arg else "active sprint"
-        print(f"Error: Sprint '{s_desc}' not found on board {board_id}.", file=sys.stderr)
-        sys.exit(1)
+    is_weekly_mode = bool(weekly and str(weekly).strip())
+    eff_sample_rate = float(sample_rate) if sample_rate is not None else (0.05 if is_weekly_mode else 0.10)
+    fields_csv = f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}"
+    subtask_comments, parent_issues = {}, []
 
-    s_id = target_sprint["id"]
-    s_name = target_sprint["name"].strip()
-
-    sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
-    if sprint_head["behind_count"] > 0:
-        if not allow_detached:
-            raise ValueError(
-                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
-                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
-            )
-        for w in sprint_head["warnings"]:
-            print(f"Warning: {w}", file=sys.stderr)
-
-    print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
-
-    issues = fetch_all_sprint_issues(
-        base,
-        s_id,
-        f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}",
-        role=role
-    )
-
-    subtask_comments = {
-        i["key"]: i.get("fields", {}).get("comment", {}).get("comments", [])
-        for i in issues
-        if i.get("fields", {}).get("issuetype", {}).get("subtask", False) and i.get("key")
-    }
-
-    parent_issues = [
-        i for i in issues
-        if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-        and not is_ceremony_retro_ticket(i)
-        and i.get("key") != "ATT-232"
-    ]
-
-    if not parent_issues:
-        # Archived closed sprints move completed tickets out of the sprint into Bereit für PO Abnahme (453)
-        # with label sprint-<s_name>; fall back to JQL label lookup when sprint issue list has no parents.
-        safe_s_name = s_name.replace('"', '\\"')
-        label_candidates = [f"sprint-{safe_s_name}"]
-        underscored = re.sub(r"\s+", "_", safe_s_name)
-        if underscored != safe_s_name:
-            label_candidates.append(f"sprint-{underscored}")
-        labels_jql = ", ".join(f'"{lbl}"' for lbl in label_candidates)
-        fallback_jql = (
-            f"project = ATT AND issuetype != Sub-task "
-            f"AND labels in ({labels_jql}) ORDER BY key ASC"
-        )
-        fallback_fields = [
-            "summary", "description", "status", "issuetype", "priority", "labels", "subtasks", "comment", STORY_POINTS_FIELD, RISK_TIER_FIELD_ID
-        ]
-        archived_issues = paged_jql_search(fallback_jql, fallback_fields, role=role, config=config)
-        parent_issues = [
-            i for i in archived_issues
+    def _collect_sprint_parents(sp_id, sp_name):
+        sp_issues = fetch_all_sprint_issues(base, sp_id, fields_csv, role=role)
+        for i in sp_issues:
+            if i.get("fields", {}).get("issuetype", {}).get("subtask", False) and i.get("key"):
+                subtask_comments[i["key"]] = i.get("fields", {}).get("comment", {}).get("comments", [])
+        found = [
+            i for i in sp_issues
             if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-            and not is_ceremony_retro_ticket(i)
-            and i.get("key") != "ATT-232"
+            and not is_ceremony_retro_ticket(i) and i.get("key") != "ATT-232"
         ]
+        if not found and sp_name:
+            safe_s = sp_name.replace('"', '\\"')
+            lbls = [f"sprint-{safe_s}"] + ([f"sprint-{re.sub(r'\\s+', '_', safe_s)}"] if re.sub(r"\s+", "_", safe_s) != safe_s else [])
+            jql = f"project = ATT AND issuetype != Sub-task AND labels in ({', '.join(f'\"{l}\"' for l in lbls)}) ORDER BY key ASC"
+            found = [
+                i for i in paged_jql_search(jql, fields_csv.split(","), role=role, config=config)
+                if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
+                and not is_ceremony_retro_ticket(i) and i.get("key") != "ATT-232"
+            ]
+        return found
+
+    if is_weekly_mode:
+        target_week = resolve_target_iso_week(target_week=str(weekly).strip())
+        s_id, s_name = target_week, target_week
+        print(f"Conducting Weekly QA process-compliance audit for ISO week '{target_week}'...")
+        sprints, start_at = [], 0
+        while True:
+            page = jira_request(f"{base}/rest/agile/1.0/board/{board_id}/sprint?state=active,closed&startAt={start_at}&maxResults=50", role=role) or {}
+            vals = page.get("values", [])
+            sprints.extend(vals)
+            if page.get("isLast", True) or not vals:
+                break
+            start_at += len(vals)
+        seen_keys = set()
+        for sp in sprints:
+            if sp.get("id") not in PROTECTED_PSEUDO_SPRINT_IDS and _extract_sprint_iso_week(sp.get("name", "")) == target_week:
+                for p in _collect_sprint_parents(sp["id"], str(sp.get("name") or "").strip()):
+                    if p.get("key") and p["key"] not in seen_keys:
+                        seen_keys.add(p["key"])
+                        parent_issues.append(p)
+    else:
+        target_sprint = resolve_sprint_object(base, board_id, sprint_arg=sprint_arg, role=role)
+        if not target_sprint:
+            print(f"Error: Sprint '{sprint_arg or 'active sprint'}' not found on board {board_id}.", file=sys.stderr)
+            sys.exit(1)
+        s_id, s_name = target_sprint["id"], target_sprint["name"].strip()
+        sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
+        if sprint_head["behind_count"] > 0:
+            if not allow_detached:
+                raise ValueError(
+                    f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
+                    "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+                )
+            for w in sprint_head["warnings"]:
+                print(f"Warning: {w}", file=sys.stderr)
+        print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
+        parent_issues = _collect_sprint_parents(s_id, s_name)
 
     for p in parent_issues:
-        subtasks = p.get("fields", {}).get("subtasks", [])
-        for st in subtasks:
+        for st in p.get("fields", {}).get("subtasks", []):
             st_key = st.get("key")
             if st_key and not st.get("comments"):
                 if st_key in subtask_comments:
                     st["comments"] = subtask_comments[st_key]
                 else:
                     try:
-                        c_res = jira_request(f"{base}/rest/api/2/issue/{st_key}/comment", role=role)
-                        st["comments"] = c_res.get("comments", [])
+                        st["comments"] = jira_request(f"{base}/rest/api/2/issue/{st_key}/comment", role=role).get("comments", [])
                     except Exception:
                         st["comments"] = []
 
-    # Sampling >= max(2, ceil(len(completed_parents) * 0.10)) merged tickets (REQ-PRO-134.1/.2)
     import math
     import random
     completed_parents = [
@@ -11470,21 +11505,17 @@ def qa_audit(
         in ("final review (human)", "final review", "erledigt", "closed", "done")
     ]
     total_merged = len(completed_parents)
-    if total_merged == 0:
-        effective_sample_size = 0
-    elif total_merged < 2:
-        effective_sample_size = total_merged
+    seed = random.randint(10000, 99999) if seed is None else int(seed)
+    if is_weekly_mode:
+        min_req = max(2, int(sample_size)) if sample_size is not None else 2
+        strat_res = select_stratified_weekly_qa_sample(completed_parents, seed=seed, sample_rate=eff_sample_rate, min_sample=min_req)
+        sampled = strat_res["selected"] if isinstance(strat_res, dict) else list(strat_res)
     else:
-        min_sample = max(2, math.ceil(total_merged * 0.10))
-        requested_sample = min_sample if sample_size is None else max(int(sample_size), min_sample)
-        effective_sample_size = min(requested_sample, total_merged)
-    pool = completed_parents
-    if seed is None:
-        seed = random.randint(10000, 99999)
-    else:
-        seed = int(seed)
-    rng = random.Random(seed)
-    sampled = rng.sample(pool, effective_sample_size) if effective_sample_size > 0 and len(pool) >= effective_sample_size else list(pool)
+        effective_sample_size = 0 if total_merged == 0 else (total_merged if total_merged < 2 else min(
+            max(2, math.ceil(total_merged * eff_sample_rate)) if sample_size is None else max(int(sample_size), max(2, math.ceil(total_merged * eff_sample_rate))),
+            total_merged,
+        ))
+        sampled = random.Random(seed).sample(completed_parents, effective_sample_size) if effective_sample_size > 0 and len(completed_parents) >= effective_sample_size else list(completed_parents)
 
     audit_results = []
     overall_compliant = True
@@ -11753,15 +11784,21 @@ def qa_audit(
         total_tickets=total_merged,
         random_seed=seed,
         provenance=provenance,
+        sample_rate=eff_sample_rate,
+        is_weekly=is_weekly_mode,
     )
 
     if not out_path:
-        slug = re.sub(r"[/\\ ]+", "_", s_name).lower()
-        if not slug.startswith("sprint_"):
-            slug = f"sprint_{slug}"
-        if not slug.endswith(".md"):
-            slug += ".md"
-        out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", slug)
+        if is_weekly_mode:
+            wk_slug = re.sub(r"[-/\s]+", "_", s_name)
+            out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", f"weekly_audit_{wk_slug}.md")
+        else:
+            slug = re.sub(r"[/\\ ]+", "_", s_name).lower()
+            if not slug.startswith("sprint_"):
+                slug = f"sprint_{slug}"
+            if not slug.endswith(".md"):
+                slug += ".md"
+            out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", slug)
 
     out_dir = os.path.dirname(out_path)
     if out_dir:
@@ -12087,6 +12124,7 @@ def parse_qa_audit_cli_args(remaining_argv):
     model_arg = None
     vendor_arg = None
     author_vendor_arg = "google"
+    weekly_arg = None
     idx = 1
     while idx < len(remaining_argv):
         a = remaining_argv[idx]
@@ -12094,6 +12132,11 @@ def parse_qa_audit_cli_args(remaining_argv):
             sprint_arg = a.split("=", 1)[1]
         elif a == "--sprint" and idx + 1 < len(remaining_argv):
             sprint_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--weekly="):
+            weekly_arg = a.split("=", 1)[1]
+        elif a == "--weekly" and idx + 1 < len(remaining_argv):
+            weekly_arg = remaining_argv[idx + 1]
             idx += 1
         elif a.startswith("--sample="):
             sample_arg = int(a.split("=", 1)[1])
@@ -12145,6 +12188,7 @@ def parse_qa_audit_cli_args(remaining_argv):
         "model": model_arg,
         "vendor": vendor_arg,
         "author_vendor": author_vendor_arg,
+        "weekly": weekly_arg,
     }
 
 
@@ -12166,6 +12210,7 @@ USAGE_TEXT = (
     "                                                        Close a per-Schicht Review & Retro ticket to Erledigt after verifying rollup evidence (coordinator only)\n"
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
+    "  post-schicht-handoff --schicht <NAME> [--sha <SHA>] [--tier2-mode <MODE>] [--tier2-status <STATUS>] [--delivered <CSV>] [--sp <N>] [--wip <CSV>] [--apk <STATUS>] [--archived-453 <N>] [--blockers <CSV>] [--week <YYYY-KWww>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
     "  ensure-weekly-reviews [--force] [--claude-completion]\n"
     "                                                        Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
@@ -12218,7 +12263,7 @@ USAGE_TEXT = (
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
     "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
-    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
+    "  qa-audit [--sprint <ID|NAME> | --weekly <YYYY-KWww>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
     "                                                        Atomically reserve REQ/TST ID(s) across parallel sprint lanes\n"
@@ -12363,6 +12408,33 @@ if __name__ == "__main__":
             note=note_arg,
             role=active_role,
             sync_scorecard=True,
+        )
+    elif cmd in ("post-schicht-handoff", "post_schicht_handoff"):
+        opts = {"schicht": None, "sha": "", "tier2-mode": "merge-safety", "tier2-status": "PASS", "sp": None, "apk": "N/A", "archived-453": "0", "week": None}
+        lists = {"delivered": [], "wip": [], "blockers": []}
+        idx = 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            matched = False
+            for k in list(opts) + list(lists):
+                if a.startswith(f"--{k}=") or (a == f"--{k}" and idx + 1 < len(remaining_argv)):
+                    val = a.split("=", 1)[1] if "=" in a else remaining_argv[idx + 1]
+                    if "=" not in a:
+                        idx += 1
+                    if k in lists:
+                        lists[k].extend([x.strip() for x in val.split(",") if x.strip()])
+                    else:
+                        opts[k] = val
+                    matched = True
+                    break
+            if not matched and not a.startswith("--") and not opts["schicht"]:
+                opts["schicht"] = a
+            idx += 1
+        post_schicht_handoff(
+            schicht_name=opts["schicht"], develop_sha=opts["sha"], tier2_mode=opts["tier2-mode"],
+            tier2_status=opts["tier2-status"], delivered=lists["delivered"], delivered_sp=opts["sp"],
+            wip=lists["wip"], apk_status=opts["apk"], archived_453=int(opts["archived-453"] or 0),
+            blockers=lists["blockers"], target_week=opts["week"], role=active_role,
         )
     elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
         force = "--force" in remaining_argv

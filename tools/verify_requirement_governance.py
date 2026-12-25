@@ -728,6 +728,7 @@ ALLOWED_ENGINEERING_ENTRIES = {
     "walkthroughs",
     "test_evidence",
     "rule_history_archive.md",
+    "risk_register_archive_2026.md",
     "workflow_overview.html",
 }
 
@@ -2665,10 +2666,13 @@ def _validate_single_qa_audit(found_file, sprint_name=None):
                 sampled_cnt = int(sample_ratio_m.group(1))
                 total_cnt = int(sample_ratio_m.group(2))
                 import math
-                min_required = max(2, math.ceil(total_cnt * 0.10))
+                is_weekly_audit = os.path.basename(found_file).lower().startswith("weekly_audit_")
+                rate = 0.05 if is_weekly_audit else 0.10
+                pct_label = "5%" if is_weekly_audit else "10%"
+                min_required = max(2, math.ceil(total_cnt * rate))
                 if sampled_cnt < min_required:
                     return False, [
-                        f"ERROR: Sample size {sampled_cnt} / {total_cnt} in {found_file} is below required >= 10% dynamic threshold (minimum {min_required} required by REQ-PRO-091.2)."
+                        f"ERROR: Sample size {sampled_cnt} / {total_cnt} in {found_file} is below required >= {pct_label} dynamic threshold (minimum {min_required} required by REQ-PRO-091.2 / REQ-PRO-177.3)."
                     ]
 
         # Corrective Action Tracking check (REQ-PRO-091.3, TST-PRO-091.3)
@@ -3123,10 +3127,23 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
             f"sprint_{slug}" if not slug.startswith("sprint_") else slug,
             slug.replace("sprint_", "", 1) if slug.startswith("sprint_") else slug,
         ]
+        m_wk = re.match(r"^(?:weekly[_/]|weekly_audit_)?(\d{4})[-_](kw\d{2})(?:\.md)?$", slug, re.IGNORECASE)
+        if m_wk:
+            wk_y, wk_kw = m_wk.group(1), m_wk.group(2).lower()
+            for wk_cand in (
+                f"weekly_audit_{wk_y}_{wk_kw}.md",
+                f"weekly_audit_{wk_y}_{wk_kw.upper()}.md",
+                f"weekly_qa_{wk_y}_{wk_kw}.md",
+                f"weekly_qa_{wk_y}_{wk_kw.upper()}.md",
+            ):
+                if wk_cand not in candidates:
+                    candidates.append(wk_cand)
 
         found_file = None
+        qa_entries_lower = {fn.lower(): fn for fn in os.listdir(qa_dir)}
         for cand in candidates:
-            cand_path = os.path.join(qa_dir, cand)
+            actual = qa_entries_lower.get(cand.lower(), cand)
+            cand_path = os.path.join(qa_dir, actual)
             if os.path.isfile(cand_path):
                 found_file = cand_path
                 break
@@ -3145,11 +3162,11 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
             if f.endswith(".md")
             and not f.startswith(".")
             and f.lower() not in QA_AUDIT_AUXILIARY_FILES
-            and f.lower().startswith(("sprint_", "weekly_qa_"))
+            and f.lower().startswith(("sprint_", "weekly_qa_", "weekly_audit_"))
         )
         if not md_files:
             return False, [
-                f"ERROR: No sprint QA process-compliance audit files (sprint_*.md / weekly_qa_*.md) found in {qa_dir}"
+                f"ERROR: No sprint QA process-compliance audit files (sprint_*.md / weekly_qa_*.md / weekly_audit_*.md) found in {qa_dir}"
             ]
 
         all_errors = []
@@ -3471,6 +3488,7 @@ RETRO_PROTECTED_EXACT = {
     "docs/project_governance.md",
     "docs/project_protocol.md",
     "docs/engineering/rule_history_archive.md",
+    "docs/engineering/risk_register_archive_2026.md",
 }
 
 
@@ -3998,6 +4016,9 @@ def verify_test_evidence(target_id=None, repo_root=None, require_ancestry=None, 
             f"sprint_{slug}" if not slug.startswith("sprint_") else slug,
             slug.replace("sprint_", "", 1) if slug.startswith("sprint_") else slug,
         ]
+        weekly_norm = re.sub(r"^(weekly_\d{4})-(KW\d{2})$", r"\1_\2", slug, flags=re.IGNORECASE)
+        if weekly_norm not in candidates:
+            candidates.append(weekly_norm)
 
         found_json = None
         if os.path.isdir(evidence_dir):
@@ -11718,8 +11739,8 @@ def _collect_develop_commits_since_prior_baseline(
     exclude_baseline=None,
 ):
     """
-    ATT-10517 / C50-09: Resolve the latest prior `sprint/*` baseline tag on `develop_ref`
-    (excluding `exclude_baseline` if set) and return `(prior_tag, commit_shas)` covering:
+    ATT-10517 / C50-09 / ATT-10664: Resolve the latest prior `sprint/*` or `weekly/*` baseline tag
+    on `develop_ref` (excluding `exclude_baseline` if set) and return `(prior_tag, commit_shas)` covering:
       1. All non-merge first-parent commits on `develop_ref` since `prior_tag`
       2. All side-branch commits from any non-sprint/non-release direct merge into `develop_ref`.
     """
@@ -11729,8 +11750,11 @@ def _collect_develop_commits_since_prior_baseline(
         excl_candidates.add(excl_raw)
         if excl_raw.startswith("sprint/"):
             excl_candidates.add(excl_raw[len("sprint/"):])
+        elif excl_raw.startswith("weekly/"):
+            excl_candidates.add(excl_raw[len("weekly/"):])
         else:
             excl_candidates.add(f"sprint/{excl_raw}")
+            excl_candidates.add(f"weekly/{excl_raw}")
 
     chk_dev = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", develop_ref],
@@ -11742,7 +11766,10 @@ def _collect_develop_commits_since_prior_baseline(
         return None, []
 
     tags_out = subprocess.check_output(
-        ["git", "for-each-ref", f"--merged={develop_ref}", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags/sprint/*"],
+        [
+            "git", "for-each-ref", f"--merged={develop_ref}", "--sort=-creatordate",
+            "--format=%(refname:short)", "refs/tags/sprint/*", "refs/tags/weekly/*",
+        ],
         cwd=repo_root,
         stderr=subprocess.DEVNULL,
     ).decode("utf-8", errors="replace").splitlines()
