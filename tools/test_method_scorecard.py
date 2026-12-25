@@ -3364,5 +3364,62 @@ class TestAtt10789DualProbeScorecardVerification(unittest.TestCase):
             self.assertIn("11,085 Android + 1,061 Python", md)
 
 
+class TestAtt10279BerlinDstAndVendorImport(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.4: Europe/Berlin CET/CEST DST bounds, corrupt JSONL warn/skip & single-source vendor import."""
+
+    @tst("TST-PRO-181.4")
+    def test_collect_git_metrics_uses_europe_berlin_cet_and_cest_offsets_with_timeout(self):
+        import datetime as dt
+        captured = []
+
+        def fake_check_output(cmd, **kwargs):
+            captured.append((cmd, kwargs))
+            return ""
+
+        with patch("method_scorecard.subprocess.check_output", side_effect=fake_check_output):
+            # Winter week (CET = +01:00)
+            method_scorecard.collect_git_metrics("/tmp", "HEAD", dt.date(2026, 1, 12), dt.date(2026, 1, 18))
+            # Summer week (CEST = +02:00)
+            method_scorecard.collect_git_metrics("/tmp", "HEAD", dt.date(2026, 7, 6), dt.date(2026, 7, 12))
+
+        winter_cmd, winter_kw = captured[0]
+        summer_cmd, summer_kw = captured[1]
+        self.assertIn("--since=2026-01-12T00:00:00+01:00", winter_cmd)
+        self.assertIn("--until=2026-01-18T23:59:59+01:00", winter_cmd)
+        self.assertGreater(winter_kw.get("timeout", 0), 0)
+        self.assertIn("--since=2026-07-06T00:00:00+02:00", summer_cmd)
+        self.assertIn("--until=2026-07-12T23:59:59+02:00", summer_cmd)
+        self.assertGreater(summer_kw.get("timeout", 0), 0)
+
+    @tst("TST-PRO-181.4")
+    def test_aggregate_process_metrics_warns_and_skips_corrupt_jsonl_lines(self):
+        import datetime as dt
+        import io
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = os.path.join(tmpdir, "process_metrics.jsonl")
+            valid_rec = {
+                "sprint_name": "2026-12-25_01_Früh",
+                "process_version": "aaa-v2",
+                "throughput": {"completed_tickets": 4, "completed_story_points": 9.0},
+                "quality_gates": {},
+            }
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(valid_rec) + "\n{broken-json-line\n")
+            stderr_buf = io.StringIO()
+            with patch("sys.stderr", stderr_buf):
+                agg = method_scorecard.aggregate_process_metrics(p, dt.date(2026, 12, 21), dt.date(2026, 12, 27))
+            self.assertEqual(agg["schichten_completed"], 1)
+            self.assertIn("Warning: Skipping malformed JSONL line 2", stderr_buf.getvalue())
+
+    @tst("TST-PRO-181.4")
+    def test_known_stage6_plan_model_vendors_single_source_across_import_paths(self):
+        import jira_util as ju_direct
+        from tools import method_scorecard as ms_pkg
+
+        self.assertIs(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS, ju_direct.KNOWN_STAGE6_PLAN_MODEL_VENDORS)
+        self.assertEqual(ms_pkg.KNOWN_STAGE6_PLAN_MODEL_VENDORS, ju_direct.KNOWN_STAGE6_PLAN_MODEL_VENDORS)
+        self.assertEqual(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M402"), "anthropic")
+
+
 if __name__ == "__main__":
     unittest.main()

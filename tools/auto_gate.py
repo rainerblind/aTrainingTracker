@@ -152,7 +152,7 @@ def has_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
 def get_head_sha(repo_root=REPO_ROOT):
     try:
         return subprocess.check_output(
-            ["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+            ["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL, timeout=30
         ).strip()
     except Exception:
         return "UNKNOWN"
@@ -175,6 +175,7 @@ def resolve_integrated_commit_for_head(repo_root=REPO_ROOT, commit_sha=None):
             ["git", "-C", repo_root, "rev-parse", "--abbrev-ref", "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
     except Exception:
         return None
@@ -193,7 +194,7 @@ def discover_changed_files(repo_root=REPO_ROOT, base_ref="develop"):
         ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
     ):
         try:
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
+            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=60)
             for line in out.splitlines():
                 if line.strip():
                     changed.add(line.strip())
@@ -1349,6 +1350,7 @@ def _get_base_commit_timestamp(repo_root=REPO_ROOT, base_ref="develop"):
             ["git", "-C", repo_root, "merge-base", base_ref, "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         if not mb:
             return None
@@ -1356,6 +1358,7 @@ def _get_base_commit_timestamp(repo_root=REPO_ROOT, base_ref="develop"):
             ["git", "-C", repo_root, "log", "-1", "--format=%ct", mb],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         return float(out) if out else None
     except Exception:
@@ -2287,6 +2290,7 @@ def _discover_dirty_working_tree_files(repo_root=REPO_ROOT):
             ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         )
         for line in out.splitlines():
             if line.strip():
@@ -2567,6 +2571,7 @@ def _get_head_commit_timestamp(repo_root=REPO_ROOT):
             ["git", "-C", repo_root, "log", "-1", "--format=%ct", "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         return float(out) if out else None
     except Exception:

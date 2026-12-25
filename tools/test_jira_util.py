@@ -5683,5 +5683,44 @@ class TestATT10790ProbeBeforeReviewerChronology(unittest.TestCase):
         self.assertEqual(_call(_make_resolver("2026-12-25T09:00:00Z", None, None), fb_reason="claude_quota_exhausted"), "PASS")
 
 
+class TestAtt10279LockModeAndHttpTimeout(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.1 & TST-PRO-181.3: 0o600 id_reservation_lock mode and bounded jira_request urlopen timeout."""
+
+    @tst("TST-PRO-181.1")
+    def test_id_reservation_lock_creates_0600_lock_file(self):
+        import stat
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_path = os.path.join(tmpdir, "id_res.lock")
+            with jira_util.id_reservation_lock(lock_path=lock_path, timeout_sec=1.0):
+                self.assertTrue(os.path.exists(lock_path))
+            self.assertEqual(stat.S_IMODE(os.stat(lock_path).st_mode), 0o600)
+
+    @tst("TST-PRO-181.3")
+    def test_jira_request_passes_bounded_timeout_to_urlopen(self):
+        captured = {}
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def fake_urlopen(req, context=None, timeout=None):
+            captured["timeout"] = timeout
+            return _FakeResp()
+
+        cfg = {"JIRA_URL": "https://example.atlassian.net", "JIRA_AGENT1_USER": "a@b.c", "JIRA_AGENT1_TOKEN": "tok"}
+        with patch.object(jira_util, "get_config", return_value=cfg), \
+             patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = jira_util.jira_request("https://example.atlassian.net/rest/api/2/myself", role="agent1")
+        self.assertEqual(res, {"ok": True})
+        self.assertEqual(captured["timeout"], jira_util.DEFAULT_HTTP_TIMEOUT_SEC)
+        self.assertGreater(captured["timeout"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

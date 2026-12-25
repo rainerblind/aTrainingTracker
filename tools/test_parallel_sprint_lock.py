@@ -1893,5 +1893,112 @@ class TestATT10296MergeTicketHardening(unittest.TestCase):
             self.assertEqual(fh.read(), "not valid jsonl and deleted original line\n")
 
 
+class TestAtt10279MergeAndSmokeHardening(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.2: PTY/timeout-safe smoke check, --sync-indexes fail-closed, role symlinks, audited bypasses & exact key."""
+
+    @tst("TST-PRO-181.2")
+    def test_warm_config_symlinks_exact_clean_key_and_audited_skip_merge_bypasses(self):
+        import io
+        from unittest.mock import patch
+        import parallel_sprint_lock as psl
+
+        # 1. WARM_CONFIG_SYMLINKS includes .env.jira.<role> files
+        for role_file in (".env.jira.agent1", ".env.jira.agent2", ".env.jira.coordinator", ".env.jira.qa"):
+            self.assertIn(role_file, psl.WARM_CONFIG_SYMLINKS)
+
+        # 2. Exact clean_key check rejects unrelated ATT-9999 when merging ATT-10279
+        ok_wrong, msg_wrong = psl._validate_merge_commit_hygiene(
+            ["tools/jira_util.py"], "ATT-9999: Wrong ticket summary", "ATT-10279"
+        )
+        self.assertFalse(ok_wrong)
+        self.assertIn("ATT-10279", msg_wrong)
+        ok_right, _ = psl._validate_merge_commit_hygiene(
+            ["tools/jira_util.py"], "ATT-10279: Correct ticket summary", "ATT-10279"
+        )
+        self.assertTrue(ok_right)
+
+        # 3. ATT_SKIP_MERGE_VERDICT_CHECK & ATT_SKIP_MERGE_COMPILE_CHECK fail closed without ATT_SKIP_MERGE_REASON
+        with patch.dict(os.environ, {"ATT_SKIP_MERGE_VERDICT_CHECK": "1"}, clear=False):
+            os.environ.pop("ATT_SKIP_MERGE_REASON", None)
+            with self.assertRaises(RuntimeError) as ctx_v:
+                psl._verify_stage6_verdict_or_raise("ATT-10279", "/tmp")
+            self.assertIn("ATT_SKIP_MERGE_REASON", str(ctx_v.exception))
+
+        with patch.dict(os.environ, {"ATT_SKIP_MERGE_COMPILE_CHECK": "1"}, clear=False):
+            os.environ.pop("ATT_SKIP_MERGE_REASON", None)
+            with self.assertRaises(RuntimeError) as ctx_c:
+                psl._run_post_squash_compile_smoke_check("/tmp", "/tmp")
+            self.assertIn("ATT_SKIP_MERGE_REASON", str(ctx_c.exception))
+
+        # With explicit ATT_SKIP_MERGE_REASON, bypass logs audited stderr warning and returns marker
+        stderr_buf = io.StringIO()
+        with patch.dict(
+            os.environ,
+            {"ATT_SKIP_MERGE_COMPILE_CHECK": "1", "ATT_SKIP_MERGE_REASON": "emergency-hotfix-test"},
+            clear=False,
+        ), patch("sys.stderr", stderr_buf):
+            ok_b, msg_b = psl._run_post_squash_compile_smoke_check("/tmp", "/tmp")
+        self.assertTrue(ok_b)
+        self.assertIn("emergency-hotfix-test", msg_b)
+        self.assertIn("[AUDIT-BYPASS]", stderr_buf.getvalue())
+
+    @tst("TST-PRO-181.2")
+    def test_post_squash_compile_smoke_pty_safe_timeout_and_sync_indexes_fail_closed(self):
+        from unittest.mock import patch
+        import parallel_sprint_lock as psl
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            gradlew = os.path.join(tmpdir, "gradlew")
+            with open(gradlew, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\nsleep 30\n")
+            os.chmod(gradlew, 0o755)
+
+            real_popen = subprocess.Popen
+            captured_kwargs = {}
+
+            def spying_popen(*args, **kwargs):
+                captured_kwargs.update(kwargs)
+                return real_popen(*args, **kwargs)
+
+            with patch.object(psl, "_get_staged_files", return_value=["app/src/main/java/Foo.kt"]), \
+                 patch("parallel_sprint_lock.subprocess.Popen", side_effect=spying_popen):
+                ok_t, msg_t = psl._run_post_squash_compile_smoke_check(
+                    tmpdir, tmpdir, compile_smoke_check=True, compile_timeout_sec=0.25
+                )
+            self.assertFalse(ok_t)
+            self.assertIn("timed out", msg_t.lower())
+            self.assertEqual(captured_kwargs.get("stdin"), subprocess.DEVNULL)
+            self.assertTrue(captured_kwargs.get("start_new_session"))
+
+            # Verify non-zero --sync-indexes raises RuntimeError during merge instead of silently continuing
+            repo = os.path.join(tmpdir, "repo")
+            os.makedirs(os.path.join(repo, "tools"), exist_ok=True)
+            subprocess.run(["git", "init", "-b", "sprint/2026-12-25_02_Spät"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+            gov = os.path.join(repo, "tools", "verify_requirement_governance.py")
+            with open(gov, "w", encoding="utf-8") as fh:
+                fh.write("import sys; sys.stderr.write('index boom'); sys.exit(2)\n")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10279"], cwd=repo, check=True, capture_output=True)
+            with open(os.path.join(repo, "note.md"), "w", encoding="utf-8") as fh:
+                fh.write("hi\n")
+            subprocess.run(["git", "add", "note.md"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10279: doc"], cwd=repo, check=True, capture_output=True)
+            lock_f = os.path.join(tmpdir, "merge.lock")
+            with self.assertRaises(RuntimeError) as ctx_sync:
+                psl.run_merge_ticket(
+                    ticket_key="ATT-10279",
+                    sprint="sprint/2026-12-25_02_Spät",
+                    summary="ATT-10279: doc",
+                    cwd=repo,
+                    lock_path=lock_f,
+                    verify_stage6_verdict=False,
+                    compile_smoke_check=False,
+                )
+            self.assertIn("--sync-indexes failed", str(ctx_sync.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

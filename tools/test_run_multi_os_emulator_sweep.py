@@ -213,6 +213,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=lambda _x: None,
+                lock_path=os.path.join(tmpdir, "emu.lock"),
             )
 
             self.assertTrue(ok)
@@ -269,6 +270,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=lambda _x: None,
+                lock_path=os.path.join(tmpdir, "emu2.lock"),
             )
             self.assertFalse(ok2)
             self.assertFalse(os_res2[0].passed)
@@ -905,6 +907,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=_sleep,
+                lock_path=os.path.join(tmpdir, "emu_settle.lock"),
             )
             self.assertTrue(ok)
             self.assertIn(15.0, sleep_calls_by_avd["Pixel_8_Android_15"])
@@ -1016,6 +1019,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=lambda _x: None,
+                lock_path=os.path.join(tmpdir, "emu_strict.lock"),
             )
             self.assertFalse(ok_missing)
 
@@ -1118,6 +1122,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=fake_sleep,
+                lock_path=os.path.join(tmpdir, "emu_api31.lock"),
             )
             self.assertTrue(ok, os_res)
             self.assertEqual(len(os_res), 2)
@@ -1277,9 +1282,96 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 tune_fn=lambda _s, _a="adb": None,
                 configure_fn=lambda _s, package="", adb_bin="adb": None,
                 sleep_fn=lambda _x: None,
+                lock_path=os.path.join(tmpdir, "emu_drawer.lock"),
             )
             self.assertTrue(ok, f"Sweep failed: os={os_res}, loc={loc_res}")
             self.assertTrue(os.path.isfile(report_path))
+
+
+class TestAtt10279SweepLockAndCli(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.1 & TST-PRO-181.2: Detached Popen env strip, emulator_session_lock & --no-strict-multi-screen."""
+
+    @tst("TST-PRO-181.1")
+    def test_boot_single_avd_strips_lock_env_vars_in_detached_popen(self):
+        from unittest.mock import patch
+        captured_env = {}
+
+        class FakeProc:
+            pass
+
+        def fake_popen(_cmd, **kwargs):
+            captured_env.update(kwargs.get("env") or {})
+            return FakeProc()
+
+        dirty_env = {
+            "ATT_EMULATOR_LOCK_HELD": "1",
+            "ATT_EMULATOR_LOCK_OWNER_PID": "111",
+            "ATT_EMULATOR_LOCK_PATH": "/tmp/att_emulator.lock",
+            "ATT_SPRINT_LOCK_HELD": "1",
+            "ATT_SPRINT_LOCK_OWNER_PID": "222",
+            "ATT_SPRINT_LOCK_PATH": "/tmp/att_build_merge.lock",
+        }
+        calls = {"n": 0}
+
+        def fake_devices(_adb="adb"):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return []
+            return [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")]
+
+        with patch.dict(os.environ, dirty_env, clear=False):
+            serial, _ = sweep.boot_single_avd(
+                avd_name="Pixel_8_Android_15",
+                emulator_bin="/mock/emulator",
+                popen_fn=fake_popen,
+                devices_fn=fake_devices,
+                boot_check_fn=lambda _s, _a="adb": True,
+                sleep_fn=lambda _x: None,
+            )
+        self.assertEqual(serial, "emulator-5554")
+        for k in agent_emulator.LOCK_ENV_VARS_TO_STRIP:
+            self.assertNotIn(k, captured_env)
+
+    @tst("TST-PRO-181.2")
+    def test_run_sweep_acquires_emulator_session_lock_and_supports_no_strict_multi_screen(self):
+        parser = sweep.build_cli_parser()
+        self.assertTrue(parser.parse_args([]).strict_multi_screen)
+        self.assertTrue(parser.parse_args(["--strict-multi-screen"]).strict_multi_screen)
+        self.assertFalse(parser.parse_args(["--no-strict-multi-screen"]).strict_multi_screen)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_file = os.path.join(tmpdir, "contended_emu.lock")
+            holder_code = (
+                "import fcntl, os, sys, time\n"
+                "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+                "print('READY', flush=True)\n"
+                "time.sleep(10)\n"
+            )
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_code, lock_file],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "READY")
+                with self.assertRaises(TimeoutError):
+                    sweep.run_sweep(
+                        requested_avds=["Pixel_8_Android_15"],
+                        min_levels=1,
+                        allow_fewer_avds=True,
+                        out_dir=tmpdir,
+                        emulator_bin="/mock/emulator",
+                        avds_fn=lambda _e: ["Pixel_8_Android_15"],
+                        lock_path=lock_file,
+                        lock_timeout_sec=0.12,
+                    )
+            finally:
+                holder.terminate()
+                holder.wait(timeout=5)
+                holder.stdout.close()
+                holder.stderr.close()
 
 
 if __name__ == "__main__":

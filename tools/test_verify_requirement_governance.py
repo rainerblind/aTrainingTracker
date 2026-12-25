@@ -10339,5 +10339,70 @@ class TestAtt10664WeeklyGovernanceAndRiskCompaction(unittest.TestCase):
         )
 
 
+class TestAtt10279SubprocessTimeoutAudit(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.3 & TST-PRO-181.4: Zero unbounded subprocess/urlopen calls across 8 audited tools & strict --check-metrics."""
+
+    @tst("TST-PRO-181.3")
+    def test_ast_zero_unbounded_subprocess_and_urlopen_calls_and_jira_util_loc_ceiling(self):
+        import ast
+        import pathlib
+        import parallel_sprint_lock as psl
+
+        repo_root = pathlib.Path(__file__).resolve().parent.parent
+        audited = [
+            "tools/parallel_sprint_lock.py",
+            "tools/agent_emulator.py",
+            "tools/jira_util.py",
+            "tools/run_multi_os_emulator_sweep.py",
+            "tools/baseline_manager.py",
+            "tools/sprint_metrics.py",
+            "tools/method_scorecard.py",
+            "tools/verify_requirement_governance.py",
+            "tools/auto_gate.py",
+            "tools/review_tool.py",
+        ]
+        unbounded_subproc = []
+        unbounded_urlopen = []
+        for rel in audited:
+            src = (repo_root / rel).read_text(encoding="utf-8")
+            tree = ast.parse(src, filename=rel)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    kws = {k.arg for k in node.keywords}
+                    if (
+                        isinstance(node.func.value, ast.Name)
+                        and node.func.value.id == "subprocess"
+                        and node.func.attr in ("run", "check_output", "call", "check_call")
+                        and "timeout" not in kws
+                    ):
+                        unbounded_subproc.append(f"{rel}:{node.lineno} (subprocess.{node.func.attr})")
+                    elif node.func.attr == "urlopen" and "timeout" not in kws:
+                        unbounded_urlopen.append(f"{rel}:{node.lineno} (urlopen)")
+
+        self.assertEqual(unbounded_subproc, [], f"Unbounded subprocess calls found: {unbounded_subproc}")
+        self.assertEqual(unbounded_urlopen, [], f"Unbounded urlopen calls found: {unbounded_urlopen}")
+        self.assertGreaterEqual(psl.DEFAULT_GIT_CMD_TIMEOUT_SEC, 120.0)
+        jira_loc = len((repo_root / "tools/jira_util.py").read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(jira_loc, 13540, f"tools/jira_util.py exceeded 13,540 LoC ceiling: {jira_loc}")
+
+    @tst("TST-PRO-181.4")
+    def test_verify_sprint_metrics_remains_strict_on_corrupt_jsonl_lines(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "process_metrics.jsonl"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '{"sprint_id": 602, "sprint_name": "2026-12-25_01_Früh", '
+                    '"throughput": {"total_story_points": 5, "completed_story_points": 5}, '
+                    '"quality_gates": {}}\n{corrupt-json\n'
+                )
+            ok, errors = vrg.verify_sprint_metrics(repo_root=tmpdir)
+            self.assertFalse(ok)
+            self.assertTrue(
+                any("Invalid JSON" in str(e) or "JSON" in str(e) for e in errors),
+                f"Expected strict JSONL error from verify_sprint_metrics, got ok={ok} errors={errors}",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

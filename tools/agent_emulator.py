@@ -47,7 +47,19 @@ DEFAULT_GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden_db")
 DEFAULT_EMULATOR_LOCK = "/tmp/att_emulator.lock"
 DEFAULT_LOCK_TIMEOUT_SEC = 1800.0
 EMULATOR_LOCK_ENV_VAR = "ATT_EMULATOR_LOCK_HELD"
+EMULATOR_LOCK_OWNER_PID_ENV_VAR = "ATT_EMULATOR_LOCK_OWNER_PID"
+EMULATOR_LOCK_PATH_ENV_VAR = "ATT_EMULATOR_LOCK_PATH"
 SPRINT_LOCK_ENV_VAR = "ATT_SPRINT_LOCK_HELD"
+SPRINT_LOCK_OWNER_PID_ENV_VAR = "ATT_SPRINT_LOCK_OWNER_PID"
+SPRINT_LOCK_PATH_ENV_VAR = "ATT_SPRINT_LOCK_PATH"
+LOCK_ENV_VARS_TO_STRIP = (
+    EMULATOR_LOCK_ENV_VAR,
+    EMULATOR_LOCK_OWNER_PID_ENV_VAR,
+    EMULATOR_LOCK_PATH_ENV_VAR,
+    SPRINT_LOCK_ENV_VAR,
+    SPRINT_LOCK_OWNER_PID_ENV_VAR,
+    SPRINT_LOCK_PATH_ENV_VAR,
+)
 DEFAULT_EMULATOR_TELEMETRY_PATH = os.path.expanduser("~/.cache/att_emulator_lock_telemetry.jsonl")
 EMULATOR_TELEMETRY_ENV_VAR = "ATT_EMULATOR_TELEMETRY_PATH"
 
@@ -145,6 +157,88 @@ def _append_lock_telemetry(telemetry_file: Optional[str], record: Dict[str, obje
         pass
 
 
+def sanitized_daemon_env(base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Returns a copy of base_env with all ATT_*_LOCK_* env vars stripped for detached daemons (REQ-PRO-181.1)."""
+    env = dict(os.environ if base_env is None else base_env)
+    for key in LOCK_ENV_VARS_TO_STRIP:
+        env.pop(key, None)
+    return env
+
+
+def _normalize_lock_path(lock_path: str) -> str:
+    return os.path.realpath(os.path.abspath(str(lock_path)))
+
+
+def _same_lock_path(path_a: str, path_b: str) -> bool:
+    return _normalize_lock_path(path_a) == _normalize_lock_path(path_b)
+
+
+def _is_ancestor_pid(target_pid: int) -> bool:
+    """Returns True if target_pid (> 1) is an active ancestor of the current process."""
+    if not isinstance(target_pid, int) or target_pid <= 1:
+        return False
+    cur = os.getpid()
+    seen = set()
+    while cur > 1 and cur not in seen:
+        seen.add(cur)
+        try:
+            with open(f"/proc/{cur}/stat", "r", encoding="utf-8") as fh:
+                stat_txt = fh.read()
+            rparen = stat_txt.rfind(")")
+            if rparen < 0:
+                return False
+            fields = stat_txt[rparen + 2:].split()
+            ppid = int(fields[1])
+        except (OSError, ValueError, IndexError):
+            return False
+        if ppid == target_pid:
+            return True
+        cur = ppid
+    return False
+
+
+def _is_flock_held_externally(lock_path: str) -> bool:
+    """Returns True if another process currently holds an exclusive flock on lock_path."""
+    if not os.path.exists(lock_path):
+        return False
+    try:
+        fd = os.open(lock_path, os.O_RDWR, 0o600)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except (BlockingIOError, IOError, OSError):
+        return True
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _is_reentrant_emulator_lock(lock_path: str) -> bool:
+    """Allow re-entrancy only for the default lock bound to this PID or an active ancestor holding the flock."""
+    if not _same_lock_path(lock_path, DEFAULT_EMULATOR_LOCK):
+        return False
+    if os.environ.get(EMULATOR_LOCK_ENV_VAR) != "1":
+        return False
+    owner_raw = (os.environ.get(EMULATOR_LOCK_OWNER_PID_ENV_VAR) or "").strip()
+    if not owner_raw:
+        return False
+    try:
+        owner_pid = int(owner_raw)
+    except ValueError:
+        return False
+    env_path = (os.environ.get(EMULATOR_LOCK_PATH_ENV_VAR) or "").strip()
+    if env_path and not _same_lock_path(env_path, lock_path):
+        return False
+    if owner_pid == os.getpid():
+        return True
+    return _is_ancestor_pid(owner_pid) and _is_flock_held_externally(lock_path)
+
+
 @contextmanager
 def emulator_session_lock(
     lock_path: str = DEFAULT_EMULATOR_LOCK,
@@ -164,11 +258,15 @@ def emulator_session_lock(
       Nesting emulator_session_lock inside parallel_sprint_lock.py (ATT_SPRINT_LOCK_HELD=1)
       is rejected immediately to prevent AB-BA deadlocks across parallel lanes.
     """
-    if os.environ.get(EMULATOR_LOCK_ENV_VAR) == "1" and lock_path == DEFAULT_EMULATOR_LOCK:
+    if _is_reentrant_emulator_lock(lock_path):
         yield
         return
 
-    if os.environ.get(SPRINT_LOCK_ENV_VAR) == "1" and lock_path == DEFAULT_EMULATOR_LOCK:
+    is_default_lock = _same_lock_path(lock_path, DEFAULT_EMULATOR_LOCK)
+    if is_default_lock and (
+        os.environ.get(SPRINT_LOCK_ENV_VAR) == "1"
+        or bool((os.environ.get(SPRINT_LOCK_OWNER_PID_ENV_VAR) or "").strip())
+    ):
         raise RuntimeError(
             "Lock-order inversion detected: ATT_SPRINT_LOCK_HELD=1 (/tmp/att_build_merge.lock) is already held. "
             "To prevent AB-BA deadlocks, always wrap emulator sessions with "
@@ -180,9 +278,9 @@ def emulator_session_lock(
     if lock_dir and not os.path.exists(lock_dir):
         os.makedirs(lock_dir, exist_ok=True)
 
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        os.chmod(lock_path, 0o666)
+        os.fchmod(fd, 0o600)
     except OSError:
         pass
 
@@ -193,6 +291,8 @@ def emulator_session_lock(
     contended = False
     warned = False
     prev_env = os.environ.get(EMULATOR_LOCK_ENV_VAR)
+    prev_pid_env = os.environ.get(EMULATOR_LOCK_OWNER_PID_ENV_VAR)
+    prev_path_env = os.environ.get(EMULATOR_LOCK_PATH_ENV_VAR)
     try:
         while True:
             try:
@@ -200,8 +300,10 @@ def emulator_session_lock(
                 acquired_at = time.monotonic()
                 wait_sec = acquired_at - start_time
                 contended = warned or wait_sec >= 0.05
-                if lock_path == DEFAULT_EMULATOR_LOCK:
+                if is_default_lock:
                     os.environ[EMULATOR_LOCK_ENV_VAR] = "1"
+                    os.environ[EMULATOR_LOCK_OWNER_PID_ENV_VAR] = str(os.getpid())
+                    os.environ[EMULATOR_LOCK_PATH_ENV_VAR] = _normalize_lock_path(lock_path)
                 print(
                     f"[emulator-lock] Acquired {lock_path} (wait={wait_sec:.3f}s, contended={str(contended).lower()})",
                     file=sys.stderr,
@@ -256,13 +358,19 @@ def emulator_session_lock(
                     "timed_out": False,
                 },
             )
-        if lock_path == DEFAULT_EMULATOR_LOCK:
-            if prev_env is None:
-                os.environ.pop(EMULATOR_LOCK_ENV_VAR, None)
-            else:
-                os.environ[EMULATOR_LOCK_ENV_VAR] = prev_env
+            if is_default_lock:
+                for env_key, prev_val in (
+                    (EMULATOR_LOCK_ENV_VAR, prev_env),
+                    (EMULATOR_LOCK_OWNER_PID_ENV_VAR, prev_pid_env),
+                    (EMULATOR_LOCK_PATH_ENV_VAR, prev_path_env),
+                ):
+                    if prev_val is None:
+                        os.environ.pop(env_key, None)
+                    else:
+                        os.environ[env_key] = prev_val
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if acquired_at is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
 
@@ -322,7 +430,7 @@ def get_diff_changed_files(
     if repo_root:
         cmd.extend(["-C", repo_root])
     cmd.extend(["diff", "--name-only", f"{base_ref}...{head_ref}"])
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
         err = res.stderr.strip() or res.stdout.strip()
         raise RuntimeError(f"Failed to compute git diff {base_ref}...{head_ref}: {err}")
@@ -451,9 +559,11 @@ def exec_locked_session(
         child_env = os.environ.copy()
         child_env["ANDROID_SERIAL"] = active_serial
         child_env["ATT_AGENT_MODE"] = "1"
-        if lock_path == DEFAULT_EMULATOR_LOCK:
+        if _same_lock_path(lock_path, DEFAULT_EMULATOR_LOCK):
             child_env[EMULATOR_LOCK_ENV_VAR] = "1"
-        proc = subprocess.run(list(cmd), env=child_env)
+            child_env[EMULATOR_LOCK_OWNER_PID_ENV_VAR] = str(os.getpid())
+            child_env[EMULATOR_LOCK_PATH_ENV_VAR] = _normalize_lock_path(lock_path)
+        proc = subprocess.run(list(cmd), env=child_env, timeout=lock_timeout_sec)
         return proc.returncode
 
 CORE_DATABASES = [
@@ -523,7 +633,7 @@ def parse_adb_devices(output: str) -> List[AdbDevice]:
 def get_adb_devices(adb_bin: str = "adb") -> List[AdbDevice]:
     """Runs 'adb devices -l' and returns parsed AdbDevice list."""
     try:
-        res = subprocess.run([adb_bin, "devices", "-l"], capture_output=True, text=True, check=True)
+        res = subprocess.run([adb_bin, "devices", "-l"], capture_output=True, text=True, check=True, timeout=15)
         return parse_adb_devices(res.stdout)
     except Exception as e:
         raise RuntimeError(f"Failed to query ADB devices via '{adb_bin} devices -l': {e}")
@@ -610,7 +720,7 @@ def get_available_avds(emulator_bin: Optional[str] = None) -> List[str]:
     """Returns list of installed Android Virtual Devices (AVDs)."""
     bin_path = emulator_bin or find_emulator_binary()
     try:
-        res = subprocess.run([bin_path, "-list-avds"], capture_output=True, text=True, check=True)
+        res = subprocess.run([bin_path, "-list-avds"], capture_output=True, text=True, check=True, timeout=30)
         return [line.strip() for line in res.stdout.strip().splitlines() if line.strip()]
     except Exception as e:
         raise RuntimeError(f"Failed to query available AVDs via '{bin_path} -list-avds': {e}")
@@ -686,8 +796,14 @@ def ensure_emulator(
         chosen_avd = avds[0]
 
     boot_cmd = [emu_bin, "-avd", chosen_avd]
-    # Launch in background detached session
-    subprocess.Popen(boot_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    # Launch in background detached session with stripped lock env vars (REQ-PRO-181.1)
+    subprocess.Popen(
+        boot_cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=sanitized_daemon_env(),
+    )
 
     start_time = time.time()
     active_serial = None
@@ -986,7 +1102,7 @@ def seed_db(
 
         remote_tmp = f"/data/local/tmp/{db_name}"
         # Push to tmp
-        push_res = subprocess.run([adb_bin, "-s", target_serial, "push", local_path, remote_tmp], capture_output=True)
+        push_res = subprocess.run([adb_bin, "-s", target_serial, "push", local_path, remote_tmp], capture_output=True, timeout=60)
         if push_res.returncode != 0:
             continue
 

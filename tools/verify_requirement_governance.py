@@ -215,6 +215,7 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
             sprint_branches = subprocess.check_output(
                 ["git", "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/sprint/*"],
                 **git_kwargs,
+                timeout=30,
             ).decode("utf-8").strip().splitlines()
             best_sb = None
             best_commit_time = -1
@@ -222,6 +223,7 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
                 ret = subprocess.call(
                     ["git", "merge-base", "--is-ancestor", sb, "HEAD"],
                     **git_kwargs,
+                    timeout=30,
                 )
                 if ret == 0:
                     base_ref = sb
@@ -231,11 +233,13 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
                     mb = subprocess.check_output(
                         ["git", "merge-base", sb, "HEAD"],
                         **git_kwargs,
+                        timeout=30,
                     ).decode("utf-8").strip()
                     if mb:
                         ts = int(subprocess.check_output(
                             ["git", "log", "-1", "--format=%ct", mb],
                             **git_kwargs,
+                            timeout=30,
                         ).decode("utf-8").strip())
                         if ts > best_commit_time:
                             best_commit_time = ts
@@ -252,17 +256,18 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
         mb = subprocess.check_output(
             ["git", "merge-base", base_ref, "HEAD"],
             **git_kwargs,
+            timeout=30,
         ).decode("utf-8").strip()
         if mb:
             cmd = ["git", "diff", f"{mb}", "--"] + target_paths
-            return subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
+            return subprocess.check_output(cmd, **git_kwargs, timeout=30).decode("utf-8")
     except Exception:
         pass
 
     # Fallback to direct diff with base_ref
     try:
         cmd = ["git", "diff", f"{base_ref}", "--"] + target_paths
-        diff = subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
+        diff = subprocess.check_output(cmd, **git_kwargs, timeout=30).decode("utf-8")
         if diff.strip():
             return diff
     except Exception:
@@ -271,7 +276,7 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
     # Fallback to working tree / uncommitted changes
     try:
         cmd = ["git", "diff", "HEAD", "--"] + target_paths
-        diff = subprocess.check_output(cmd, **git_kwargs).decode("utf-8")
+        diff = subprocess.check_output(cmd, **git_kwargs, timeout=30).decode("utf-8")
         return diff
     except Exception:
         return ""
@@ -1304,6 +1309,7 @@ def _is_git_worktree(repo_root):
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         return res.returncode == 0 and res.stdout.strip().lower() == "true"
     except Exception:
@@ -1325,6 +1331,7 @@ def _is_commit_ancestor_of_refs(repo_root, sha, refs=None):
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         if obj_res.returncode != 0 or obj_res.stdout.strip() != "commit":
             return False
@@ -1336,6 +1343,7 @@ def _is_commit_ancestor_of_refs(repo_root, sha, refs=None):
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=30,
             )
             if anc_res.returncode == 0:
                 return True
@@ -1486,6 +1494,7 @@ def _resolve_ticket_diff_changed_files(
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         if res.returncode != 0:
             return None
@@ -1499,6 +1508,7 @@ def _resolve_ticket_diff_changed_files(
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         return res.returncode == 0
 
@@ -1541,6 +1551,7 @@ def _resolve_ticket_diff_changed_files(
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         if res.returncode != 0:
             return False
@@ -1557,6 +1568,7 @@ def _resolve_ticket_diff_changed_files(
         capture_output=True,
         text=True,
         check=False,
+        timeout=30,
     )
     matched_shas = []
     other_ticket_commits_present = False
@@ -1603,6 +1615,7 @@ def _resolve_ticket_diff_changed_files(
         capture_output=True,
         text=True,
         check=False,
+        timeout=30,
     )
     if grep_res.returncode == 0 and grep_res.stdout:
         grep_shas = []
@@ -1631,6 +1644,7 @@ def _resolve_ticket_diff_changed_files(
             capture_output=True,
             text=True,
             check=False,
+            timeout=30,
         )
         cs_msg = res_cs.stdout if res_cs.returncode == 0 else ""
         cs_first = (cs_msg.strip().splitlines()[0] if cs_msg.strip() else "").strip()
@@ -2132,12 +2146,14 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 cwd=cwd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             )
             if check_base.returncode == 0:
                 out = subprocess.check_output(
                     ["git", "rev-list", "--no-merges", f"{base_ref}..HEAD"],
                     cwd=cwd,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 revs = [r.strip() for r in out if r.strip()]
             else:
@@ -2145,6 +2161,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                     ["git", "rev-list", "--no-merges", "-n", "20", "HEAD"],
                     cwd=cwd,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 revs = [r.strip() for r in out if r.strip()]
         else:
@@ -2161,6 +2178,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip()
         fm = re.match(r"^feature/(ATT-\d+)$", cur_branch)
         if fm:
@@ -2181,6 +2199,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 ["git", "log", "-n", "1", "--format=%H%x1f%ct%x1f%P%x1f%B", sha],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace")
         except Exception:
             continue
@@ -2220,6 +2239,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                     ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
                     cwd=cwd,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 changed_norm = [_normalize_repo_rel_path(p) for p in changed_out if p.strip()]
                 if any(p.startswith(("app/src/", "tools/")) for p in changed_norm):
@@ -2240,6 +2260,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                     ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
                     cwd=cwd,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 changed_norm = [_normalize_repo_rel_path(p) for p in changed_out if p.strip()]
                 if changed_norm != ["app/build.gradle"]:
@@ -2316,6 +2337,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                         ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", t_sha],
                         cwd=cwd,
                         stderr=subprocess.DEVNULL,
+                        timeout=30,
                     ).decode("utf-8", errors="replace").splitlines()
                     for p in dt_out:
                         if p.strip():
@@ -2333,6 +2355,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                             ["git", "-c", "core.quotePath=false"] + cmd,
                             cwd=cwd,
                             stderr=subprocess.DEVNULL,
+                            timeout=30,
                         ).decode("utf-8", errors="replace").splitlines()
                         for p in wt_out:
                             if p.strip():
@@ -3664,6 +3687,7 @@ def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=Non
                 ["git", "log", "-n", "250", "--format=%s"],
                 cwd=root,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace")
             for subj in out.splitlines():
                 s = subj.strip()
@@ -3785,6 +3809,7 @@ def verify_retro_write_allowlist(
                 cwd=cwd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             )
             if check_base.returncode != 0:
                 rev_range = "HEAD~10..HEAD"
@@ -3792,6 +3817,7 @@ def verify_retro_write_allowlist(
                 ["git", "rev-list", rev_range],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace").splitlines()
             refs_to_check = [r.strip() for r in revs_out if r.strip()]
     except Exception as exc:
@@ -3808,6 +3834,7 @@ def verify_retro_write_allowlist(
                 ["git", "-c", "core.quotePath=false", "log", "-n", "1", "--format=%H%n%ct%n%B", ref],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace")
             lines = meta.splitlines()
             if len(lines) < 2:
@@ -3828,6 +3855,7 @@ def verify_retro_write_allowlist(
                 ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace").splitlines()
             ok, diag = _evaluate_retro_commit_files(
                 files_out,
@@ -5961,6 +5989,7 @@ def _resolve_weekly_req_quality_base(base_ref, repo_root, cutoff_ts):
             ["git", "log", "-n", "1", "--format=%ct", resolved],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip()
         base_ts = int(base_ts_out) if base_ts_out else None
     except Exception:
@@ -5974,6 +6003,7 @@ def _resolve_weekly_req_quality_base(base_ref, repo_root, cutoff_ts):
             ["git", "log", "--format=%H%x1f%ct", f"{resolved}..HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").splitlines()
         for row in rows:
             if "\x1f" not in row:
@@ -8057,6 +8087,7 @@ def _get_git_head_commit(repo_root):
             ["git", "rev-parse", "--show-toplevel"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8").strip()
         if not top or os.path.realpath(top) != os.path.realpath(repo_root):
             return ""
@@ -8064,6 +8095,7 @@ def _get_git_head_commit(repo_root):
             ["git", "rev-parse", "HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8").strip()
     except Exception:
         return ""
@@ -8097,6 +8129,7 @@ def _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths
             ["git", "rev-parse", "--show-toplevel"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8").strip()
         if not top or os.path.realpath(top) != os.path.realpath(repo_root):
             return set()
@@ -8104,6 +8137,7 @@ def _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths
             ["git", "cat-file", "-e", f"{commit_ref}^{{commit}}"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         )
         if ret != 0:
             return set()
@@ -8115,6 +8149,7 @@ def _get_git_changed_files_since_commit(repo_root, baseline_commit, target_paths
             cmd,
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8")
         changed = set()
         for line in out.splitlines():
@@ -10007,6 +10042,7 @@ def bump_work_product_header_on_edit(
                     ["git", "show", f"{resolved_base}:{rel_path}"],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace")
                 m_old = re.search(r"\*\*Version\*\*:\s*`?(\d+\.\d+\.\d+)`?", old_txt)
                 if m_old:
@@ -10062,11 +10098,13 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8").strip()
             sprint_branches = subprocess.check_output(
                 ["git", "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/sprint/*"],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8").strip().splitlines()
             best_sb = None
             best_commit_time = -1
@@ -10077,6 +10115,7 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
                     ["git", "merge-base", "--is-ancestor", sb, "HEAD"],
                     cwd=cwd,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 )
                 if ret == 0:
                     effective_base = sb
@@ -10087,12 +10126,14 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
                         ["git", "merge-base", sb, "HEAD"],
                         cwd=cwd,
                         stderr=subprocess.DEVNULL,
+                        timeout=30,
                     ).decode("utf-8").strip()
                     if mb:
                         ts = int(subprocess.check_output(
                             ["git", "log", "-1", "--format=%ct", mb],
                             cwd=cwd,
                             stderr=subprocess.DEVNULL,
+                            timeout=30,
                         ).decode("utf-8").strip())
                         if ts > best_commit_time:
                             best_commit_time = ts
@@ -10114,6 +10155,7 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
                 ["git", "merge-base", cand, "HEAD"],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8").strip()
             if mb:
                 return mb
@@ -10125,6 +10167,7 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
                 ["git", "rev-parse", "--verify", cand],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             )
             return cand
         except Exception:
@@ -10170,6 +10213,7 @@ def discover_governed_work_products(repo_root=None):
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            timeout=30,
         )
         if top_res.returncode == 0 and top_res.stdout.strip():
             is_git_repo = os.path.realpath(top_res.stdout.strip()) == os.path.realpath(repo_root)
@@ -10185,6 +10229,7 @@ def discover_governed_work_products(repo_root=None):
                 stderr=subprocess.DEVNULL,
                 text=True,
                 check=True,
+                timeout=30,
             )
             candidates = []
             for rel in ls_res.stdout.splitlines():
@@ -10292,6 +10337,7 @@ def _git_show_path_at(rev, rel_path, repo_root):
             ["git", "show", f"{rev}:{rel_path}"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace")
     except Exception:
         return None
@@ -10310,11 +10356,13 @@ def _resolve_first_parent_log_base(resolved_base, repo_root):
             ["git", "rev-parse", "--verify", f"{resolved_base}^{{commit}}"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip().lower()
         fp_out = subprocess.check_output(
             ["git", "rev-list", "--first-parent", "HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").splitlines()
         fp_set = {ln.strip().lower() for ln in fp_out if ln.strip()}
         if base_sha in fp_set:
@@ -10323,6 +10371,7 @@ def _resolve_first_parent_log_base(resolved_base, repo_root):
             ["git", "merge-base", base_sha, "HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip().lower()
         if mb_sha in fp_set:
             return mb_sha, True
@@ -10344,6 +10393,7 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts, fir
             ["git", "status", "--porcelain", "--", rel_path],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip()
         wt_dirty = bool(wt_out)
     except Exception:
@@ -10366,6 +10416,7 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts, fir
             log_cmd,
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").splitlines()
         parsed_commits = []
         for row in log_out:
@@ -10381,6 +10432,7 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts, fir
                     ["git", "log", "-n", "1", "--format=%B", c_sha],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace")
                 has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg)) and not _commit_has_unapproved_agent_contamination(msg)
                 step_text = _git_show_path_at(c_sha, rel_path, repo_root)
@@ -11224,6 +11276,7 @@ def verify_conflict_markers(repo_root=None, file_paths=None):
                 stderr=subprocess.DEVNULL,
                 text=True,
                 check=True,
+                timeout=30,
             )
             candidates = [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
         except Exception:
@@ -11264,6 +11317,7 @@ def _get_commit_changed_files(repo_root, sha):
             ["git", "-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace")
         return [_normalize_repo_rel_path(line) for line in out.splitlines() if line.strip()]
     except Exception:
@@ -11303,6 +11357,7 @@ def _is_unmerged_feature_branch(repo_root):
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip()
     except Exception:
         branch = ""
@@ -11326,6 +11381,7 @@ def _is_unmerged_feature_branch(repo_root):
             ["git", "for-each-ref", "--contains", "HEAD", "--format=%(refname)"],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace")
     except Exception:
         return False
@@ -11424,6 +11480,7 @@ def verify_engineering_png_caps(
                 ["git", "rev-list", "--no-merges", rev_range],
                 cwd=cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace").splitlines()
             for sha in revs_out:
                 sha = sha.strip()
@@ -11434,6 +11491,7 @@ def verify_engineering_png_caps(
                         ["git", "log", "-n", "1", "--format=%ct", sha],
                         cwd=cwd,
                         stderr=subprocess.DEVNULL,
+                        timeout=30,
                     ).decode("utf-8", errors="replace").strip()
                     try:
                         if int(ts_out) <= cutoff_ts:
@@ -11456,6 +11514,7 @@ def verify_engineering_png_caps(
                         ["git", "-c", "core.quotePath=false"] + git_cmd,
                         cwd=cwd,
                         stderr=subprocess.DEVNULL,
+                        timeout=30,
                     ).decode("utf-8", errors="replace").splitlines()
                     for p in wt_out:
                         _add_path(p)
@@ -11761,6 +11820,7 @@ def _collect_develop_commits_since_prior_baseline(
         cwd=repo_root,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        timeout=30,
     )
     if chk_dev.returncode != 0:
         return None, []
@@ -11772,6 +11832,7 @@ def _collect_develop_commits_since_prior_baseline(
         ],
         cwd=repo_root,
         stderr=subprocess.DEVNULL,
+        timeout=30,
     ).decode("utf-8", errors="replace").splitlines()
 
     prior_tag = None
@@ -11789,6 +11850,7 @@ def _collect_develop_commits_since_prior_baseline(
         ["git", "rev-list", "--first-parent", f"{prior_tag}..{develop_ref}"],
         cwd=repo_root,
         stderr=subprocess.DEVNULL,
+        timeout=30,
     ).decode("utf-8", errors="replace").splitlines()
 
     commits = []
@@ -11801,6 +11863,7 @@ def _collect_develop_commits_since_prior_baseline(
             ["git", "log", "-n", "1", "--format=%P%x1f%s", sha],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace")
         parts = meta.split("\x1f", 1)
         parents = (parts[0] if parts else "").split()
@@ -11818,6 +11881,7 @@ def _collect_develop_commits_since_prior_baseline(
                     ["git", "rev-list", "--no-merges", f"{sha}^1..{sha}^2"],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 for s_sha in side_out:
                     s_sha = s_sha.strip()
@@ -11868,6 +11932,7 @@ def verify_develop_direct_commits_since_baseline(
             cwd=cwd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         )
         if anc.returncode == 0:
             eb_revs.append(r)
@@ -11922,6 +11987,7 @@ def verify_commit_hygiene(
                     ["git", "rev-list", "--no-merges", f"{resolved_base}..HEAD"],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 revs = [r.strip() for r in out if r.strip()]
             if not revs:
@@ -11929,6 +11995,7 @@ def verify_commit_hygiene(
                     ["git", "rev-list", "--no-merges", "-n", "20", "HEAD"],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
+                    timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 revs = [r.strip() for r in out if r.strip()]
         else:
@@ -11950,6 +12017,7 @@ def verify_commit_hygiene(
                 ["git", "log", "-n", "1", "--format=%H%x1f%ct%x1f%P%x1f%B", sha],
                 cwd=repo_root,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8", errors="replace")
         except Exception:
             continue
@@ -12298,6 +12366,7 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
             ["git", "log", "-n", "1", "--format=%H", f"--before={cutoff_str}", "HEAD"],
             cwd=cwd,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip()
         if sha:
             return sha, f"{week_label} (pre-{week_start.strftime('%Y-%m-%d')} commit {sha[:8]})"
@@ -12309,6 +12378,7 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
             ["git", "rev-list", "--max-parents=0", "HEAD"],
             cwd=cwd,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).decode("utf-8", errors="replace").strip().splitlines()
         if roots and roots[0].strip():
             root_sha = roots[0].strip()
@@ -12325,6 +12395,7 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
             cwd=cwd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         )
         if ret == 0:
             return "develop", f"{week_label} fallback (using develop)"
@@ -13436,13 +13507,14 @@ def main(argv=None):
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
                 cwd=git_cwd,
                 stderr=subprocess.DEVNULL,
+                timeout=30,
             ).decode("utf-8").strip()
             ticket_m = re.search(r"([A-Z]+-\d+)", branch)
             ticket_key = ticket_m.group(1) if ticket_m else None
             if not ticket_key:
                 try:
                     for cmd in [["git", "branch", "--contains", "HEAD"], ["git", "log", "-1", "--pretty=%B"], ["git", "status"]]:
-                        out = subprocess.check_output(cmd, cwd=git_cwd, stderr=subprocess.DEVNULL).decode("utf-8")
+                        out = subprocess.check_output(cmd, cwd=git_cwd, stderr=subprocess.DEVNULL, timeout=30).decode("utf-8")
                         m = re.search(r"([A-Z]+-\d+)", out)
                         if m:
                             ticket_key = m.group(1)

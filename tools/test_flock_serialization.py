@@ -1763,5 +1763,99 @@ class TestFlockSerialization(unittest.TestCase):
         self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 46))
 
 
+class TestAtt10279FlockHardening(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.1: PID-bound sprint_lock re-entrancy, realpath compare, 0o600 mode & default-path scoping."""
+
+    @tst("TST-PRO-181.1")
+    def test_sprint_lock_pid_bound_reentrancy_realpath_0600_and_default_path_scoping(self):
+        import stat
+        from unittest.mock import patch
+        import parallel_sprint_lock as psl
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            real_lock = os.path.join(tmpdir, "sprint_default.lock")
+            link_lock = os.path.join(tmpdir, "sprint_symlink.lock")
+            custom_lock = os.path.join(tmpdir, "custom_temp.lock")
+            os.symlink(real_lock, link_lock)
+
+            # Custom temp lock creates 0o600 file and does NOT export ATT_SPRINT_LOCK_* env vars
+            with patch.dict(os.environ, {}, clear=False):
+                for k in ("ATT_SPRINT_LOCK_HELD", "ATT_SPRINT_LOCK_OWNER_PID", "ATT_SPRINT_LOCK_PATH"):
+                    os.environ.pop(k, None)
+                with psl.sprint_lock(lock_path=custom_lock, timeout_sec=1.0):
+                    self.assertNotIn("ATT_SPRINT_LOCK_HELD", os.environ)
+                    self.assertNotIn("ATT_SPRINT_LOCK_OWNER_PID", os.environ)
+                self.assertEqual(stat.S_IMODE(os.stat(custom_lock).st_mode), 0o600)
+
+            # Default lock exports PID-bound env vars (preserving ATT_SPRINT_LOCK_HELD="1" for ./gradlew)
+            with patch.object(psl, "DEFAULT_LOCK_FILE", real_lock), patch.dict(os.environ, {}, clear=False):
+                for k in ("ATT_SPRINT_LOCK_HELD", "ATT_SPRINT_LOCK_OWNER_PID", "ATT_SPRINT_LOCK_PATH"):
+                    os.environ.pop(k, None)
+                with psl.sprint_lock(lock_path=link_lock, timeout_sec=1.0):
+                    self.assertEqual(os.environ.get("ATT_SPRINT_LOCK_HELD"), "1")
+                    self.assertEqual(os.environ.get("ATT_SPRINT_LOCK_OWNER_PID"), str(os.getpid()))
+                    self.assertEqual(os.environ.get("ATT_SPRINT_LOCK_PATH"), os.path.realpath(real_lock))
+                    # Nested call via symlink path succeeds re-entrantly
+                    with psl.sprint_lock(lock_path=link_lock, timeout_sec=0.1) as nested_fd:
+                        self.assertEqual(nested_fd, -1)
+                    # Active child subprocess inherits valid ancestor PID + live flock -> re-entrant
+                    child_res = subprocess.run(
+                        [
+                            sys.executable,
+                            "-c",
+                            (
+                                "import sys; sys.path.insert(0, 'tools'); "
+                                "import parallel_sprint_lock as p; "
+                                f"p.DEFAULT_LOCK_FILE = {real_lock!r}; "
+                                f"cm = p.sprint_lock(lock_path={link_lock!r}, timeout_sec=0.1); "
+                                "fd = cm.__enter__(); cm.__exit__(None, None, None); "
+                                "assert fd == -1, f'expected -1 got {fd}'"
+                            ),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    self.assertEqual(child_res.returncode, 0, child_res.stderr)
+                self.assertNotIn("ATT_SPRINT_LOCK_HELD", os.environ)
+                self.assertNotIn("ATT_SPRINT_LOCK_OWNER_PID", os.environ)
+
+            # Bare ATT_SPRINT_LOCK_HELD=1 or stale PID must NOT bypass an externally held flock
+            holder_code = (
+                "import fcntl, os, sys, time\n"
+                "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+                "print('READY', flush=True)\n"
+                "time.sleep(10)\n"
+            )
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_code, real_lock],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "READY")
+                with patch.object(psl, "DEFAULT_LOCK_FILE", real_lock):
+                    with patch.dict(os.environ, {"ATT_SPRINT_LOCK_HELD": "1"}, clear=False):
+                        os.environ.pop("ATT_SPRINT_LOCK_OWNER_PID", None)
+                        with self.assertRaises(TimeoutError):
+                            with psl.sprint_lock(lock_path=link_lock, timeout_sec=0.12):
+                                pass
+                    with patch.dict(
+                        os.environ,
+                        {"ATT_SPRINT_LOCK_HELD": "1", "ATT_SPRINT_LOCK_OWNER_PID": "999999"},
+                        clear=False,
+                    ):
+                        with self.assertRaises(TimeoutError):
+                            with psl.sprint_lock(lock_path=link_lock, timeout_sec=0.12):
+                                pass
+            finally:
+                holder.terminate()
+                holder.wait(timeout=5)
+                holder.stdout.close()
+                holder.stderr.close()
+
+
 if __name__ == "__main__":
     unittest.main()

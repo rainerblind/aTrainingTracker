@@ -593,7 +593,13 @@ def boot_single_avd(
 
     target_serial = assert_emulator_only_serial(f"emulator-{port}")
     cmd = [emulator_bin, "-avd", avd_name, "-port", str(port), "-no-snapshot-save"]
-    proc = popen_fn(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    proc = popen_fn(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=agent_emulator.sanitized_daemon_env(),
+    )
 
     deadline = time.time() + timeout_sec
     try:
@@ -1043,6 +1049,8 @@ def run_sweep(
     tune_fn: Callable = agent_emulator.tune_emulator_settings,
     configure_fn: Callable = agent_emulator.configure_app,
     sleep_fn: Callable = time.sleep,
+    lock_path: Optional[str] = None,
+    lock_timeout_sec: float = agent_emulator.DEFAULT_LOCK_TIMEOUT_SEC,
 ) -> Tuple[bool, str, List[AvdRunResult], List[LocaleSweepResult]]:
     """Orchestrates serial Multi-OS + 9-Language + multi-screen/dark-mode sweeps with guaranteed cleanup."""
     repo_root = os.path.dirname(_tools_dir)
@@ -1065,176 +1073,178 @@ def run_sweep(
     locale_results: List[LocaleSweepResult] = []
     stress_results: List[Dict[str, object]] = []
 
-    for idx, avd in enumerate(selected_avds):
-        rotating_locale = ROTATING_OS_LOCALES[idx % len(ROTATING_OS_LOCALES)]
-        serial = ""
-        proc = None
-        try:
-            serial, proc = boot_single_avd(
-                avd_name=avd,
-                emulator_bin=emu_bin,
-                adb_bin=adb_bin,
-                port=port,
-                timeout_sec=timeout_sec,
-                popen_fn=popen_fn,
-                devices_fn=devices_fn,
-                boot_check_fn=boot_check_fn,
-                sleep_fn=sleep_fn,
-            )
-            assert_emulator_only_serial(serial)
-            tune_fn(serial, adb_bin)
-            if apk_path:
-                install_apk(serial, apk_path, adb_bin=adb_bin, runner=runner)
-            if test_apk_path:
-                install_apk(serial, test_apk_path, adb_bin=adb_bin, runner=runner)
-            sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
-            sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
-            if pre_test_hygiene:
-                agent_emulator.prepare_emulator_pre_test_hygiene(
-                    serial=serial,
-                    package=package,
-                    clear_app_data=bool(apk_path),
-                    dismiss_anr=True,
-                    regrant_permissions=False,
+    eff_lock_path = lock_path or agent_emulator.DEFAULT_EMULATOR_LOCK
+    with agent_emulator.emulator_session_lock(lock_path=eff_lock_path, timeout_sec=lock_timeout_sec):
+        for idx, avd in enumerate(selected_avds):
+            rotating_locale = ROTATING_OS_LOCALES[idx % len(ROTATING_OS_LOCALES)]
+            serial = ""
+            proc = None
+            try:
+                serial, proc = boot_single_avd(
+                    avd_name=avd,
+                    emulator_bin=emu_bin,
                     adb_bin=adb_bin,
-                    runner=runner,
+                    port=port,
+                    timeout_sec=timeout_sec,
+                    popen_fn=popen_fn,
+                    devices_fn=devices_fn,
+                    boot_check_fn=boot_check_fn,
                     sleep_fn=sleep_fn,
                 )
-            configure_fn(serial, package=package, adb_bin=adb_bin)
-            set_app_locale(
-                serial,
-                package,
-                rotating_locale,
-                adb_bin=adb_bin,
-                runner=runner,
-                boot_check_fn=boot_check_fn,
-                tune_fn=tune_fn,
-                sleep_fn=sleep_fn,
-                timeout_sec=timeout_sec,
-            )
-
-            log_defects, bounds_defects, shot = run_ui_probe(
-                serial=serial,
-                package=package,
-                avd_name=avd,
-                label=rotating_locale,
-                screenshots_dir=screenshots_dir,
-                adb_bin=adb_bin,
-                runner=runner,
-                instrumentation_class=instrumentation_class,
-                sleep_fn=sleep_fn,
-            )
-            os_results.append(
-                AvdRunResult(
-                    avd_name=avd,
-                    api_hint=infer_avd_api_hint(avd),
-                    locale=rotating_locale,
-                    serial=serial,
-                    passed=(not log_defects and not bounds_defects),
-                    logcat_defects=log_defects,
-                    bounds_defects=bounds_defects,
-                    screenshot_path=shot,
-                )
-            )
-
-            # Tier 2: Execute language UI sweep on reference AVD before tearing it down
-            if avd == chosen_ref_avd:
-                for loc in locales:
-                    try:
-                        set_app_locale(
-                            serial,
-                            package,
-                            loc,
-                            adb_bin=adb_bin,
-                            runner=runner,
-                            boot_check_fn=boot_check_fn,
-                            tune_fn=tune_fn,
-                            sleep_fn=sleep_fn,
-                            timeout_sec=timeout_sec,
-                        )
-                        l_log, l_bounds, l_shot = run_ui_probe(
-                            serial=serial,
-                            package=package,
-                            avd_name=avd,
-                            label=f"loc_{loc}",
-                            screenshots_dir=screenshots_dir,
-                            adb_bin=adb_bin,
-                            runner=runner,
-                            instrumentation_class=instrumentation_class,
-                            sleep_fn=sleep_fn,
-                        )
-                        locale_results.append(
-                            LocaleSweepResult(
-                                locale=loc,
-                                avd_name=avd,
-                                serial=serial,
-                                passed=(not l_log and not l_bounds),
-                                logcat_defects=l_log,
-                                bounds_defects=l_bounds,
-                                screenshot_path=l_shot,
-                            )
-                        )
-                    except Exception as loc_err:
-                        locale_results.append(
-                            LocaleSweepResult(
-                                locale=loc,
-                                avd_name=avd,
-                                serial=serial,
-                                passed=False,
-                                error=str(loc_err),
-                            )
-                        )
-
-                if include_multi_screen:
-                    def _set_loc_for_stress(s_serial: str, s_pkg: str, s_loc: str) -> None:
-                        set_app_locale(
-                            s_serial,
-                            s_pkg,
-                            s_loc,
-                            adb_bin=adb_bin,
-                            runner=runner,
-                            boot_check_fn=boot_check_fn,
-                            tune_fn=tune_fn,
-                            sleep_fn=sleep_fn,
-                            timeout_sec=timeout_sec,
-                        )
-
-                    stress_results.extend(
-                        agent_emulator.execute_multi_screen_sweep_steps(
-                            serial=serial,
-                            avd_name=avd,
-                            screenshots_dir=screenshots_dir,
-                            package=package,
-                            adb_bin=adb_bin,
-                            runner=runner,
-                            set_locale_fn=_set_loc_for_stress,
-                            bounds_fn=analyze_uiautomator_bounds,
-                            logcat_fn=scan_logcat_defects,
-                            sleep_fn=sleep_fn,
-                            strict_navigation=strict_multi_screen,
-                        )
+                assert_emulator_only_serial(serial)
+                tune_fn(serial, adb_bin)
+                if apk_path:
+                    install_apk(serial, apk_path, adb_bin=adb_bin, runner=runner)
+                if test_apk_path:
+                    install_apk(serial, test_apk_path, adb_bin=adb_bin, runner=runner)
+                sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
+                sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
+                if pre_test_hygiene:
+                    agent_emulator.prepare_emulator_pre_test_hygiene(
+                        serial=serial,
+                        package=package,
+                        clear_app_data=bool(apk_path),
+                        dismiss_anr=True,
+                        regrant_permissions=False,
+                        adb_bin=adb_bin,
+                        runner=runner,
+                        sleep_fn=sleep_fn,
                     )
-        except Exception as e:
-            os_results.append(
-                AvdRunResult(
-                    avd_name=avd,
-                    api_hint=infer_avd_api_hint(avd),
-                    locale=rotating_locale,
-                    serial=serial or f"emulator-{port}",
-                    passed=False,
-                    error=str(e),
+                configure_fn(serial, package=package, adb_bin=adb_bin)
+                set_app_locale(
+                    serial,
+                    package,
+                    rotating_locale,
+                    adb_bin=adb_bin,
+                    runner=runner,
+                    boot_check_fn=boot_check_fn,
+                    tune_fn=tune_fn,
+                    sleep_fn=sleep_fn,
+                    timeout_sec=timeout_sec,
                 )
-            )
-        finally:
-            cleanup_serial = serial or f"emulator-{port}"
-            shutdown_emulator(
-                cleanup_serial,
-                proc=proc,
-                adb_bin=adb_bin,
-                runner=runner,
-                devices_fn=devices_fn,
-                sleep_fn=sleep_fn,
-            )
+
+                log_defects, bounds_defects, shot = run_ui_probe(
+                    serial=serial,
+                    package=package,
+                    avd_name=avd,
+                    label=rotating_locale,
+                    screenshots_dir=screenshots_dir,
+                    adb_bin=adb_bin,
+                    runner=runner,
+                    instrumentation_class=instrumentation_class,
+                    sleep_fn=sleep_fn,
+                )
+                os_results.append(
+                    AvdRunResult(
+                        avd_name=avd,
+                        api_hint=infer_avd_api_hint(avd),
+                        locale=rotating_locale,
+                        serial=serial,
+                        passed=(not log_defects and not bounds_defects),
+                        logcat_defects=log_defects,
+                        bounds_defects=bounds_defects,
+                        screenshot_path=shot,
+                    )
+                )
+
+                # Tier 2: Execute language UI sweep on reference AVD before tearing it down
+                if avd == chosen_ref_avd:
+                    for loc in locales:
+                        try:
+                            set_app_locale(
+                                serial,
+                                package,
+                                loc,
+                                adb_bin=adb_bin,
+                                runner=runner,
+                                boot_check_fn=boot_check_fn,
+                                tune_fn=tune_fn,
+                                sleep_fn=sleep_fn,
+                                timeout_sec=timeout_sec,
+                            )
+                            l_log, l_bounds, l_shot = run_ui_probe(
+                                serial=serial,
+                                package=package,
+                                avd_name=avd,
+                                label=f"loc_{loc}",
+                                screenshots_dir=screenshots_dir,
+                                adb_bin=adb_bin,
+                                runner=runner,
+                                instrumentation_class=instrumentation_class,
+                                sleep_fn=sleep_fn,
+                            )
+                            locale_results.append(
+                                LocaleSweepResult(
+                                    locale=loc,
+                                    avd_name=avd,
+                                    serial=serial,
+                                    passed=(not l_log and not l_bounds),
+                                    logcat_defects=l_log,
+                                    bounds_defects=l_bounds,
+                                    screenshot_path=l_shot,
+                                )
+                            )
+                        except Exception as loc_err:
+                            locale_results.append(
+                                LocaleSweepResult(
+                                    locale=loc,
+                                    avd_name=avd,
+                                    serial=serial,
+                                    passed=False,
+                                    error=str(loc_err),
+                                )
+                            )
+
+                    if include_multi_screen:
+                        def _set_loc_for_stress(s_serial: str, s_pkg: str, s_loc: str) -> None:
+                            set_app_locale(
+                                s_serial,
+                                s_pkg,
+                                s_loc,
+                                adb_bin=adb_bin,
+                                runner=runner,
+                                boot_check_fn=boot_check_fn,
+                                tune_fn=tune_fn,
+                                sleep_fn=sleep_fn,
+                                timeout_sec=timeout_sec,
+                            )
+
+                        stress_results.extend(
+                            agent_emulator.execute_multi_screen_sweep_steps(
+                                serial=serial,
+                                avd_name=avd,
+                                screenshots_dir=screenshots_dir,
+                                package=package,
+                                adb_bin=adb_bin,
+                                runner=runner,
+                                set_locale_fn=_set_loc_for_stress,
+                                bounds_fn=analyze_uiautomator_bounds,
+                                logcat_fn=scan_logcat_defects,
+                                sleep_fn=sleep_fn,
+                                strict_navigation=strict_multi_screen,
+                            )
+                        )
+            except Exception as e:
+                os_results.append(
+                    AvdRunResult(
+                        avd_name=avd,
+                        api_hint=infer_avd_api_hint(avd),
+                        locale=rotating_locale,
+                        serial=serial or f"emulator-{port}",
+                        passed=False,
+                        error=str(e),
+                    )
+                )
+            finally:
+                cleanup_serial = serial or f"emulator-{port}"
+                shutdown_emulator(
+                    cleanup_serial,
+                    proc=proc,
+                    adb_bin=adb_bin,
+                    runner=runner,
+                    devices_fn=devices_fn,
+                    sleep_fn=sleep_fn,
+                )
 
     sweep_date = datetime.now().strftime("%Y-%m-%d")
     report_path = write_sweep_report(
@@ -1269,7 +1279,12 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=int, default=180, help="Per-AVD boot timeout in seconds")
     parser.add_argument("--allow-fewer-avds", action="store_true", help="Allow fewer than 3 distinct OS AVDs")
     parser.add_argument("--skip-multi-screen", action="store_true", help="Skip multi-screen/scrolled/dark-mode stress sweep steps")
-    parser.add_argument("--strict-multi-screen", action="store_true", default=True, help="Fail closed if any drawer target label is not found during multi-screen stress sweep (default: True)")
+    parser.add_argument(
+        "--strict-multi-screen",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Fail closed if any drawer target label is not found during multi-screen stress sweep (default: True; use --no-strict-multi-screen to disable)",
+    )
     parser.add_argument("--no-pre-test-hygiene", action="store_true", help="Skip pre-test emulator ANR/pm-clear hygiene")
     return parser
 

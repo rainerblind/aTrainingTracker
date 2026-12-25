@@ -581,6 +581,10 @@ def get_search_endpoint(config=None, h_config=None):
         return f"{base_url}/rest/api/2/search"
     return f"{base_url}/rest/api/3/search/jql"
 
+DEFAULT_HTTP_TIMEOUT_SEC = 30
+DEFAULT_UPLOAD_TIMEOUT_SEC = 60
+
+
 def get_ssl_context(config=None):
     """Constructs SSLContext supporting corporate CA bundles and verification toggles."""
     if config is None:
@@ -588,6 +592,11 @@ def get_ssl_context(config=None):
     ca_bundle = config.get("JIRA_CA_BUNDLE") or config.get("ca_bundle")
     ssl_verify = str(config.get("JIRA_SSL_VERIFY", config.get("ssl_verify", "true"))).lower() not in ("false", "0", "no")
     if not ssl_verify:
+        print(
+            "Warning: TLS certificate verification is disabled (JIRA_SSL_VERIFY=false); "
+            "connections are vulnerable to MITM interception.",
+            file=sys.stderr,
+        )
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
@@ -974,7 +983,7 @@ def parse_role_from_args(args=None):
 get_active_role = parse_role_from_args
 
 
-def jira_request(url, method="GET", payload=None, is_binary=False, role="agent1"):
+def jira_request(url, method="GET", payload=None, is_binary=False, role="agent1", timeout=DEFAULT_HTTP_TIMEOUT_SEC):
     config = get_config(role=role)
     headers = get_headers(config, role=role)
     data = json.dumps(payload).encode("utf-8") if payload else None
@@ -987,7 +996,7 @@ def jira_request(url, method="GET", payload=None, is_binary=False, role="agent1"
     ssl_context = get_ssl_context(config)
 
     try:
-        with urllib.request.urlopen(req, context=ssl_context) as response:
+        with urllib.request.urlopen(req, context=ssl_context, timeout=timeout) as response:
             if is_binary:
                 return response.read()
             body = response.read().decode("utf-8")
@@ -1337,7 +1346,7 @@ def replace_attachment(issue_key, file_path, role="coordinator"):
     upload_attachment(issue_key, file_path, role=role, exit_on_error=False)
 
 
-def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
+def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True, timeout=DEFAULT_UPLOAD_TIMEOUT_SEC):
     if not os.path.exists(file_path):
         msg = f"Error: File '{file_path}' not found."
         print(msg, file=sys.stderr)
@@ -1345,8 +1354,10 @@ def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
             sys.exit(1)
         raise FileNotFoundError(msg)
     config = get_config(role=role)
-    user, token = resolve_account(role, config)
-    filename = os.path.basename(file_path)
+    _, token = resolve_account(role, config)
+    auth_header = get_headers(config, role=role)["Authorization"]
+    raw_filename = os.path.basename(file_path)
+    filename = re.sub(r'[\r\n"\\]+', "_", raw_filename)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/attachments"
 
     import uuid
@@ -1364,23 +1375,21 @@ def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
     body.extend(file_bytes)
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
 
-    auth_str = f"{user}:{token}"
-    encoded_auth = base64.b64encode(auth_str.encode("ascii")).decode("ascii")
-
     req = urllib.request.Request(url, data=body, method="POST")
-    req.add_header("Authorization", f"Basic {encoded_auth}")
+    req.add_header("Authorization", auth_header)
     req.add_header("X-Atlassian-Token", "no-check")
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
 
     ssl_context = get_ssl_context(config)
     try:
-        with urllib.request.urlopen(req, context=ssl_context) as resp:
+        with urllib.request.urlopen(req, context=ssl_context, timeout=timeout) as resp:
             print(f"Uploaded {filename} to {issue_key} successfully.")
     except Exception as e:
-        print(f"Error uploading attachment: {e}", file=sys.stderr)
+        safe_err = sanitize_secrets(str(e), [token])
+        print(f"Error uploading attachment: {safe_err}", file=sys.stderr)
         if exit_on_error:
             sys.exit(1)
-        raise RuntimeError(f"Error uploading attachment '{filename}' to {issue_key}: {e}") from e
+        raise RuntimeError(f"Error uploading attachment '{filename}' to {issue_key}: {safe_err}") from None
 
 PARENT_STAGE_ORDER = [
     "zu erledigen",
@@ -2491,7 +2500,11 @@ def id_reservation_lock(lock_path=ID_RESERVATION_LOCK_FILE, timeout_sec=30.0, po
     if lock_dir and not os.path.exists(lock_dir):
         os.makedirs(lock_dir, exist_ok=True)
 
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except OSError:
+        pass
     start_time = time.time()
     acquired = False
     try:
@@ -2530,7 +2543,8 @@ def resolve_shared_ledger_path(ledger_dir=None):
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
             capture_output=True,
             text=True,
-            check=True
+            check=True,
+            timeout=30,
         )
         cdir = res.stdout.strip()
         if cdir and os.path.isdir(cdir):
@@ -2542,7 +2556,8 @@ def resolve_shared_ledger_path(ledger_dir=None):
             ["git", "rev-parse", "--git-common-dir"],
             capture_output=True,
             text=True,
-            check=True
+            check=True,
+            timeout=30,
         )
         cdir = res.stdout.strip()
         if cdir:
@@ -2640,7 +2655,8 @@ def get_max_allocated_id(domain, id_type, repo_root=None, ledger_data=None):
             ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads/sprint/"],
             capture_output=True,
             text=True,
-            cwd=repo_root
+            cwd=repo_root,
+            timeout=30,
         )
         branches = [b.strip() for b in res.stdout.splitlines() if b.strip()]
         for br in branches:
@@ -2649,7 +2665,8 @@ def get_max_allocated_id(domain, id_type, repo_root=None, ledger_data=None):
                 ["git", "grep", "-h", "-o", "-E", f"{id_type}-{domain}-[0-9]+", br, "--", file_pattern],
                 capture_output=True,
                 text=True,
-                cwd=repo_root
+                cwd=repo_root,
+                timeout=30,
             )
             for line in res2.stdout.splitlines():
                 m = pat.search(line.strip())
@@ -2864,7 +2881,8 @@ def verify_stage2_id_reservations(subtask_key, text_or_file, parent_key=None, le
             res = subprocess.run(
                 ["git", "grep", "-q", "-E", rf"\b{re.escape(cid)}\b", "HEAD~1", "--", "docs/requirements/*.md", "docs/tests/*.md"],
                 capture_output=True,
-                cwd=repo_root
+                cwd=repo_root,
+                timeout=30,
             )
             if res.returncode == 0:
                 exists_in_base = True
@@ -5229,6 +5247,7 @@ def extract_commit_ticket_keys(from_ref, to_ref="HEAD", repo_root=None):
         ["git", "-C", effective_root, "log", "--no-merges", "--format=%s", f"{from_ref}..{to_ref}"],
         text=True,
         stderr=subprocess.PIPE,
+        timeout=60,
     )
     keys = []
     seen = set()
@@ -5254,6 +5273,7 @@ def resolve_latest_release_tag(to_ref="HEAD", repo_root=None):
         ["git", "-C", effective_root, "describe", "--tags", "--abbrev=0", "--match", "V*", to_ref],
         text=True,
         stderr=subprocess.PIPE,
+        timeout=30,
     ).strip()
 
 
@@ -10113,6 +10133,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
         capture_output=True,
         text=True,
         check=False,
+        timeout=30,
     )
     if top_proc.returncode != 0 or os.path.realpath(top_proc.stdout.strip()) != os.path.realpath(repo_root):
         return state
@@ -10123,6 +10144,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
         capture_output=True,
         text=True,
         check=False,
+        timeout=30,
     )
     if sym_proc.returncode != 0:
         state["is_detached"] = True
@@ -10150,6 +10172,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
                     capture_output=True,
                     text=True,
                     check=False,
+                    timeout=30,
                 )
                 if chk.returncode == 0:
                     target_ref = cand
@@ -10163,6 +10186,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=30,
             )
             if cnt_proc.returncode == 0 and cnt_proc.stdout.strip().isdigit():
                 cnt = int(cnt_proc.stdout.strip())
@@ -10812,6 +10836,7 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
                 cwd=repo_root,
                 stderr=subprocess.DEVNULL,
                 text=True,
+                timeout=30,
             ).strip()
             if branch.startswith("sprint/"):
                 target_id = branch.replace("sprint/", "sprint_")

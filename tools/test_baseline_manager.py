@@ -2959,5 +2959,44 @@ class TestAtt10664Tier2StateAndWeeklyBaseline(unittest.TestCase):
             self.assertNotIn("HEAD", cmd)
 
 
+class TestAtt10279AdbInstallTimeout(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.3: Ceremony 2 adb install -r passes bounded timeout= and handles TimeoutExpired."""
+
+    @tst("TST-PRO-181.3")
+    def test_archive_schicht_apk_adb_install_passes_timeout_and_handles_timeout_expired(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            cache_dir = os.path.join(tmpdir, "cache")
+            os.makedirs(repo_dir, exist_ok=True)
+            _init_temp_git_repo(repo_dir)
+            src_apk = os.path.join(tmpdir, "app-play-debug.apk")
+            with open(src_apk, "wb") as fh:
+                fh.write(b"PK\x03\x04apk")
+
+            real_run = subprocess.run
+            adb_timeouts = []
+
+            def _timeout_adb_run(cmd, *args, **kwargs):
+                if cmd and cmd[0] == "adb" and "install" in cmd:
+                    adb_timeouts.append(kwargs.get("timeout"))
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get("timeout", 60))
+                return real_run(cmd, *args, **kwargs)
+
+            with patch("tools.baseline_manager._detect_attached_physical_serials", return_value=["66020DLCR002FL"]), \
+                 patch("tools.baseline_manager.subprocess.run", side_effect=_timeout_adb_run):
+                ok, rep, msg = archive_schicht_apk(
+                    apk_path=src_apk,
+                    schicht="2026-12-25_02_Spät",
+                    commit_sha="38ae16f1",
+                    cache_dir=cache_dir,
+                    install_if_attached=True,
+                    repo_root=repo_dir,
+                )
+            self.assertFalse(ok)
+            self.assertEqual(adb_timeouts, [60])
+            self.assertEqual(rep["install_status"], "timeout")
+            self.assertIn("timed out", msg.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.123  
+**Version**: 1.0.125  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 58
+**Total Requirements**: 59
 **Total Requirements**: 52
 
 ---
@@ -1595,6 +1595,34 @@
 
 ---
 
+### REQ-PRO-181: Tooling Concurrency, Flock/Lock Safety, HTTP/Subprocess Timeouts, Atomic JSONL & CEST Timezone Hardening (`ATT-10279`, Findings `G-04`/`G-05`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-181`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/parallel_sprint_lock.py`, `tools/agent_emulator.py`, `tools/jira_util.py`, `tools/run_multi_os_emulator_sweep.py`, `tools/baseline_manager.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/review_tool.py`
+- **Localization Parity**: `N/A - Python process tooling only`
+- **Rationale**: KW50 Dual-Vendor Code Review (`ATT-10174` @ `e4c7ce2b`, Findings `G-04`/`G-05`) identified leaked lock-held env vars bypassing POSIX `flock` across child/daemon processes (`agent_emulator.py:690` and `run_multi_os_emulator_sweep.py:596`), world-writable `0o666` `/tmp` lock files, unguarded `flock(LOCK_UN)`, PTY `SIGTTOU` / timeout hazards in post-squash Gradle compile smoke checks, silent `ATT_SKIP_MERGE_*` bypasses, missing `emulator_session_lock` and un-togglable `--strict-multi-screen` in `run_multi_os_emulator_sweep.py`, unbounded `urlopen()` and `140` `subprocess.*` calls across 8 core tools (`76` in `verify_requirement_governance.py`), Basic-only/unsanitized `upload_attachment()`, silent TLS disablement, non-atomic `process_metrics.jsonl` rewrites dropping corrupt lines (plus bare `json.loads()` in `method_scorecard.py:253`), and hardcoded `+01:00` CET offsets with duplicated vendor maps in `method_scorecard.py`.
+- **Description**: Remediate all `G-04` and `G-05` reliability, concurrency, and timeout defects across `tools/` without exceeding `tools/jira_util.py <= 13,540` LoC or adding new non-test `tools/*.py` scripts.
+  1. *PID-Bound Lock Re-Entrancy, `0o600` Lock Permissions & Daemon Isolation (`REQ-PRO-181.1`, `tools/parallel_sprint_lock.py`, `tools/agent_emulator.py`, `tools/run_multi_os_emulator_sweep.py`, `tools/jira_util.py`)*: `sprint_lock()`, `emulator_session_lock()`, `boot_single_avd()`, and `id_reservation_lock()` SHALL compare lock paths via `os.path.realpath(os.path.abspath(...))`, scope `ATT_*_LOCK_HELD`/`OWNER_PID`/`PATH` exports strictly to default lock paths while binding Python re-entrancy to owner PID (`os.getpid()` or active ancestor holding the live kernel `flock`, preserving `./gradlew:212` `ATT_SPRINT_LOCK_HELD=1`), strip lock env vars from detached emulator `Popen` calls (`agent_emulator.py:690` and `run_multi_os_emulator_sweep.py:596`) via shared `agent_emulator.sanitized_daemon_env()`, guard `flock(LOCK_UN)` and env restoration on `acquired_at is not None`, and open/chmod all 3 lock files as `0o600`.
+  2. *Merge Smoke Safety, Audited Bypass Overrides & Emulator Sweep Locking (`REQ-PRO-181.2`, `tools/parallel_sprint_lock.py`, `tools/run_multi_os_emulator_sweep.py`)*: `parallel_sprint_lock.py` and `run_multi_os_emulator_sweep.py` SHALL run post-squash `:app:compileDebugUnitTestKotlin` with bounded `timeout=`, `stdin=DEVNULL`, `start_new_session=True`, and process-group teardown on timeout, enforce bounded `timeout=` and fail-closed non-zero exit handling on `--sync-indexes`, include `.env.jira.{agent1,agent2,coordinator,qa}` in `WARM_CONFIG_SYMLINKS`, require explicit non-empty `ATT_SKIP_MERGE_REASON` plus audited stderr logging and `Merge-Bypass:` trailer for `ATT_SKIP_MERGE_*` overrides, match exact `\b<clean_key>\b` in squash commit summaries, acquire `emulator_session_lock` in `run_sweep()`, and expose `--strict-multi-screen`/`--no-strict-multi-screen` via `argparse.BooleanOptionalAction` (`default=True`).
+  3. *Bounded HTTP/Subprocess Timeouts, Bearer-Safe Sanitized Attachments & TLS Warning (`REQ-PRO-181.3`, `tools/jira_util.py`, `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/review_tool.py`, `tools/auto_gate.py`, `tools/agent_emulator.py`, `tools/method_scorecard.py`)*: `jira_util.py` and the 7 peer governance/build tools SHALL pass bounded `timeout=` to both `urlopen()` calls and all `140` previously unbounded `subprocess.{run,check_output,call}` calls (`76` in `verify_requirement_governance.py`, `17` in `parallel_sprint_lock.py` with `>= 120s` for `git_cmd`, `14` in `review_tool.py`, `12` in `jira_util.py`, `7` in `auto_gate.py`, `7` in `baseline_manager.py` incl. Ceremony 2 `adb install -r` `TimeoutExpired` handling, `5` in `agent_emulator.py`, `2` in `method_scorecard.py`), reuse `get_headers()` auth (Bearer PAT + Basic), sanitize multipart `filename`, and redact upload errors via `sanitize_secrets()` in `upload_attachment()`, emit a stderr warning when `JIRA_SSL_VERIFY=false` in `get_ssl_context()`, and keep `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-179.4`) with `0` new non-test `tools/*.py` scripts (`Rule 8.10`).
+  4. *Atomic JSONL Persistence, Corrupt-Line Safety & DST-Aware CEST / Single-Source Vendor Map (`REQ-PRO-181.4`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`)*: `sprint_metrics.py` and `method_scorecard.py` SHALL rewrite `process_metrics.jsonl` atomically via same-directory temp file + `flush()` + `os.fsync()` + `os.replace()` while warning to `stderr` and preserving unparseable raw lines, harden `method_scorecard.aggregate_process_metrics()` (`:253`) to warn to `stderr` and skip corrupt lines (keeping `verify_requirement_governance.py:2464` strict), compute `collect_git_metrics()` bounds via `ZoneInfo("Europe/Berlin")`, and import `KNOWN_STAGE6_PLAN_MODEL_VENDORS` from `jira_util` via dual-path (`_tools_dir`) resolution.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-181` (`.1`–`.4`) hardening invariants under `REQ-PRO-041`, `REQ-PRO-135`, `REQ-PRO-150`, `REQ-PRO-151`, `REQ-PRO-179.4`, and `REQ-TST-004`.
+  2. *Historical Origin & Commit Trace*: `ATT-7525`, `ATT-9581`, `ATT-9898`, `ATT-9960`, `ATT-10105`, `ATT-10789`, and `ATT-10278`.
+  3. *Root Reason for Existing Formulation*: Early lock env vars (`=1`), `0o666` permissions, unbounded `subprocess`/`urlopen` calls, in-place JSONL writes, and `+01:00` date strings predated `ATT-10174` reliability/concurrency review.
+  4. *Preservation of Core Invariants*: Preserves `./gradlew:212` `ATT_SPRINT_LOCK_HELD=1` re-entrancy, canonical lock hierarchy (`/tmp/att_emulator.lock` outside `/tmp/att_build_merge.lock`), `ATT-9515 AC 2` dedicated test classes, `tools/jira_util.py <= 13,540` LoC, and `0` new non-test `tools/*.py` scripts.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* bare/stale/unrelated lock env vars or symlinked lock paths, *When* entering `sprint_lock`/`emulator_session_lock`, *Then* a real `0o600` `flock` is acquired; detached emulator `Popen` strips `ATT_*_LOCK_*`; failed lock acquisition skips `flock(LOCK_UN)`.
+  • *Given* post-squash compile timeout, non-zero `--sync-indexes`, missing `ATT_SKIP_MERGE_REASON`, or wrong `ATT-*` key in squash summary, *When* `parallel_sprint_lock.py` runs, *Then* it fails closed; `run_sweep()` holds `emulator_session_lock` and `--no-strict-multi-screen` disables strict mode.
+  • *Given* `jira_request`/`upload_attachment` with Bearer PAT, CRLF/quote filename, or secret-bearing error, *When* called, *Then* `urlopen` has `timeout=`, `Authorization` uses `get_headers()`, filename is sanitized, errors are redacted, and AST audit confirms `0` unbounded `subprocess.*` calls across all 8 tools with `tools/jira_util.py <= 13,540` LoC.
+  • *Given* corrupt lines in `process_metrics.jsonl`, *When* `sprint_metrics.py` rewrites, *Then* it uses temp-file + `fsync` + `os.replace`, warns to `stderr`, and preserves raw corrupt lines; `collect_git_metrics()` emits `+02:00` in summer (`Europe/Berlin`) and `method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS` imports `jira_util`'s dict.
+- **Invariants**: Zero `app/` edits; zero UI string changes; `./gradlew` `ATT_SPRINT_LOCK_HELD=1` compatibility preserved; zero new non-test `tools/*.py` scripts (`Rule 8.10`); `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-179.4`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1605,6 +1633,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.125` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `REQ-PRO-181` (`REQ-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `0` unbounded `subprocess.*`/`urlopen` calls across all 10 audited tools (`140` subprocess + `2` urlopen hardened), `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |
+| `1.0.124` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Added `[Planned]` `REQ-PRO-181` (`REQ-PRO-181.1`–`.4`, single-`SHALL` Q2 atomic, Findings `G-04`/`G-05`) hardening PID-bound default-path `flock` re-entrancy & `0o600` lock permissions, shared `sanitized_daemon_env()` (`agent_emulator.py:690` + `run_multi_os_emulator_sweep.py:596`), PTY/timeout-safe post-squash Gradle smoke check & audited `ATT_SKIP_MERGE_*` overrides, `run_multi_os_emulator_sweep.py` lock + `--no-strict-multi-screen`, bounded HTTP/`140` subprocess timeouts (`76` in `verify_requirement_governance.py`) & Bearer-safe sanitized `upload_attachment()`, atomic `process_metrics.jsonl` writes + `method_scorecard.py:253` corrupt-line warn/skip, and `ZoneInfo("Europe/Berlin")` DST bounds + dual-path single-source `KNOWN_STAGE6_PLAN_MODEL_VENDORS` within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.123` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `REQ-PRO-180` (`REQ-PRO-180.1`–`.4`, `@tst`-linked across `test_jira_accounts.py`, `test_auto_gate.py`, `test_baseline_manager.py`, `test_verify_requirement_governance.py`, `test_extract_pixel_field_evidence.py`, `test_po_weekly_session.py`, `test_sys4_apk_integration.py`) to `[Verified]` after `616/616` targeted Python tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `auto_gate.py --write-bundle` PASS. |
 | `1.0.122` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Added `[Planned]` `REQ-PRO-180` (`REQ-PRO-180.1`–`.4`, Findings `G-01`/`G-02`/`G-03` + folded `ATT-10435`) hardening role separation, fail-closed transitions & `get_config(role=role)`, worktree `--git-common-dir` `.env.jira*` & `auto_gate` / `--skip-tripwires` / `baseline_manager` defaults, hardware/PO/SYS.4 evidence integrity, and weekly ASPICE audit template parity within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.121` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `REQ-PRO-179` (`REQ-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` and ensured single-`SHALL` Q2 atomicity on `REQ-PRO-179.4` within `tools/jira_util.py` (`13,502 <= 13,540` LoC). |

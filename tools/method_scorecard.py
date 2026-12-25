@@ -18,6 +18,12 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from zoneinfo import ZoneInfo
+
+_BERLIN_TZ = ZoneInfo("Europe/Berlin")
+_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_BASELINE_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "baseline_2026-KW47.json")
@@ -66,13 +72,31 @@ V5_MILESTONES = (
     {"id": "M5", "label": "M5: Target V5.0.0 Release", "kind": "milestone", "start": "2026-12-28", "end": "2026-12-28", "note": "Dec 28 · Target GA", "color": "#059669"},
 )
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
-KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
-    "MODEL_PLACEHOLDER_M402": "anthropic",
-    "MODEL_PLACEHOLDER_M405": "anthropic",
-    "MODEL_PLACEHOLDER_M532": "google",
-    "MODEL_PLACEHOLDER_M530": "google",
-    "MODEL_PLACEHOLDER_M562": "google",
-}
+
+
+def _load_known_stage6_plan_model_vendors():
+    """Import single-source KNOWN_STAGE6_PLAN_MODEL_VENDORS from jira_util across both import paths (REQ-PRO-181.4)."""
+    for mod_name in ("jira_util", "tools.jira_util"):
+        existing = sys.modules.get(mod_name)
+        if existing is not None and hasattr(existing, "KNOWN_STAGE6_PLAN_MODEL_VENDORS"):
+            return existing.KNOWN_STAGE6_PLAN_MODEL_VENDORS
+    try:
+        if __package__:
+            from . import jira_util as _ju
+        else:
+            import jira_util as _ju
+        return _ju.KNOWN_STAGE6_PLAN_MODEL_VENDORS
+    except Exception:
+        return {
+            "MODEL_PLACEHOLDER_M402": "anthropic",
+            "MODEL_PLACEHOLDER_M405": "anthropic",
+            "MODEL_PLACEHOLDER_M532": "google",
+            "MODEL_PLACEHOLDER_M530": "google",
+            "MODEL_PLACEHOLDER_M562": "google",
+        }
+
+
+KNOWN_STAGE6_PLAN_MODEL_VENDORS = _load_known_stage6_plan_model_vendors()
 POST_HOC_QUEUE_ROW_RE = re.compile(
     r"^\|\s*(P[0-9]+)\s*\|\s*`?(ATT-\d+)`?\s*\|.*\|\s*`?(PENDING|IN_PROGRESS|COMPLETED|DONE|WAIVED)`?\s*\|",
     re.IGNORECASE,
@@ -221,6 +245,7 @@ def resolve_git_commit_sha(repo_root, ref):
             ["git", "-C", repo_root, "rev-parse", "--verify", f"{ref_s}^{{commit}}"],
             stderr=subprocess.DEVNULL,
             text=True,
+            timeout=30,
         ).strip()
         if out:
             return out
@@ -230,14 +255,14 @@ def resolve_git_commit_sha(repo_root, ref):
 
 
 def collect_git_metrics(repo_root, ref, start_date, end_date):
-    since_arg = f"{start_date.isoformat()}T00:00:00+01:00"
-    until_arg = f"{end_date.isoformat()}T23:59:59+01:00"
+    since_arg = dt.datetime.combine(start_date, dt.time.min, tzinfo=_BERLIN_TZ).isoformat()
+    until_arg = dt.datetime.combine(end_date, dt.time(23, 59, 59), tzinfo=_BERLIN_TZ).isoformat()
     cmd = [
         "git", "-C", repo_root, "log", ref,
         f"--since={since_arg}", f"--until={until_arg}",
         "--no-merges", "--numstat", "--format=COMMIT:%H",
     ]
-    out = subprocess.check_output(cmd, text=True, errors="replace")
+    out = subprocess.check_output(cmd, text=True, errors="replace", timeout=60)
     return parse_git_numstat_output(out)
 
 
@@ -246,11 +271,18 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
     records = []
     if os.path.isfile(jsonl_path):
         with open(jsonl_path, "r", encoding="utf-8") as f:
-            for line in f:
+            for lineno, line in enumerate(f, 1):
                 line = line.strip()
                 if not line:
                     continue
-                rec = json.loads(line)
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    print(
+                        f"Warning: Skipping malformed JSONL line {lineno} in {jsonl_path} ({exc}).",
+                        file=sys.stderr,
+                    )
+                    continue
                 if process_version and rec.get("process_version") != process_version:
                     continue
                 m = SPRINT_DATE_RE.match(str(rec.get("sprint_name", "")))
