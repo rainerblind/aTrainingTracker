@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.117  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 55
+**Total Requirements**: 56
 **Total Requirements**: 52
 
 ---
@@ -1515,6 +1515,31 @@
 
 ---
 
+### REQ-PRO-178: Stage 6 Dual Sonnet+Opus Probe IDs, `probe_ts`/Circuit-Breaker Hygiene & Canonical `--model` Enum (`ATT-10789`, Findings `Q51-02`/`Q51-09`/`ATT-10503`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-178`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/method_scorecard.py`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW51` (`ATT-10701`, Findings `Q51-02` & `Q51-09`) documented that `45/54` (`83%`) KW51 same-vendor fallback rows cited only a Sonnet (`M405`) probe ID because `[STAGE6-PROVENANCE ...]` lacked an explicit `opus_probe_conv_id` field, `160`-char `quota_probe` truncation (`ATT-10503`) clipped UUIDs/Opus stall evidence mid-token, omitted `--probe-ts` / `--circuit-breaker` at `> 5 min` (`ATT-10547`, `ATT-10480`, `ATT-10709`) slipped through, and non-canonical `--model` labels (`gemini-2.5-flash`, `gemini-flash`) were accepted.
+- **Description**: Dual Sonnet+Opus probe enforcement, `quota_probe` truncation expansion, strict `probe_ts`/`circuit_breaker`/model-enum hygiene, and scorecard dual-probe verification.
+  1. *Dual Sonnet (`M405`) + Opus (`M402`) Probe IDs & 400-Char `quota_probe` Cap (`REQ-PRO-178.1`, `tools/jira_util.py`)*: `final_review_verdict()` SHALL accept `--sonnet-probe-conv-id` (with `--probe-conv-id` preserved as backwards-compatible Sonnet alias) and `--opus-probe-conv-id`, emit `sonnet_probe_conv_id=` and `opus_probe_conv_id=` in `[STAGE6-PROVENANCE ...]`, reject `anthropic_upstream_outage` same-vendor verdicts missing either distinct probe ID or citing reachable `agentapi` / `transcript.jsonl` probe metadata whose `planModel` is not `MODEL_PLACEHOLDER_M405` (Sonnet) / `MODEL_PLACEHOLDER_M402` (Opus) or whose `PLANNER_RESPONSE` step count is `!= 0` (failing open only when `agentapi` metadata is unavailable), and raise `quota_probe` sanitization capacity in `_sanitize_provenance_token()` / `normalize_stage6_quota_probe()` to `>= 320` chars (`400` chars).
+  2. *Explicit `probe_ts`, `circuit_breaker` Consistency & Canonical `--model` Enum (`REQ-PRO-178.2`, `tools/jira_util.py`)*: `final_review_verdict()` SHALL reject `anthropic_upstream_outage` verdicts missing `--probe-ts`, reject omitting `--circuit-breaker` when `probe_ts` is `> 5 min` (`> 300s`) old within the `<= 60 min` reuse window, reject `> 60 min` (`> 3600s`) stale probes, and reject non-canonical `--model` values outside `CANONICAL_STAGE6_MODELS` (`claude-sonnet-5-5-high`, `claude-opus-5-5-high`, `gemini-4-hydrogen-tiered-high`, `gemini-helium-tiered-xhigh`, `gemini-4-neon-high`, `gemini-4-flash`, `gemini-4-pro`, `gemini-4-carbon`) or mismatched to `--vendor`.
+  3. *Scorecard Dual-Probe Verification & Pre-Cutoff Legacy Isolation (`REQ-PRO-178.3`, `tools/method_scorecard.py`)*: `tools/method_scorecard.py` SHALL parse both `sonnet_probe_conv_id` (falling back to `probe_conv_id`) and `opus_probe_conv_id`, verify reachable probe metadata via cached `agentapi get-conversation-metadata` / `transcript.jsonl` resolution (`M405` + `M402`, `0` planner steps) during `compute_independent_stage6_metrics()`, surface verification failures in `render_scorecard_markdown()`, and cleanly distinguish pre-cutoff single-probe legacy rows without crashing, keeping `tools/jira_util.py` under `13,540` LoC (`ATT-10406`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-178` (`.1`–`.3`), refining `[Verified]` `REQ-PRO-160.3`/`.4`/`.5` (`tools/jira_util.py`, `tools/method_scorecard.py`).
+  2. *Historical Origin & Commit Trace*: `4232230f` (`ATT-10105`), `ATT-10502`, and `ATT-10563`.
+  3. *Root Reason for Existing Formulation*: Single `probe_conv_id` and `auto-stamp probe_ts` predated `ATT-10563` parallel Sonnet+Opus probing and allowed `Q51-02`/`Q51-09` provenance gaps.
+  4. *Preservation of Core Invariants*: Preserves `--probe-conv-id` as Sonnet alias, `ALLOWED_STAGE6_VENDORS == ("anthropic", "google")`, offline test fail-open when `agentapi` is absent/empty, zero retroactive KW49–KW51 edits, and `tools/jira_util.py < 13,540` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a `tier-a` `anthropic_upstream_outage` verdict, *When* either `--sonnet-probe-conv-id`/`--probe-conv-id`, `--opus-probe-conv-id`, or `--probe-ts` is missing, or `probe_ts` is `> 5 min` old without `--circuit-breaker`, or `probe_ts` is `> 60 min` stale, or `--opus-probe-conv-id` resolves to non-`M402` or `> 0` planner steps, or `--model` is non-canonical (`gemini-2.5-flash`, `gemini-flash`), *Then* `final_review_verdict()` exits `1`; *When* valid dual probes, `probe_ts`, `circuit_breaker` consistency, and canonical `--model` are supplied, *Then* `[STAGE6-PROVENANCE ...]` emits un-truncated `quota_probe`, `sonnet_probe_conv_id=`, `opus_probe_conv_id=`, and `probe_ts=` cleanly.
+  • *Given* `method_scorecard.py` evaluating `anthropic_upstream_outage` rows, *When* both Sonnet (`M405`, `0` steps) and Opus (`M402`, `0` steps) probes are present, *Then* they are verified and counted distinctly from historical pre-cutoff single-probe rows without crashing.
+- **Invariants**: Zero `app/src/` edits; zero new `tools/*.py` files (`Rule 8.10`); `tools/jira_util.py < 13,540` LoC; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1525,6 +1550,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.119` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `REQ-PRO-178` (`REQ-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python tests PASS (`test_jira_util.py`, `test_jira_story_points.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`), `tools/jira_util.py` at `13,378` LoC (`< 13,540` LoC), and `verify_requirement_governance.py` PASS. |
+| `1.0.118` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Added `[Planned]` `REQ-PRO-178` (`REQ-PRO-178.1`–`.3`) for dual Sonnet (`M405`) + Opus (`M402`) probe IDs & `0`-step `agentapi` validation, `400`-char `quota_probe` cap (`ATT-10503`), mandatory `probe_ts` + `> 5 min` `--circuit-breaker` hygiene & canonical `--model` enum (`Q51-09`), and `method_scorecard.py` dual-probe verification within `tools/jira_util.py < 13,540` LoC (`ATT-10406`). |
 | `1.0.117` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `REQ-PRO-177` (`REQ-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full `tools/test_*.py` PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, `docs/management/risk_register.md` compacted to `26,914` bytes (`<= 30 KB`), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |
 | `1.0.116` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Added `[Planned]` `REQ-PRO-177` (`REQ-PRO-177.1`–`.5`, incl. Gate 3 Rev 1 hardening) streamlining per-`Schicht` ceremony cadence (21×/wk -> weekly formal ceremony + paginated `<= 15`-line handoff), host-local Daily Tier-2 state (`tier2_state.json` with `state_file` threading & host-cache isolation), `weekly/YYYY-KWww` SUP.8 baseline + `weekly_audit_<YYYY>_<KWww>.md` stratified `>= 5%` QA audit + `verify_test_evidence()` hyphen-to-underscore normalization, and `docs/management/risk_register.md` compaction (`<= 30 KB`) with verbatim archival in `docs/engineering/risk_register_archive_2026.md`. |
 | `1.0.112` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`) for configurable 1-of-3 process-lane capacity cap + product-empty fallback in `pack-sprint`, CL1/CL2 pragmatism filter on weekly QA/ASPICE audit ticket filing, and non-blocking advisory `CommitProd%` / `Gate 3` revision rate warnings. |

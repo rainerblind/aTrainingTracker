@@ -3094,5 +3094,181 @@ class TestAtt10767Stage6ByReviewerModel(unittest.TestCase):
         self.assertIn("`MODEL_PLACEHOLDER_M402` | 1 | 1 | 100.0% | 1 | 0", md)
 
 
+class TestAtt10789DualProbeScorecardVerification(unittest.TestCase):
+    """ATT-10789 (REQ-PRO-178.3): Verify both Sonnet (M405) and Opus (M402) outage probes and isolate legacy single-probe rows."""
+
+    @tst("TST-PRO-178.3")
+    def test_dual_probe_agentapi_verification_and_legacy_single_probe_distinction(self):
+        issues = [
+            # 1. Valid dual-probe row (M405 + M402, 0 planner steps)
+            {
+                "key": "ATT-3001",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-25T09:05:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps;opus=0steps "
+                                    "sonnet_probe_conv_id=s4050001-0000-0000-0000-000000000001 "
+                                    "opus_probe_conv_id=o4020001-0000-0000-0000-000000000002 "
+                                    "probe_ts=2026-12-25T09:00:00Z conv_id=c-n1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+            # 2. Failed dual-probe row (Opus probe ran 3 steps & resolved to M532)
+            {
+                "key": "ATT-3002",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-25T09:10:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps;opus=3steps "
+                                    "sonnet_probe_conv_id=s4050002-0000-0000-0000-000000000003 "
+                                    "opus_probe_conv_id=o402bad1-0000-0000-0000-000000000004 "
+                                    "probe_ts=2026-12-25T09:05:00Z conv_id=c-n2 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+            # 3. Historical pre-cutoff single-probe legacy row (no opus_probe_conv_id) -> distinguished cleanly without crash
+            {
+                "key": "ATT-3003",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-16T09:10:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps "
+                                    "probe_conv_id=a057f1f4-0000-0000-0000-000000000005 "
+                                    "probe_ts=2026-12-16T09:05:00Z conv_id=c-n3 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+        meta_map = {
+            "s4050001-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "o4020001-0000-0000-0000-000000000002": {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": 0},
+            "s4050002-0000-0000-0000-000000000003": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "o402bad1-0000-0000-0000-000000000004": {"plan_model": "MODEL_PLACEHOLDER_M532", "planner_steps": 3},
+        }
+        prov = method_scorecard.compute_independent_stage6_metrics(
+            issues,
+            probe_metadata_resolver=lambda cid: meta_map.get(cid, {}),
+        )
+        self.assertEqual(prov["dual_probe_rows_count"], 2)
+        self.assertEqual(prov["dual_probe_verified_count"], 1)
+        self.assertEqual(prov["single_probe_legacy_count"], 1)
+        self.assertEqual(prov["dual_probe_verification_failure_count"], 1)
+        self.assertEqual(prov["dual_probe_verification_failures"][0]["ticket"], "ATT-3002")
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M532!=MODEL_PLACEHOLDER_M402", prov["dual_probe_verification_failures"][0]["reason"])
+        self.assertIn("planner_steps=3!=0", prov["dual_probe_verification_failures"][0]["reason"])
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]), \
+             patch("jira_util.resolve_agentapi_conversation_provenance", side_effect=lambda cid: meta_map.get(cid, {})):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW52",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                post_hoc_rereview_queue_path="/nonexistent/queue.md",
+            )
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("`dual_probes`: 1/2 (`legacy_single`: 1)", md)
+        self.assertIn("Stage 6 Dual-Probe Verification Failure", md)
+        self.assertIn("`ATT-3002`", md)
+
+        # 4. Bounce 1/5 regressions: partial Opus {} or planner_steps=None -> unverified_offline (NOT verified); identical Sonnet==Opus offline -> failed
+        edge_issues = [
+            {
+                "key": "ATT-3004",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:05:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=s405part-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=o402miss-0000-0000-0000-000000000002 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n4 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+            {
+                "key": "ATT-3005",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:06:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=s405nostep-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=o402nostep-0000-0000-0000-000000000002 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n5 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+            {
+                "key": "ATT-3006",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:07:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=same0001-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=same0001-0000-0000-0000-000000000001 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n6 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+        ]
+        edge_meta = {
+            "s405part-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "s405nostep-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": None},
+            "o402nostep-0000-0000-0000-000000000002": {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": None},
+        }
+        edge_prov = method_scorecard.compute_independent_stage6_metrics(
+            edge_issues, probe_metadata_resolver=lambda cid: edge_meta.get(cid, {}),
+        )
+        self.assertEqual(edge_prov["dual_probe_rows_count"], 3)
+        self.assertEqual(edge_prov["dual_probe_verified_count"], 0)
+        self.assertEqual(edge_prov["dual_probe_verification_failure_count"], 1)
+        self.assertEqual(edge_prov["dual_probe_verification_failures"][0]["ticket"], "ATT-3006")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2985,6 +2985,8 @@ KNOWN_STAGE6_PROVENANCE_KEYS = (
     "author_model",
     "quota_probe",
     "probe_conv_id",
+    "sonnet_probe_conv_id",
+    "opus_probe_conv_id",
     "probe_ts",
     "circuit_breaker",
     "conv_id",
@@ -3323,6 +3325,13 @@ STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
 STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
+CANONICAL_STAGE6_MODELS = {
+    "anthropic": frozenset({"claude-sonnet-5-5-high", "claude-opus-5-5-high"}),
+    "google": frozenset({
+        "gemini-4-hydrogen-tiered-high", "gemini-helium-tiered-xhigh",
+        "gemini-4-neon-high", "gemini-4-flash", "gemini-4-pro", "gemini-4-carbon",
+    }),
+}
 KNOWN_PLAN_MODEL_METADATA = {
     "MODEL_PLACEHOLDER_M402": {"vendor": "anthropic", "model": "claude-opus-5-5-high"},
     "MODEL_PLACEHOLDER_M405": {"vendor": "anthropic", "model": "claude-sonnet-5-5-high"},
@@ -3386,9 +3395,8 @@ def extract_stage6_probe_ids(prov_or_text):
     if not prov_or_text:
         return ids
     if isinstance(prov_or_text, dict):
-        explicit = prov_or_text.get("probe_conv_id")
-        if explicit:
-            norm = _normalize_probe_id(explicit)
+        for k in ("probe_conv_id", "sonnet_probe_conv_id", "opus_probe_conv_id"):
+            norm = _normalize_probe_id(prov_or_text.get(k)) if prov_or_text.get(k) else None
             if norm:
                 ids.add(norm)
         texts = [prov_or_text.get("quota_probe") or "", prov_or_text.get("fallback") or ""]
@@ -3410,7 +3418,7 @@ def extract_stage6_probe_ids(prov_or_text):
     return ids
 
 
-def _sanitize_provenance_token(value, max_len=160):
+def _sanitize_provenance_token(value, max_len=400):
     """Sanitize a single provenance tag value so [STAGE6-PROVENANCE ...] remains single-line and space-delimited."""
     if value is None:
         return None
@@ -3634,51 +3642,52 @@ def get_actor_provenance(ticket_key, actor_role="agent1", role="agent2", config=
     return {}
 
 
-def resolve_agentapi_conversation_provenance(conv_id, timeout=5):
+def resolve_agentapi_conversation_provenance(conv_id, timeout=5, brain_dir=None):
     """
-    Safely query `agentapi get-conversation-metadata <conv_id>` to extract verified
-    runtime `planModel` and `requestedModel` metadata without failing or blocking offline tests.
-    Returns dict with keys: conv_id, plan_model, requested_model (values may be None).
+    Safely query `agentapi get-conversation-metadata <conv_id>` and local `transcript.jsonl`
+    to extract verified `plan_model`, `requested_model`, and `planner_steps` offline-safely.
     """
     clean_conv_id = _sanitize_provenance_token(conv_id, max_len=128)
-    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None}
+    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None, "planner_steps": None}
     if not clean_conv_id:
         return result
     try:
         proc = subprocess.run(
             ["agentapi", "get-conversation-metadata", clean_conv_id],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+            capture_output=True, text=True, timeout=timeout, check=False,
         )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return result
-        payload = json.loads(proc.stdout)
-        meta = (
-            payload.get("response", {})
-            .get("conversationMetadata", {})
-            .get("metadata", {})
-        )
-        planner_cfg = (
-            meta.get("staticConfig", {})
-            .get("cascadeConfig", {})
-            .get("plannerConfig", {})
-        )
-        if not planner_cfg:
+        if proc.returncode == 0 and proc.stdout.strip():
+            payload = json.loads(proc.stdout)
+            meta = payload.get("response", {}).get("conversationMetadata", {}).get("metadata", {})
             planner_cfg = (
-                meta.get("agentScript", {})
-                .get("config", {})
-                .get("cascadeConfig", {})
-                .get("plannerConfig", {})
+                meta.get("staticConfig", {}).get("cascadeConfig", {}).get("plannerConfig", {})
+                or meta.get("agentScript", {}).get("config", {}).get("cascadeConfig", {}).get("plannerConfig", {})
             )
-        if isinstance(planner_cfg, dict):
-            raw_plan = planner_cfg.get("planModel")
-            raw_req = planner_cfg.get("requestedModel")
-            if raw_plan:
-                result["plan_model"] = _sanitize_provenance_token(raw_plan, max_len=128)
-            if raw_req:
-                result["requested_model"] = _sanitize_provenance_token(raw_req, max_len=128)
+            if isinstance(planner_cfg, dict):
+                if planner_cfg.get("planModel"):
+                    result["plan_model"] = _sanitize_provenance_token(planner_cfg["planModel"], max_len=128)
+                if planner_cfg.get("requestedModel"):
+                    result["requested_model"] = _sanitize_provenance_token(planner_cfg["requestedModel"], max_len=128)
+                for sk in ("plannerSteps", "planner_steps"):
+                    if planner_cfg.get(sk) is not None:
+                        result["planner_steps"] = int(planner_cfg[sk])
+    except Exception:
+        pass
+    try:
+        if result["planner_steps"] is None and "/" not in clean_conv_id and "\\" not in clean_conv_id and ".." not in clean_conv_id:
+            bdir = brain_dir or os.environ.get("ANTIGRAVITY_BRAIN_DIR") or os.path.expanduser("~/.gemini/antigravity/brain")
+            t_path = os.path.join(bdir, clean_conv_id, ".system_generated", "logs", "transcript.jsonl")
+            if os.path.isfile(t_path):
+                steps = 0
+                with open(t_path, "r", encoding="utf-8", errors="replace") as fh:
+                    for ln in fh:
+                        if '"PLANNER_RESPONSE"' in ln:
+                            try:
+                                if json.loads(ln).get("type") == "PLANNER_RESPONSE":
+                                    steps += 1
+                            except Exception:
+                                pass
+                result["planner_steps"] = steps
     except Exception:
         pass
     return result
@@ -3774,91 +3783,93 @@ def _resolve_utc_timestamp_arg(now_utc):
     return datetime.now(timezone.utc)
 
 
+def _die_stage6(msg):
+    """Print Stage 6 provenance validation error and exit 1."""
+    print(f"Error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
 def _validate_stage6_probe_window_and_reuse(
-    parent_key,
-    comments,
-    norm_fb_reason,
-    norm_quota_probe,
-    norm_probe_conv_id,
-    parsed_probe_dt,
-    norm_probe_ts,
-    cb_active,
-    current_utc,
+    parent_key, comments, norm_fb_reason, norm_quota_probe, norm_probe_conv_id,
+    parsed_probe_dt, norm_probe_ts, cb_active, current_utc,
+    norm_sonnet_probe=None, norm_opus_probe=None,
 ):
-    """
-    Enforce ATT-10563 60-minute circuit-breaker window bounds and same-ticket stale-probe reuse guard.
-    Returns (parsed_probe_dt, norm_probe_ts) — auto-stamping probe_ts on originating outage probes.
-    """
+    """Enforce ATT-10563 / ATT-10789 probe_ts, >5m circuit-breaker, <=60m window, and same-ticket reuse guards."""
     max_cb_sec = STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES * 60
     if cb_active:
         if norm_fb_reason != "anthropic_upstream_outage":
-            print(
-                f"Error: --circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage "
-                f"(use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        if not norm_probe_conv_id or parsed_probe_dt is None:
-            print(
-                f"Error: --circuit-breaker on '{parent_key}' requires both --probe-conv-id and --probe-ts=<ISO_UTC> "
-                f"citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-
+            _die_stage6(f"--circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage (use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).")
+        if not (norm_sonnet_probe or norm_probe_conv_id) or not norm_opus_probe or parsed_probe_dt is None:
+            _die_stage6(f"--circuit-breaker on '{parent_key}' requires --sonnet-probe-conv-id, --opus-probe-conv-id, and --probe-ts=<ISO_UTC> citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10789).")
+    if norm_fb_reason == "anthropic_upstream_outage" and parsed_probe_dt is None:
+        _die_stage6(f"Missing --probe-ts=<ISO_UTC> on '{parent_key}' for --fallback-reason=anthropic_upstream_outage (ATT-10789 / Q51-09).")
     if parsed_probe_dt is not None:
         skew_sec = (parsed_probe_dt - current_utc).total_seconds()
         if skew_sec > 300:
-            print(
-                f"Error: Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now "
-                f"({skew_sec:.0f}s ahead) (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            _die_stage6(f"Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now ({skew_sec:.0f}s ahead) (ATT-10563).")
         probe_age_sec = (current_utc - parsed_probe_dt).total_seconds()
         if probe_age_sec > max_cb_sec:
-            print(
-                f"Error: Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is "
-                f"{probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). "
-                f"Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif norm_fb_reason == "anthropic_upstream_outage" and norm_probe_conv_id:
-        parsed_probe_dt = current_utc
-        norm_probe_ts = current_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+            _die_stage6(f"Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is {probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).")
+        if norm_fb_reason == "anthropic_upstream_outage" and probe_age_sec > 300 and not cb_active:
+            _die_stage6(f"Probe timestamp '{norm_probe_ts}' on '{parent_key}' is {probe_age_sec / 60.0:.1f} min old (> 5 min); --circuit-breaker is required when reusing a <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min probe (ATT-10789 / Q51-09).")
 
-    current_probe_ids = extract_stage6_probe_ids(
-        {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
-    )
+    current_probe_ids = extract_stage6_probe_ids({
+        "probe_conv_id": norm_probe_conv_id, "sonnet_probe_conv_id": norm_sonnet_probe,
+        "opus_probe_conv_id": norm_opus_probe, "quota_probe": norm_quota_probe,
+    })
     reused = set()
     for prior_prov in parse_stage6_provenance_from_comments(comments):
-        prior_dt = (
-            _parse_jira_timestamp_utc(prior_prov.get("probe_ts"))
-            or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
-        )
+        prior_dt = _parse_jira_timestamp_utc(prior_prov.get("probe_ts")) or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
         for pid in extract_stage6_probe_ids(prior_prov):
             if pid not in current_probe_ids:
                 continue
             valid_cb_reuse = (
-                cb_active
-                and norm_fb_reason == "anthropic_upstream_outage"
-                and parsed_probe_dt is not None
-                and prior_dt is not None
-                and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
+                cb_active and norm_fb_reason == "anthropic_upstream_outage" and parsed_probe_dt is not None
+                and prior_dt is not None and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
                 and (parsed_probe_dt - prior_dt).total_seconds() >= -300
             )
             if not valid_cb_reuse:
                 reused.add(pid)
     if reused:
-        print(
-            f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} "
-            f"already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min "
-            f"circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        _die_stage6(f"Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).")
     return parsed_probe_dt, norm_probe_ts
+
+
+def parse_final_review_verdict_cli_args(remaining_argv):
+    """Parse CLI flags for final-review-verdict into kwargs dict."""
+    val_map = {
+        "--bounce-target": "bounce_target", "--vendor": "vendor", "--model": "model",
+        "--author-vendor": "author_vendor", "--author-model": "author_model",
+        "--fallback-reason": "fallback_reason", "--quota-probe": "quota_probe",
+        "--reviewer-conv-id": "reviewer_conv_id", "--plan-model": "plan_model",
+        "--probe-conv-id": "probe_conv_id", "--sonnet-probe-conv-id": "sonnet_probe_conv_id",
+        "--opus-probe-conv-id": "opus_probe_conv_id", "--probe-ts": "probe_ts",
+    }
+    out = {
+        "parent_key": remaining_argv[1], "verdict_arg": remaining_argv[2], "text_or_file": None,
+        "bounce_target": "implementation", "author_vendor": "google",
+        "allow_same_vendor_fallback": False, "circuit_breaker": False,
+    }
+    idx = 3
+    while idx < len(remaining_argv):
+        arg = remaining_argv[idx]
+        if "=" in arg and arg.split("=", 1)[0] in val_map:
+            k, v = arg.split("=", 1)
+            out[val_map[k]] = v
+        elif arg in val_map and idx + 1 < len(remaining_argv):
+            out[val_map[arg]] = remaining_argv[idx + 1]
+            idx += 1
+        elif arg == "--allow-same-vendor-fallback":
+            out["allow_same_vendor_fallback"] = True
+        elif arg == "--circuit-breaker":
+            out["circuit_breaker"] = True
+        elif arg.startswith("--circuit-breaker="):
+            out["circuit_breaker"] = arg.split("=", 1)[1]
+        elif out["text_or_file"] is None and (arg == "-" or not arg.startswith("--")):
+            out["text_or_file"] = arg
+        idx += 1
+    out["text_or_file"] = out["text_or_file"] or ""
+    return out
 
 
 def final_review_verdict(
@@ -3878,6 +3889,8 @@ def final_review_verdict(
     reviewer_conv_id=None,
     plan_model=None,
     probe_conv_id=None,
+    sonnet_probe_conv_id=None,
+    opus_probe_conv_id=None,
     probe_ts=None,
     circuit_breaker=False,
     now_utc=None,
@@ -3969,6 +3982,12 @@ def final_review_verdict(
     norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
     norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
     norm_probe_conv_id = _sanitize_provenance_token(probe_conv_id, max_len=128) if probe_conv_id else None
+    raw_sonnet_probe = _sanitize_provenance_token(sonnet_probe_conv_id, max_len=128) if sonnet_probe_conv_id else None
+    if norm_probe_conv_id and raw_sonnet_probe and norm_probe_conv_id != raw_sonnet_probe:
+        _die_stage6(f"Conflicting --probe-conv-id ('{norm_probe_conv_id}') and --sonnet-probe-conv-id ('{raw_sonnet_probe}') on '{parent_key}' (ATT-10789).")
+    norm_sonnet_probe = raw_sonnet_probe or norm_probe_conv_id
+    norm_probe_conv_id = norm_probe_conv_id or norm_sonnet_probe
+    norm_opus_probe = _sanitize_provenance_token(opus_probe_conv_id, max_len=128) if opus_probe_conv_id else None
     current_utc = _resolve_utc_timestamp_arg(now_utc)
 
     if isinstance(circuit_breaker, bool):
@@ -4025,6 +4044,12 @@ def final_review_verdict(
         if inferred_v in ALLOWED_STAGE6_VENDORS:
             norm_vendor = inferred_v
 
+    all_canonical_models = CANONICAL_STAGE6_MODELS["anthropic"] | CANONICAL_STAGE6_MODELS["google"]
+    if norm_model and norm_model not in all_canonical_models:
+        _die_stage6(f"Non-canonical Stage 6 --model '{model}' on {parent_key}. Allowed: {', '.join(sorted(all_canonical_models))} (ATT-10789 / Q51-09).")
+    if norm_model and norm_vendor in CANONICAL_STAGE6_MODELS and norm_model not in CANONICAL_STAGE6_MODELS[norm_vendor]:
+        _die_stage6(f"Stage 6 --model '{norm_model}' does not match --vendor '{norm_vendor}' on {parent_key} (ATT-10789).")
+
     if not norm_author_model:
         actor_records = parse_actor_provenance_from_comments(comments)
         for rec in reversed(actor_records):
@@ -4060,60 +4085,41 @@ def final_review_verdict(
     norm_fb_reason = None
     if ticket_tier == "tier-a":
         if not norm_vendor or not norm_model:
-            print(
-                f"Error: Tier A ticket '{parent_key}' requires controlled --vendor ({'|'.join(ALLOWED_STAGE6_VENDORS)}) "
-                f"and --model provenance on final-review-verdict (ATT-9546).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            _die_stage6(f"Tier A ticket '{parent_key}' requires controlled --vendor ({'|'.join(ALLOWED_STAGE6_VENDORS)}) and --model provenance on final-review-verdict (ATT-9546).")
         if norm_vendor == norm_author_vendor and not allow_same_vendor_fallback:
-            print(
-                f"Error: Tier A ticket '{parent_key}' requires a second-vendor reviewer (vendor '{norm_vendor}' matches author_vendor '{norm_author_vendor}') (ATT-9546).\n"
+            _die_stage6(
+                f"Tier A ticket '{parent_key}' requires a second-vendor reviewer (vendor '{norm_vendor}' matches author_vendor '{norm_author_vendor}') (ATT-9546).\n"
                 f"Use Anthropic Claude (--vendor anthropic --model claude-sonnet-5-5-high or claude-opus-5-5-high), or after probing both Sonnet (M405) & Opus (M402) pass "
-                f"--allow-same-vendor-fallback --fallback-reason=<{'|'.join(ALLOWED_STAGE6_FALLBACK_REASONS)}> --quota-probe=... --reviewer-conv-id=... --plan-model=... (ATT-10105).",
-                file=sys.stderr,
+                f"--allow-same-vendor-fallback --fallback-reason=<{'|'.join(ALLOWED_STAGE6_FALLBACK_REASONS)}> --quota-probe=... --reviewer-conv-id=... --plan-model=... (ATT-10105)."
             )
-            sys.exit(1)
         if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
             norm_fb_reason = (fallback_reason or "").strip().lower()
             if norm_fb_reason not in ALLOWED_STAGE6_FALLBACK_REASONS:
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' requires a controlled --fallback-reason in "
-                    f"{{{', '.join(ALLOWED_STAGE6_FALLBACK_REASONS)}}}, got {fallback_reason!r} (ATT-10105 / Q49-02).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            missing_prov = []
-            if not norm_quota_probe:
-                missing_prov.append("--quota-probe")
-            if not norm_conv_id:
-                missing_prov.append("--reviewer-conv-id")
-            if not norm_plan_model:
-                missing_prov.append("--plan-model")
+                _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' requires a controlled --fallback-reason in {{{', '.join(ALLOWED_STAGE6_FALLBACK_REASONS)}}}, got {fallback_reason!r} (ATT-10105 / Q49-02).")
+            missing_prov = [f for f, v in (("--quota-probe", norm_quota_probe), ("--reviewer-conv-id", norm_conv_id), ("--plan-model", norm_plan_model)) if not v]
             if missing_prov:
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' is missing mandatory provenance flag(s): "
-                    f"{', '.join(missing_prov)} (ATT-10105 / Q49-02).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            if norm_probe_conv_id and norm_conv_id and _normalize_probe_id(norm_probe_conv_id) == _normalize_probe_id(norm_conv_id):
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' has --probe-conv-id equal to --reviewer-conv-id "
-                    f"('{norm_probe_conv_id}'). Supply the distinct Anthropic probe conversation ID (ATT-10105 / ATT-10050 S-01).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
+                _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' is missing mandatory provenance flag(s): {', '.join(missing_prov)} (ATT-10105 / Q49-02).")
+            if norm_fb_reason == "anthropic_upstream_outage":
+                if not norm_sonnet_probe or not norm_opus_probe:
+                    _die_stage6(f"Tier A anthropic_upstream_outage on '{parent_key}' requires both Sonnet (--sonnet-probe-conv-id or --probe-conv-id) and Opus (--opus-probe-conv-id) probe IDs (ATT-10789 / Q51-02).")
+                if _normalize_probe_id(norm_sonnet_probe) == _normalize_probe_id(norm_opus_probe):
+                    _die_stage6(f"Sonnet and Opus probe IDs on '{parent_key}' must be distinct conversations (ATT-10789).")
+                probe_res_fn = metadata_resolver or resolve_agentapi_conversation_provenance
+                for p_lbl, p_id, exp_pm in (("Sonnet", norm_sonnet_probe, "MODEL_PLACEHOLDER_M405"), ("Opus", norm_opus_probe, "MODEL_PLACEHOLDER_M402")):
+                    p_meta = probe_res_fn(p_id) or {}
+                    p_pm = _sanitize_provenance_token(p_meta.get("plan_model"), max_len=128) if p_meta.get("plan_model") else None
+                    if p_pm and p_pm != exp_pm:
+                        _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' resolved to planModel '{p_pm}', expected '{exp_pm}' (ATT-10789).")
+                    if p_meta.get("planner_steps") is not None and int(p_meta["planner_steps"]) != 0:
+                        _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' has {p_meta['planner_steps']} planner steps (expected 0) (ATT-10789).")
+            for p_id in (norm_sonnet_probe, norm_opus_probe, norm_probe_conv_id):
+                if p_id and norm_conv_id and _normalize_probe_id(p_id) == _normalize_probe_id(norm_conv_id):
+                    _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' has probe ID equal to --reviewer-conv-id ('{p_id}'). Supply distinct Anthropic probe conversation IDs (ATT-10105 / ATT-10789).")
             parsed_probe_dt, norm_probe_ts = _validate_stage6_probe_window_and_reuse(
-                parent_key=parent_key,
-                comments=comments,
-                norm_fb_reason=norm_fb_reason,
-                norm_quota_probe=norm_quota_probe,
-                norm_probe_conv_id=norm_probe_conv_id,
-                parsed_probe_dt=parsed_probe_dt,
-                norm_probe_ts=norm_probe_ts,
-                cb_active=cb_active,
-                current_utc=current_utc,
+                parent_key=parent_key, comments=comments, norm_fb_reason=norm_fb_reason,
+                norm_quota_probe=norm_quota_probe, norm_probe_conv_id=norm_probe_conv_id,
+                parsed_probe_dt=parsed_probe_dt, norm_probe_ts=norm_probe_ts, cb_active=cb_active,
+                current_utc=current_utc, norm_sonnet_probe=norm_sonnet_probe, norm_opus_probe=norm_opus_probe,
             )
 
     provenance_line = ""
@@ -4125,6 +4131,8 @@ def final_review_verdict(
         or norm_plan_model
         or norm_req_model
         or norm_probe_conv_id
+        or norm_sonnet_probe
+        or norm_opus_probe
         or norm_probe_ts
         or norm_cb_token
     ):
@@ -4146,6 +4154,10 @@ def final_review_verdict(
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
         if norm_probe_conv_id:
             prov_tokens.append(f"probe_conv_id={norm_probe_conv_id}")
+        if norm_sonnet_probe:
+            prov_tokens.append(f"sonnet_probe_conv_id={norm_sonnet_probe}")
+        if norm_opus_probe:
+            prov_tokens.append(f"opus_probe_conv_id={norm_opus_probe}")
         if norm_probe_ts:
             prov_tokens.append(f"probe_ts={norm_probe_ts}")
         if norm_cb_token:
@@ -4181,6 +4193,7 @@ def final_review_verdict(
             squash_sha="Pending merge",
             fallback_reason=norm_fb_reason or "fallback",
             probe_conv_id=norm_probe_conv_id,
+            opus_probe_conv_id=norm_opus_probe,
             reviewer_conv_id=norm_conv_id,
             plan_model=norm_plan_model,
             queue_path=queue_path,
@@ -8235,6 +8248,7 @@ def append_post_hoc_rereview_queue_row(
     resolved_date=None,
     fallback_reason="",
     probe_conv_id=None,
+    opus_probe_conv_id=None,
     reviewer_conv_id=None,
     plan_model=None,
     queue_path=None,
@@ -8275,6 +8289,8 @@ def append_post_hoc_rereview_queue_row(
     prov_details = []
     if probe_conv_id:
         prov_details.append(f"probe `{_sanitize_rereview_md_cell(probe_conv_id, max_len=48)}`")
+    if opus_probe_conv_id:
+        prov_details.append(f"opus `{_sanitize_rereview_md_cell(opus_probe_conv_id, max_len=48)}`")
     if reviewer_conv_id:
         prov_details.append(f"rev `{_sanitize_rereview_md_cell(reviewer_conv_id, max_len=48)}`")
     if plan_model:
@@ -12240,7 +12256,7 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--sonnet-probe-conv-id=ID] [--opus-probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
@@ -12709,97 +12725,9 @@ if __name__ == "__main__":
             role=active_role,
         )
     elif cmd in ("final-review-verdict", "final_review_verdict") and len(remaining_argv) >= 4:
-        parent_k = remaining_argv[1]
-        verdict_a = remaining_argv[2]
-        text_a = None
-        b_target = "implementation"
-        v_arg = None
-        m_arg = None
-        av_arg = "google"
-        am_arg = None
-        allow_fb = False
-        fb_reason = None
-        qp_arg = None
-        conv_arg = None
-        pm_arg = None
-        probe_conv_arg = None
-        probe_ts_arg = None
-        cb_arg = False
-        idx = 3
-        while idx < len(remaining_argv):
-            arg = remaining_argv[idx]
-            if arg.startswith("--bounce-target="):
-                b_target = arg.split("=", 1)[1]
-            elif arg == "--bounce-target" and idx + 1 < len(remaining_argv):
-                b_target = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--vendor="):
-                v_arg = arg.split("=", 1)[1]
-            elif arg == "--vendor" and idx + 1 < len(remaining_argv):
-                v_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--model="):
-                m_arg = arg.split("=", 1)[1]
-            elif arg == "--model" and idx + 1 < len(remaining_argv):
-                m_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--author-vendor="):
-                av_arg = arg.split("=", 1)[1]
-            elif arg == "--author-vendor" and idx + 1 < len(remaining_argv):
-                av_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--author-model="):
-                am_arg = arg.split("=", 1)[1]
-            elif arg == "--author-model" and idx + 1 < len(remaining_argv):
-                am_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg == "--allow-same-vendor-fallback":
-                allow_fb = True
-            elif arg.startswith("--fallback-reason="):
-                fb_reason = arg.split("=", 1)[1]
-            elif arg == "--fallback-reason" and idx + 1 < len(remaining_argv):
-                fb_reason = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--quota-probe="):
-                qp_arg = arg.split("=", 1)[1]
-            elif arg == "--quota-probe" and idx + 1 < len(remaining_argv):
-                qp_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--reviewer-conv-id="):
-                conv_arg = arg.split("=", 1)[1]
-            elif arg == "--reviewer-conv-id" and idx + 1 < len(remaining_argv):
-                conv_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--plan-model="):
-                pm_arg = arg.split("=", 1)[1]
-            elif arg == "--plan-model" and idx + 1 < len(remaining_argv):
-                pm_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--probe-conv-id="):
-                probe_conv_arg = arg.split("=", 1)[1]
-            elif arg == "--probe-conv-id" and idx + 1 < len(remaining_argv):
-                probe_conv_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--probe-ts="):
-                probe_ts_arg = arg.split("=", 1)[1]
-            elif arg == "--probe-ts" and idx + 1 < len(remaining_argv):
-                probe_ts_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg == "--circuit-breaker":
-                cb_arg = True
-            elif arg.startswith("--circuit-breaker="):
-                cb_arg = arg.split("=", 1)[1]
-            elif text_a is None and (arg == "-" or not arg.startswith("--")):
-                text_a = arg
-            idx += 1
         _reject_qa_role_for_non_audit(active_role, "issuing Stage 6 verdicts via final-review-verdict")
-        final_review_verdict(
-            parent_k, verdict_a, text_a or "", bounce_target=b_target, role="agent2",
-            vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
-            allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
-            quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
-            probe_conv_id=probe_conv_arg, probe_ts=probe_ts_arg, circuit_breaker=cb_arg,
-        )
+        frv_kw = parse_final_review_verdict_cli_args(remaining_argv)
+        final_review_verdict(role="agent2", **frv_kw)
     elif cmd == "versions":
         list_versions(role=active_role)
     elif cmd in ("set-fixversion", "set-fix-version") and len(remaining_argv) >= 3:

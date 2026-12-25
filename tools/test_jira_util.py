@@ -3754,7 +3754,22 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             )
         self.assertEqual(cm_cb_q.exception.code, 1)
 
-        # 2. Originating outage verdict auto-stamps probe_ts from now_utc
+        # 2. Originating outage verdict requires explicit probe_ts + dual Sonnet & Opus probe IDs
+        with self.assertRaises(SystemExit) as cm_no_ts:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_3m;opus:0steps_3m",
+                reviewer_conv_id="conv-neon-orig",
+                sonnet_probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T22:00:00Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_no_ts.exception.code, 1)
+
         mock_comment.reset_mock()
         res_orig = jira_util.final_review_verdict(
             "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
@@ -3762,13 +3777,17 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
             quota_probe="sonnet:0steps_3m;opus:0steps_3m",
             reviewer_conv_id="conv-neon-orig",
-            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            sonnet_probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
             plan_model="MODEL_PLACEHOLDER_M532",
-            now_utc="2026-12-14T22:00:00Z",
+            now_utc="2026-12-14T22:03:00Z",
             metadata_resolver=empty_resolver,
         )
         self.assertEqual(res_orig, "PASS")
         self.assertIn("probe_ts=2026-12-14T22:00:00Z", mock_comment.call_args[0][1])
+        self.assertIn("sonnet_probe_conv_id=aa112233-0000-0000-0000-000000000001", mock_comment.call_args[0][1])
+        self.assertIn("opus_probe_conv_id=bb223344-0000-0000-0000-000000000001", mock_comment.call_args[0][1])
 
         # 3. Subsequent verdict at exact 60 min (3600s) boundary with --circuit-breaker accepted
         mock_comment.reset_mock()
@@ -3779,6 +3798,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
             reviewer_conv_id="conv-neon-cb60",
             probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
             probe_ts="2026-12-14T22:00:00Z",
             circuit_breaker=True,
             plan_model="MODEL_PLACEHOLDER_M532",
@@ -3799,6 +3819,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                 quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
                 reviewer_conv_id="conv-neon-cb61",
                 probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
                 probe_ts="2026-12-14T22:00:00Z",
                 circuit_breaker=True,
                 plan_model="MODEL_PLACEHOLDER_M532",
@@ -3823,6 +3844,8 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                                 "independent=false fallback=anthropic_upstream_outage "
                                 "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
                                 "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "sonnet_probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "opus_probe_conv_id=bb223344-0000-0000-0000-000000000001 "
                                 "probe_ts=2026-12-14T22:00:00Z conv_id=conv-b1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
                                 "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
                             ),
@@ -3837,8 +3860,10 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                 "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
                 vendor="google", model="gemini-4-neon-high",
                 allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
-                quota_probe="sonnet:0steps_3m", reviewer_conv_id="conv-b2",
+                quota_probe="sonnet:0steps_3m;opus:0steps_3m", reviewer_conv_id="conv-b2",
                 probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 now_utc="2026-12-14T22:30:00Z",
                 metadata_resolver=empty_resolver,
@@ -3852,6 +3877,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
             reviewer_conv_id="conv-b2",
             probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
             probe_ts="2026-12-14T22:00:00Z",
             circuit_breaker=True,
             plan_model="MODEL_PLACEHOLDER_M532",
@@ -3869,6 +3895,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                     allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
                     quota_probe="cb", reviewer_conv_id="conv-bad-ts",
                     probe_conv_id="ff00ee11-0000-0000-0000-000000000001",
+                    opus_probe_conv_id="ee00dd22-0000-0000-0000-000000000002",
                     probe_ts=bad_ts, circuit_breaker=True,
                     plan_model="MODEL_PLACEHOLDER_M532",
                     now_utc=now_str, metadata_resolver=empty_resolver,
@@ -5253,6 +5280,246 @@ class TestAtt10664StreamlinedCeremonyCadence(unittest.TestCase):
             self.assertIn("# Weekly QA Process-Compliance Audit: 2026-KW52", md)
             self.assertIn(">= 5% stratified dynamic threshold enforced", md)
             self.assertNotIn(">= 10%", md)
+
+
+class TestATT10789DualProbeHygieneAndModelEnum(unittest.TestCase):
+    """ATT-10789 (REQ-PRO-178.1/.2): Dual Sonnet+Opus probes, 400-char quota_probe, probe_ts/CB hygiene, canonical --model enum."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @tst("TST-PRO-178.1")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_dual_probe_ids_agentapi_0_step_validation_and_400_char_quota_probe(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        from unittest import mock
+
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A dual probe check",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        sonnet_id = "1111aaaa-0000-0000-0000-000000000405"
+        opus_id = "2222bbbb-0000-0000-0000-000000000402"
+        rev_id = "3333cccc-0000-0000-0000-000000000532"
+
+        # 1. Missing Opus probe ID rejected
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, probe_ts="2026-12-25T09:00:00Z",
+                now_utc="2026-12-25T09:03:00Z", plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+            )
+
+        # 2. Missing Sonnet probe ID rejected
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                opus_probe_conv_id=opus_id, probe_ts="2026-12-25T09:00:00Z",
+                now_utc="2026-12-25T09:03:00Z", plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+            )
+
+        # 3. Opus probe resolving to non-M402 or >0 planner steps via transcript.jsonl / agentapi rejected
+        with tempfile.TemporaryDirectory() as tmpbrain:
+            for step_lines, pm, should_reject in (
+                ([{"type": "SYSTEM_MESSAGE"}], "MODEL_PLACEHOLDER_M405", True),
+                ([{"type": "SYSTEM_MESSAGE"}, {"type": "PLANNER_RESPONSE"}], "MODEL_PLACEHOLDER_M402", True),
+                ([{"type": "SYSTEM_MESSAGE"}], "MODEL_PLACEHOLDER_M402", False),
+            ):
+                for cid_dir in (sonnet_id, opus_id):
+                    log_dir = os.path.join(tmpbrain, cid_dir, ".system_generated", "logs")
+                    os.makedirs(log_dir, exist_ok=True)
+                    entries = [{"type": "SYSTEM_MESSAGE"}] if cid_dir == sonnet_id else step_lines
+                    with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                        for entry in entries:
+                            tf.write(json.dumps(entry) + "\n")
+
+                def _fake_agentapi(cmd, *args, **kwargs):
+                    cid = cmd[2]
+                    if cid == sonnet_id:
+                        m_val = "MODEL_PLACEHOLDER_M405"
+                    elif cid == opus_id:
+                        m_val = pm
+                    else:
+                        m_val = "MODEL_PLACEHOLDER_M532"
+                    payload = {"response": {"conversationMetadata": {"metadata": {"staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": m_val}}}}}}}
+                    return mock.Mock(returncode=0, stdout=json.dumps(payload))
+
+                long_qp = (
+                    f"swarm(models,all=true)@2026-12-25T09:00:00Z:sonnet=100%,opus=100%;"
+                    f"3m_parallel_stalled_0_steps:sonnet_M405={sonnet_id};opus_M402={opus_id};"
+                    f"extra_telemetry=0000000000000000000000000000000000000000_preserved_past_160_chars"
+                )
+                self.assertGreater(len(long_qp), 200)
+                with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                     mock.patch("jira_util.subprocess.run", side_effect=_fake_agentapi):
+                    if should_reject:
+                        with self.assertRaises(SystemExit):
+                            jira_util.final_review_verdict(
+                                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                                vendor="google", model="gemini-4-neon-high",
+                                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                                quota_probe=long_qp, reviewer_conv_id=rev_id,
+                                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                            )
+                    else:
+                        mock_comment.reset_mock()
+                        res = jira_util.final_review_verdict(
+                            "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                            vendor="google", model="gemini-4-neon-high",
+                            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                            quota_probe=long_qp, reviewer_conv_id=rev_id,
+                            sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                            probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                        )
+                        self.assertEqual(res, "PASS")
+                        posted = mock_comment.call_args[0][1]
+                        self.assertIn(f"sonnet_probe_conv_id={sonnet_id}", posted)
+                        self.assertIn(f"opus_probe_conv_id={opus_id}", posted)
+                        self.assertIn("preserved_past_160_chars", posted)
+
+        # 4. CLI flags --sonnet-probe-conv-id and --opus-probe-conv-id parse cleanly
+        parsed_cli = jira_util.parse_final_review_verdict_cli_args([
+            "final-review-verdict", "ATT-10789", "PASS", self.VALID_REPORT,
+            "--vendor", "google", "--model", "gemini-4-neon-high", "--allow-same-vendor-fallback",
+            "--fallback-reason", "anthropic_upstream_outage", "--quota-probe", "sonnet=0;opus=0",
+            "--sonnet-probe-conv-id", sonnet_id, "--opus-probe-conv-id", opus_id,
+            "--probe-ts", "2026-12-25T09:00:00Z", "--circuit-breaker", "--reviewer-conv-id", rev_id,
+            "--plan-model", "MODEL_PLACEHOLDER_M532",
+        ])
+        self.assertEqual(parsed_cli["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(parsed_cli["opus_probe_conv_id"], opus_id)
+        self.assertEqual(parsed_cli["probe_ts"], "2026-12-25T09:00:00Z")
+        self.assertTrue(parsed_cli["circuit_breaker"])
+
+        # 5. Bounce 1/5 regressions: agentapi error still reads transcript.jsonl >0 steps, and conflicting probe_conv_id vs sonnet_probe_conv_id rejected
+        with tempfile.TemporaryDirectory() as tmpbrain2:
+            log_dir = os.path.join(tmpbrain2, opus_id, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                tf.write(json.dumps({"type": "PLANNER_RESPONSE"}) + "\n")
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain2}), \
+                 mock.patch("jira_util.subprocess.run", side_effect=FileNotFoundError("agentapi missing")):
+                prov_meta = jira_util.resolve_agentapi_conversation_provenance(opus_id)
+                self.assertEqual(prov_meta["planner_steps"], 1)
+                with self.assertRaises(SystemExit):
+                    jira_util.final_review_verdict(
+                        "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                        vendor="google", model="gemini-4-neon-high",
+                        allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                        quota_probe="sonnet=0;opus=1", reviewer_conv_id=rev_id,
+                        sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                        probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                        plan_model="MODEL_PLACEHOLDER_M532",
+                    )
+
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0;opus=0", reviewer_conv_id=rev_id,
+                probe_conv_id="aaaa1111-0000-0000-0000-000000000405",
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+
+    @tst("TST-PRO-178.2")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_probe_ts_circuit_breaker_gt_5m_and_canonical_model_enum(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-B/A hygiene check",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        empty_res = lambda _cid: {}
+
+        # 1. probe_ts > 5 min (e.g. 47.8 min, ATT-10709) without --circuit-breaker rejected; with --circuit-breaker passes
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps;opus:0steps", reviewer_conv_id="conv-rev-1",
+                sonnet_probe_conv_id="1111aaaa-0000-0000-0000-000000000405",
+                opus_probe_conv_id="2222bbbb-0000-0000-0000-000000000402",
+                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:47:48Z",
+                circuit_breaker=False, plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_res,
+            )
+        res_cb = jira_util.final_review_verdict(
+            "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps;opus:0steps", reviewer_conv_id="conv-rev-1",
+            sonnet_probe_conv_id="1111aaaa-0000-0000-0000-000000000405",
+            opus_probe_conv_id="2222bbbb-0000-0000-0000-000000000402",
+            probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:47:48Z",
+            circuit_breaker=True, plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_res,
+        )
+        self.assertEqual(res_cb, "PASS")
+
+        # 2. Canonical --model enum: reject non-canonical & vendor-mismatched models; accept ATT-10767 Option A models
+        mock_req.return_value["fields"]["labels"] = ["tier-b"]
+        mock_req.return_value["fields"]["comment"]["comments"] = [
+            {"body": "[auto-gate:ATT-10709:abcd1234:PASS]"}
+        ]
+        for bad_model in ("gemini-2.5-flash", "gemini-flash", "gemini-3-flash", "flash"):
+            with self.assertRaises(SystemExit):
+                jira_util.final_review_verdict(
+                    "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model=bad_model, plan_model="MODEL_PLACEHOLDER_M562",
+                )
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="claude-sonnet-5-5-high", plan_model="MODEL_PLACEHOLDER_M532",
+            )
+        for good_model, pm in (
+            ("gemini-4-hydrogen-tiered-high", "MODEL_PLACEHOLDER_M530"),
+            ("gemini-helium-tiered-xhigh", "MODEL_PLACEHOLDER_M562"),
+            ("gemini-4-neon-high", "MODEL_PLACEHOLDER_M532"),
+        ):
+            self.assertEqual(
+                jira_util.final_review_verdict(
+                    "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model=good_model, plan_model=pm,
+                ),
+                "PASS",
+            )
 
 
 if __name__ == "__main__":

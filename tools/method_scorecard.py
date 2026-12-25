@@ -503,11 +503,49 @@ def _is_valid_circuit_breaker_probe_reuse(occurrences, jira_util_mod, window_min
     return True
 
 
+def _verify_stage6_outage_probes(prov, jira_util_mod, resolver_fn, cache):
+    """Verify Sonnet (M405) + Opus (M402) outage probes via cached agentapi metadata; distinguish legacy rows."""
+    sonnet_id = (prov.get("sonnet_probe_conv_id") or prov.get("probe_conv_id") or "").strip()
+    opus_id = (prov.get("opus_probe_conv_id") or "").strip()
+    if not opus_id:
+        return "legacy_single_probe", None
+    if not sonnet_id:
+        return "failed", "missing Sonnet probe ID"
+    if jira_util_mod._normalize_probe_id(sonnet_id) == jira_util_mod._normalize_probe_id(opus_id):
+        return "failed", f"Sonnet and Opus probe IDs must be distinct ({sonnet_id[:8]})"
+
+    def _lookup(pid):
+        if pid not in cache:
+            try:
+                cache[pid] = resolver_fn(pid) or {}
+            except Exception:
+                cache[pid] = {}
+        return cache[pid]
+
+    failures = []
+    both_verified = True
+    for lbl, pid, exp_pm in (("Sonnet", sonnet_id, "MODEL_PLACEHOLDER_M405"), ("Opus", opus_id, "MODEL_PLACEHOLDER_M402")):
+        meta = _lookup(pid)
+        pm = (meta.get("plan_model") or "").strip()
+        steps = meta.get("planner_steps")
+        if pm and pm != exp_pm:
+            failures.append(f"{lbl} {pid[:8]} plan_model={pm}!={exp_pm}")
+        if steps is not None and int(steps) != 0:
+            failures.append(f"{lbl} {pid[:8]} planner_steps={steps}!=0")
+        if not (pm == exp_pm and steps is not None and int(steps) == 0):
+            both_verified = False
+    if failures:
+        return "failed", "; ".join(failures)
+    return ("verified" if both_verified else "unverified_offline"), None
+
+
 def compute_independent_stage6_metrics(
     issues,
     queued_ticket_keys=None,
     queue_path=None,
     followup_issue_types_by_key=None,
+    probe_metadata_resolver=None,
+    verify_probe_metadata=True,
 ):
     """
     Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues,
@@ -535,6 +573,11 @@ def compute_independent_stage6_metrics(
     all_independent = 0
     tier_a_non_independent_keys = []
     stage6_by_reviewer_model = {}
+    dual_probe_rows_count = 0
+    dual_probe_verified_count = 0
+    single_probe_legacy_count = 0
+    dual_probe_verification_failures = []
+    probe_meta_cache = {}
 
     queue_key_set = None
     if queued_ticket_keys is not None:
@@ -622,9 +665,27 @@ def compute_independent_stage6_metrics(
                     tier_a_fallback_by_reason["unsanctioned_other"] += 1
                 if quota_probe and quota_probe.lower() != "unverified":
                     tier_a_fallback_with_quota_probe += 1
+                if fallback == "anthropic_upstream_outage":
+                    res_fn = probe_metadata_resolver or (
+                        jira_util.resolve_agentapi_conversation_provenance if verify_probe_metadata else (lambda _cid: {})
+                    )
+                    dp_status, dp_reason = _verify_stage6_outage_probes(prov, jira_util, res_fn, probe_meta_cache)
+                    if dp_status == "legacy_single_probe":
+                        single_probe_legacy_count += 1
+                    else:
+                        dual_probe_rows_count += 1
+                        if dp_status == "verified":
+                            dual_probe_verified_count += 1
+                        elif dp_status == "failed":
+                            dual_probe_verification_failures.append({
+                                "ticket": issue_key.upper(),
+                                "reason": dp_reason,
+                                "sonnet_probe_conv_id": prov.get("sonnet_probe_conv_id") or prov.get("probe_conv_id"),
+                                "opus_probe_conv_id": prov.get("opus_probe_conv_id"),
+                            })
             for row_prov in prov_list:
                 row_fb = (row_prov.get("fallback") or "none").strip().lower()
-                if row_fb not in ("", "none") or row_prov.get("probe_conv_id"):
+                if row_fb not in ("", "none") or any(row_prov.get(k) for k in ("probe_conv_id", "sonnet_probe_conv_id", "opus_probe_conv_id")):
                     for pid in jira_util.extract_stage6_probe_ids(row_prov):
                         probe_id_occurrences.setdefault(pid, []).append((issue_key.upper(), row_prov))
             if plan_model or prov.get("conv_id"):
@@ -670,6 +731,11 @@ def compute_independent_stage6_metrics(
         "missing_from_rereview_queue_count": len(missing_from_queue_keys) if queue_key_set is not None else None,
         "missing_from_rereview_queue_keys": missing_from_queue_keys,
         "stage6_by_reviewer_model": stage6_by_reviewer_model,
+        "dual_probe_rows_count": dual_probe_rows_count,
+        "dual_probe_verified_count": dual_probe_verified_count,
+        "single_probe_legacy_count": single_probe_legacy_count,
+        "dual_probe_verification_failures": dual_probe_verification_failures,
+        "dual_probe_verification_failure_count": len(dual_probe_verification_failures),
     }
 
 
@@ -1852,12 +1918,27 @@ def render_scorecard_markdown(card):
             )
         cb_hits = int(prov.get("circuit_breaker_probe_reuse_count", 0) or 0)
         cb_str = f" | `circuit_breaker_<=60m`: {cb_hits}" if cb_hits > 0 else ""
+        dp_rows = int(prov.get("dual_probe_rows_count", 0) or 0)
+        dp_ver = int(prov.get("dual_probe_verified_count", 0) or 0)
+        dp_leg = int(prov.get("single_probe_legacy_count", 0) or 0)
+        dp_str = f" | `dual_probes`: {dp_ver}/{dp_rows}" if dp_rows > 0 else ""
+        if dp_leg > 0:
+            dp_str += f" (`legacy_single`: {dp_leg})"
         lines.append(
             f"**Stage 6 Provenance (`Tier A`)**: `independent_stage6_rate`: {_fmt(prov.get('independent_stage6_rate'), '%')} "
             f"({prov.get('tier_a_independent', 0)}/{prov.get('tier_a_total', 0)}) | "
-            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str}{cb_str} | "
+            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str}{cb_str}{dp_str} | "
             f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
         )
+        dp_fail_cnt = int(prov.get("dual_probe_verification_failure_count", 0) or 0)
+        if dp_fail_cnt > 0:
+            dp_fail_keys = ", ".join(
+                f"`{f['ticket']}` ({f['reason']})" for f in (prov.get("dual_probe_verification_failures") or [])[:5]
+            )
+            lines.append(
+                f"⚠️ **Stage 6 Dual-Probe Verification Failure (`Q51-02`)**: "
+                f"{dp_fail_cnt} outage row(s) failed Sonnet/Opus metadata checks ({dp_fail_keys})."
+            )
         outage_cnt = int(by_reason.get("anthropic_upstream_outage", prov.get("tier_a_outage_fallbacks", 0)) or 0)
         other_cnt = int(by_reason.get("unsanctioned_other", 0) or 0)
         if outage_cnt > 0 or other_cnt > 0:

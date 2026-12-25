@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.241  
+**Version**: 1.0.243  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 172
+**Total Tests**: 173
 **Total Tests**: 169
 
 ---
@@ -3165,10 +3165,30 @@
 
 ---
 
+### TST-PRO-178: **Stage 6 Dual Sonnet+Opus Probe IDs, `probe_ts`/Circuit-Breaker Hygiene & Canonical `--model` Enum Suite (`ATT-10789`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-178` (`REQ-PRO-178.1`, `REQ-PRO-178.2`, `REQ-PRO-178.3`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10789`
+- **Test Description**:
+  1. *Dual Sonnet+Opus Probe IDs, `agentapi` `M402`/`0`-Step Validation & 400-Char `quota_probe` Cap (`TST-PRO-178.1`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`)*:
+     • Verify `final_review_verdict()` / CLI `--sonnet-probe-conv-id` & `--opus-probe-conv-id` (plus `--probe-conv-id` Sonnet alias) emit `sonnet_probe_conv_id=` and `opus_probe_conv_id=` in `[STAGE6-PROVENANCE ...]`, reject `anthropic_upstream_outage` verdicts missing either probe ID, identical Sonnet/Opus IDs, or reachable `agentapi`/`transcript.jsonl` Opus metadata with wrong `planModel` (`!= M402`) or `planner_steps > 0`, fail open cleanly when `agentapi` is absent/empty, and preserve `>= 320`-char `quota_probe` UUIDs without truncation (`ATT-10503`). Tag `@tst("TST-PRO-178.1")`.
+  2. *Mandatory `probe_ts`, `circuit_breaker` Window Consistency & Canonical `--model` Enum (`TST-PRO-178.2`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`)*:
+     • Verify `final_review_verdict()` rejects omitted `--probe-ts` on `anthropic_upstream_outage`, rejects omitting `--circuit-breaker` when `probe_ts` is `> 5 min` (`> 300s`) old (e.g. `47.8 min`), rejects `> 60 min` (`> 3600s`) stale probes, and enforces canonical `--model` enum (`CANONICAL_STAGE6_MODELS`, accepting `ATT-10767` Option A models while rejecting `gemini-2.5-flash`, `gemini-flash`, and vendor/model mismatches). Tag `@tst("TST-PRO-178.2")`.
+  3. *`method_scorecard.py` Dual-Probe Verification & Pre-Cutoff Legacy Distinction (`TST-PRO-178.3`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_independent_stage6_metrics()` and `render_scorecard_markdown()` verify both Sonnet (`M405`, `0` steps) and Opus (`M402`, `0` steps) via `agentapi` metadata resolver, flag wrong-model or `> 0`-step probe failures, and cleanly distinguish historical pre-cutoff single-probe rows without crashing. Tag `@tst("TST-PRO-178.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.243` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `TST-PRO-178` (`TST-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python unit tests PASS across all 4 suites (`0` fail, `0` err, `0` skip) and governance checks PASS. |
+| `1.0.242` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Added `[Planned]` `TST-PRO-178` (`TST-PRO-178.1`–`.3`) covering dual Sonnet+Opus probe IDs & `0`-step `M402` validation, `400`-char `quota_probe` cap (`ATT-10503`), mandatory `probe_ts` & `> 5 min` `--circuit-breaker` hygiene, canonical `--model` enum (`Q51-09`), and `method_scorecard.py` dual-probe verification. |
 | `1.0.241` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `TST-PRO-177` (`TST-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full Python discovery PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |
 | `1.0.240` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Added `[Planned]` `TST-PRO-177` (`TST-PRO-177.1`–`.5`, incl. Gate 3 Rev 1 hardening) covering paginated `<= 15`-line `post-schicht-handoff`, host-local `tier2_state.json` `state_file` threading/isolation + `weekly_*/manifest.md` parsing, `weekly/YYYY-KWww` SUP.8 baseline + `verify_test_evidence()` normalization + `weekly_audit_<YYYY>_<KWww>.md` stratified `>= 5%` QA audit + `refs/tags/weekly/*` audit, `<= 30 KB` `risk_register.md` compaction + archive allowlist, and full governance/skill/doc contract suite. |
 | `1.0.236` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `TST-PRO-176` (`TST-PRO-176.1`–`.3`) covering 1-of-3 process-lane capacity cap, product-empty fallback logging, CL1/CL2 audit pragmatism filter, and advisory `CommitProd%` / `Gate 3` revision rate warnings. |
