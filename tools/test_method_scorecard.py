@@ -2469,5 +2469,96 @@ class TestAtt10788PlatformStateMachineAndEscapedRegressions(unittest.TestCase):
             self.assertEqual(saved["escapes"]["total_process_escapes_count"], 5)
 
 
+class TestAtt10666MethodScorecardAdvisorySignals(unittest.TestCase):
+    """ATT-10666 / TST-PRO-176.3: Non-blocking advisory efficiency signals in method_scorecard.py."""
+
+    @tst("TST-PRO-176.3")
+    def test_advisory_efficiency_health_signals_commit_prod_and_gate3_revision_rate(self):
+        """ATT-10666 AC3: Emit non-blocking advisory warnings for CommitProd% < 65% and Gate 3 revision rate >= 35%."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_warn = os.path.join(tmp, "pm_warn.jsonl")
+            with open(pm_warn, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({
+                    "sprint_name": "2026-12-22_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 6, "completed_story_points": 12.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 5, "revisions": 2},
+                            "gate_6": {"total_tickets": 6, "revisions": 1, "bounces": 1},
+                        }
+                    },
+                }) + "\n")
+
+            low_prod_git = method_scorecard.parse_git_numstat_output("\n".join([
+                "COMMIT:1",
+                "40\t0\tapp/src/main/A.kt",
+                "COMMIT:2",
+                "20\t0\ttools/jira_util.py",
+                "COMMIT:3",
+                "15\t0\tdocs/requirements/req_process_stability_part3.md",
+            ]))
+            with patch("method_scorecard.collect_git_metrics", return_value=low_prod_git):
+                card_warn = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW52",
+                    process_version="aaa-v2",
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path=pm_warn,
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    query_jira=False,
+                )
+
+            adv = card_warn["advisory_health_signals"]
+            self.assertTrue(adv["non_blocking"])
+            self.assertEqual(adv["commit_prod_percent"], 33.3)
+            self.assertTrue(adv["commit_prod_below_target"])
+            self.assertEqual(adv["gate3_revision_rate_percent"], 40.0)
+            self.assertTrue(adv["gate3_revision_rate_above_target"])
+            self.assertEqual(len(adv["warnings"]), 2)
+            md_warn = method_scorecard.render_scorecard_markdown(card_warn)
+            self.assertIn("Advisory Efficiency Warning (Non-Blocking)", md_warn)
+            self.assertIn("CommitProd%` is 33.3% (< 65.0% target", md_warn)
+            self.assertIn("Tier-A Gate 3 first-pass revision rate is 40.0% (>= 35.0% target", md_warn)
+
+            # Healthy week (>= 65% CommitProd% and < 35% Gate 3 revision rate) emits zero advisory warnings
+            pm_ok = os.path.join(tmp, "pm_ok.jsonl")
+            with open(pm_ok, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({
+                    "sprint_name": "2026-12-22_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 6, "completed_story_points": 12.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 5, "revisions": 1},
+                            "gate_6": {"total_tickets": 6, "revisions": 0, "bounces": 0},
+                        }
+                    },
+                }) + "\n")
+            high_prod_git = method_scorecard.parse_git_numstat_output("\n".join([
+                "COMMIT:1",
+                "40\t0\tapp/src/main/A.kt",
+                "COMMIT:2",
+                "30\t0\tapp/src/main/B.kt",
+                "COMMIT:3",
+                "10\t0\ttools/jira_util.py",
+            ]))
+            with patch("method_scorecard.collect_git_metrics", return_value=high_prod_git):
+                card_ok = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW52",
+                    process_version="aaa-v2",
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path=pm_ok,
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    query_jira=False,
+                )
+            adv_ok = card_ok["advisory_health_signals"]
+            self.assertFalse(adv_ok["commit_prod_below_target"])
+            self.assertFalse(adv_ok["gate3_revision_rate_above_target"])
+            self.assertEqual(adv_ok["warnings"], [])
+            md_ok = method_scorecard.render_scorecard_markdown(card_ok)
+            self.assertNotIn("Advisory Efficiency Warning", md_ok)
+            self.assertIn("Advisory Efficiency Health (Non-Blocking)", md_ok)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -103,6 +103,19 @@ ALLOWED_FIBONACCI_STORY_POINTS = (0, 1, 2, 3, 5, 8, 13, 21)
 MAX_DIRECT_ANALYSIS_SP = 5
 PO_DECISION_ANALYSIS_SP = 8
 DEFAULT_MAX_SP_PER_LANE = 13
+DEFAULT_MAX_PROCESS_LANES = 1
+DEFAULT_PROCESS_GOVERNANCE_EPICS = frozenset({
+    "ATT-232",    # [Epic] Process
+    "ATT-10406",  # [Epic] Höchstmaß v3: Pragmatic Tooling Diet & Governance Simplification
+    "ATT-6142",   # [Epic] ASPICE CL2
+    "ATT-6143",   # [Epic] ASPICE CL3
+    "ATT-6144",   # [Epic] ASPICE CL4
+    "ATT-6145",   # [Epic] ASPICE CL5
+    "ATT-8138",   # [Epic] ASPICE 4.0 Audit Remediation 2026-11
+    "ATT-9494",   # [Epic] ASPICE 4.0 Audit Remediation 2026-11-21
+    "ATT-9537",   # [Epic] Lean AAA v2
+    "ATT-10843",  # [Epic] Höchstmaß MedTech Profile
+})
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
 RISK_TIER_FIELD_ID = "customfield_10206"
@@ -5880,7 +5893,20 @@ def _has_unresolved_blocks_link(issue, parent_key="", in_sprint_keys=None):
     return False
 
 
-def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None, sprint_state_out=None):
+def _normalize_process_epic_set(process_epics=None):
+    """Normalizes configurable process/governance/tooling Epic keys to an uppercase frozenset."""
+    if process_epics is None:
+        return DEFAULT_PROCESS_GOVERNANCE_EPICS
+    return frozenset(str(e).strip().upper() for e in process_epics if str(e).strip())
+
+
+def get_active_sprint_lane_occupancy(
+    target_sprint_id,
+    role="coordinator",
+    config=None,
+    sprint_state_out=None,
+    process_epics=None,
+):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
     via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
@@ -5892,9 +5918,9 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     excluded from `occupied_lanes` so autonomous Schichten are not starved (ATT-10560).
 
     When `sprint_state_out` (dict) is supplied, populates `active_barrier_keys` (non-terminal
-    non-ceremony tickets carrying `pack-barrier`) and `non_ceremony_keys` (all non-ceremony
-    tickets in any status, including `Final Review (Human)` / `Erledigt`) for release-cut
-    barrier enforcement (ATT-10901).
+    non-ceremony tickets carrying `pack-barrier`), `non_ceremony_keys` (all non-ceremony
+    tickets in any status, including `Final Review (Human)` / `Erledigt`), and
+    `active_process_lanes` / `active_process_epics` for the 1-of-3 process-lane cap (ATT-10666).
     """
     if config is None:
         config = get_config(role=role)
@@ -5905,11 +5931,14 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         "summary,status,issuetype,parent,labels,assignee,issuelinks",
         role=role,
     )
+    effective_process_epics = _normalize_process_epic_set(process_epics)
     in_sprint_keys = {str(i.get("key") or "").strip().upper() for i in issues if isinstance(i, dict) and i.get("key")}
     active_epics = set()
     occupied_lanes = 0
     active_barrier_keys = []
     non_ceremony_keys = []
+    active_process_epics = set()
+    active_process_lanes = 0
     for issue in issues:
         fields = issue.get("fields") or {}
         itype = (fields.get("issuetype") or {}).get("name", "").lower()
@@ -5933,9 +5962,14 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         ):
             continue
         occupied_lanes += 1
+        if str(epic_key).strip().upper() in effective_process_epics:
+            active_process_epics.add(str(epic_key).strip().upper())
+            active_process_lanes += 1
     if isinstance(sprint_state_out, dict):
         sprint_state_out["active_barrier_keys"] = active_barrier_keys
         sprint_state_out["non_ceremony_keys"] = non_ceremony_keys
+        sprint_state_out["active_process_epics"] = active_process_epics
+        sprint_state_out["active_process_lanes"] = active_process_lanes
     return active_epics, occupied_lanes
 
 
@@ -6177,9 +6211,12 @@ def select_greedy_bin_pack_tickets(
     upstream_statuses=None,
     status_resolver=None,
     sprint_has_non_ceremony=None,
+    process_epics=None,
+    max_process_lanes=DEFAULT_MAX_PROCESS_LANES,
+    active_process_lanes=None,
 ):
     """
-    Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
+    Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540, ATT-10666):
     Iterates ranked issues in strict ORDER BY rank ASC (never top[:X]) and selects eligible
     `Zu erledigen` tickets across disjoint Parent Epics.
 
@@ -6188,6 +6225,12 @@ def select_greedy_bin_pack_tickets(
       target sprint and capping total active lanes (`occupied_lanes + len(newly_opened_lanes) <= max_lanes`).
       This guarantees strict PO rank order (`ORDER BY rank ASC`) across all Epics so lower-ranked
       follow-up tickets never leapfrog higher-ranked tickets from a 4th+ Epic.
+    - **1-of-3 Process-Lane Capacity Cap (`ATT-10666`)**: At most `max_process_lanes` (default `1`)
+      parallel lane may simultaneously hold a ticket from `process_epics` (default
+      `DEFAULT_PROCESS_GOVERNANCE_EPICS`) whenever eligible Android product Epic tickets exist in
+      `Vom PO Freigegeben` (`447`), reserving `>= 2` lanes for product Epics. Excess process-epic
+      candidates encountered before any `pack-barrier` are deferred and used strictly as an explicit
+      logged fallback when zero eligible product tickets remain to fill open lanes.
     - **Optional legacy batch mode (`max_sp_per_lane=<float>`)**: Accumulates multiple tickets per
       opened Epic lane up to `max_sp_per_lane`.
 
@@ -6236,6 +6279,15 @@ def select_greedy_bin_pack_tickets(
     if available_lanes == 0:
         return []
 
+    effective_process_epics = _normalize_process_epic_set(process_epics)
+    if active_process_lanes is not None:
+        used_process_lanes = int(active_process_lanes)
+    else:
+        used_process_lanes = sum(
+            1 for e in excluded_epics if str(e).strip().upper() in effective_process_epics
+        )
+    process_cap = int(max_process_lanes) if max_process_lanes is not None else None
+
     known_statuses = {}
     known_epic_keys = set()
     for issue in ranked_issues:
@@ -6255,6 +6307,8 @@ def select_greedy_bin_pack_tickets(
     selected = []
     lane_epics = []
     lane_sp = {}
+    selected_process_epics = set()
+    deferred_process_candidates = []
     has_non_ceremony_in_sprint = (
         bool(sprint_has_non_ceremony)
         if sprint_has_non_ceremony is not None
@@ -6278,6 +6332,7 @@ def select_greedy_bin_pack_tickets(
 
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
+        is_process_epic = str(epic_key).strip().upper() in effective_process_epics
 
         # Story Points extraction (default 3.0 SP per ATT-8162); skip oversized > 8 SP (13/21 SP) tickets requiring mandatory split
         raw_sp = fields.get(STORY_POINTS_FIELD)
@@ -6325,6 +6380,8 @@ def select_greedy_bin_pack_tickets(
                 lane_epics.append(epic_key)
                 lane_sp[epic_key] = issue_sp
                 selected.append(issue)
+                if is_process_epic:
+                    selected_process_epics.add(str(epic_key).strip().upper())
                 print(
                     f"Pack-barrier {candidate_key}: clean cut boundary reached "
                     f"(0 eligible tickets above barrier in queue, 0 non-ceremony tickets in target sprint); "
@@ -6358,23 +6415,73 @@ def select_greedy_bin_pack_tickets(
                     lane_sp[epic_key] += issue_sp
                     selected.append(issue)
                 # Excess tickets exceeding max_sp_per_lane remain in Vom PO Freigegeben
+        elif any(d_epic == epic_key for _, d_epic, _ in deferred_process_candidates):
+            # Same-Epic legacy batch accumulation for an already-deferred process Epic
+            if max_sp_per_lane is not None:
+                deferred_process_candidates.append((issue, epic_key, issue_sp))
         else:
-            # Epic not yet assigned; can we open a free lane?
+            # Epic not yet assigned; check 1-of-3 process-lane cap before opening a free lane
+            if (
+                is_process_epic
+                and process_cap is not None
+                and (used_process_lanes + len(selected_process_epics)) >= process_cap
+            ):
+                deferred_process_candidates.append((issue, epic_key, issue_sp))
+                print(
+                    f"Process-lane cap ({process_cap}/{max_lanes}): deferring {candidate_key} "
+                    f"(Epic {epic_key}) to reserve capacity for Android product Epics."
+                )
+                continue
             if len(lane_epics) < available_lanes:
                 lane_epics.append(epic_key)
                 lane_sp[epic_key] = issue_sp
                 selected.append(issue)
+                if is_process_epic:
+                    selected_process_epics.add(str(epic_key).strip().upper())
                 if max_sp_per_lane is None and len(lane_epics) >= available_lanes:
                     break
+
+    # Explicit fallback when zero eligible product tickets remained to fill remaining open lanes (ATT-10666)
+    if len(lane_epics) < available_lanes and deferred_process_candidates:
+        fallback_keys = []
+        for issue, epic_key, issue_sp in deferred_process_candidates:
+            c_key = str(issue.get("key") or "?").strip().upper()
+            if epic_key in lane_sp:
+                if max_sp_per_lane is not None and lane_sp[epic_key] + issue_sp <= max_sp_per_lane:
+                    lane_sp[epic_key] += issue_sp
+                    selected.append(issue)
+                    fallback_keys.append(c_key)
+                continue
+            if len(lane_epics) >= available_lanes:
+                break
+            lane_epics.append(epic_key)
+            lane_sp[epic_key] = issue_sp
+            selected.append(issue)
+            fallback_keys.append(c_key)
+        if fallback_keys:
+            print(
+                f"Process-lane cap fallback: 0 eligible product tickets remain in '{PO_RELEASED_QUEUE_NAME}' "
+                f"(ID {PO_RELEASED_QUEUE_SPRINT_ID}); filling {len(fallback_keys)} open lane(s) with "
+                f"process ticket(s): {', '.join(fallback_keys)}."
+            )
 
     return selected
 
 
-def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=None, role="coordinator", require_tier=True):
+def pack_sprint_from_po_queue(
+    target_sprint_id,
+    max_lanes=3,
+    max_sp_per_lane=None,
+    role="coordinator",
+    require_tier=True,
+    process_epics=None,
+    max_process_lanes=DEFAULT_MAX_PROCESS_LANES,
+):
     """
     Pulls PO-approved tickets out of 'Vom PO Freigegeben' (ID 447) into target sprint.
     In default JIT mode (`max_sp_per_lane=None`), inspects in-flight tickets in `target_sprint_id`
-    and pulls strictly 1 highest-ranked disjoint-Epic ticket per free lane.
+    and pulls strictly 1 highest-ranked disjoint-Epic ticket per free lane, enforcing the 1-of-3
+    process-lane capacity cap across `process_epics` whenever eligible product tickets exist (ATT-10666).
     """
     if role != "coordinator":
         print("Error: pack-sprint is restricted to '--as coordinator'.", file=sys.stderr)
@@ -6387,10 +6494,22 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
     occupied_lanes = 0
     sprint_state = {}
     has_non_ceremony_in_sprint = False
+    active_process_lanes = None
     if max_sp_per_lane is None:
-        active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
-            target_sprint_id, role=role, config=config, sprint_state_out=sprint_state
-        )
+        try:
+            active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
+                target_sprint_id,
+                role=role,
+                config=config,
+                sprint_state_out=sprint_state,
+                process_epics=process_epics,
+            )
+        except TypeError:
+            active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
+                target_sprint_id, role=role, config=config, sprint_state_out=sprint_state
+            )
+        if "active_process_lanes" in sprint_state:
+            active_process_lanes = int(sprint_state.get("active_process_lanes") or 0)
         active_barrier_keys = sprint_state.get("active_barrier_keys") or []
         if active_barrier_keys:
             print(
@@ -6441,6 +6560,9 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         occupied_lanes=occupied_lanes if max_sp_per_lane is None else None,
         status_resolver=_resolve_upstream_status,
         sprint_has_non_ceremony=has_non_ceremony_in_sprint if max_sp_per_lane is None else False,
+        process_epics=process_epics,
+        max_process_lanes=max_process_lanes,
+        active_process_lanes=active_process_lanes if max_sp_per_lane is None else None,
     )
     keys = [c["key"] for c in chosen]
     if not keys:
@@ -6989,6 +7111,13 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
             lines.append(f"** {w}")
     elif (spc or {}).get("has_history"):
         lines.append("* *PA 4.2 SPC Status*: In Statistical Control")
+    try:
+        from sprint_metrics import evaluate_advisory_efficiency_signals
+        advisory = evaluate_advisory_efficiency_signals(metrics)
+        for adv_w in (advisory.get("warnings") or []):
+            lines.append(f"* ⚠️ {adv_w}")
+    except Exception:
+        pass
     return "\n".join(lines)
 
 
@@ -8408,7 +8537,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
         "6. *Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full cross-audit alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the audit report. Otherwise, if external Claude execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
-        "8. File net-new defects or process non-conformances (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` tickets) as Jira tickets under Epic `ATT-232` (or active ASPICE remediation Epic `ATT-9494` / `ATT-9537`).\n"
+        "8. *CL1/CL2 Pragmatism Filter on Ticket Filing (`Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks strictly as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only upon hitting the `ATT-10410` 3-Strikes threshold).\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -8998,7 +9127,7 @@ def build_weekly_qa_sample_description(
         "  * *Plus 1 Process Check*: e.g., `Rule 2.7` allowlist, Stage 6 `[STAGE6-PROVENANCE]` / fallback honesty, `close-retro` rollup routing, or `po_sessions.jsonl`.\n"
         "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit summary/XML totals, and `[STAGE6-PROVENANCE]` tags.\n"
         f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
-        "5. *Remediation*: File net-new findings (deduplicated against open `ATT-232` / `ATT-9494` tickets) as prioritized Jira tickets.\n"
+        "5. *Remediation (CL1/CL2 Pragmatism Filter — `Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-232` / `ATT-9494` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only at the `ATT-10410` 3-Strikes threshold).\n"
     )
 
 
@@ -10905,9 +11034,9 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     ])
 
     if overall_compliant:
-        lines.append("Zero process non-compliances detected across the audited sample. All tickets adhered strictly to the ASPICE CL2 lifecycle.")
+        lines.append("Zero CL1/CL2 process non-compliances detected across the audited sample. All tickets adhered strictly to the ASPICE CL2 lifecycle (non-blocking CL3–CL5 observations belong in `Wochen Review & Retro` per Rule 3.5).")
     else:
-        lines.append("Non-compliances detected during sampling. Action items and tracking tickets:")
+        lines.append("Hard ASPICE CL1/CL2 process non-compliances detected during sampling (auto-filed per Rule 3.5 CL1/CL2 Pragmatism Filter; non-blocking CL3–CL5 nits logged in `Wochen Review & Retro`). Action items and tracking tickets:")
         for r in audit_results:
             if not r["compliant"]:
                 ca_key_str = r.get("corrective_action")
@@ -12047,7 +12176,7 @@ USAGE_TEXT = (
     "                                                        Mark a post_hoc_claude_rereview_queue.md row COMPLETED with Claude conv_id, planModel & defect count (ATT-10516)\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
-    "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
+    "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP] [--max-process-lanes K] [--process-epics K1,K2]\n"
     "                                                        JIT pull 1 highest-ranked disjoint-Epic ticket per free lane from Vom PO Freigegeben (447) respecting active sprint Epics (optional --max-sp-per-lane for legacy batch cap)\n"
     "  return-unstarted [SPRINT_ARG]                         Return untouched Zu erledigen sprint tickets to Vom PO Freigegeben (447)\n"
     "  swap-po-queue FUTURE_SPRINT_ID                        Keep Vom PO Freigegeben (447) positioned right above Product Backlog\n"
@@ -12104,6 +12233,44 @@ USAGE_TEXT = (
     "                                                        Revert [Verified] REQ/TST entries linked to KEY back to [Implemented] (ATT-9516)\n"
     "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY | --beifang-of=KEY] [--acceptance-window-days=N] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
 )
+
+def _parse_pack_sprint_cli_args(args):
+    """Parses CLI options for `pack-sprint TARGET_SPRINT_ID ...` into kwargs dict."""
+    max_lanes = 3
+    max_sp_per_lane = None
+    max_process_lanes = DEFAULT_MAX_PROCESS_LANES
+    process_epics_arg = None
+    idx = 0
+    while idx < len(args):
+        a = args[idx]
+        if a.startswith("--lanes="):
+            max_lanes = int(a.split("=", 1)[1])
+        elif a == "--lanes" and idx + 1 < len(args):
+            max_lanes = int(args[idx + 1])
+            idx += 1
+        elif a.startswith("--max-sp-per-lane="):
+            max_sp_per_lane = float(a.split("=", 1)[1])
+        elif a == "--max-sp-per-lane" and idx + 1 < len(args):
+            max_sp_per_lane = float(args[idx + 1])
+            idx += 1
+        elif a.startswith("--max-process-lanes="):
+            max_process_lanes = int(a.split("=", 1)[1])
+        elif a == "--max-process-lanes" and idx + 1 < len(args):
+            max_process_lanes = int(args[idx + 1])
+            idx += 1
+        elif a.startswith("--process-epics="):
+            process_epics_arg = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+        elif a == "--process-epics" and idx + 1 < len(args):
+            process_epics_arg = [x.strip() for x in args[idx + 1].split(",") if x.strip()]
+            idx += 1
+        idx += 1
+    return {
+        "max_lanes": max_lanes,
+        "max_sp_per_lane": max_sp_per_lane,
+        "process_epics": process_epics_arg,
+        "max_process_lanes": max_process_lanes,
+    }
+
 
 if __name__ == "__main__":
     active_role, remaining_argv = parse_role_from_args(sys.argv[1:])
@@ -12305,23 +12472,8 @@ if __name__ == "__main__":
         link_issues(remaining_argv[1], remaining_argv[2], link_type=lt, role=active_role)
     elif cmd in ("pack-sprint", "pack_sprint") and len(remaining_argv) >= 2:
         t_sprint = remaining_argv[1]
-        max_lanes = 3
-        max_sp_per_lane = None
-        idx = 2
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a.startswith("--lanes="):
-                max_lanes = int(a.split("=", 1)[1])
-            elif a == "--lanes" and idx + 1 < len(remaining_argv):
-                max_lanes = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--max-sp-per-lane="):
-                max_sp_per_lane = float(a.split("=", 1)[1])
-            elif a == "--max-sp-per-lane" and idx + 1 < len(remaining_argv):
-                max_sp_per_lane = float(remaining_argv[idx + 1])
-                idx += 1
-            idx += 1
-        pack_sprint_from_po_queue(t_sprint, max_lanes=max_lanes, max_sp_per_lane=max_sp_per_lane, role=active_role)
+        pack_kwargs = _parse_pack_sprint_cli_args(remaining_argv[2:])
+        pack_sprint_from_po_queue(t_sprint, role=active_role, **pack_kwargs)
     elif cmd in ("return-unstarted", "return_unstarted"):
         s_arg = remaining_argv[1] if len(remaining_argv) >= 2 else None
         return_unstarted_to_po_queue(sprint_arg=s_arg, role=active_role)

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.111  
+**Version**: 1.0.113  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 51
+**Total Requirements**: 52
 
 ---
 
@@ -1415,6 +1415,33 @@
 
 ---
 
+### REQ-PRO-176: 1-of-3 Process-Lane Capacity Cap in `pack-sprint`, CL1/CL2 Audit Pragmatism Filter & Advisory Efficiency Health Signals (`ATT-10666`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-176`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Following `ATT-9537` Lean AAA v2, product-code commit share (`CommitProd%`) dropped from 59.0% (KW48) to 29.1%–40.1% (KW49–KW52) because multiple distinct process/governance/tooling Epics (`ATT-232`, `ATT-10406`, `ATT-9494`, `ATT-6142`..`ATT-6145`, `ATT-8138`, `ATT-10843`) occupied parallel sprint lanes simultaneously and weekly QA/ASPICE audits lacked a filter preventing low-severity CL3–CL5 nits from auto-spawning standalone Jira tickets (`ATT-10406` Wave 1.1).
+- **Description**: Enforce a configurable 1-of-3 process-lane capacity cap in `pack-sprint`, codify a CL1/CL2 pragmatism filter for weekly audit ticket auto-filing, and surface non-blocking advisory efficiency health warnings in weekly metrics reports.
+  1. *Configurable 1-of-3 Process-Lane Cap (`REQ-PRO-176.1`, `tools/jira_util.py`)*: `get_active_sprint_lane_occupancy()`, `select_greedy_bin_pack_tickets()`, and `pack_sprint_from_po_queue()` SHALL enforce a configurable process-epic set (`DEFAULT_PROCESS_GOVERNANCE_EPICS`) and cap (`max_process_lanes=1` across 3 lanes) so at most 1 parallel lane simultaneously holds a Process/Governance/Tooling Epic ticket whenever eligible Android product Epic tickets exist in `Vom PO Freigegeben` (`447`), preserving `pack-barrier`, upstream-blocker, and disjoint-Epic invariants.
+  2. *Explicit Product-Empty Fallback (`REQ-PRO-176.2`, `tools/jira_util.py`)*: `select_greedy_bin_pack_tickets()` and `pack_sprint_from_po_queue()` SHALL allow filling open lanes with deferred disjoint-Epic process tickets and log the fallback explicitly to `stdout` strictly when zero eligible product Epic tickets remain ahead of any `pack-barrier`.
+  3. *CL1/CL2 Audit Pragmatism Filter (`REQ-PRO-176.3`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `tools/jira_util.py`)*: Governance rules, `sprint-planner`, and weekly QA/ASPICE audit generators SHALL restrict auto-filed Jira tickets strictly to real functional/stability/security defects or hard CL1/CL2 compliance blockers while logging non-blocking CL3–CL5 polish/nits as concise 1-line observations in `Wochen Review & Retro` until 3-Strikes.
+  4. *Advisory Efficiency Health Signals (`REQ-PRO-176.4`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `tools/jira_util.py`)*: `method_scorecard.py` and `sprint_metrics.py` SHALL emit non-blocking advisory warnings whenever `CommitProd% < 65%` or `Tier-A Gate 3` first-pass revision rate `>= 35%`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-176` (`.1`–`.3`), refining `REQ-PRO-097` (`ATT-8030`/`ATT-10901` JIT disjoint-Epic pull & `pack-barrier`), `REQ-PRO-091`/`REQ-PRO-096` (weekly QA/ASPICE audits), and `REQ-PRO-128` (`ATT-9539` weekly method scorecard).
+  2. *Historical Origin & Commit Trace*: `ATT-8030` established 3-lane JIT `pack-sprint`; `ATT-10901` added `pack-barrier` release-cut fencing; `ATT-9539` introduced `method_scorecard.py` `CommitProd%` and `gates_1_to_5` revision rate tracking.
+  3. *Root Reason for Existing Formulation*: Disjoint-Epic locking prevented intra-Epic merge conflicts (`ATT-8030`), and `Rule 3.5` ensured audit findings were not dropped, without capping cross-Epic process-lane saturation or filtering CL3–CL5 nits.
+  4. *Preservation of Core Invariants*: Preserves `pack-barrier` fence/lock, `require_tier`, upstream-blocker checks, disjoint-Epic locking, weekly dual-vendor Android package code reviews, and zero blocking of P0/Critical fixes in the dedicated process lane.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `447` contains 3 top-ranked tickets from Process/Governance Epics (`ATT-232`/`ATT-10406`/`ATT-9494`) followed by Android product tickets, *When* `pack-sprint --lanes 3` runs, *Then* at most 1 process ticket is packed and at least 2 lanes are packed with Android product tickets.
+  • *Given* `447` contains zero eligible product tickets, *When* `pack-sprint --lanes 3` runs, *Then* the fallback fills open lanes with process tickets and logs the fallback explicitly.
+  • *Given* updated governance rules, `sprint-planner`, `jira_util.py`, `method_scorecard.py`, and `sprint_metrics.py`, *When* audited or executed, *Then* the CL1/CL2 pragmatism filter is codified across rule/skill/audit prompts and non-blocking advisory warnings emit for `CommitProd% < 65%` and `Tier-A Gate 3` revision rate `>= 35%`.
+- **Invariants**: Zero `app/src/main/` edits; zero new `tools/*.py` files (`Rule 8.10`); `pack-barrier` and disjoint-Epic invariants preserved; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1425,6 +1452,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.112` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`) for configurable 1-of-3 process-lane capacity cap + product-empty fallback in `pack-sprint`, CL1/CL2 pragmatism filter on weekly QA/ASPICE audit ticket filing, and non-blocking advisory `CommitProd%` / `Gate 3` revision rate warnings. |
+| `1.0.113` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after `350/350` Python unit tests (`93 + 38 + 38 + 34 + 147`) PASS, `verify_skills.py` (`12/12`) PASS, `check_secrets_hygiene.py` PASS, and governance verification PASS. |
 | `1.0.110` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS, `verify_skills.py` (`12/12`) PASS, and governance verification PASS. |
 | `1.0.109` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`) for `Q51-01`: `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, real platform state-machine testing standard for `AudioTrack`/`BluetoothGatt`/`Sensor` validators, and `tools/method_scorecard.py` escaped-regression counter. |
 | `1.0.108` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `REQ-PRO-171` (`REQ-PRO-171.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) for `--first-parent` sign-off lineage, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition (`G51-01`/`C51-04`/`C51-05`). |

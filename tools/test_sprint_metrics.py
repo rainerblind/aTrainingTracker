@@ -1757,5 +1757,92 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertNotIn("Schedule Timebox Deviation", md_ok)
 
 
+class TestAtt10666SprintMetricsAdvisorySignals(unittest.TestCase):
+    """ATT-10666 / TST-PRO-176.3: Non-blocking advisory efficiency signals in sprint_metrics.py & jira_util.py."""
+
+    @tst("TST-PRO-176.3")
+    def test_advisory_efficiency_signals_for_gate3_revision_and_commit_prod(self):
+        """ATT-10666 AC3: Emit non-blocking advisory warning when Gate 3 revision rate >= 35% or CommitProd% < 65%."""
+        import jira_util
+        from sprint_metrics import evaluate_advisory_efficiency_signals
+
+        # High Gate 3 revision rate (1/2 = 50% >= 35%) + low CommitProd% (40% < 65%)
+        parent_issues = [
+            {
+                "key": f"ATT-1090{idx}",
+                "fields": {
+                    "summary": f"Tier-A {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "priority": {"name": "High"},
+                    "customfield_10016": 3.0,
+                    "comment": {"comments": []},
+                    "subtasks": [
+                        {
+                            "key": f"ATT-1091{idx}",
+                            "fields": {
+                                "summary": "[Impl-Plan] Gate 3",
+                                "status": {"name": "Erledigt"},
+                                "comment": {
+                                    "comments": [
+                                        {
+                                            "author": {"displayName": "Agent 2"},
+                                            "body": f"[ROLE: agent2] GATE_VERDICT: {'REVISION' if idx == 0 else 'PASS'}",
+                                        }
+                                    ]
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+            for idx in range(2)
+        ]
+        metrics = parse_sprint_gate_metrics(parent_issues, {"id": 602, "name": "2026-12-25_01_Früh"})
+        metrics["commit_prod_percent"] = 40.0
+        sig = evaluate_advisory_efficiency_signals(metrics)
+        self.assertTrue(sig["non_blocking"])
+        self.assertEqual(sig["gate3_revision_rate_percent"], 50.0)
+        self.assertTrue(sig["gate3_revision_rate_above_target"])
+        self.assertTrue(sig["commit_prod_below_target"])
+
+        md = format_metrics_markdown(metrics)
+        self.assertIn("Advisory Efficiency Health Signals (Non-Blocking", md)
+        self.assertIn("Tier-A Gate 3 first-pass revision rate is 50.0% (>= 35.0% target", md)
+
+        rollup_md = jira_util.format_weekly_metrics_rollup(metrics)
+        self.assertIn("Advisory Efficiency Warning (Non-Blocking)", rollup_md)
+
+        # Healthy Gate 3 revision rate (0/2 = 0% < 35%) + healthy CommitProd% (70% >= 65%) -> no warning
+        parent_ok = [
+            {
+                "key": f"ATT-1092{idx}",
+                "fields": {
+                    "summary": f"Tier-A OK {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "priority": {"name": "High"},
+                    "customfield_10016": 3.0,
+                    "comment": {"comments": []},
+                    "subtasks": [
+                        {
+                            "key": f"ATT-1093{idx}",
+                            "fields": {
+                                "summary": "[Impl-Plan] Gate 3",
+                                "status": {"name": "Erledigt"},
+                                "comment": {
+                                    "comments": [{"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] GATE_VERDICT: PASS"}]
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+            for idx in range(2)
+        ]
+        metrics_ok = parse_sprint_gate_metrics(parent_ok, {"id": 602, "name": "2026-12-25_01_Früh"})
+        metrics_ok["commit_prod_percent"] = 70.0
+        md_ok = format_metrics_markdown(metrics_ok)
+        self.assertNotIn("Advisory Efficiency Warning", md_ok)
+
+
 if __name__ == "__main__":
     unittest.main()

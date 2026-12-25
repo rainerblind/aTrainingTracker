@@ -39,6 +39,9 @@ except ImportError:  # pragma: no cover - defensive fallback
     collect_baseline_metrics = None
     format_static_analysis_lines = None
 
+ADVISORY_COMMIT_PROD_MIN_PERCENT = 65.0
+ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT = 35.0
+
 # Subtask stage markers mapping to Gate numbers
 STAGE_MAP = {
     1: {"prefix": "[analysis]", "aliases": ("[analysis]",), "name": "Analysis (Gate 1)"},
@@ -1210,6 +1213,8 @@ def parse_sprint_gate_metrics(
     if schedule_timebox is not None:
         metrics["schedule_timebox"] = schedule_timebox
 
+    metrics["advisory_health_signals"] = evaluate_advisory_efficiency_signals(metrics)
+
     return metrics
 
 
@@ -1609,6 +1614,53 @@ def refresh_human_acceptance_rates(
     return updated_summary
 
 
+def evaluate_advisory_efficiency_signals(metrics):
+    """
+    Evaluate non-blocking advisory efficiency health signals (ATT-10666):
+      - CommitProd% >= 65.0% (if commit_prod_percent / commits stats present)
+      - Tier-A Gate 3 first-pass revision rate < 35.0%
+    """
+    qg = (metrics or {}).get("quality_gates") or {}
+    gates = qg.get("gates") or {}
+    g3 = gates.get("gate_3") or {}
+    g3_total = int(g3.get("total_subtasks", 0) or 0)
+    g3_rev = int(g3.get("revisions", 0) or 0)
+    if g3_total > 0:
+        gate3_rev_pct = round((g3_rev / g3_total) * 100.0, 1)
+    else:
+        g3_ftpr = qg.get("gate_3_ftpr_percent")
+        gate3_rev_pct = round(100.0 - float(g3_ftpr), 1) if g3_ftpr is not None else None
+
+    raw_commit_prod = (metrics or {}).get("commit_prod_percent")
+    if raw_commit_prod is None:
+        raw_commit_prod = ((metrics or {}).get("commits") or {}).get("commits_touching_production_code_percent")
+    commit_prod_pct = float(raw_commit_prod) if raw_commit_prod is not None else None
+
+    commit_prod_below = commit_prod_pct is not None and commit_prod_pct < ADVISORY_COMMIT_PROD_MIN_PERCENT
+    gate3_above = gate3_rev_pct is not None and gate3_rev_pct >= ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT
+    warnings = []
+    if commit_prod_below:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): `CommitProd%` is {commit_prod_pct}% "
+            f"(< {ADVISORY_COMMIT_PROD_MIN_PERCENT}% target)."
+        )
+    if gate3_above:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Tier-A Gate 3 first-pass revision rate is "
+            f"{gate3_rev_pct}% (>= {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}% target; {g3_rev}/{g3_total} revisions)."
+        )
+    return {
+        "non_blocking": True,
+        "commit_prod_percent": commit_prod_pct,
+        "commit_prod_target_min_percent": ADVISORY_COMMIT_PROD_MIN_PERCENT,
+        "commit_prod_below_target": commit_prod_below,
+        "gate3_revision_rate_percent": gate3_rev_pct,
+        "gate3_revision_rate_target_max_percent": ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT,
+        "gate3_revision_rate_above_target": gate3_above,
+        "warnings": warnings,
+    }
+
+
 def _fmt_pct(val):
     return "N/A" if val is None else f"{val}%"
 
@@ -1781,6 +1833,14 @@ def format_metrics_markdown(metrics, spc=None, history=None):
         lines.append("")
         for w in plausibility_warnings:
             lines.append(f"*⚠️ {w}*")
+
+    advisory_signals = metrics.get("advisory_health_signals") or evaluate_advisory_efficiency_signals(metrics)
+    adv_warnings = advisory_signals.get("warnings") or []
+    if adv_warnings:
+        lines.append("")
+        lines.append("h3. Advisory Efficiency Health Signals (Non-Blocking — ATT-10666)")
+        for w in adv_warnings:
+            lines.append(f"* ⚠️ *{w}*")
 
     open_po_devs = metrics.get("open_po_deviations") or []
     if open_po_devs:

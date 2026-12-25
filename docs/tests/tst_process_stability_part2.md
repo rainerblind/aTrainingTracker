@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.235  
+**Version**: 1.0.237  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 168
+**Total Tests**: 169
 
 ---
 
@@ -3084,10 +3084,30 @@
 
 ---
 
+### TST-PRO-176: **1-of-3 Process-Lane Cap, CL1/CL2 Audit Pragmatism Filter & Advisory Efficiency Health Signals Suite (`ATT-10666`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-176` (`REQ-PRO-176.1`–`REQ-PRO-176.4`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`
+- **Jira**: `ATT-10666`
+- **Test Description**:
+  1. *1-of-3 Process-Lane Capacity Cap Verification (`TST-PRO-176.1`, `tools/test_jira_util.py`)*:
+     • Verify `pack_sprint_from_po_queue(..., max_lanes=3)` and `select_greedy_bin_pack_tickets()` pack at most 1 process ticket (across `ATT-232`, `ATT-10406`, `ATT-9494`, `ATT-6142`..`ATT-6145`, `ATT-8138`, `ATT-10843`) and at least 2 Android product tickets when `447` leads with 3 process tickets followed by product tickets, including when 1 process lane is already active in-sprint (`get_active_sprint_lane_occupancy()`) and while preserving `pack-barrier`, upstream-blocker, and disjoint-Epic invariants. Tag `@tst("TST-PRO-176.1")`.
+  2. *Product-Empty Fallback Verification (`TST-PRO-176.2`, `tools/test_jira_util.py`)*:
+     • Verify `pack_sprint_from_po_queue(..., max_lanes=3)` and `select_greedy_bin_pack_tickets()` fall back to filling open lanes with eligible disjoint-Epic process tickets when zero eligible product tickets remain in `447` (or ahead of `pack-barrier`) and log the fallback explicitly to `stdout`. Tag `@tst("TST-PRO-176.2")`.
+  3. *CL1/CL2 Pragmatism Filter & Advisory Health Signals Verification (`TST-PRO-176.3`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`, `tools/verify_skills.py`)*:
+     • Verify `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `ensure_weekly_aspice_audit_ticket()`, and `build_weekly_qa_sample_description()` enforce the CL1/CL2 pragmatism filter (auto-filing Jira tickets only for real defects or hard CL1/CL2 blockers; routing CL3–CL5 nits to 1-line `Wochen Review & Retro` observations until 3-Strikes), and verify `method_scorecard.py` & `sprint_metrics.py` emit non-blocking advisory warnings for `CommitProd% < 65%` and `Tier-A Gate 3` revision rate `>= 35%` (and omit warnings when healthy). Tag `@tst("TST-PRO-176.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.236` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `TST-PRO-176` (`TST-PRO-176.1`–`.3`) covering 1-of-3 process-lane capacity cap, product-empty fallback logging, CL1/CL2 audit pragmatism filter, and advisory `CommitProd%` / `Gate 3` revision rate warnings. |
+| `1.0.237` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `TST-PRO-176` (`TST-PRO-176.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after targeted Python suites, `verify_skills.py`, `check_secrets_hygiene.py`, and governance verification PASS. |
 | `1.0.233` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `TST-PRO-172` (`TST-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS and `verify_skills.py` (`12/12`) PASS. |
 | `1.0.232` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `TST-PRO-172` (`TST-PRO-172.1`–`.3`) covering `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, `docs/coding_standards.md` & `stage6-final-review/SKILL.md` real platform state-machine testing checks, and `tools/method_scorecard.py` escaped-regression tracking (`Q51-01`). |
 | `1.0.231` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `TST-PRO-171` (`TST-PRO-171.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) covering first-parent sign-off lineage regression, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition. |

@@ -42,6 +42,8 @@ DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH = os.path.join(
     REPO_ROOT, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md"
 )
 DEFAULT_V5_TARGET_RELEASE_DATE = "2026-12-28"
+ADVISORY_COMMIT_PROD_MIN_PERCENT = 65.0
+ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT = 35.0
 
 PO_APPROVED_SPRINT_ID = 447
 PO_ACCEPTANCE_SPRINT_ID = 453
@@ -1257,6 +1259,51 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
     }
 
 
+def evaluate_advisory_efficiency_signals(commits_stats, gates_1_to_5_stats):
+    """
+    Evaluate non-blocking weekly efficiency health targets (ATT-10666):
+      - CommitProd% (commits touching app/src/main/) advisory target >= 65.0%
+      - Tier-A Gate 3 first-pass revision rate advisory target < 35.0%
+    """
+    commits_obj = commits_stats or {}
+    total_commits = int(commits_obj.get("total_non_merge_commits", 0) or 0)
+    raw_commit_prod = commits_obj.get("commits_touching_production_code_percent")
+    commit_prod_pct = float(raw_commit_prod) if (total_commits > 0 and raw_commit_prod is not None) else None
+
+    g15_obj = gates_1_to_5_stats or {}
+    per_gate = g15_obj.get("per_gate") or {}
+    g3 = per_gate.get("gate_3") or {}
+    g3_total = int(g3.get("total_subtasks", 0) or 0)
+    g3_rev = int(g3.get("revisions", 0) or 0)
+    gate3_rev_pct = round(100.0 * g3_rev / g3_total, 2) if g3_total > 0 else None
+
+    commit_prod_below = commit_prod_pct is not None and commit_prod_pct < ADVISORY_COMMIT_PROD_MIN_PERCENT
+    gate3_above = gate3_rev_pct is not None and gate3_rev_pct >= ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT
+
+    warnings = []
+    if commit_prod_below:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Weekly `CommitProd%` is {commit_prod_pct}% "
+            f"(< {ADVISORY_COMMIT_PROD_MIN_PERCENT}% target; {commits_obj.get('commits_touching_production_code', 0)}/{total_commits} commits touched `app/src/main/`)."
+        )
+    if gate3_above:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Tier-A Gate 3 first-pass revision rate is {gate3_rev_pct}% "
+            f"(>= {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}% target; {g3_rev}/{g3_total} revisions)."
+        )
+
+    return {
+        "non_blocking": True,
+        "commit_prod_percent": commit_prod_pct,
+        "commit_prod_target_min_percent": ADVISORY_COMMIT_PROD_MIN_PERCENT,
+        "commit_prod_below_target": commit_prod_below,
+        "gate3_revision_rate_percent": gate3_rev_pct,
+        "gate3_revision_rate_target_max_percent": ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT,
+        "gate3_revision_rate_above_target": gate3_above,
+        "warnings": warnings,
+    }
+
+
 def compute_scorecard(
     iso_week,
     repo_root=REPO_ROOT,
@@ -1429,6 +1476,8 @@ def compute_scorecard(
         ),
     }
 
+    advisory_health = evaluate_advisory_efficiency_signals(git_stats["commits"], pm_stats["gates_1_to_5"])
+
     return {
         "schema_version": "1.0.0",
         "iso_week": week_label,
@@ -1477,6 +1526,7 @@ def compute_scorecard(
         "verified_tst_ratchet": ratchet_summary,
         "post_hoc_claude_rereview_queue": rereview_queue_summary,
         "weekly_test_evidence": weekly_test_evidence,
+        "advisory_health_signals": advisory_health,
         "comparisons": comparisons,
     }
 
@@ -1723,6 +1773,20 @@ def render_scorecard_markdown(card):
         lines.append(
             f"**Weekly Test Suite (`{wte.get('target')}`)**: `{wte.get('overall_result')}` "
             f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{fr_note}){drift_note}"
+        )
+    adv = card.get("advisory_health_signals") or evaluate_advisory_efficiency_signals(
+        card.get("commits"), card.get("gates_1_to_5")
+    )
+    adv_warnings = adv.get("warnings") or []
+    if adv_warnings:
+        for w in adv_warnings:
+            lines.append(f"⚠️ **{w}**")
+    elif adv.get("commit_prod_percent") is not None or adv.get("gate3_revision_rate_percent") is not None:
+        lines.append(
+            f"**Advisory Efficiency Health (Non-Blocking)**: `CommitProd%`={_fmt(adv.get('commit_prod_percent'), '%')} "
+            f"(target >= {ADVISORY_COMMIT_PROD_MIN_PERCENT}%) | "
+            f"`Gate 3 revision rate`={_fmt(adv.get('gate3_revision_rate_percent'), '%')} "
+            f"(target < {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}%)"
         )
     return "\n".join(lines)
 

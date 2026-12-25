@@ -4828,5 +4828,219 @@ class TestAtt10901PackBarrierSupport(unittest.TestCase):
         )
 
 
+class TestAtt10666ProcessLaneCapAndCl1Cl2Filter(unittest.TestCase):
+    """ATT-10666 / REQ-PRO-176 / TST-PRO-176: 1-of-3 process-lane cap, product-empty fallback, and CL1/CL2 pragmatism filter."""
+
+    mock_config = {"JIRA_URL": "https://mock.atlassian.net"}
+
+    @staticmethod
+    def _issue(
+        key,
+        *,
+        status="Zu erledigen",
+        epic="ATT-232",
+        labels=None,
+        sp=2.0,
+        itype="Verbesserung",
+        assignee=None,
+        issuelinks=None,
+        description=None,
+    ):
+        fields = {
+            "summary": f"Ticket {key}",
+            "issuetype": {"name": itype},
+            "status": {"name": status},
+            "labels": list(labels if labels is not None else ["tier-b"]),
+            "parent": {"key": epic} if epic else None,
+            jira_util.STORY_POINTS_FIELD: sp,
+        }
+        if assignee is not None:
+            fields["assignee"] = assignee
+        if issuelinks is not None:
+            fields["issuelinks"] = issuelinks
+        if description is not None:
+            fields["description"] = description
+        return {"key": key, "fields": fields}
+
+    @tst("TST-PRO-176.1")
+    def test_process_lane_cap_limits_to_one_of_three_and_reserves_two_product_lanes(self):
+        """AC1: 3 top-ranked Process/Governance Epic tickets followed by Android product tickets -> 1 process + 2 product."""
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-P3", epic="ATT-9494", labels=["tier-c"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-166", labels=["tier-a"]),
+        ]
+        out = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 0, "issues": []}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+             patch("sys.stdout", out):
+            pulled = jira_util.pack_sprint_from_po_queue(605, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-A1", "ATT-A2"])
+        mock_move.assert_called_once_with(
+            605, ["ATT-P1", "ATT-A1", "ATT-A2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+        self.assertIn("Process-lane cap (1/3): deferring ATT-P2 (Epic ATT-10406)", out.getvalue())
+
+    @tst("TST-PRO-176.1")
+    def test_active_in_sprint_process_lane_prevents_second_process_lane_across_epics(self):
+        """AC1: When 1 process lane is already active in-sprint (ATT-10406), JIT refill skips ATT-6142/ATT-10843 for product Epics."""
+        sprint_issues = [
+            self._issue("ATT-ACTIVE-PROC", status="Implementation", epic="ATT-10406", labels=["tier-b"]),
+        ]
+        po_queue = [
+            self._issue("ATT-P2", epic="ATT-6142", labels=["tier-c"]),
+            self._issue("ATT-P3", epic="ATT-10843", labels=["tier-b"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-235", labels=["tier-a"]),
+        ]
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 1, "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            pulled = jira_util.pack_sprint_from_po_queue(606, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-A1", "ATT-A2"])
+        mock_move.assert_called_once_with(
+            606, ["ATT-A1", "ATT-A2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+
+    @tst("TST-PRO-176.1")
+    def test_terminal_and_human_held_process_tickets_do_not_consume_active_process_cap(self):
+        """Terminal or human-held process tickets in sprint do not starve the 1 active process lane."""
+        sprint_issues = [
+            self._issue("ATT-DONE-PROC", status="Final Review (Human)", epic="ATT-8138", labels=["tier-c"]),
+            self._issue(
+                "ATT-HELD-PROC",
+                status="Final Review (Agent)",
+                epic="ATT-9494",
+                labels=["tier-b"],
+                assignee={"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]},
+            ),
+        ]
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-166", labels=["tier-b"]),
+        ]
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 2, "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded"):
+            pulled = jira_util.pack_sprint_from_po_queue(607, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-A1", "ATT-A2"])
+
+    @tst("TST-PRO-176.2")
+    def test_fallback_fills_open_lanes_when_zero_eligible_product_tickets_exist(self):
+        """AC2: Zero eligible product tickets in 447 -> fallback fills open lanes with process tickets and logs explicitly."""
+        blocked_link = [
+            {
+                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                "inwardIssue": {"key": "ATT-9991", "fields": {"status": {"name": "In Bearbeitung"}}},
+            }
+        ]
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-P3", epic="ATT-9494", labels=["tier-c"]),
+            # Ineligible product tickets must NOT prevent fallback:
+            self._issue("ATT-A-HUMAN", epic="ATT-68", labels=["tier-b", "human-execution"]),
+            self._issue("ATT-A-BIG", epic="ATT-166", labels=["tier-a"], sp=13.0),
+            self._issue("ATT-A-BLOCKED", epic="ATT-235", labels=["tier-b"], issuelinks=blocked_link),
+        ]
+        out = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 0, "issues": []}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+             patch("sys.stdout", out):
+            pulled = jira_util.pack_sprint_from_po_queue(608, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-P2", "ATT-P3"])
+        mock_move.assert_called_once_with(
+            608, ["ATT-P1", "ATT-P2", "ATT-P3"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+        self.assertIn("Process-lane cap fallback: 0 eligible product tickets remain", out.getvalue())
+        self.assertIn("ATT-P2, ATT-P3", out.getvalue())
+
+    @tst("TST-PRO-176.2")
+    def test_fallback_preserves_pack_barrier_and_cli_override(self):
+        """AC2: Fallback never crosses pack-barrier to reach lower product tickets, and CLI --process-epics/--max-process-lanes wire through."""
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-BARRIER", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-A-AFTER", epic="ATT-68", labels=["tier-b"]),
+        ]
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            selected = jira_util.select_greedy_bin_pack_tickets(
+                po_queue, max_lanes=3, require_tier=True, sprint_has_non_ceremony=False
+            )
+        self.assertEqual([i["key"] for i in selected], ["ATT-P1", "ATT-P2"])
+        self.assertIn("Stopping at pack-barrier ATT-BARRIER", out.getvalue())
+        self.assertIn("Process-lane cap fallback", out.getvalue())
+
+        # Configurable custom process_epics + max_process_lanes=2 via CLI helper + pack_sprint_from_po_queue
+        parsed_cli = jira_util._parse_pack_sprint_cli_args(
+            ["--lanes", "3", "--max-process-lanes", "2", "--process-epics", "ATT-CUSTOM1,ATT-CUSTOM2"]
+        )
+        self.assertEqual(parsed_cli["max_lanes"], 3)
+        self.assertEqual(parsed_cli["max_process_lanes"], 2)
+        self.assertEqual(parsed_cli["process_epics"], ["ATT-CUSTOM1", "ATT-CUSTOM2"])
+        custom_queue = [
+            self._issue("ATT-C1", epic="ATT-CUSTOM1", labels=["tier-b"]),
+            self._issue("ATT-C2", epic="ATT-CUSTOM2", labels=["tier-b"]),
+            self._issue("ATT-C3", epic="ATT-CUSTOM3", labels=["tier-b"]),
+            self._issue("ATT-N1", epic="ATT-232", labels=["tier-b"]),
+        ]
+        custom_selected = jira_util.select_greedy_bin_pack_tickets(
+            custom_queue,
+            max_lanes=parsed_cli["max_lanes"],
+            require_tier=True,
+            process_epics=parsed_cli["process_epics"],
+            max_process_lanes=1,
+        )
+        self.assertEqual([i["key"] for i in custom_selected], ["ATT-C1", "ATT-C3", "ATT-N1"])
+
+    @tst("TST-PRO-176.3")
+    def test_cl1_cl2_pragmatism_filter_in_audit_prompts_and_governance_docs(self):
+        """AC3: Rule 3.5, sprint-planner, and weekly QA/ASPICE audit prompt generators enforce CL1/CL2 pragmatism filter."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
+        skill_path = os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_txt = fh.read()
+        with open(skill_path, "r", encoding="utf-8") as fh:
+            skill_txt = fh.read()
+        for doc_txt, label in ((gov_txt, "aspice_governance.md"), (skill_txt, "sprint-planner/SKILL.md")):
+            self.assertIn("CL1/CL2 Pragmatism Filter", doc_txt, msg=label)
+            self.assertIn("Wochen Review & Retro", doc_txt, msg=label)
+            self.assertIn("3-Strikes", doc_txt, msg=label)
+            self.assertIn("1-of-3 Process-Lane", doc_txt, msg=label)
+
+        qa_desc = jira_util.build_weekly_qa_sample_description(
+            week_label="2026-KW52",
+            qa_target="docs/engineering/qa_audits/weekly_qa_2026_KW52.md",
+            sample_info={},
+        )
+        self.assertIn("CL1/CL2 Pragmatism Filter", qa_desc)
+        self.assertIn("Wochen Review & Retro", qa_desc)
+        self.assertIn("3-Strikes", qa_desc)
+
+        with patch("jira_util.is_weekly_aspice_audit_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.paged_jql_search", return_value=[]), \
+             patch("jira_util.create_issue", return_value="ATT-10999") as mock_create:
+            created_key = jira_util.ensure_weekly_aspice_audit_ticket(role="coordinator")
+        self.assertEqual(created_key, "ATT-10999")
+        audit_desc = mock_create.call_args[1]["description"]
+        self.assertIn("CL1/CL2 Pragmatism Filter", audit_desc)
+        self.assertIn("Wochen Review & Retro", audit_desc)
+        self.assertIn("3-Strikes", audit_desc)
+
+
 if __name__ == "__main__":
     unittest.main()
