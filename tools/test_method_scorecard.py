@@ -2847,5 +2847,252 @@ class TestAtt10307BeifangYieldAndContinuousPoReview(unittest.TestCase):
         self.assertIn("n/a (Jira query skipped)", md_offline)
 
 
+class TestAtt10767Stage6ByReviewerModel(unittest.TestCase):
+    """ATT-10767 AC 3: Stratify Stage 6 metrics by reviewer plan_model/model and render compact markdown."""
+
+    def test_stage6_by_reviewer_model_stratification_and_markdown_rendering(self):
+        import sprint_metrics
+
+        self.assertEqual(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M562"), "google")
+        self.assertEqual(sprint_metrics.ACTIVE_PROCESS_VERSION, "aaa-v2")
+
+        issues = [
+            # M530 (Hydrogen High) - 1 evaluated, 0 bounced, Erledigt clean
+            {
+                "key": "ATT-2001",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-c"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 1.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-hydrogen-tiered-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-h1 plan_model=MODEL_PLACEHOLDER_M530]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M562 (Helium xhigh) - ticket 1: bounced once then PASS, Erledigt clean
+            {
+                "key": "ATT-2002",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 2.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he1 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he2 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # M562 (Helium xhigh) - ticket 2: no bounce, Erledigt with PO-caught Bug follow-up
+            {
+                "key": "ATT-2003",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 2.0,
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up"},
+                            "inwardIssue": {
+                                "key": "ATT-2099",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["po-review-followup"]},
+                            },
+                        }
+                    ],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he3 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M532 (Neon High) - 1 evaluated, 1 bounced, Final Review (Human) (not yet accepted)
+            {
+                "key": "ATT-2004",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Final Review (Human)"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-n1 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-n2 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # M405 (Claude Sonnet) - 1 evaluated, 0 bounced, Erledigt clean
+            {
+                "key": "ATT-2005",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M402 (Claude Opus) - 1 evaluated, 1 bounced, Erledigt clean
+            {
+                "key": "ATT-2006",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 5.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-opus-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c2 plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-opus-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c2 plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+        ]
+
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        by_model = prov["stage6_by_reviewer_model"]
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M530"],
+            {
+                "evaluated_tickets": 1,
+                "bounced_tickets": 0,
+                "bounce_rate_percent": 0.0,
+                "accepted_clean": 1,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 1,
+            },
+        )
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M562"],
+            {
+                "evaluated_tickets": 2,
+                "bounced_tickets": 1,
+                "bounce_rate_percent": 50.0,
+                "accepted_clean": 1,
+                "accepted_with_bug_escape": 1,
+                "accepted_with_refinement": 0,
+                "accepted_total": 2,
+            },
+        )
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M532"],
+            {
+                "evaluated_tickets": 1,
+                "bounced_tickets": 1,
+                "bounce_rate_percent": 100.0,
+                "accepted_clean": 0,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 0,
+            },
+        )
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["evaluated_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["bounce_rate_percent"], 0.0)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["accepted_clean"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["evaluated_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["bounced_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["bounce_rate_percent"], 100.0)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["accepted_clean"], 1)
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/a.py\n")
+        followup_bug = {
+            "key": "ATT-2099",
+            "fields": {"issuetype": {"name": "Bug"}, "labels": ["po-review-followup"]},
+        }
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, [followup_bug], [], []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW52",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+            )
+        self.assertEqual(card["process_version"], "aaa-v2")
+        self.assertIn("MODEL_PLACEHOLDER_M562", card["stage6_by_reviewer_model"])
+        self.assertEqual(card["stage_6_cold_review"]["by_reviewer_model"], card["stage6_by_reviewer_model"])
+
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("stage6_by_reviewer_model", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M530` | 1 | 0 | 0.0% | 1 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M562` | 2 | 1 | 50.0% | 1 | 1", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M532` | 1 | 1 | 100.0% | 0 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M405` | 1 | 0 | 0.0% | 1 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M402` | 1 | 1 | 100.0% | 1 | 0", md)
+
+
 if __name__ == "__main__":
     unittest.main()

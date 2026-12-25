@@ -71,6 +71,7 @@ KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
     "MODEL_PLACEHOLDER_M405": "anthropic",
     "MODEL_PLACEHOLDER_M532": "google",
     "MODEL_PLACEHOLDER_M530": "google",
+    "MODEL_PLACEHOLDER_M562": "google",
 }
 POST_HOC_QUEUE_ROW_RE = re.compile(
     r"^\|\s*(P[0-9]+)\s*\|\s*`?(ATT-\d+)`?\s*\|.*\|\s*`?(PENDING|IN_PROGRESS|COMPLETED|DONE|WAIVED)`?\s*\|",
@@ -502,9 +503,15 @@ def _is_valid_circuit_breaker_probe_reuse(occurrences, jira_util_mod, window_min
     return True
 
 
-def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_path=None):
+def compute_independent_stage6_metrics(
+    issues,
+    queued_ticket_keys=None,
+    queue_path=None,
+    followup_issue_types_by_key=None,
+):
     """
-    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues.
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues,
+    plus per-reviewer-model stratification (stage6_by_reviewer_model, ATT-10767).
     Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket for verdict metrics, scans ALL Stage 6
     provenance rows per tier-a ticket for cross-ticket stale probe conversation ID reuse (ATT-10050 S-01 / Q50-02,
     deduplicating per-ticket so intra-ticket bounce reuse is not double-counted, and recognizing valid <= 60 min
@@ -527,6 +534,7 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
     all_tagged_total = 0
     all_independent = 0
     tier_a_non_independent_keys = []
+    stage6_by_reviewer_model = {}
 
     queue_key_set = None
     if queued_ticket_keys is not None:
@@ -571,6 +579,35 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         if is_independent:
             all_independent += 1
 
+        model_name = (prov.get("model") or "").strip()
+        bucket_key = (
+            plan_model
+            if plan_model and plan_model.lower() not in ("unspecified", "none", "null")
+            else (model_name if model_name and model_name.lower() not in ("unspecified", "none", "null") else "unspecified")
+        )
+        m_bucket = stage6_by_reviewer_model.setdefault(
+            bucket_key,
+            {
+                "evaluated_tickets": 0,
+                "bounced_tickets": 0,
+                "bounce_rate_percent": 0.0,
+                "accepted_clean": 0,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 0,
+            },
+        )
+        m_bucket["evaluated_tickets"] += 1
+        if jira_util.count_final_review_bounces(comments) > 0:
+            m_bucket["bounced_tickets"] += 1
+        st_lower = ((fields.get("status") or {}).get("name") or "").strip().lower()
+        if st_lower == "erledigt":
+            m_bucket["accepted_total"] += 1
+            acc = classify_po_acceptance_buckets([issue], followup_issue_types_by_key=followup_issue_types_by_key)
+            m_bucket["accepted_clean"] += int(acc.get("clean_accepted", 0) or 0)
+            m_bucket["accepted_with_bug_escape"] += int(acc.get("accepted_with_bug_escape", 0) or 0)
+            m_bucket["accepted_with_refinement"] += int(acc.get("accepted_with_refinement", 0) or 0)
+
         if jira_util.extract_risk_tier(issue) == "tier-a":
             tier_a_total += 1
             if is_independent:
@@ -609,6 +646,10 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         if queue_key_set is not None
         else []
     )
+    for m_bucket in stage6_by_reviewer_model.values():
+        ev = m_bucket["evaluated_tickets"]
+        m_bucket["bounce_rate_percent"] = round(100.0 * m_bucket["bounced_tickets"] / ev, 1) if ev > 0 else 0.0
+
     rate = round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None
     return {
         "independent_stage6_rate": rate,
@@ -628,6 +669,7 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         "queue_crosscheck_enabled": queue_key_set is not None,
         "missing_from_rereview_queue_count": len(missing_from_queue_keys) if queue_key_set is not None else None,
         "missing_from_rereview_queue_keys": missing_from_queue_keys,
+        "stage6_by_reviewer_model": stage6_by_reviewer_model,
     }
 
 
@@ -1073,6 +1115,7 @@ def collect_jira_metrics(
     stage6_provenance = compute_independent_stage6_metrics(
         parent_issues,
         queue_path=post_hoc_rereview_queue_path,
+        followup_issue_types_by_key=followup_types,
     )
 
     return {
@@ -1094,6 +1137,7 @@ def collect_jira_metrics(
         "continuous_po_reviews": continuous_po_reviews,
         "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
         "stage_6_provenance": stage6_provenance,
+        "stage6_by_reviewer_model": stage6_provenance["stage6_by_reviewer_model"],
     }
 
 
@@ -1450,6 +1494,7 @@ def compute_scorecard(
             "tier_status_breakdown": None,
             "independent_stage6_rate": None,
             "stage_6_provenance": None,
+            "stage6_by_reviewer_model": None,
             "po_acceptance_split": None,
             "po_review_yield": None,
             "continuous_po_reviews": {
@@ -1545,6 +1590,8 @@ def compute_scorecard(
     stage6_cold_review["independent_stage6_rate"] = jira_stats.get("independent_stage6_rate")
     if jira_stats.get("stage_6_provenance") is not None:
         stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
+    if jira_stats.get("stage6_by_reviewer_model") is not None:
+        stage6_cold_review["by_reviewer_model"] = jira_stats["stage6_by_reviewer_model"]
 
     po_split = jira_stats.get("po_acceptance_split")
     po_review_yield = jira_stats.get("po_review_yield")
@@ -1590,6 +1637,7 @@ def compute_scorecard(
         "gates_1_to_5": pm_stats["gates_1_to_5"],
         "stage_6_cold_review": stage6_cold_review,
         "independent_stage6_rate": jira_stats.get("independent_stage6_rate"),
+        "stage6_by_reviewer_model": jira_stats.get("stage6_by_reviewer_model"),
         "throughput": pm_stats["throughput"],
         "escapes": {
             "process_escape_bugs_count": jira_stats["process_escape_bugs_count"],
@@ -1834,6 +1882,32 @@ def render_scorecard_markdown(card):
                 f"⚠️ **Stage 6 Re-Review Queue Cross-Check Violation (`ATT-10501` / `Q50-01`)**: "
                 f"{missing_q_cnt} `tier-a` `independent=false` ticket(s) missing from "
                 f"`post_hoc_claude_rereview_queue.md` ({missing_q_keys}{suffix})."
+            )
+    by_model = card.get("stage6_by_reviewer_model")
+    if by_model is None and prov:
+        by_model = prov.get("stage6_by_reviewer_model")
+    if isinstance(by_model, dict) and by_model:
+        model_order = {
+            "MODEL_PLACEHOLDER_M530": 0,
+            "MODEL_PLACEHOLDER_M562": 1,
+            "MODEL_PLACEHOLDER_M532": 2,
+            "MODEL_PLACEHOLDER_M405": 3,
+            "MODEL_PLACEHOLDER_M402": 4,
+        }
+        ordered_models = sorted(by_model.keys(), key=lambda k: (model_order.get(k, 99), k))
+        lines.extend([
+            "",
+            "**Stage 6 by Reviewer Model (`stage6_by_reviewer_model`)**:",
+            "",
+            "| Reviewer Model | Evaluated | Bounced | Bounce Rate | Accepted Clean | Accepted w/ Bug Escape |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for m_key in ordered_models:
+            mb = by_model[m_key] or {}
+            lines.append(
+                f"| `{m_key}` | {mb.get('evaluated_tickets', 0)} | {mb.get('bounced_tickets', 0)} | "
+                f"{_fmt(mb.get('bounce_rate_percent'), '%')} | {mb.get('accepted_clean', 0)} | "
+                f"{mb.get('accepted_with_bug_escape', 0)} |"
             )
     rereview_q = card.get("post_hoc_claude_rereview_queue")
     if rereview_q and rereview_q.get("total", 0) > 0:

@@ -5042,5 +5042,91 @@ class TestAtt10666ProcessLaneCapAndCl1Cl2Filter(unittest.TestCase):
         self.assertIn("3-Strikes", audit_desc)
 
 
+class TestAtt10767HeliumM562Provenance(unittest.TestCase):
+    """ATT-10767 AC 2: MODEL_PLACEHOLDER_M562 (Gemini Helium xhigh) provenance acceptance & mismatch rejection."""
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_m562_provenance_registered_accepted_for_google_and_rejected_for_anthropic(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        self.assertEqual(jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M562"), "google")
+        self.assertEqual(jira_util.infer_vendor_for_model("MODEL_PLACEHOLDER_M562"), "google")
+
+        meta = jira_util.resolve_actor_agentapi_metadata(
+            conv_id="conv-helium-1",
+            metadata_resolver=lambda _cid: {
+                "conv_id": _cid,
+                "plan_model": "MODEL_PLACEHOLDER_M562",
+                "requested_model": None,
+            },
+            include_transcript=False,
+        )
+        self.assertEqual(meta["vendor"], "google")
+        self.assertEqual(meta["model"], "gemini-helium-tiered-xhigh")
+        self.assertEqual(meta["plan_model"], "MODEL_PLACEHOLDER_M562")
+
+        report = (
+            "* *Pros (Was ist gut/gelungen?)*:\n  - Clean diff.\n"
+            "* *Cons / Auffälligkeiten / Defects Identified (Was ist kritisch/unvollständig?)*:\n  - None.\n"
+            "* *Würdest du das freigeben? (Freigabe-Empfehlung)*:\n  - JA — Freigabe empfohlen."
+        )
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Routine Tier-B backend fix",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-b"],
+                "comment": {
+                    "comments": [
+                        {"body": "Marker: `[auto-gate:ATT-10767:1234abcd:PASS]`"},
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+
+        res = jira_util.final_review_verdict(
+            "ATT-10767",
+            "PASS",
+            report,
+            vendor="google",
+            model="gemini-helium-tiered-xhigh",
+            plan_model="MODEL_PLACEHOLDER_M562",
+            reviewer_conv_id="conv-helium-6",
+            config={"JIRA_URL": "https://mock.atlassian.net"},
+            metadata_resolver=lambda _cid: {
+                "conv_id": _cid,
+                "plan_model": "MODEL_PLACEHOLDER_M562",
+                "requested_model": None,
+            },
+        )
+        self.assertEqual(res, "PASS")
+        posted = mock_comment.call_args[0][1]
+        self.assertIn("vendor=google", posted)
+        self.assertIn("model=gemini-helium-tiered-xhigh", posted)
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M562", posted)
+
+        with self.assertRaises(SystemExit) as cm:
+            jira_util.final_review_verdict(
+                "ATT-10767",
+                "PASS",
+                report,
+                vendor="anthropic",
+                model="claude-sonnet-5-5-high",
+                plan_model="MODEL_PLACEHOLDER_M562",
+                reviewer_conv_id="conv-mismatch-6",
+                config={"JIRA_URL": "https://mock.atlassian.net"},
+                metadata_resolver=lambda _cid: {
+                    "conv_id": _cid,
+                    "plan_model": "MODEL_PLACEHOLDER_M562",
+                    "requested_model": None,
+                },
+            )
+        self.assertEqual(cm.exception.code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

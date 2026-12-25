@@ -545,6 +545,7 @@ _KNOWN_PLAN_MODEL_METADATA = {
     "MODEL_PLACEHOLDER_M405": {"vendor": "anthropic", "model": "claude-sonnet-5-5-high"},
     "MODEL_PLACEHOLDER_M532": {"vendor": "google", "model": "gemini-4-neon-high"},
     "MODEL_PLACEHOLDER_M530": {"vendor": "google", "model": "gemini-4-flash"},
+    "MODEL_PLACEHOLDER_M562": {"vendor": "google", "model": "gemini-helium-tiered-xhigh"},
 }
 
 
@@ -564,7 +565,7 @@ def _infer_vendor_for_model(model_name):
             return prefix
     if low.startswith(("claude-", "sonnet-", "opus-", "haiku-")):
         return "anthropic"
-    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite"):
+    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite", "hydrogen", "helium"):
         return "google"
     if low.startswith("gpt-"):
         return "openai"

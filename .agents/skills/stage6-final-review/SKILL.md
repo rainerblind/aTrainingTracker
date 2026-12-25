@@ -1,6 +1,6 @@
 ---
 name: stage6-final-review
-description: Executes Stage 6 ('Final Review (Agent)') of the agile ASPICE lifecycle. Conducts an independent, zero-context, adversarial Cold Final Review (Anthropic Claude claude-sonnet-5-5-high for Tier A with tagged Gemini fallback on quota exhaustion; Flash for Tier C/routine; Neon inherit for complex/graphical Tier B or bounce escalations) of git diff sprint/<SPRINT_NAME>...feature/<KEY>, enforces up to 5 autonomous healing bounces on feature/<KEY>, and triggers atomic --merge-ticket squash onto sprint/<SPRINT_NAME> strictly post-PASS before advancing to 'Final Review (Human)'.
+description: Executes Stage 6 ('Final Review (Agent)') of the agile ASPICE lifecycle. Conducts an independent, zero-context, adversarial Cold Final Review (Anthropic Claude claude-sonnet-5-5-high M405 for Tier A with tagged M532 fallback; Model "flash" Hydrogen High M530 for Tier C; Model "pro" Gemini Helium xhigh M562 for routine Tier B; strictly Model "inherit" Gemini 4 Neon High M532 for complex/graphical Tier B or bounce escalations) of git diff sprint/<SPRINT_NAME>...feature/<KEY>, enforces up to 5 autonomous healing bounces on feature/<KEY>, and triggers atomic --merge-ticket squash onto sprint/<SPRINT_NAME> strictly post-PASS before advancing to 'Final Review (Human)'.
 ---
 
 # Skill: stage6-final-review
@@ -20,7 +20,15 @@ A freshly spawned **Cold Reviewer** — with **zero shared conversational histor
   2. Mandatory `--quota-probe`, `--reviewer-conv-id`, and `--plan-model` (exit `1` if omitted).
   3. Fresh per-verdict or valid `<= 60 min` circuit-breaker probe (`--probe-conv-id=<CLAUDE_PROBE_CONV_ID>`, distinct from `--reviewer-conv-id`, plus `--probe-ts=<ISO_UTC>` and `--circuit-breaker` when reusing an active `<= 60 min` Schicht circuit-breaker probe; un-timestamped or `> 60 min` probe reuse is rejected by `jira_util.py` and flagged as stale in `method_scorecard.py`).
   4. PO deviation visibility (`method_scorecard.py` surfaces `anthropic_upstream_outage` fallbacks and stale probe alerts while recognizing valid `<= 60 min` circuit-breaker citations) and post-hoc Claude re-review queue tracking in [`docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`](../../docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md).
-* **`tier-b` / `tier-c`**: Use Cold `Flash` for `tier-c` / routine `tier-b`; Cold Gemini 4 Neon (`Model: "inherit"`) for complex/graphical `tier-b` or Bounce 2–5 escalations. Pass `--vendor google --model <model_id>` so provenance is consistently logged.
+* **`tier-b` / `tier-c` (3-Tier Google Routing & Explicit `--plan-model` Provenance — `Rule 7.2`, `ATT-10767`)**:
+  On a `gemini-4-neon-high` Coordinator, `invoke_subagent` tiers resolve deterministically:
+  * `Model: "flash"` = **Gemini 4 Hydrogen High** (`MODEL_PLACEHOLDER_M530`) $\rightarrow$ **`tier-c`** Stage 6 Cold Review.
+  * `Model: "pro"` = **Gemini Helium xhigh** (`MODEL_PLACEHOLDER_M562`) $\rightarrow$ **routine `tier-b`** (non-graphical, non-complex) Stage 6 Cold Review.
+  * `Model: "inherit"` = **Gemini 4 Neon High** (`MODEL_PLACEHOLDER_M532`) $\rightarrow$ strictly for **complex (`concurrency`/`DB`/`BLE`/`ANT+`/`DSP`) or graphical (`Rule 8.5` UI/Canvas/Chart/Icon) `tier-b` tasks** and **Stage 6 Bounce 2–5 escalations** — explicitly **NOT** `Model: "pro"`.
+  Always pass explicit `--vendor google --model <model_id> --plan-model=<MODEL_PLACEHOLDER_...>` on Stage 6 verdicts (or allow `jira_util.py` to auto-resolve from `ANTIGRAVITY_CONVERSATION_ID` when omitted on non-Tier-A), e.g.:
+  * `tier-c`: `--vendor google --model gemini-4-hydrogen-tiered-high --plan-model MODEL_PLACEHOLDER_M530`
+  * Routine `tier-b`: `--vendor google --model gemini-helium-tiered-xhigh --plan-model MODEL_PLACEHOLDER_M562`
+  * Complex/graphical `tier-b` or Bounce 2–5: `--vendor google --model gemini-4-neon-high --plan-model MODEL_PLACEHOLDER_M532`
 
 ---
 
@@ -128,9 +136,10 @@ EOF
   - If a 6th bounce is triggered, `jira_util.py` automatically tags `[FINAL REVIEW (AGENT) — ESCALATED AFTER 5 BOUNCES]`, transitions `<TICKET_KEY>` to `Final Review (Human)`, and assigns it to `human` so the Product Owner can inspect the disputed `feature/<KEY>` branch during Ceremony 2 without an infinite loop or unapproved sprint-branch pollution.
 
 ### Case B — `PASS` (`I.O.` $\rightarrow$ Atomic Sprint Merge & `Final Review (Human)`)
-Only when all 6 adversarial audit dimensions are verified clean (or after all bounced defects have been healed and re-verified), record the `PASS` verdict via `@file` or single-quoted stdin heredoc (`- <<'EOF'`) and then execute the single atomic `--merge-ticket` squash onto `sprint/<SPRINT_NAME>` (`parallel_sprint_lock.py` refuses squash-merge if no `[FINAL REVIEW (AGENT) — PASS]` verdict record exists on the ticket):
+Only when all 6 adversarial audit dimensions are verified clean (or after all bounced defects have been healed and re-verified), record the `PASS` verdict via `@file` or single-quoted stdin heredoc (`- <<'EOF'`) with explicit `--vendor`, `--model`, `--plan-model`, and `--reviewer-conv-id` provenance, and then execute the single atomic `--merge-ticket` squash onto `sprint/<SPRINT_NAME>` (`parallel_sprint_lock.py` refuses squash-merge if no `[FINAL REVIEW (AGENT) — PASS]` verdict record exists on the ticket):
 ```bash
-python3 tools/jira_util.py --as agent2 final-review-verdict <TICKET_KEY> PASS - <<'EOF'
+python3 tools/jira_util.py --as agent2 final-review-verdict <TICKET_KEY> PASS - \
+  --vendor <anthropic|google> --model <model_id> --plan-model <MODEL_PLACEHOLDER_...> --reviewer-conv-id <CONV_ID> <<'EOF'
 h3. Cold Final Review (Agent) — Executive Summary
 * *Commit*: <FEATURE_HEAD_SHA>
 * *What Changed*: <1-2 concise bullets summarizing the production change>
