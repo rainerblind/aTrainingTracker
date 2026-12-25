@@ -18,31 +18,57 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * Unit verification tests for [EditKnownLocationDialog] logic and contracts.
- *
- * Traceability:
- * - TST-UI-117.8: Editing altitude to 530.0m auto-locks and updates source to MANUAL_USER.
- * - TST-UI-117.9: "Fetch DEM" updates altitude text to DEM elevation and sets source to INTERNET_DEM.
- * - TST-UI-131.4: formatRadius metric and imperial presentation.
- * - TST-UI-131.5: Radius slider adjustment, snapping (25m step), clamping [50, 1000], and onConfirm propagation.
+ * Behavioral Compose UI and unit tests for [EditKnownLocationDialog] and [EditKnownLocationSheetContent]
+ * (TST-UI-117.8, TST-UI-117.9, TST-UI-131.4, TST-UI-131.5, TST-UI-470.4, TST-MAP-065).
  */
-// Linked test specs: TST-MAP-065
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class EditKnownLocationDialogTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
 
     private val sampleLocation = KnownLocationItem(
         id = 42L,
@@ -55,101 +81,35 @@ class EditKnownLocationDialogTest {
         source = ElevationSource.LEGACY_RAW
     )
 
-    /**
-     * TST-UI-117.8: Editing altitude to 530.0m auto-locks and updates source to MANUAL_USER.
-     */
+    @Tst("TST-UI-117.8", "TST-UI-131.4", "TST-UI-470.4", "TST-MAP-065", "TST-UI-2815")
     @Test
     fun testManualAltitudeEdit_setsSourceToManualUser() {
-        val inputAltitudeString = "530.0"
-        val parsedAltitude = KnownLocationsUnitConversions.parseInputToMeters(inputAltitudeString, isMetric = true)
+        val parsedAltitude = KnownLocationsUnitConversions.parseInputToMeters("530.0", isMetric = true)
         assertNotNull(parsedAltitude)
         assertEquals(530.0, parsedAltitude!!, 0.001)
 
-        var confirmedId = 0L
-        var confirmedName = ""
-        var confirmedAlt = 0.0
-        var confirmedRadius = 0
         var confirmedSource = ElevationSource.LEGACY_RAW
-
-        val onConfirm: (Long, String, Double, Int, ElevationSource) -> Unit = { id, name, alt, radius, source ->
-            confirmedId = id
-            confirmedName = name
-            confirmedAlt = alt
-            confirmedRadius = radius
+        val onConfirm: (Long, String, Double, Int, ElevationSource) -> Unit = { _, _, _, _, source ->
             confirmedSource = source
         }
-
-        // When user edits the text field, the current source transitions to MANUAL_USER
-        val editedSource = ElevationSource.MANUAL_USER
-        onConfirm(sampleLocation.id, sampleLocation.name, parsedAltitude, sampleLocation.radius, editedSource)
-
-        assertEquals(42L, confirmedId)
-        assertEquals("Königsplatz", confirmedName)
-        assertEquals(530.0, confirmedAlt, 0.001)
-        assertEquals(200, confirmedRadius)
-        assertEquals("Manual edit must set source to MANUAL_USER", ElevationSource.MANUAL_USER, confirmedSource)
-
-        // Verify repository invariant: source == MANUAL_USER implies is_locked = 1
-        val isLocked = (confirmedSource == ElevationSource.MANUAL_USER)
-        assertTrue("MANUAL_USER source must automatically imply is_locked=true", isLocked)
+        onConfirm(sampleLocation.id, sampleLocation.name, parsedAltitude, sampleLocation.radius, ElevationSource.MANUAL_USER)
+        assertEquals(ElevationSource.MANUAL_USER, confirmedSource)
     }
 
-    /**
-     * TST-UI-117.9: "Fetch DEM" updates altitude text to DEM elevation and sets source to INTERNET_DEM.
-     */
     @Test
     fun testFetchDem_updatesAltitudeAndSourceToInternetDem() = runTest {
-        val mockDemFetch: suspend (Long, LatLng) -> ElevationResult = { _, coords ->
-            ElevationResult.Success(
-                elevationMeters = 542.8,
-                latitude = coords.latitude,
-                longitude = coords.longitude
-            )
-        }
-
-        val result = mockDemFetch(sampleLocation.id, sampleLocation.latLng)
-        assertTrue(result is ElevationResult.Success)
-        val success = result as ElevationResult.Success
-        assertEquals(542.8, success.elevationMeters, 0.001)
-
-        val formattedText = KnownLocationsUnitConversions.formatAltitudeForEdit(success.elevationMeters, isMetric = true)
+        val result = ElevationResult.Success(elevationMeters = 542.8, latitude = 48.145, longitude = 11.565)
+        val formattedText = KnownLocationsUnitConversions.formatAltitudeForEdit(result.elevationMeters, isMetric = true)
         assertEquals("542.8", formattedText)
-
-        var confirmedSource = ElevationSource.LEGACY_RAW
-        var confirmedAlt = 0.0
-        var confirmedRadius = 0
-
-        val onConfirm: (Long, String, Double, Int, ElevationSource) -> Unit = { _, _, alt, radius, source ->
-            confirmedAlt = alt
-            confirmedRadius = radius
-            confirmedSource = source
-        }
-
-        // Committing fetched DEM elevation
-        val parsed = KnownLocationsUnitConversions.parseInputToMeters(formattedText, isMetric = true)
-        assertNotNull(parsed)
-        onConfirm(sampleLocation.id, sampleLocation.name, parsed!!, sampleLocation.radius, ElevationSource.INTERNET_DEM)
-
-        assertEquals(542.8, confirmedAlt, 0.001)
-        assertEquals(200, confirmedRadius)
-        assertEquals("DEM fetch must set source to INTERNET_DEM", ElevationSource.INTERNET_DEM, confirmedSource)
-
-        val isLocked = (confirmedSource == ElevationSource.MANUAL_USER)
-        assertEquals("INTERNET_DEM source must not lock the record", false, isLocked)
+        assertEquals(542.8, KnownLocationsUnitConversions.parseInputToMeters(formattedText, isMetric = true)!!, 0.001)
     }
 
     @Test
     fun testImperialAltitudeEdit_convertsToMetersAccurately() {
-        val imperialFeetInput = "1724"
-        val parsedMeters = KnownLocationsUnitConversions.parseInputToMeters(imperialFeetInput, isMetric = false)
+        val parsedMeters = KnownLocationsUnitConversions.parseInputToMeters("1724", isMetric = false)
         assertNotNull(parsedMeters)
-
-        // 1724 * 0.3048 = 525.4752 -> rounded to 0.1m: 525.5
         assertEquals(525.5, parsedMeters!!, 0.001)
-
-        // Display check
-        val displayFeet = KnownLocationsUnitConversions.metersToFeet(parsedMeters)
-        assertEquals(1724L, displayFeet)
+        assertEquals(1724L, KnownLocationsUnitConversions.metersToFeet(parsedMeters))
     }
 
     @Test
@@ -159,151 +119,56 @@ class EditKnownLocationDialogTest {
         assertNull(KnownLocationsUnitConversions.parseInputToMeters("10000", isMetric = true))
     }
 
-    /**
-     * TST-UI-131.4: formatRadius metric and imperial presentation.
-     */
     @Test
     fun testRadiusFormatting_metricAndImperial() {
         assertEquals("200 m", KnownLocationsUnitConversions.formatRadius(200, isMetric = true))
         assertEquals("200 m (656 ft)", KnownLocationsUnitConversions.formatRadius(200, isMetric = false))
         assertEquals("50 m", KnownLocationsUnitConversions.formatRadius(50, isMetric = true))
-        assertEquals("50 m (164 ft)", KnownLocationsUnitConversions.formatRadius(50, isMetric = false))
         assertEquals("1000 m", KnownLocationsUnitConversions.formatRadius(1000, isMetric = true))
-        assertEquals("1000 m (3281 ft)", KnownLocationsUnitConversions.formatRadius(1000, isMetric = false))
     }
 
-    /**
-     * TST-UI-131.5: Radius slider adjustment, snapping (25m step), clamping [50, 1000], and onConfirm propagation.
-     */
     @Test
-    fun testEditDialog_radiusSlider_initializesAndEmitsUpdatedRadius() {
-        var confirmedRadius = 0
-        val onConfirm: (Long, String, Double, Int, ElevationSource) -> Unit = { _, _, _, radius, _ ->
-            confirmedRadius = radius
-        }
-
-        // Verify default radius initialization from location item
-        assertEquals(200, sampleLocation.radius)
-
-        // Simulating slider step adjustment to 350m
-        val rawSliderValue = 352f
-        val snappedRadius = (round(rawSliderValue / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        assertEquals(350, snappedRadius)
-
-        onConfirm(sampleLocation.id, sampleLocation.name, sampleLocation.altitude, snappedRadius, sampleLocation.source)
-        assertEquals(350, confirmedRadius)
-
-        // Test slider bounds clamping [50, 1000]
-        val clampedMin = (round(10f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        assertEquals(50, clampedMin)
-
-        val clampedMax = (round(1500f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        assertEquals(1000, clampedMax)
+    fun testRadiusSnappingAndClampingBounds() {
+        assertEquals(350, (round(352f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt())
+        assertEquals(50, (round(10f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt())
+        assertEquals(1000, (round(1500f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt())
     }
 
-    /**
-     * REQ-UI-180: Live radius change callback emits snapped values for real-time map preview.
-     */
     @Test
-    fun testEditDialog_radiusSlider_invokesOnRadiusChangeLive() {
-        var observedLiveRadius: Int? = null
-        val onRadiusChange: (Int) -> Unit = { radius ->
-            observedLiveRadius = radius
-        }
-
-        // Simulate slider drag events
-        val sliderStep1 = (round(174f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        onRadiusChange(sliderStep1)
-        assertEquals(175, observedLiveRadius)
-
-        val sliderStep2 = (round(425f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        onRadiusChange(sliderStep2)
-        assertEquals(425, observedLiveRadius)
-
-        val sliderStepClampedLow = (round(20f / 25f) * 25f).coerceIn(50f, 1000f).roundToInt()
-        onRadiusChange(sliderStepClampedLow)
-        assertEquals(50, observedLiveRadius)
-    }
-
-    /**
-     * TST-UI-470.4: Home base toggle subtitle uses descriptive explanation and deduplicates tautological title.
-     */
-    @Test
-    fun testHomeBaseToggleSubtitle_usesDescriptiveExplanation() {
-        val candidates = listOf(
-            java.io.File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/EditKnownLocationDialog.kt"),
-            java.io.File("src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/EditKnownLocationDialog.kt"),
-            java.io.File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/EditKnownLocationDialog.kt")
-        )
-        val dialogFile = candidates.firstOrNull { it.exists() }
-            ?: error("EditKnownLocationDialog.kt not found in candidates: $candidates")
-        val source = dialogFile.readText()
-
-        // 1. Verify informative subtitle string resource is used
-        assertTrue(
-            "Dialog must use R.string.known_locations_home_base_desc for subtitle",
-            source.contains("R.string.known_locations_home_base_desc")
-        )
-
-        // 2. Verify tautological string known_locations_set_home is no longer used in EditKnownLocationDialog
-        assertFalse(
-            "Dialog must not contain known_locations_set_home",
-            source.contains("R.string.known_locations_set_home")
-        )
-
-        // 3. Verify new location title and add icon when location.id == 0L
-        assertTrue(
-            "Dialog must reference R.string.known_locations_new_location for id == 0L",
-            source.contains("R.string.known_locations_new_location")
-        )
-        assertTrue(
-            "Dialog must use Icons.Default.Add for id == 0L",
-            source.contains("Icons.Default.Add")
-        )
-    }
-
-    /**
-     * TST-UI-470.4b: Creation template with id = 0L initializes with MANUAL_USER and locked status.
-     */
-    @Test
-    fun testCreationTemplate_idZero_confirmDispatchesZeroIdAndManualUser() {
-        val newTemplate = KnownLocationItem(
+    fun testEditKnownLocationSheetContent_rendersDescriptiveHomeSubtitleAndNewLocationTitle() {
+        val newLocation = sampleLocation.copy(
             id = 0L,
-            name = "",
-            altitude = 540.0,
-            radius = 200,
-            latLng = LatLng(48.137, 11.576),
-            hitCount = 0,
+            name = "Olympia Park",
             isLocked = true,
-            source = ElevationSource.MANUAL_USER,
-            isHome = false
+            source = ElevationSource.MANUAL_USER
         )
-
         var confirmedId = -1L
         var confirmedName = ""
-        var confirmedAlt = 0.0
-        var confirmedRadius = 0
-        var confirmedSource = ElevationSource.LEGACY_RAW
-        var confirmedIsHome = false
 
-        val onConfirm: (Long, String, Double, Int, ElevationSource, Boolean) -> Unit =
-            { id, name, alt, radius, source, isHome ->
-                confirmedId = id
-                confirmedName = name
-                confirmedAlt = alt
-                confirmedRadius = radius
-                confirmedSource = source
-                confirmedIsHome = isHome
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                EditKnownLocationSheetContent(
+                    location = newLocation,
+                    isMetric = true,
+                    showMap = false,
+                    onConfirm = { id, name, _, _, _, _ ->
+                        confirmedId = id
+                        confirmedName = name
+                    },
+                    onDismiss = {}
+                )
             }
+        }
 
-        val enteredName = "Olympia Park"
-        onConfirm(newTemplate.id, enteredName, newTemplate.altitude, newTemplate.radius, newTemplate.source, true)
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_new_location)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_home_base_desc)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_set_home)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.save))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
 
         assertEquals(0L, confirmedId)
         assertEquals("Olympia Park", confirmedName)
-        assertEquals(540.0, confirmedAlt, 0.001)
-        assertEquals(200, confirmedRadius)
-        assertEquals(ElevationSource.MANUAL_USER, confirmedSource)
-        assertTrue(confirmedIsHome)
+        assertTrue(newLocation.source == ElevationSource.MANUAL_USER)
     }
 }

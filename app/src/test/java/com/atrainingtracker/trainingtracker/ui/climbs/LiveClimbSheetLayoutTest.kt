@@ -18,148 +18,116 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbData
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbStatus
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import org.w3c.dom.Element
-import java.io.File
-import java.lang.reflect.Modifier
-import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and contract tests verifying [LiveClimbSheet] composable structure, contracts,
- * visual tokens, and alignment with the Live Segment design system (REQ-MAP-027, REQ-UI-328, TST-UI-288).
+ * Behavioral Compose UI and 9-locale localization tests for [LiveClimbSheet], [ClimbHeader],
+ * and [ClimbLiveDetails] (REQ-MAP-027, REQ-UI-328, REQ-UI-383, TST-UI-288, TST-UI-346).
  */
-// Linked test specs: TST-UI-346
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class LiveClimbSheetLayoutTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
+
+    private fun sampleLiveClimb(status: LiveClimbStatus): LiveClimbData {
+        val climb = Climb(
+            id = 42L,
+            name = "Zugspitze Ramp",
+            startLat = 47.4,
+            startLng = 11.0,
+            endLat = 47.42,
+            endLng = 11.02,
+            distanceMeters = 3200.0,
+            elevationGainMeters = 280.0,
+            avgGradePercent = 8.8,
+            maxGradePercent = 14.2,
+            category = ClimbCategory.CAT_2,
+            pathPoints = listOf(
+                PathPoint(0.0, LatLng(47.4, 11.0), 700.0),
+                PathPoint(1600.0, LatLng(47.41, 11.01), 840.0),
+                PathPoint(3200.0, LatLng(47.42, 11.02), 980.0)
+            )
+        )
+        return LiveClimbData(
+            climb = climb,
+            status = status,
+            distanceToStart = 250.0,
+            distanceToSummit = 1400.0,
+            remainingElevationGain = 135.0,
+            currentGradePercent = 9.4,
+            currentProgressFraction = 0.56f,
+            routeIndex = 2,
+            totalRouteClimbs = 5
+        )
+    }
+
+    @Tst("TST-UI-288", "TST-UI-346", "TST-UI-2815")
+    @Test
+    fun testLiveClimbSheet_onClimb_displaysTitleCategoryStatusCounterAndTelemetry() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                LiveClimbSheet(liveClimb = sampleLiveClimb(LiveClimbStatus.ON_CLIMB))
+            }
         }
-        dir
-    }
 
-    private val liveClimbSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs/LiveClimbSheet.kt")
-    }
-
-    @Test
-    fun testLiveClimbSheet_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.climbs.LiveClimbSheetKt")
-        assertNotNull("LiveClimbSheetKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("LiveClimbSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("LiveClimbSheet composable function must exist and be public", sheetMethod)
-        assertTrue(Modifier.isPublic(sheetMethod!!.modifiers))
-
-        val headerMethod = methods.find { it.name.startsWith("ClimbHeader") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbHeader composable function must exist and be public (REQ-UI-383, ATT-3576)", headerMethod)
-        assertTrue(Modifier.isPublic(headerMethod!!.modifiers))
-
-        val detailsMethod = methods.find { it.name.startsWith("ClimbLiveDetails") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbLiveDetails composable function must exist and be public (REQ-UI-383, ATT-3576)", detailsMethod)
-        assertTrue(Modifier.isPublic(detailsMethod!!.modifiers))
+        composeTestRule.onNodeWithText("Zugspitze Ramp").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_category_cat2)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_on_climb)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_route_counter, 2, 5)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_grade)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("9.4%", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun testLiveClimbSheet_delegatesToLiveTrackingEntitySheet() {
-        val content = liveClimbSheetFile.readText()
+    fun testLiveClimbSheet_approachingAndFinishedStates_renderDistinctStatusBadges() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                LiveClimbSheet(liveClimb = sampleLiveClimb(LiveClimbStatus.FINISHED))
+            }
+        }
 
-        assertTrue(
-            "LiveClimbSheet must delegate root layout to LiveTrackingEntitySheet (REQ-UI-383, ATT-3576)",
-            content.contains("LiveTrackingEntitySheet(")
-        )
-        assertFalse(
-            "LiveClimbSheet must not instantiate raw HorizontalDivider directly (REQ-UI-383, ATT-3576)",
-            content.contains("HorizontalDivider(")
-        )
-        assertTrue(
-            "LiveClimbSheet must declare ClimbHeader composable (REQ-UI-383, ATT-3576)",
-            content.contains("fun ClimbHeader(")
-        )
-        assertTrue(
-            "LiveClimbSheet must declare ClimbLiveDetails composable (REQ-UI-383, ATT-3576)",
-            content.contains("fun ClimbLiveDetails(")
-        )
-    }
-
-    @Test
-    fun testLiveClimbSheet_structuralDesignAndTelemetryContracts() {
-        assertTrue("LiveClimbSheet.kt must exist", liveClimbSheetFile.exists())
-        val content = liveClimbSheetFile.readText()
-
-        assertTrue(
-            "LiveClimbSheet must use unified MaterialTheme surface background",
-            content.contains("MaterialTheme.colorScheme.surface")
-        )
-        assertTrue(
-            "LiveClimbSheet must include shared ElevationProfile for colored grade elevation profile (REQ-UI-352)",
-            content.contains("ElevationProfile(")
-        )
-        assertFalse(
-            "LiveClimbSheet must not retain bespoke ClimbProfileCanvas composable (REQ-UI-352)",
-            content.contains("fun ClimbProfileCanvas") || content.contains("ClimbProfileCanvas(")
-        )
-        assertTrue(
-            "LiveClimbSheet must render ClimbCategoryChip badge",
-            content.contains("ClimbCategoryChip(")
-        )
-        assertTrue(
-            "LiveClimbSheet must render ClimbStatusBadge",
-            content.contains("ClimbStatusBadge(")
-        )
-        assertTrue(
-            "LiveClimbSheet must render HUD metrics for remaining distance, elevation, and grade",
-            content.contains("climb_remaining_dist") &&
-            content.contains("climb_remaining_elevation") &&
-            content.contains("climb_grade")
-        )
-    }
-
-    @Test
-    fun testLiveClimbSheet_harmonizedHeaderTokensAndTypography() {
-        val content = liveClimbSheetFile.readText()
-
-        assertTrue(
-            "LiveClimbSheet must render 32dp Terrain icon in top header row",
-            content.contains("Icons.Default.Terrain") && content.contains("32.dp")
-        )
-        assertTrue(
-            "LiveClimbSheet must render climb title in MaterialTheme.typography.titleLarge with bold weight",
-            content.contains("MaterialTheme.typography.titleLarge") && content.contains("FontWeight.Bold")
-        )
-        assertTrue(
-            "LiveClimbSheet must place route climb counter in subtitle row with labelLarge",
-            content.contains("climb_route_counter") && content.contains("MaterialTheme.typography.labelLarge")
-        )
-    }
-
-    @Test
-    fun testLiveClimbSheet_asymmetricTelemetryHudTokens() {
-        val content = liveClimbSheetFile.readText()
-
-        assertTrue(
-            "LiveClimbSheet must render instantaneous grade in headlineMedium monospace font",
-            content.contains("MaterialTheme.typography.headlineMedium") &&
-                content.contains("FontFamily.Monospace")
-        )
-        assertTrue(
-            "LiveClimbSheet must render remaining distance in titleLarge bold",
-            content.contains("MaterialTheme.typography.titleLarge")
-        )
-        assertTrue(
-            "LiveClimbSheet must render remaining elevation in bodyLarge bold",
-            content.contains("MaterialTheme.typography.bodyLarge")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_summit)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_remaining_dist), substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_remaining_elevation), substring = true).assertIsDisplayed()
     }
 
     @Test
     fun testLiveClimbSheet_localizationParityAcrossAll9Locales() {
-        val locales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
         val expectedKeys = listOf(
             "climb_title",
             "climb_approaching",
@@ -171,79 +139,13 @@ class LiveClimbSheetLayoutTest {
             "climb_route_counter"
         )
 
-        for (locale in locales) {
-            val dirName = if (locale.isEmpty()) "values" else "values-$locale"
-            val file = File(projectRoot, "app/src/main/res/$dirName/strings.xml")
-            assertTrue("strings.xml must exist for locale $dirName", file.exists())
-
-            val stringMap = parseStringsFile(file)
+        for (locale in LocalizationTestCache.LOCALES) {
+            val stringMap = LocalizationTestCache.getStrings(locale)
+            assertTrue("strings.xml must exist for locale $locale", stringMap.isNotEmpty())
             for (key in expectedKeys) {
-                assertTrue(
-                    "Key '$key' must exist in $dirName/strings.xml",
-                    stringMap.containsKey(key)
-                )
-                assertFalse(
-                    "Value for '$key' in $dirName/strings.xml must not be blank",
-                    stringMap[key].isNullOrBlank()
-                )
+                assertTrue("Key '$key' must exist in $locale/strings.xml", stringMap.containsKey(key))
+                assertFalse("Value for '$key' in $locale/strings.xml must not be blank", stringMap[key].isNullOrBlank())
             }
         }
-    }
-
-    @Test
-    fun testLiveClimbSheet_previewComposablesExistAndCoverAllStates() {
-        val content = liveClimbSheetFile.readText()
-
-        assertTrue(
-            "LiveClimbSheet must declare LiveClimbSheet_OnClimb_Preview (REQ-UI-341, TST-UI-301)",
-            content.contains("fun LiveClimbSheet_OnClimb_Preview")
-        )
-        assertTrue(
-            "LiveClimbSheet must declare LiveClimbSheet_OnClimb_Dark_Preview with UI_MODE_NIGHT_YES",
-            content.contains("fun LiveClimbSheet_OnClimb_Dark_Preview") &&
-                content.contains("Configuration.UI_MODE_NIGHT_YES")
-        )
-        assertTrue(
-            "LiveClimbSheet must declare LiveClimbSheet_Approaching_Preview",
-            content.contains("fun LiveClimbSheet_Approaching_Preview")
-        )
-        assertTrue(
-            "LiveClimbSheet must declare LiveClimbSheet_Finished_Preview",
-            content.contains("fun LiveClimbSheet_Finished_Preview")
-        )
-    }
-
-    @Test
-    fun testLiveClimbSheet_elevationProfileConfiguredWithAdaptiveHeightAndGradientShading() {
-        val content = liveClimbSheetFile.readText()
-
-        assertFalse(
-            "LiveClimbSheet must not hardcode fixedHeight; it must scale adaptively based on climb elevation gain (REQ-UI-352, ATT-3316, Rule 36)",
-            content.contains("fixedHeight")
-        )
-        assertTrue(
-            "LiveClimbSheet must configure ElevationProfile with climbGradientShading = true (REQ-UI-352)",
-            content.contains("climbGradientShading = true")
-        )
-        assertTrue(
-            "LiveClimbSheet must delegate ClimbCategoryChip and ClimbStatusBadge to MetricBadge (REQ-UI-352)",
-            content.contains("MetricBadge(")
-        )
-    }
-
-    private fun parseStringsFile(file: File): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        val factory = DocumentBuilderFactory.newInstance()
-        val builder = factory.newDocumentBuilder()
-        val doc = builder.parse(file)
-        val stringNodes = doc.getElementsByTagName("string")
-
-        for (i in 0 until stringNodes.length) {
-            val element = stringNodes.item(i) as Element
-            val name = element.getAttribute("name")
-            val text = element.textContent
-            map[name] = text
-        }
-        return map
     }
 }

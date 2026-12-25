@@ -210,6 +210,9 @@
 | P1 | `ATT-10887` | `be8a85ce` | 2026-12-24 | `severity-major` · Fix KinematicDistanceIntegrator mixed clock-domain tail overlap causing +0.57% att_fused distance over-count | `claude_quota_exhausted` (rev `5d5df5c4-7692-4d57-bf0f-871766d68efa`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10888` | `6a98ef4a` | 2026-12-25 | `severity-major` · Fix VerticalSpeedAndSlopeDevice 5-minute super-filter 42% ascent undercount and symmetric -3000 m/h descent VAM clipping | `claude_quota_exhausted` (rev `7a2c2b2d-2466-4b6c-947e-b1e34029bd04`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10890` | `72525d53` | 2026-12-25 | `severity-major` · Fix false iTPMS Slow Puncture alerts from 1-Hz overlapping CUSUM double-counting and unvetted dual-wheel GNSS alerts | `claude_quota_exhausted` (rev `d0734360-bc7d-4de4-8385-78acc7543576`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10252` | `c2e6745e` | 2026-12-25 | `severity-critical` · Fix Dropbox/Google Drive automated_backups clobber, HealthConnect Save/Cancel & coroutine cancellation bugs, and Cloud/Strava Main-thread... | `claude_quota_exhausted` (rev `56f68e1c-f7f5-4827-9a72-4861589b7e9f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10664` | `a654fbc4` | 2026-12-25 | `tier-a` · Streamline per-Schicht ceremony cadence (21x/wk -> weekly) and compact risk_register.md | `claude_quota_exhausted` (rev `0bfc7ad2-9cbc-41f0-bc41-5dda3acc1766`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10254` | `4bbff022` | 2026-12-25 | `severity-critical` · Fix AdvancedTuning/Radar/Masks Save/Reset data-loss, add canonical reset dialogs & harden Supporter/Locale | `claude_quota_exhausted` (rev `8050f327-121d-4486-8b4e-4b1b8262a7ab`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 

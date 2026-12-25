@@ -3,11 +3,11 @@
 **Document ID**: `DOC-MGT-SCHICHT`  
 **Document Identifier**: `SCHICHT-OPS-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `SUP.8` (Continuous Multi-Agent Shift Operations)  
-**Target Release**: `V5.0.0` | **Version**: 1.1.0  
+**Target Release**: `V5.0.0` | **Version**: 1.2.0  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 **Governing Rules & Skills**: [`.agents/rules/aspice_governance.md`](../.agents/rules/aspice_governance.md) (`Rule 2`, `Rule 7`, `Rule 9`), [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agents/skills/schicht-orchestrator/SKILL.md), [`.agents/skills/sprint-planner/SKILL.md`](../.agents/skills/sprint-planner/SKILL.md), and [`docs/project_protocol.md`](../project_protocol.md)
 
 ---
@@ -53,16 +53,15 @@ Jede Schicht entspricht einem eigenen Jira-Sprint (`YYYY-MM-DD_0x_Schichtname`) 
 
 ## 2. Kanonisches Schichtbuch & Leitplanken
 
-* **Kanonischer Ablageort des Schichtbuchs**:
-  1. **Pro Schicht (persistentes Schichtbuch)**: `docs/engineering/retros/Sprint_Review_and_Retro_<RETRO_KEY>.md` (ergänzt durch das unveränderliche SUP.8-Manifest `docs/releases/sprint_<SCHICHT_NAME>/manifest.md`).
-  2. **Wochen-Konsolidierung**: Automatischer Rollup (`sprint-metrics --record --post-to-retro` + `post-weekly-rollup`) in das rollierende Ticket **`Wochen Review & Retro - <YYYY>-KW<ww>`** (`ATT-232`).
-* **Pflichtfelder jedes Schichtbuch-Eintrags**:
-  1. **Repository- & Baseline-Stand**: Schicht-ID, `sprint/<SCHICHT_NAME>`-Tag, `develop`-Commit-SHA und Abschlussstand-APK-Referenz (`~/.cache/att_schicht_apks/latest.json`).
-  2. **Lieferumfang & Velocity**: Fertiggestellte Tickets (`Final Review (Human)` -> `453`) inkl. Commit-SHAs und Story Points (`SP`).
-  3. **Hot WIP Carryover**: Aktiv übergebene `feature/<KEY>`-Branches inkl. sauberem Pre-`kill_all`-Snapshot-SHA und nächstem konkreten Schritt.
-  4. **Build-, Test- & Governance-Status**: Lean Tier-2 Ergebnisse (Android-Suites, Python-Suites, `:app:lintDebug`, Statische Baselines, `verify_requirement_governance.py`).
-  5. **Entscheidungen, Erkenntnisse & Prozessvorschläge**: Warum-Begründungen, SPC-/FTPR-RCAs und strukturierte Vorschläge (strikt unter `Rule 2.7` Write-Allowlist).
-  6. **QA-Audit, Blocker/Human-Gates & Risiko-Delta**: Ergebnis des unabhängigen `--as qa qa-audit`, offene Eskalationen und `docs/management/risk_register.md`-Fortschreibung.
+* **Kanonischer Ablageort des Schichtbuchs (`ATT-10664`, `REQ-PRO-177`)**:
+  1. **Pro Schicht (schlanke Übergabe, 3×/Tag)**: Ein prägnanter Append-Only-Kommentar (`<= 15` Zeilen, `[Schicht-Handoff: <SCHICHT>]` via `jira_util.py --as coordinator post-schicht-handoff`) direkt im rollierenden Ticket **`Wochen Review & Retro - <YYYY>-KW<ww>`** (`ATT-232`) — ohne eigene Schicht-Retro-Tickets, `Sprint_Review_and_Retro_*.md`, Schicht-`risk_register.md`-Edits, `sprint_*/manifest.md` oder `sprint/*`-Tags. Die Daily-Tier-2-Aktualität (`<= 24 h`) wird lokal über `baseline_manager.py record-tier2-pass` in `~/.cache/att_schicht_apks/tier2_state.json` verfolgt.
+  2. **Wochen-Zeremonie (1×/Woche + pro Release)**: Vollständige Metriken (`sprint-metrics`), `export-gates`, stratifiziertes `qa-audit --weekly <YYYY-KWww>` (`>= 5%` -> `docs/engineering/qa_audits/weekly_audit_<YYYY>_<KWww>.md`), `docs/management/risk_register.md`-Review (`<= 30 KB`, Archiv in `docs/engineering/risk_register_archive_2026.md`), formale Retro-Zusammenfassung sowie genau ein unveränderliches wöchentliches SUP.8-Baseline-Tag + Manifest (`weekly/YYYY-KWww` -> `docs/releases/weekly_YYYY-KWww/manifest.md`).
+* **Pflichtfelder jedes Schicht-Handoff-Eintrags (`<= 15` Zeilen)**:
+  1. **Repository- & Tier-2-Stand**: Schicht-ID, `develop`-Commit-SHA und Tier-2-Modus/Status (`Merge-Safety` vs. `Daily Tier-2`).
+  2. **Lieferumfang & Velocity**: Fertiggestellte Tickets (`Final Review (Human)` -> `453`) inkl. Story Points (`SP`).
+  3. **Hot WIP Carryover**: Aktiv übergebene `feature/<KEY>`-Branches inkl. Pre-`kill_all`-Snapshot-SHA.
+  4. **Abschlussstand-APK & `453`-Archiv**: Status des gestempelten `playDebug`-APKs (`~/.cache/att_schicht_apks/latest.json`) und Anzahl nach `453` archivierter Tickets.
+  5. **Blocker, Eskalationen & CL3–CL5-Hinweise**: Offene Blocker, Human-Gates oder 1-Zeilen-Beobachtungen für die Wochen-Retro.
 * **Verbindliche Leitplanken**:
   * **Harter Schnitt statt Parallelbetrieb**: Niemals zwei Schichtführer gleichzeitig auf demselben Workspace/Sprint-Branch; deterministische Sequenz `CLOSE_SCHICHT -> SCHICHT_CLOSED -> Spawn Next Schicht`.
   * **Verweise statt Kopien**: Nur Ticket-Keys, Branch-Namen, Commit-SHAs, Kennzahlen und Dateipfade — keine kopierten Code- oder Ticket-Texte.
@@ -77,8 +76,8 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 ### Phase 1: Wrap-up, Freeze & Lean Tier-2 (Alter Schichtführer auf `CLOSE_SCHICHT`)
 1. **Merge-Freeze & Pre-`kill_all` WIP-Snapshot (`ATT-9967`)**: Merges auf `sprint/<CLOSING_SCHICHT>` einfrieren; alle uncommitteten Änderungen auf aktiven `feature/<KEY>`-Worktrees als `wip(<KEY>): pre-Schichtwechsel snapshot` sichern, **bevor** `manage_subagents(Action="kill_all")` die Worktrees auflöst.
 2. **Pre-Tier-2 Prozess- & Speicherbereinigung (`ATT-10390`)**: Direkt nach `kill_all` und vor dem Tier-2-Gate `python3 tools/parallel_sprint_lock.py --cleanup-orphaned-gradle` und `python3 tools/agent_emulator.py shutdown` ausführen.
-3. **Lean Tier-2 Integration Gate (`Rule 7.5`)**: Inkrementelles `:app:assembleDebug :app:lintDebug :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --rerun --tests ...`, Python-Tests (`tools/test_*.py`), `verify_requirement_governance.py` und `check_static_analysis_baselines.py --require-pmd --base-ref develop` (Voll-Suite, `:app:detekt` & Kover laufen 1× wöchentlich).
-4. **Schichtbuch, Merge, Tag & Abschlussstand-APK (`Rule 2.2`, `ATT-9960`)**: `sprint-metrics`, `export-gates`, `export-test-evidence --no-kover`, `--as qa qa-audit`, `risk_register.md`, `Sprint_Review_and_Retro_<KEY>.md`, `post-weekly-rollup`, `close-retro`, `--no-ff`-Merge nach `develop`, unveränderliches Tag + SUP.8-Manifest, danach auf finalem `develop` HEAD gestempeltes Debug-APK (`-PstampGitHash=true -PstampSchichtName=<SCHICHT>`) bauen/archivieren (`archive-apk --install-if-attached`), `./gradlew --stop` + `agent_emulator.py shutdown`, `archive-po-acceptance` nach `453`, `SCHICHT_CLOSED` an Master senden und sauber beenden.
+3. **Two-Mode Lean Tier-2 Integration Gate (`Rule 7.5`, `ATT-10424`)**: `baseline_manager.py check-tier2-mode` wählt Fast Merge-Safety Gate (`01_Früh`/`03_Nacht` innerhalb `24 h`) oder Daily Tier-2 Gate (`02_Spät` / `> 24 h`-Rollover mit `:app:lintPlayDebug -PskipTestSourceLint=true`, kumulativen Tests & `tools/test_*.py`); Voll-Suite, `:app:detekt` & Kover laufen 1× wöchentlich.
+4. **Schlanker Schicht-Handoff, Merge & Abschlussstand-APK (`Rule 2.2`, `ATT-9960`, `ATT-10664`)**: `--no-ff`-Merge nach `develop`, `sprint/<SCHICHT>` löschen, `baseline_manager.py record-tier2-pass` (`~/.cache/att_schicht_apks/tier2_state.json`), gestempeltes `playDebug`-APK (`-PstampGitHash=true -PstampSchichtName=<SCHICHT>`) bauen/archivieren (`archive-apk --install-if-attached`), `./gradlew --stop` + `agent_emulator.py shutdown`, Jira-Sprint schließen, `archive-po-acceptance` nach `453`, `<= 15`-Zeilen-Handoff via `post-schicht-handoff` in `Wochen Review & Retro` posten (formale Zeremonie, `risk_register.md`, `qa-audit --weekly` & `weekly/YYYY-KWww`-Baseline laufen 1×/Woche), `SCHICHT_CLOSED` an Master senden und sauber beenden.
 
 ### Phase 2: Übergabe & Hygiene-Check (Master Orchestrator)
 1. Verifiziert sauberen `develop`-Stand und `0` aktive `sprint/*`-Branches (`state = IDLE`).
@@ -86,8 +85,8 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 3. Prüft offenes Carryover-WIP oder `Vom PO Freigegeben` (`447`); existiert Arbeit, spawnt der Master einen frischen `Schicht`-Coordinator (`--model=gemini-4-neon-high`).
 
 ### Phase 3: Schichtantritt / Bootstrapping (*Trust, but verify* — Neuer Schichtführer)
-1. Liest `.agents/rules/aspice_governance.md` (`Rule 1.1`), prüft `git status` / `develop` / `jira_util.py list`, das letzte Schichtbuch (`Sprint_Review_and_Retro_*.md`), den letzten QA-Audit und `docs/management/risk_register.md`.
-2. Zweigt `sprint/<NEW_SCHICHT>` von `develop` ab, übernimmt aktives WIP (`carryover-wip`), füllt freie Lanes per JIT (`pack-sprint <NEW_SPRINT_ID> --lanes 3`), protokolliert Ceremony-1-Risikoprüfung und startet die 3 parallelen Lanes.
+1. Liest `.agents/rules/aspice_governance.md` (`Rule 1.1`), prüft `git status` / `develop` / `jira_util.py list` sowie die letzten `[Schicht-Handoff: ...]`-Einträge in `Wochen Review & Retro`.
+2. Zweigt `sprint/<NEW_SCHICHT>` von `develop` ab, übernimmt aktives WIP (`carryover-wip`), füllt freie Lanes per JIT (`pack-sprint <NEW_SPRINT_ID> --lanes 3`), führt `ensure-weekly-retro` / `ensure-weekly-reviews` aus und startet die 3 parallelen Lanes.
 
 *Operativer Nachweis (`ATT-8499` AC-4)*: Über **40 aufeinanderfolgende `AAA+`-Schichten** (`2026-KW48` bis `2026-KW50`, z. B. deterministischer Schichtwechsel `2026-12-09_03_Nacht` @ `b2aca9ee` $\rightarrow$ `2026-12-10_01_Früh`) wurden vollständig verlustfrei über dieses Protokoll durchlaufen.
 
@@ -102,3 +101,4 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 | `1.0.2` | 2026-11-19 | Sprint Coordinator (`Interactive-PO`) | `ATT-9055` | Aligned Option 1 Neon (`inherit`)/`flash` routing and incremental `--rerun` (never `--rerun-tasks`) Tier-1/Lean Tier-2 execution across `Rule 7.1/7.2/7.5`, Stage 4–6 skills, and `schichtbetrieb.md`. |
 | `1.0.3` | 2026-11-19 | Sprint Coordinator (`Interactive-PO`) | `ATT-9055` | Enabled cross-worktree Gradle `FROM-CACHE` stability by keeping debug `versionNameSuffix` constant by default in `app/build.gradle` and scoping `-PstampGitHash=true` (`5.0.0-dev-<sha>`) to `Schichtwechsel` `Pixel 10` deploys (`Rule 8.6`). |
 | `1.1.0` | 2026-12-10 | Review & Method Coordinator (`Interactive-PO`) & Rainer Blind (PO) | `ATT-8499` | Integrated official **`AAA+` (*Automatic Agile Agentic ASPICE*)** branding, 4-stage Progressive Adoption Ladder (`Stage 1A -> 1B -> 2 AAA -> 3 AAA+`), Two-Tier Master $\leftrightarrow$ Per-`Schicht` Coordinator protocol (`schicht-orchestrator/SKILL.md`), canonical persistent Schichtbuch specification, JIT 3-lane pull, pre-`kill_all` WIP snapshot & orphan Gradle cleanup, Abschlussstand APK archiving, and verified multi-Schicht handoff evidence. |
+| `1.2.0` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Streamlined per-`Schicht` ceremony cadence (`21×/wk -> 1×/week` formal ceremony in `Wochen Review & Retro` + per-release, `REQ-PRO-177`): replaced per-`Schicht` retro files/tickets, `risk_register.md` edits, and `sprint/*` tags/manifests with `<= 15`-line `post-schicht-handoff` comments + host-local `record-tier2-pass` (`tier2_state.json`) and consolidated weekly `weekly/YYYY-KWww` `SUP.8` baselines & `weekly_audit_*.md` QA sampling. |

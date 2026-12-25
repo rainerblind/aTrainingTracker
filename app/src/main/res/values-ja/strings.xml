@@ -1019,6 +1019,11 @@
     <string name="strava_disconnect_dialog_title">Strava との連携を解除しますか？</string>
     <string name="strava_disconnect_dialog_message">連携を解除すると、このデバイスから Strava と同期されたすべてのデータが削除されます:\n\n• スター付きセグメントとタイム\n• Strava ルート\n• Strava とのギア連携\n• 過去のワークアウトの Strava アップロード情報\n\n記録済みのワークアウト（サマリー、GPSトラック、センサーデータ）は削除されません。</string>
     <string name="strava_disconnect_dialog_confirm">連携解除</string>
+    <string name="cloud_disconnect_dialog_confirm">連携解除</string>
+    <string name="dropbox_disconnect_dialog_title">Dropbox の連携を解除しますか？</string>
+    <string name="dropbox_disconnect_dialog_message">連携を解除すると、このデバイス上の Dropbox アクセスが取り消され、自動アップロードおよび自動バックアップが停止されます。Dropbox 上の既存ファイルやローカルのワークアウトは削除されません。</string>
+    <string name="google_drive_disconnect_dialog_title">Google Drive の連携を解除しますか？</string>
+    <string name="google_drive_disconnect_dialog_message">連携を解除すると、このデバイスから Google Drive がサインアウトされ、自動アップロードおよび自動バックアップが停止されます。Google Drive 上の既存ファイルやローカルのワークアウトは削除されません。</string>
     <string name="strava_overall_rank_description">総合順位 #%1$d</string>
     <string name="no_upload">- アップロードなし -</string>
     <string name="source_device">ソース</string>
@@ -1570,6 +1575,13 @@
     <string name="tuning_default_format">デフォルト: %1$s</string>
     <string name="reset_to_defaults">デフォルトに戻す</string>
     <string name="reset_to_defaults_success">チューニング設定が工場出荷時のデフォルトに戻りました。</string>
+    <string name="tuning_reset_defaults_dialog_title">詳細設定をリセットしますか？</string>
+    <string name="tuning_reset_defaults_dialog_message">すべての詳細設定、ワークアウトカード、詳細タブ、レーダー、センサー検索設定が工場出荷時の初期値に戻ります。ワークアウト履歴やペアリング済みセンサーは削除されません。</string>
+    <string name="auto_pause_reset_defaults_dialog_title">オートポーズ設定をリセットしますか？</string>
+    <string name="auto_pause_reset_defaults_dialog_message">%1$sのオートポーズ設定が工場出荷時の初期値に戻ります。</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">HRVしきい値をリセットしますか？</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">カスタムのHRV DFA α1しきい値（T1・T2）が工場出荷時の初期値（0.75 / 0.50）に戻ります。</string>
+    <string name="reset_defaults_dialog_confirm">リセット</string>
     <string name="tuning_cat_sensor_search">センサー検索とトリガー</string>
     <string name="tuning_sensor_search_subtitle">%1$d回の検索ラウンド、%2$s自動検索</string>
     <string name="tuning_sensor_search_active">有効</string>

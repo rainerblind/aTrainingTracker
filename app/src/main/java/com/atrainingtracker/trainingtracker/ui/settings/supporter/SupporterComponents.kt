@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
@@ -694,17 +696,20 @@ internal fun handlePlanSelection(
     effectiveTier: SupporterTier = SupporterTier.FREE,
     isPioneer: Boolean = false,
     billingOfferProvider: SupporterBillingOfferProvider = SupporterBillingClient.getInstance(context),
-    isDebugBuild: Boolean = BuildConfig.DEBUG
+    isDebugBuild: Boolean = BuildConfig.DEBUG,
+    coroutineScope: kotlinx.coroutines.CoroutineScope? = null
 ) {
     val activity = context.findActivity()
     if (activity != null && billingOfferProvider.launchSubscriptionFlow(activity, plan, effectiveTier, isPioneer)) {
         return
     }
     if (isDebugBuild) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        val targetScope = coroutineScope ?: (activity as? LifecycleOwner)?.lifecycleScope
+        val appContext = context.applicationContext ?: context
+        targetScope?.launch {
             settingsDataStore.setSupporterTier(plan.tier)
             Toast.makeText(
-                context,
+                appContext,
                 "Debug: Switched to ${plan.tier.name} tier",
                 Toast.LENGTH_SHORT
             ).show()

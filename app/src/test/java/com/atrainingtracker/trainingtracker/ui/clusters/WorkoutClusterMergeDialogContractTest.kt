@@ -15,44 +15,53 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.LocalizationTestCache
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.util.regex.Pattern
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural, state machine contract, and 9-language localization tests for
- * the WorkoutClustersScreen two-step merge dialog transition (ATT-5824 / REQ-SET-089.3 / TST-SET-089.3).
- *
- * Verifies that candidate selection in [WorkoutClusterSelectionDialog] captures
- * source and target into [pendingMergePair] and immediately opens the confirmation
- * dialog on the first tap, even though [WorkoutClusterSelectionDialog] triggers
- * onSelect followed immediately by onDismiss (Design Guidelines §5.19 / Rule 77).
+ * Behavioral Compose UI and 9-language localization tests for the two-step merge dialog
+ * transition with [WorkoutClusterSelectionDialog] (ATT-5824 / REQ-SET-089.3 / TST-SET-089.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class WorkoutClusterMergeDialogContractTest {
 
-    private val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    private fun findResDirectory(): File {
-        val candidates = listOf(
-            File("src/main/res"),
-            File("app/src/main/res"),
-            File("../app/src/main/res")
-        )
-        return candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("res directory not found in candidate paths: $candidates")
-    }
+    private lateinit var context: Context
 
-    private fun extractStringTagRawContent(stringsFile: File, stringKey: String): String? {
-        val content = stringsFile.readText()
-        val regex = Pattern.compile("<string\\s+name=[\"']$stringKey[\"']>(.*?)</string>", Pattern.DOTALL)
-        val matcher = regex.matcher(content)
-        return if (matcher.find()) matcher.group(1) else null
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
     }
 
     private fun containsEmoji(text: String): Boolean {
@@ -77,168 +86,45 @@ class WorkoutClusterMergeDialogContractTest {
         )
     }
 
-    /**
-     * Semantic state holder replicating the decoupled state logic of [WorkoutClustersScreen].
-     */
-    private class MergeDialogStateModel {
-        var clusterToMerge: WorkoutCluster? = null
-        var pendingMergePair: Pair<WorkoutCluster, WorkoutCluster>? = null
-        var mergedPairs = mutableListOf<Pair<WorkoutCluster, WorkoutCluster>>()
-
-        val isSelectionDialogOpen: Boolean
-            get() = clusterToMerge != null && pendingMergePair == null
-
-        val isConfirmationDialogOpen: Boolean
-            get() = pendingMergePair != null
-
-        fun onMergeRequest(cluster: WorkoutCluster) {
-            clusterToMerge = cluster
-        }
-
-        /**
-         * Replicates WorkoutClusterSelectionDialog candidate tap behavior:
-         * onSelect(candidate) followed immediately by onDismiss().
-         */
-        fun onCandidateSelectedInDialog(candidate: WorkoutCluster) {
-            val source = clusterToMerge ?: return
-            // onSelect callback
-            pendingMergePair = source to candidate
-            // onDismiss callback triggered immediately after onSelect by WorkoutClusterSelectionDialog
-            clusterToMerge = null
-        }
-
-        fun onSelectionDialogDismissedWithoutSelection() {
-            clusterToMerge = null
-        }
-
-        fun onConfirmationDialogConfirm() {
-            pendingMergePair?.let { mergedPairs.add(it) }
-            pendingMergePair = null
-        }
-
-        fun onConfirmationDialogDismiss() {
-            pendingMergePair = null
-        }
-    }
-
+    @Tst("TST-SET-089.3", "TST-UI-2815")
     @Test
-    fun testTwoStepDialogTransition_firstTapOpensConfirmationDialogImmediately() {
-        val model = MergeDialogStateModel()
-        val clusterA = createCluster(1L, "Morning Ride", 3)
-        val clusterB = createCluster(2L, "Commute Ride", 5)
+    fun testWorkoutClusterSelectionDialog_firstTapDecouplesPendingMergePairImmediately() {
+        val source = createCluster(1L, "Morning Ride", 3)
+        val target = createCluster(2L, "Commute Ride", 5)
 
-        // 1. Initial State: no dialogs open
-        assertFalse(model.isSelectionDialogOpen)
-        assertFalse(model.isConfirmationDialogOpen)
+        var clusterToMerge by mutableStateOf<WorkoutCluster?>(source)
+        var pendingMergePair by mutableStateOf<Pair<WorkoutCluster, WorkoutCluster>?>(null)
 
-        // 2. Athlete selects "Mit anderer Lieblingsstrecke zusammenführen…" from context menu
-        model.onMergeRequest(clusterA)
-        assertTrue("Selection sheet must be open after context menu action", model.isSelectionDialogOpen)
-        assertFalse("Confirmation dialog must NOT be open yet", model.isConfirmationDialogOpen)
-        assertEquals(clusterA, model.clusterToMerge)
-        assertNull(model.pendingMergePair)
-
-        // 3. Athlete taps candidate cluster B in the selection sheet
-        // In WorkoutClusterComponents.kt, this triggers onSelect(B) and then onDismiss()
-        model.onCandidateSelectedInDialog(clusterB)
-
-        // REQ-SET-089.3 / ATT-5824 Core Fix:
-        // Selection sheet is now dismissed, but confirmation dialog opens IMMEDIATELY on the first attempt!
-        assertFalse("Selection sheet must close after candidate selection", model.isSelectionDialogOpen)
-        assertTrue("Confirmation dialog MUST open on the first tap without second attempt", model.isConfirmationDialogOpen)
-        assertNotNull("pendingMergePair must hold the source and target pair", model.pendingMergePair)
-        assertEquals(clusterA to clusterB, model.pendingMergePair)
-
-        // 4. Athlete confirms merge
-        model.onConfirmationDialogConfirm()
-        assertFalse("Confirmation dialog must close after confirm", model.isConfirmationDialogOpen)
-        assertFalse("Selection sheet must remain closed", model.isSelectionDialogOpen)
-        assertNull(model.pendingMergePair)
-        assertNull(model.clusterToMerge)
-        assertEquals(listOf(clusterA to clusterB), model.mergedPairs)
-    }
-
-    @Test
-    fun testTwoStepDialogTransition_dismissWithoutSelectionDoesNotTriggerConfirmation() {
-        val model = MergeDialogStateModel()
-        val clusterA = createCluster(1L, "Morning Ride", 3)
-
-        model.onMergeRequest(clusterA)
-        assertTrue(model.isSelectionDialogOpen)
-
-        // Athlete dismisses sheet (e.g. tap outside / cancel) without selecting a candidate
-        model.onSelectionDialogDismissedWithoutSelection()
-
-        assertFalse("Selection dialog must be closed", model.isSelectionDialogOpen)
-        assertFalse("Confirmation dialog must NOT open on sheet cancellation", model.isConfirmationDialogOpen)
-        assertNull(model.pendingMergePair)
-        assertNull(model.clusterToMerge)
-    }
-
-    @Test
-    fun testTwoStepDialogTransition_cancelConfirmationResetsStateCleanly() {
-        val model = MergeDialogStateModel()
-        val clusterA = createCluster(1L, "Morning Ride", 3)
-        val clusterB = createCluster(2L, "Commute Ride", 5)
-
-        model.onMergeRequest(clusterA)
-        model.onCandidateSelectedInDialog(clusterB)
-        assertTrue(model.isConfirmationDialogOpen)
-
-        // Athlete taps Cancel on the confirmation dialog
-        model.onConfirmationDialogDismiss()
-
-        assertFalse(model.isConfirmationDialogOpen)
-        assertFalse(model.isSelectionDialogOpen)
-        assertNull(model.pendingMergePair)
-        assertTrue(model.mergedPairs.isEmpty())
-
-        // Ensure next merge request has no residual stale state
-        val clusterC = createCluster(3L, "Evening Loop", 2)
-        model.onMergeRequest(clusterC)
-        assertTrue(model.isSelectionDialogOpen)
-        assertFalse(model.isConfirmationDialogOpen)
-        assertEquals(clusterC, model.clusterToMerge)
-    }
-
-    @Test
-    fun testLegacyCoupledStateTrap_demonstratesWhyOldLogicFailedOnFirstTap() {
-        // Simulates the legacy coupled state from ATT-5666 that caused ATT-5824
-        class LegacyMergeState(
-            var clusterToMerge: WorkoutCluster? = null,
-            var mergeTargetCluster: WorkoutCluster? = null
-        ) {
-            val isLegacyConfirmationOpen: Boolean
-                get() = clusterToMerge != null && mergeTargetCluster != null
-
-            fun onSelectTarget(target: WorkoutCluster) {
-                mergeTargetCluster = target
-            }
-
-            fun onDismissPicker() {
-                clusterToMerge = null
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                clusterToMerge?.let { src ->
+                    WorkoutClusterSelectionDialog(
+                        title = context.getString(R.string.cluster_merge_dialog_title),
+                        candidates = listOf(target to 12.0),
+                        onSelect = { chosen -> pendingMergePair = src to chosen },
+                        onDismiss = { clusterToMerge = null },
+                        sportNameResolver = { "Cycling" },
+                        bSportTypeResolver = { BSportType.BIKE }
+                    )
+                }
             }
         }
 
-        val clusterA = createCluster(1L, "Source")
-        val clusterB = createCluster(2L, "Target")
-        val state = LegacyMergeState(clusterToMerge = clusterA)
+        composeTestRule.onNodeWithText("Commute Ride")
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
 
-        // Candidate tapped in dialog: onSelect(B) followed immediately by onDismiss()
-        state.onSelectTarget(clusterB)
-        state.onDismissPicker()
-
-        // Legacy condition for confirmation dialog: fails on first tap because onDismiss cleared clusterToMerge
-        assertFalse("Legacy condition failed on first tap because onDismiss cleared clusterToMerge", state.isLegacyConfirmationOpen)
-
-        // Only on second menu click on clusterA:
-        state.clusterToMerge = clusterA
-        assertTrue("Legacy dialog only opened on second attempt with lingering mergeTargetCluster", state.isLegacyConfirmationOpen)
+        assertNull("Selection sheet must close after first tap", clusterToMerge)
+        assertEquals(
+            "Decoupled pendingMergePair must retain source -> target immediately on first tap",
+            source to target,
+            pendingMergePair
+        )
     }
 
     @Test
     fun testMergeStrings_existAcrossAll9LocalesWithZeroEmojisAndValidSpecifiers() {
-        val resDir = findResDirectory()
         val keys = listOf(
             "cluster_menu_merge",
             "cluster_merge_dialog_title",
@@ -246,35 +132,18 @@ class WorkoutClusterMergeDialogContractTest {
             "cluster_merge_action",
             "cancel"
         )
-        for (locale in supportedLocales) {
-            val valuesDir = if (locale.isEmpty()) "values" else "values-$locale"
-            val stringsFile = File(resDir, "$valuesDir/strings.xml")
-            assertTrue("Strings file $stringsFile must exist", stringsFile.exists())
-
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
             for (key in keys) {
-                val rawContent = extractStringTagRawContent(stringsFile, key)
-                assertNotNull("String '$key' must exist in $valuesDir/strings.xml", rawContent)
-                assertFalse("String '$key' in $valuesDir must not be blank", rawContent!!.isBlank())
-                assertFalse(
-                    "String '$key' in $valuesDir must not contain decorative emojis (ATT-5400)",
-                    containsEmoji(rawContent)
-                )
+                val rawContent = strings[key]
+                assertNotNull("String '$key' must exist in $locale/strings.xml", rawContent)
+                assertFalse("String '$key' in $locale must not be blank", rawContent!!.isBlank())
+                assertFalse("String '$key' in $locale must not contain emojis (ATT-5400)", containsEmoji(rawContent))
             }
-
-            // Verify positional specifiers for message (%1$s, %2$d, %3$s)
-            val messageContent = extractStringTagRawContent(stringsFile, "cluster_merge_dialog_message")!!
-            assertTrue(
-                "Locale '$locale': 'cluster_merge_dialog_message' must include %1\$s for source name",
-                messageContent.contains("%1\$s")
-            )
-            assertTrue(
-                "Locale '$locale': 'cluster_merge_dialog_message' must include %2\$d for hit count",
-                messageContent.contains("%2\$d")
-            )
-            assertTrue(
-                "Locale '$locale': 'cluster_merge_dialog_message' must include %3\$s for target name",
-                messageContent.contains("%3\$s")
-            )
+            val messageContent = strings["cluster_merge_dialog_message"]!!
+            assertTrue("Locale '$locale': message must include %1\$s", messageContent.contains("%1\$s"))
+            assertTrue("Locale '$locale': message must include %2\$d", messageContent.contains("%2\$d"))
+            assertTrue("Locale '$locale': message must include %3\$s", messageContent.contains("%3\$s"))
         }
     }
 }

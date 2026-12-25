@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.google.android.gms.maps.model.LatLng
@@ -51,6 +53,7 @@ class KnownLocationsFilterCriteriaTest {
         )
     }
 
+    @Tst("TST-UI-466.1")
     @Test
     fun testDefaultCriteria_hasMinStartsFive() {
         val criteria = KnownLocationsFilterCriteria()

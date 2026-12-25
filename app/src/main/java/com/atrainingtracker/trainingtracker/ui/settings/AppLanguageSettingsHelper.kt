@@ -23,16 +23,28 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.os.ConfigurationCompat
 import com.atrainingtracker.R
+import java.util.Locale
 
 /**
  * Helpers for Android 13+ (API 33+) per-app language configuration (`REQ-LOC-003`).
  */
 object AppLanguageSettingsHelper {
+
+    /**
+     * Safely resolves the primary [Locale] from [configuration], falling back to
+     * [Locale.getDefault] when the locale list is empty (`REQ-SET-157.4`).
+     */
+    fun resolvePrimaryLocale(configuration: Configuration): Locale {
+        val locales = ConfigurationCompat.getLocales(configuration)
+        return if (locales.isEmpty) Locale.getDefault() else (locales[0] ?: Locale.getDefault())
+    }
 
     /**
      * Returns whether Android's per-app language settings screen is supported on [sdkInt].

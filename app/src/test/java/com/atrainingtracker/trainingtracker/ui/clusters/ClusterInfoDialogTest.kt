@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -72,6 +74,7 @@ class ClusterInfoDialogTest {
         return map
     }
 
+    @Tst("TST-UI-090")
     @Test
     fun testAllRequiredClusterInfoKeysExistAcrossAll9Locales() {
         val resDir = findResDirectory()

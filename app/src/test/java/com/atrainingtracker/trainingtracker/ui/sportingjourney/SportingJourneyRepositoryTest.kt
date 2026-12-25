@@ -74,7 +74,9 @@ class SportingJourneyRepositoryTest {
             if (dbManager.database.isOpen) {
                 dbManager.database.close()
             }
-        } catch (_: Throwable) {}
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored teardown database close error: ${e.message}")
+        }
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         SportingJourneyRepository.resetForTesting(null)

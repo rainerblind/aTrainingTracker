@@ -149,7 +149,7 @@ class GlobalDeleteContextMenuAuditTest {
         private val ALERT_DIALOG_CALL_REGEX = Regex("""\bAlertDialog\s*\(""")
         private val CONFIRM_BUTTON_PARAM_REGEX = Regex("""\bconfirmButton\s*=\s*\{""")
         private val DESTRUCTIVE_CONFIRM_SIGNAL_REGEX = Regex(
-            """R\.string\.(?:delete\b|delete_lap_confirm\b|offline_maps_action_delete\b|crop_workout_confirm_action\b|strava_disconnect_dialog_confirm\b|workout_diagnostic_action_clear_warning\b|restore_backup\b|cluster_tuning_recalculate_button\b)|colorScheme\.error\b"""
+            """R\.string\.(?:delete\b|delete_lap_confirm\b|offline_maps_action_delete\b|crop_workout_confirm_action\b|strava_disconnect_dialog_confirm\b|workout_diagnostic_action_clear_warning\b|restore_backup\b|cluster_tuning_recalculate_button\b|reset_defaults_dialog_confirm\b)|colorScheme\.error\b"""
         )
 
         private fun findMatchingDelimiter(text: String, openIndex: Int, openCh: Char, closeCh: Char): Int {

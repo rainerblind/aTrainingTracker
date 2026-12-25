@@ -2803,5 +2803,144 @@ class TestBaselineManagerFailManifestDisposition(unittest.TestCase):
             self.assertIn(f"- **Governance Disposition**: `{expected_disp}`", txt, p)
 
 
+class TestAtt10664Tier2StateAndWeeklyBaseline(unittest.TestCase):
+    """ATT-10664 / REQ-PRO-177.2, .3, .5 / TST-PRO-177.2, .3, .5."""
+
+    def _init_repo(self, tmpdir):
+        env = _git_env()
+        subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        os.makedirs(os.path.join(tmpdir, "app", "src"), exist_ok=True)
+        os.makedirs(os.path.join(tmpdir, "docs"), exist_ok=True)
+        with open(os.path.join(tmpdir, "app", "src", "A.kt"), "w", encoding="utf-8") as fh:
+            fh.write("class A\n")
+        with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as fh:
+            fh.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+        with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as fh:
+            fh.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+        subprocess.check_call(["git", "commit", "-m", "ATT-10001: base"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        return env
+
+    @tst("TST-PRO-177.2")
+    def test_record_tier2_pass_state_recency_rollover_exclusion_and_host_isolation(self):
+        import datetime
+        from tools import baseline_manager as bm
+
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as other_dir:
+            env = self._init_repo(tmpdir)
+            env_other = self._init_repo(other_dir)
+            with open(os.path.join(other_dir, "app", "src", "Foreign.kt"), "w", encoding="utf-8") as fh:
+                fh.write("class Foreign\n")
+            subprocess.check_call(["git", "add", "."], cwd=other_dir, env=env_other)
+            subprocess.check_call(["git", "commit", "-m", "ATT-99999: foreign"], cwd=other_dir, env=env_other, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            other_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=other_dir, text=True).strip()
+            self.assertNotEqual(base_sha, other_sha)
+            state_path = os.path.join(tmpdir, ".state", "tier2_state.json")
+
+            # 1. record-tier2-pass writes atomic JSON; merge-safety preserves last_daily
+            rc = baseline_main([
+                "--repo-root", tmpdir, "record-tier2-pass",
+                "--schicht", "2026-12-24_02_Spät", "--mode", "daily",
+                "--sha", base_sha, "--state-file", state_path,
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(os.path.isfile(state_path))
+            ok_ms, _, _ = bm.record_tier2_pass(
+                schicht="2026-12-24_03_Nacht", mode="merge-safety", target_ref=base_sha,
+                state_file=state_path, repo_root=tmpdir, recorded_utc="2026-12-25T04:00:00Z",
+            )
+            self.assertTrue(ok_ms)
+
+            # Add new app/ commit on sprint branch
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-25_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "app", "src", "A.kt"), "w", encoding="utf-8") as fh:
+                fh.write("class A { val x = 1 }\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10002: app change"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            # Rewrite daily timestamp cleanly for deterministic <=24h and >24h checks
+            bm.record_tier2_pass(
+                schicht="2026-12-24_02_Spät", mode="daily", target_ref=base_sha,
+                state_file=state_path, repo_root=tmpdir, recorded_utc="2026-12-24T21:00:00Z",
+            )
+            now_within = datetime.datetime(2026, 12, 25, 14, 0, 0, tzinfo=datetime.timezone.utc)
+            rep_ms = bm.check_tier2_mode("2026-12-25_01_Früh", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=now_within, state_file=state_path)
+            self.assertEqual(rep_ms["mode"], bm.TIER2_MODE_MERGE_SAFETY)
+            self.assertEqual(rep_ms["cumulative_base_ref"], base_sha)
+
+            now_over = datetime.datetime(2026, 12, 26, 4, 0, 0, tzinfo=datetime.timezone.utc)
+            rep_roll = bm.check_tier2_mode("2026-12-26_03_Nacht", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=now_over, state_file=state_path)
+            self.assertEqual(rep_roll["mode"], bm.TIER2_MODE_DAILY)
+            self.assertTrue(rep_roll["rollover"])
+            self.assertEqual(rep_roll["cumulative_base_ref"], base_sha)
+
+            # 2. exclude_baseline skips matching tier2_state.json entry (with or without sprint/)
+            self.assertIsNone(bm.find_latest_daily_tier2_baseline(repo_root=tmpdir, exclude_baseline="sprint/2026-12-24_02_Spät", state_file=state_path))
+
+            # 3. Foreign-repo SHA in state file is ignored cleanly
+            foreign_state = os.path.join(tmpdir, ".state", "foreign_state.json")
+            bm.record_tier2_pass(schicht="2026-12-24_02_Spät", mode="daily", target_ref=other_sha, state_file=foreign_state, repo_root=other_dir, recorded_utc="2026-12-24T21:00:00Z")
+            self.assertIsNone(bm.find_latest_daily_tier2_baseline(repo_root=tmpdir, state_file=foreign_state))
+
+            # 4. generate_baseline_manifest on temp repo must NOT pollute live host default tier2_state.json
+            host_state = bm.get_default_tier2_state_path()
+            host_before = open(host_state, "rb").read() if os.path.isfile(host_state) else None
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "weekly_2026_KW52.json"), "w", encoding="utf-8") as fh:
+                json.dump({"unit_tests": {"total": 10, "passed": 10, "failures": 0, "errors": 0}}, fh)
+            ok_man, man_path, msg_man = bm.generate_baseline_manifest(
+                "weekly/2026-KW52", target_ref="HEAD", governance_status="PASS (exit 0)", repo_root=tmpdir,
+            )
+            self.assertTrue(ok_man, msg_man)
+            host_after = open(host_state, "rb").read() if os.path.isfile(host_state) else None
+            self.assertEqual(host_before, host_after, "Temp-repo manifest generation must not touch live host tier2_state.json")
+
+            # 5. _parse_manifest_metadata derives weekly/ baseline and is_daily_tier2=True for weekly_* manifests
+            meta = bm._parse_manifest_metadata(man_path, tmpdir)
+            self.assertEqual(meta["baseline"], "weekly/2026-KW52")
+            self.assertTrue(meta["is_daily_tier2"])
+
+    @tst("TST-PRO-177.3")
+    def test_weekly_baseline_tag_manifest_and_hyphen_to_underscore_evidence(self):
+        from tools import baseline_manager as bm
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_repo(tmpdir)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "weekly_2026_KW52.json"), "w", encoding="utf-8") as fh:
+                json.dump({"unit_tests": {"total": 120, "passed": 120, "failures": 0, "errors": 0}}, fh)
+            with open(os.path.join(ev_dir, "weekly_2026_KW52.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Weekly Evidence\n")
+
+            ok_tag, msg_tag = bm.create_annotated_tag("weekly/2026-KW52", target_ref="HEAD", message="Weekly baseline", repo_root=tmpdir)
+            self.assertTrue(ok_tag, msg_tag)
+            ok_man, man_path, msg_man = bm.generate_baseline_manifest(
+                "weekly/2026-KW52", target_ref="weekly/2026-KW52", governance_status="PASS (exit 0)", repo_root=tmpdir,
+            )
+            self.assertTrue(ok_man, msg_man)
+            self.assertTrue(man_path.endswith(os.path.join("docs", "releases", "weekly_2026-KW52", "manifest.md")))
+            with open(man_path, "r", encoding="utf-8") as fh:
+                txt = fh.read()
+            self.assertIn("(Type: `weekly`, Git Tag Type: `tag`)", txt)
+            self.assertIn("docs/engineering/test_evidence/weekly_2026_KW52.md", txt)
+
+    @tst("TST-PRO-177.5")
+    def test_governance_skills_and_schichtbetrieb_streamlined_cadence_contracts(self):
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        for rel, tokens in (
+            (".agents/rules/aspice_governance.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww", "risk_register_archive_2026.md")),
+            (".agents/skills/schicht-orchestrator/SKILL.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww")),
+            (".agents/skills/sprint-planner/SKILL.md", ("post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww", "weekly_audit_", "Mandatory Per-Sprint Risk Review", "No Change / Risks Monitored & Stable")),
+            ("docs/management/schichtbetrieb.md", ("**Status**: Approved", "**Approver**: Rainer Blind (PO)", "**Working-Tip-State**: Reviewed (delta since d05af810)", "post-schicht-handoff", "record-tier2-pass", "weekly/YYYY-KWww")),
+        ):
+            with open(os.path.join(live_root, rel), "r", encoding="utf-8") as fh:
+                txt = fh.read()
+            for tok in tokens:
+                self.assertIn(tok, txt, f"{rel} missing expected ATT-10664 token: {tok}")
+
+
 if __name__ == "__main__":
     unittest.main()

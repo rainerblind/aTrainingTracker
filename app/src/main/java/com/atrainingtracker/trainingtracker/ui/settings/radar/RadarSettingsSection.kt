@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,7 +79,6 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedBu
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -94,7 +94,13 @@ private const val RADAR_VOLUME_MAX = 100f
 private const val RADAR_VOLUME_STEPS = 8
 
 /**
- * Settings composable for cycling radar edge overlay, audio/haptic alerts, brake light, and Strava summary (REQ-TRK-062.5).
+ * Settings composable for cycling radar edge overlay, audio/haptic alerts, brake light, and Strava summary
+ * (`REQ-TRK-062.5`, `REQ-SET-157.2`).
+ *
+ * When [stagedConfig] and [onStagedConfigChange] are provided (hosted inside `AdvancedTuningScreen`),
+ * all mutations stage cleanly in memory until Save without calling [TuningPreferencesDataStore] or
+ * `TrainingApplication.uploadStravaRadarSummary()` on the main thread, while live audio preview still
+ * auditions the latest staged configuration. When omitted, standalone immediate persistence is preserved.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Suppress("LongMethod", "CyclomaticComplexMethod")
@@ -102,17 +108,37 @@ private const val RADAR_VOLUME_STEPS = 8
 fun RadarSettingsSection(
     modifier: Modifier = Modifier,
     tuningDataStore: TuningPreferencesDataStore? = null,
-    previewDispatcher: CoroutineDispatcher = Dispatchers.Default
+    previewDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    stagedConfig: TuningConfig? = null,
+    onStagedConfigChange: ((TuningConfig) -> Unit)? = null,
+    stagedStravaRadarSummary: Boolean? = null,
+    onStagedStravaRadarSummaryChange: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext ?: context }
-    val actualDataStore = remember(tuningDataStore, context) {
-        tuningDataStore ?: TuningPreferencesDataStore.getInstance(context)
+    val isStagedMode = stagedConfig != null && onStagedConfigChange != null
+    val actualDataStore = if (isStagedMode) null else remember(tuningDataStore, appContext) {
+        tuningDataStore ?: TuningPreferencesDataStore.getInstance(appContext)
     }
-    val tuningConfig by actualDataStore.tuningConfigFlow.collectAsState(initial = actualDataStore.getTuningConfig())
+    val tuningConfig = if (isStagedMode) {
+        requireNotNull(stagedConfig)
+    } else {
+        val store = requireNotNull(actualDataStore)
+        store.tuningConfigFlow.collectAsState(initial = remember(store) { store.getTuningConfig() }).value
+    }
     val coroutineScope = rememberCoroutineScope()
+    val latestConfig by rememberUpdatedState(tuningConfig)
+    val latestOnStagedConfigChange by rememberUpdatedState(onStagedConfigChange)
+    val mutateConfig: (
+        (TuningConfig) -> TuningConfig,
+        suspend (TuningPreferencesDataStore) -> Unit
+    ) -> Unit = { transform, persistImmediate ->
+        val stagedHandler = latestOnStagedConfigChange
+        if (isStagedMode && stagedHandler != null) stagedHandler(transform(latestConfig))
+        else actualDataStore?.let { store -> coroutineScope.launch { persistImmediate(store) } }
+    }
     val launchPreview: (RadarAudioPreviewType) -> Unit = { type ->
-        val configSnapshot = tuningConfig
+        val configSnapshot = latestConfig
         coroutineScope.launch(previewDispatcher) {
             RadarAlertManager.playAudioPreview(appContext, type, configSnapshot)
         }
@@ -152,9 +178,17 @@ fun RadarSettingsSection(
             options = listOf(RadarOverlayMode.COMPACT_STRIP, RadarOverlayMode.SMART_OVERLAY),
             selectedOption = effectiveOverlayMode,
             onOptionSelected = { mode ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarOverlayMode(mode)
-                }
+                mutateConfig(
+                    { cfg ->
+                        val normalizedEdge = if (cfg.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) {
+                            RadarEdgeSide.RIGHT
+                        } else {
+                            cfg.radarEdgeSide
+                        }
+                        cfg.copy(radarOverlayMode = mode, radarEdgeSide = normalizedEdge)
+                    },
+                    { it.updateRadarOverlayMode(mode) }
+                )
             },
             helperText = when (effectiveOverlayMode) {
                 RadarOverlayMode.COMPACT_STRIP -> stringResource(R.string.radar_overlay_mode_compact_strip_desc)
@@ -174,9 +208,10 @@ fun RadarSettingsSection(
             options = listOf(RadarEdgeSide.LEFT, RadarEdgeSide.RIGHT),
             selectedOption = effectiveEdgeSide,
             onOptionSelected = { side ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarEdgeSide(side)
-                }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarEdgeSide = side) },
+                    { it.updateRadarEdgeSide(side) }
+                )
             },
             helperText = if (effectiveOverlayMode == RadarOverlayMode.SMART_OVERLAY) {
                 stringResource(R.string.radar_overlay_edge_smart_overlay_desc)
@@ -201,9 +236,10 @@ fun RadarSettingsSection(
                 ),
                 selectedOption = tuningConfig.radarSmartOverlayVehicleStyle,
                 onOptionSelected = { style ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarSmartOverlayVehicleStyle(style)
-                    }
+                    mutateConfig(
+                        { cfg -> cfg.copy(radarSmartOverlayVehicleStyle = style) },
+                        { it.updateRadarSmartOverlayVehicleStyle(style) }
+                    )
                 },
                 labelProvider = { style ->
                     when (style) {
@@ -221,8 +257,7 @@ fun RadarSettingsSection(
         // 2. Audio & Haptic Alerts (REQ-TRK-063.6, ATT-10869)
         RadarAudioSettingsSubsection(
             tuningConfig = tuningConfig,
-            actualDataStore = actualDataStore,
-            coroutineScope = coroutineScope,
+            mutateConfig = mutateConfig,
             onPreview = launchPreview
         )
 
@@ -240,9 +275,10 @@ fun RadarSettingsSection(
             title = stringResource(R.string.radar_brake_light_title),
             isChecked = tuningConfig.radarBrakeLightEnabled,
             onCheckedChange = { checked ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarBrakeLightEnabled(checked)
-                }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarBrakeLightEnabled = checked) },
+                    { it.updateRadarBrakeLightEnabled(checked) }
+                )
             },
             summary = stringResource(R.string.radar_brake_light_desc)
         )
@@ -260,9 +296,10 @@ fun RadarSettingsSection(
             options = thresholdPresets,
             selectedOption = currentThreshold,
             onOptionSelected = { threshold ->
-                coroutineScope.launch {
-                    actualDataStore.updateRadarClosePassThreshold(threshold)
-                }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarClosePassThresholdM = threshold) },
+                    { it.updateRadarClosePassThreshold(threshold) }
+                )
             },
             helperText = stringResource(R.string.radar_close_pass_threshold_summary),
             labelProvider = { threshold ->
@@ -276,18 +313,28 @@ fun RadarSettingsSection(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-        // 5. Post-Workout Traffic & Strava Export Summary (REQ-RAD-007 / ATT-5122)
-        var stravaSummaryEnabled by remember {
-            mutableStateOf(TrainingApplication.uploadStravaRadarSummary())
+        // 5. Post-Workout Traffic & Strava Export Summary (REQ-RAD-007 / ATT-5122 / REQ-SET-157.2)
+        val isStravaStaged = stagedStravaRadarSummary != null && onStagedStravaRadarSummaryChange != null
+        val stravaSummaryEnabled: Boolean
+        val onStravaSummaryChange: (Boolean) -> Unit
+        if (isStravaStaged) {
+            stravaSummaryEnabled = requireNotNull(stagedStravaRadarSummary)
+            onStravaSummaryChange = requireNotNull(onStagedStravaRadarSummaryChange)
+        } else {
+            var localStravaSummaryEnabled by remember {
+                mutableStateOf(TrainingApplication.uploadStravaRadarSummary())
+            }
+            stravaSummaryEnabled = localStravaSummaryEnabled
+            onStravaSummaryChange = { checked ->
+                localStravaSummaryEnabled = checked
+                TrainingApplication.setUploadStravaRadarSummary(checked)
+            }
         }
 
         TuningToggleItem(
             title = stringResource(R.string.radar_strava_summary_title),
             isChecked = stravaSummaryEnabled,
-            onCheckedChange = { checked ->
-                stravaSummaryEnabled = checked
-                TrainingApplication.setUploadStravaRadarSummary(checked)
-            },
+            onCheckedChange = onStravaSummaryChange,
             summary = stringResource(R.string.radar_strava_summary_desc)
         )
     }
@@ -299,11 +346,11 @@ fun RadarSettingsSection(
  * collapses audio-only controls non-destructively when MUTED, and groups secondary audio
  * controls under a default-collapsed Advanced Audio Options progressive-disclosure section.
  */
+@Suppress("LongMethod")
 @Composable
 private fun RadarAudioSettingsSubsection(
     tuningConfig: TuningConfig,
-    actualDataStore: TuningPreferencesDataStore,
-    coroutineScope: CoroutineScope,
+    mutateConfig: ((TuningConfig) -> TuningConfig, suspend (TuningPreferencesDataStore) -> Unit) -> Unit,
     onPreview: (RadarAudioPreviewType) -> Unit
 ) {
     var advancedAudioExpanded by rememberSaveable { mutableStateOf(false) }
@@ -317,7 +364,10 @@ private fun RadarAudioSettingsSubsection(
     RadarAudioAlertModeSelector(
         selectedMode = tuningConfig.radarAudioAlertMode,
         onModeSelected = { mode ->
-            coroutineScope.launch { actualDataStore.updateRadarAudioAlertMode(mode) }
+            mutateConfig(
+                { cfg -> cfg.copy(radarAudioAlertMode = mode) },
+                { it.updateRadarAudioAlertMode(mode) }
+            )
         }
     )
 
@@ -326,7 +376,10 @@ private fun RadarAudioSettingsSubsection(
         title = stringResource(R.string.radar_alert_haptic_title),
         isChecked = tuningConfig.radarHapticAlert,
         onCheckedChange = { checked ->
-            coroutineScope.launch { actualDataStore.updateRadarHapticAlert(checked) }
+            mutateConfig(
+                { cfg -> cfg.copy(radarHapticAlert = checked) },
+                { it.updateRadarHapticAlert(checked) }
+            )
         },
         summary = stringResource(R.string.radar_alert_haptic_desc)
     )
@@ -348,9 +401,11 @@ private fun RadarAudioSettingsSubsection(
                 defaultText = "",
                 value = tuningConfig.radarAlertVolume.toFloat(),
                 onValueChange = { newValue ->
-                    coroutineScope.launch {
-                        actualDataStore.updateRadarAlertVolume(newValue.roundToInt())
-                    }
+                    val roundedVolume = newValue.roundToInt()
+                    mutateConfig(
+                        { cfg -> cfg.copy(radarAlertVolume = roundedVolume) },
+                        { it.updateRadarAlertVolume(roundedVolume) }
+                    )
                 },
                 valueRange = RADAR_VOLUME_MIN..RADAR_VOLUME_MAX,
                 steps = RADAR_VOLUME_STEPS
@@ -362,8 +417,7 @@ private fun RadarAudioSettingsSubsection(
             // Progressive Disclosure: Collapsible Advanced Audio Options (collapsed by default)
             RadarAdvancedAudioOptions(
                 tuningConfig = tuningConfig,
-                actualDataStore = actualDataStore,
-                coroutineScope = coroutineScope,
+                mutateConfig = mutateConfig,
                 isExpanded = advancedAudioExpanded,
                 onToggleExpanded = { advancedAudioExpanded = !advancedAudioExpanded }
             )
@@ -406,8 +460,7 @@ private fun RadarAudioAlertModeSelector(
 @Composable
 private fun RadarAdvancedAudioOptions(
     tuningConfig: TuningConfig,
-    actualDataStore: TuningPreferencesDataStore,
-    coroutineScope: CoroutineScope,
+    mutateConfig: ((TuningConfig) -> TuningConfig, suspend (TuningPreferencesDataStore) -> Unit) -> Unit,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit
 ) {
@@ -427,8 +480,7 @@ private fun RadarAdvancedAudioOptions(
         ) {
             RadarAdvancedAudioControlsBody(
                 tuningConfig = tuningConfig,
-                actualDataStore = actualDataStore,
-                coroutineScope = coroutineScope
+                mutateConfig = mutateConfig
             )
         }
     }
@@ -485,11 +537,11 @@ private fun RadarAdvancedAudioHeader(
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 private fun RadarAdvancedAudioControlsBody(
     tuningConfig: TuningConfig,
-    actualDataStore: TuningPreferencesDataStore,
-    coroutineScope: CoroutineScope
+    mutateConfig: ((TuningConfig) -> TuningConfig, suspend (TuningPreferencesDataStore) -> Unit) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -503,7 +555,10 @@ private fun RadarAdvancedAudioControlsBody(
             options = listOf(RadarAudioRoute.SYSTEM_DEFAULT, RadarAudioRoute.FORCE_SPEAKER),
             selectedOption = tuningConfig.radarAudioRoute,
             onOptionSelected = { route ->
-                coroutineScope.launch { actualDataStore.updateRadarAudioRoute(route) }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarAudioRoute = route) },
+                    { it.updateRadarAudioRoute(route) }
+                )
             },
             labelProvider = { route ->
                 when (route) {
@@ -517,7 +572,10 @@ private fun RadarAdvancedAudioControlsBody(
             title = stringResource(R.string.radar_alert_speaker_boost),
             isChecked = tuningConfig.radarSpeakerBoost,
             onCheckedChange = { checked ->
-                coroutineScope.launch { actualDataStore.updateRadarSpeakerBoost(checked) }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarSpeakerBoost = checked) },
+                    { it.updateRadarSpeakerBoost(checked) }
+                )
             },
             modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
         )
@@ -530,7 +588,10 @@ private fun RadarAdvancedAudioControlsBody(
                 title = stringResource(R.string.radar_peloton_audio_sync_title),
                 isChecked = tuningConfig.radarPelotonAudioSync,
                 onCheckedChange = { checked ->
-                    coroutineScope.launch { actualDataStore.updateRadarPelotonAudioSync(checked) }
+                    mutateConfig(
+                        { cfg -> cfg.copy(radarPelotonAudioSync = checked) },
+                        { it.updateRadarPelotonAudioSync(checked) }
+                    )
                 },
                 summary = stringResource(R.string.radar_peloton_audio_sync_desc)
             )
@@ -539,7 +600,10 @@ private fun RadarAdvancedAudioControlsBody(
                 title = stringResource(R.string.radar_smart_urban_mute_title),
                 isChecked = tuningConfig.radarSmartUrbanMute,
                 onCheckedChange = { checked ->
-                    coroutineScope.launch { actualDataStore.updateRadarSmartUrbanMute(checked) }
+                    mutateConfig(
+                        { cfg -> cfg.copy(radarSmartUrbanMute = checked) },
+                        { it.updateRadarSmartUrbanMute(checked) }
+                    )
                 },
                 summary = stringResource(R.string.radar_smart_urban_mute_desc)
             )
@@ -547,8 +611,7 @@ private fun RadarAdvancedAudioControlsBody(
 
         RadarSpatialAndPitchControls(
             tuningConfig = tuningConfig,
-            actualDataStore = actualDataStore,
-            coroutineScope = coroutineScope
+            mutateConfig = mutateConfig
         )
     }
 }
@@ -556,15 +619,17 @@ private fun RadarAdvancedAudioControlsBody(
 @Composable
 private fun RadarSpatialAndPitchControls(
     tuningConfig: TuningConfig,
-    actualDataStore: TuningPreferencesDataStore,
-    coroutineScope: CoroutineScope
+    mutateConfig: ((TuningConfig) -> TuningConfig, suspend (TuningPreferencesDataStore) -> Unit) -> Unit
 ) {
     // 3D Stereo Audio Toggle (REQ-TRK-065.1)
     TuningToggleItem(
         title = stringResource(R.string.radar_spatial_audio_title),
         isChecked = tuningConfig.radarSpatialAudioEnabled,
         onCheckedChange = { checked ->
-            coroutineScope.launch { actualDataStore.updateRadarSpatialAudioEnabled(checked) }
+            mutateConfig(
+                { cfg -> cfg.copy(radarSpatialAudioEnabled = checked) },
+                { it.updateRadarSpatialAudioEnabled(checked) }
+            )
         },
         summary = stringResource(R.string.radar_spatial_audio_desc)
     )
@@ -575,7 +640,10 @@ private fun RadarSpatialAndPitchControls(
             options = listOf(RadarTrafficOrientation.RIGHT_HAND, RadarTrafficOrientation.LEFT_HAND),
             selectedOption = tuningConfig.radarTrafficOrientation,
             onOptionSelected = { orientation ->
-                coroutineScope.launch { actualDataStore.updateRadarTrafficOrientation(orientation) }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarTrafficOrientation = orientation) },
+                    { it.updateRadarTrafficOrientation(orientation) }
+                )
             },
             labelProvider = { orientation ->
                 when (orientation) {
@@ -589,7 +657,10 @@ private fun RadarSpatialAndPitchControls(
             title = stringResource(R.string.radar_lane_change_tick_title),
             isChecked = tuningConfig.radarLaneChangeTickEnabled,
             onCheckedChange = { checked ->
-                coroutineScope.launch { actualDataStore.updateRadarLaneChangeTickEnabled(checked) }
+                mutateConfig(
+                    { cfg -> cfg.copy(radarLaneChangeTickEnabled = checked) },
+                    { it.updateRadarLaneChangeTickEnabled(checked) }
+                )
             },
             modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
         )
@@ -600,7 +671,10 @@ private fun RadarSpatialAndPitchControls(
         title = stringResource(R.string.radar_speed_pitch_title),
         isChecked = tuningConfig.radarSpeedPitchModulation,
         onCheckedChange = { checked ->
-            coroutineScope.launch { actualDataStore.updateRadarSpeedPitchModulation(checked) }
+            mutateConfig(
+                { cfg -> cfg.copy(radarSpeedPitchModulation = checked) },
+                { it.updateRadarSpeedPitchModulation(checked) }
+            )
         },
         summary = stringResource(R.string.radar_speed_pitch_desc)
     )

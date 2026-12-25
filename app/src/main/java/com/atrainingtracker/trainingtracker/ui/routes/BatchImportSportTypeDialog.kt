@@ -204,7 +204,11 @@ private fun BatchImportSportTypeDialogAllLightPreview() {
     }
 }
 
-@Preview(name = "Batch Import Dialog - Apply to All (Dark)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Preview(
+    name = "Batch Import Dialog - Apply to All (Dark)",
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
 @Composable
 private fun BatchImportSportTypeDialogAllDarkPreview() {
     ATrainingTrackerTheme {

@@ -18,95 +18,59 @@
 
 package com.atrainingtracker.trainingtracker.ui.climbs
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and contract tests for [ClimbDetailSheet], [ClimbDetailElevationProfile],
- * and [calculateClimbBounds] (REQ-UI-300, TST-UI-260).
+ * Behavioral Compose UI and geometry tests for [ClimbDetailSheet], [ClimbOnMapScreen],
+ * and [calculateClimbBounds] (REQ-UI-300, REQ-UI-338, TST-UI-260, TST-UI-275, TST-UI-2815).
  */
-// Linked test specs: TST-UI-275
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class ClimbDetailSheetContractTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
-    private val climbDetailSheetFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs/ClimbDetailSheet.kt")
-    }
-
-    private val climbOnMapScreenFile: File by lazy {
-        File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs/ClimbOnMapScreen.kt")
-    }
-
-    @Test
-    fun testClimbDetailSheet_composablesExistAndArePublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.climbs.ClimbDetailSheetKt")
-        assertNotNull("ClimbDetailSheetKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("ClimbDetailSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbDetailSheet composable function must exist and be public", sheetMethod)
-
-        val profileMethod = methods.find { it.name.startsWith("ClimbDetailElevationProfile") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbDetailElevationProfile composable function must exist and be public", profileMethod)
-
-        val screenClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.climbs.ClimbOnMapScreenKt")
-        assertNotNull("ClimbOnMapScreenKt class must exist", screenClazz)
-        val screenMethod = screenClazz.declaredMethods.find { it.name.startsWith("ClimbOnMapScreen") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbOnMapScreen composable function must exist and be public", screenMethod)
-    }
-
-    @Test
-    fun testClimbDetailSheet_structuralTokensAndContracts() {
-        assertTrue("ClimbDetailSheet.kt must exist", climbDetailSheetFile.exists())
-        val sheetContent = climbDetailSheetFile.readText()
-
-        // Shared EntityDetailSheetScaffold usage (REQ-UI-333)
-        assertTrue("Must use EntityDetailSheetScaffold", sheetContent.contains("EntityDetailSheetScaffold("))
-        assertTrue("Must host ClimbOnMapScreen", sheetContent.contains("ClimbOnMapScreen("))
-
-        assertTrue("ClimbOnMapScreen.kt must exist", climbOnMapScreenFile.exists())
-        val screenContent = climbOnMapScreenFile.readText()
-
-        // MapDetailLayout integration with EXPLICIT_BOUNDS
-        assertTrue("Must use MapDetailLayout", screenContent.contains("MapDetailLayout("))
-        assertTrue("Must use MapZoomFocus.EXPLICIT_BOUNDS", screenContent.contains("MapZoomFocus.EXPLICIT_BOUNDS"))
-        assertTrue("Must invoke calculateClimbBounds", screenContent.contains("calculateClimbBounds(climb)"))
-
-        // Category chip in header
-        assertTrue("Must display ClimbCategoryChip in header", screenContent.contains("ClimbCategoryChip(category = climb.category)"))
-
-        // Structured Header and Details
-        assertTrue("Must render ClimbHeader", screenContent.contains("ClimbHeader("))
-        assertTrue("Must render ClimbDetails", screenContent.contains("ClimbDetails("))
-
-        // Telemetry metrics HUD
-        assertTrue("Must render distance metric", screenContent.contains("climb.distanceMeters"))
-        assertTrue("Must render elevation gain metric", screenContent.contains("climb.elevationGainMeters"))
-        assertTrue("Must render average grade metric", screenContent.contains("routes_climb_avg_grade"))
-        assertTrue("Must render maximum grade metric", screenContent.contains("routes_climb_max_grade"))
-        assertTrue("Must display metric icons in HUD", screenContent.contains("ic_distance") && screenContent.contains("ic_ascent") && screenContent.contains("ic_grade"))
-    }
-
-    @Test
-    fun testCalculateClimbBounds_validClimb_computesCorrectBounds() {
-        val p1 = PathPoint(0.0, LatLng(48.1351, 11.5820), 500.0)
-        val p2 = PathPoint(1000.0, LatLng(48.1400, 11.5900), 580.0)
-        val climb = Climb(
+    private fun sampleClimb(name: String = "Col du Galibier"): Climb {
+        val p1 = PathPoint(5000.0, LatLng(48.1351, 11.5820), 500.0)
+        val p2 = PathPoint(6000.0, LatLng(48.1400, 11.5900), 580.0)
+        return Climb(
             id = 1L,
-            name = "Test Climb",
+            name = name,
             startLat = 48.1351,
             startLng = 11.5820,
             endLat = 48.1400,
@@ -118,7 +82,58 @@ class ClimbDetailSheetContractTest {
             category = ClimbCategory.CAT_3,
             pathPoints = listOf(p1, p2)
         )
+    }
 
+    @Tst("TST-UI-260", "TST-UI-275", "TST-UI-298", "TST-UI-2815")
+    @Test
+    fun testClimbOnMapScreen_rendersClimbNameCategoryCounterAndGradeTelemetry() {
+        val climb = sampleClimb()
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    ClimbOnMapScreen(
+                        climb = climb,
+                        routeIndex = 2,
+                        totalRouteClimbs = 4,
+                        bSportType = BSportType.BIKE,
+                        useStatusBarsPadding = false
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Col du Galibier").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_category_cat3)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_route_counter, 2, 4)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("8.0%", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("12.0%", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun testClimbDetailSheet_rendersHostedClimbInsideEntityDetailSheetScaffold() {
+        val climb = sampleClimb("Alpe d'Huez")
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    ClimbDetailSheet(
+                        climb = climb,
+                        routeIndex = 1,
+                        totalRouteClimbs = 3,
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Alpe d'Huez").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.climb_route_counter, 1, 3)).assertIsDisplayed()
+    }
+
+    @Test
+    fun testCalculateClimbBounds_validClimb_computesCorrectBounds() {
+        val climb = sampleClimb()
         val bounds = calculateClimbBounds(climb)
         assertNotNull("Bounds must not be null for valid climb", bounds)
         assertEquals(48.1351, bounds!!.southwest.latitude, 0.0001)
@@ -146,32 +161,23 @@ class ClimbDetailSheetContractTest {
 
         val bounds = calculateClimbBounds(climb)
         assertNotNull("Bounds must not be null even for single point climb", bounds)
-        assertTrue("Northeast latitude must be strictly greater than southwest", bounds!!.northeast.latitude > bounds.southwest.latitude)
-        assertTrue("Northeast longitude must be strictly greater than southwest", bounds.northeast.longitude > bounds.southwest.longitude)
+        assertTrue(
+            "Northeast latitude must be strictly greater than southwest",
+            bounds!!.northeast.latitude > bounds.southwest.latitude
+        )
+        assertTrue(
+            "Northeast longitude must be strictly greater than southwest",
+            bounds.northeast.longitude > bounds.southwest.longitude
+        )
     }
 
     @Test
-    fun testClimbOnMapScreen_normalizedPathIntegrationAndHeaderRouteOffset() {
-        val screenContent = climbOnMapScreenFile.readText()
-
-        // Verify activeScrubPath is wired to normalized path points (REQ-UI-338, TST-UI-298)
-        assertTrue(
-            "ClimbOnMapScreen must compute normalized climb path using climb.normalizedPathPoints",
-            screenContent.contains("climb.normalizedPathPoints")
-        )
-        assertTrue(
-            "ClimbOnMapScreen must pass normalizedClimbPath as activeScrubPath to MapDetailLayout",
-            screenContent.contains("activeScrubPath = normalizedClimbPath")
-        )
-
-        // Verify ClimbHeader preserves global route offset formatting
-        assertTrue(
-            "ClimbHeader must retain original climb.pathPoints.firstOrNull()?.distance for route start offset",
-            screenContent.contains("climb.pathPoints.firstOrNull()?.distance")
-        )
-        assertTrue(
-            "ClimbHeader must format route start offset using routes_climb_start_at string resource",
-            screenContent.contains("R.string.routes_climb_start_at")
-        )
+    fun testNormalizedPathPoints_zeroBasesDistanceWhileRetainingGlobalStartOffset() {
+        val climb = sampleClimb()
+        val normalized = climb.normalizedPathPoints
+        assertEquals(2, normalized.size)
+        assertEquals(0.0, normalized.first().distance, 0.001)
+        assertEquals(1000.0, normalized.last().distance, 0.001)
+        assertEquals(5000.0, climb.pathPoints.first().distance, 0.001)
     }
 }

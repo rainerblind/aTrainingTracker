@@ -26,16 +26,24 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabPreset
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigTestTags
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.WorkoutMasksAndCardsSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Behavioral Compose UI tests for [WorkoutMasksAndCardsSection] verifying that the Details
@@ -46,7 +54,8 @@ import org.robolectric.annotation.Config
  * Strictly performs zero `src/main` file reads (`REQ-PRO-049.1`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-xxhdpi")
 class WorkoutMasksAndCardsBehaviorTest {
 
     @get:Rule
@@ -107,5 +116,76 @@ class WorkoutMasksAndCardsBehaviorTest {
         currentDetailPrefs = WorkoutDetailPreferences(showZoneAnalysis = true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(zoneLabel).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-SET-157.4")
+    fun activeCardCount_includesShowHrvMatchingAll14Sections_tstSet157_4() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val baseOff = WorkoutCardSectionPreferences(
+            showRpeAndFeel = false, showDetails = false, showDescription = false, showExtrema = false,
+            showLaps = false, showStrava = false, showMapPreview = false, showElevationProfile = false,
+            showTelemetryCharts = false, showZoneAnalysis = false, showGradeDistribution = false,
+            showHrv = false, showExportStatus = false, showPhotos = false
+        )
+        var prefs by mutableStateOf(baseOff)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                WorkoutMasksAndCardsSection(
+                    workoutCardPrefs = prefs,
+                    onWorkoutCardPrefsChange = { prefs = it },
+                    detailTabs = WorkoutDetailTabConfig.DEFAULT_TABS,
+                    onDetailTabsChange = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_card_reorder_toggle, 0)).assertIsDisplayed()
+
+        prefs = baseOff.copy(showHrv = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_card_reorder_toggle, 1)).assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-SET-157.2")
+    fun stagedDetailTabs_routesResetToStagedCallbackWithoutImmediatePersistence_tstSet157_2() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var resetInvoked = false
+        val customTabs = listOf(
+            WorkoutDetailTabConfig(
+                id = "tab_custom",
+                preset = WorkoutDetailTabPreset.OVERVIEW,
+                sections = listOf(WorkoutDetailSectionType.DETAILS)
+            )
+        )
+        var stagedTabs by mutableStateOf(customTabs)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                WorkoutMasksAndCardsSection(
+                    workoutCardPrefs = WorkoutCardSectionPreferences(),
+                    onWorkoutCardPrefsChange = {},
+                    detailTabs = stagedTabs,
+                    onDetailTabsChange = { stagedTabs = it },
+                    onResetDetailTabs = {
+                        resetInvoked = true
+                        stagedTabs = WorkoutDetailTabConfig.DEFAULT_TABS
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_detail_tabs_config_title)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(WorkoutDetailTabsConfigTestTags.RESET_DEFAULTS_BUTTON)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Expected staged onResetDetailTabs callback to fire", resetInvoked)
+        assertEquals(WorkoutDetailTabConfig.DEFAULT_TABS, stagedTabs)
     }
 }

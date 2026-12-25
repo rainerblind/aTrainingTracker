@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.map
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.MapStyleOptions
 import io.mockk.every
 import io.mockk.mockk
@@ -67,6 +68,7 @@ class DarkMapStyleTest {
     }
 
     @Test
+    @Tst("TST-MAP-023")
     fun testJsonSyntaxAndPaletteIntegrity() {
         val jsonString = loadJsonContent()
         val jsonArray = JSONArray(jsonString)
@@ -138,6 +140,7 @@ class DarkMapStyleTest {
     }
 
     @Test
+    @Tst("TST-MAP-023")
     fun testSingletonCachingReturnsSameInstance() {
         mockkStatic(MapStyleOptions::class)
         val mockContext = mockk<Context>(relaxed = true)
@@ -153,6 +156,7 @@ class DarkMapStyleTest {
     }
 
     @Test
+    @Tst("TST-MAP-023")
     fun testGracefulFallbackOnResourceException() {
         mockkStatic(MapStyleOptions::class)
         val mockContext = mockk<Context>(relaxed = true)
@@ -164,9 +168,9 @@ class DarkMapStyleTest {
     }
 
     @Test
+    @Tst("TST-MAP-023")
     fun testParseStyleJsonInvalidReturnsNull() {
         val result = DarkMapStyle.parseStyleJson("not-a-valid-json")
-        // Either MapStyleOptions throws and result is null, or returns safely
-        // In unit test environment without Play Services binaries, constructor may throw or log
+        assertNull("Invalid dark map style JSON must return null", result)
     }
 }

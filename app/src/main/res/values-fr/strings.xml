@@ -1039,6 +1039,11 @@
     <string name="strava_disconnect_dialog_title">Se déconnecter de Strava ?</string>
     <string name="strava_disconnect_dialog_message">La déconnexion supprimera toutes les données synchronisées avec Strava de cet appareil :\n\n• Segments favoris et temps de passage\n• Itinéraires Strava\n• Liens d\'équipement avec Strava\n• Suivi des téléversements Strava des entraînements passés\n\nVos entraînements enregistrés (résumés, tracés GPS, données des capteurs) ne seront pas supprimés.</string>
     <string name="strava_disconnect_dialog_confirm">Déconnecter</string>
+    <string name="cloud_disconnect_dialog_confirm">Déconnecter</string>
+    <string name="dropbox_disconnect_dialog_title">Se déconnecter de Dropbox ?</string>
+    <string name="dropbox_disconnect_dialog_message">La déconnexion révoquera l\'accès à Dropbox sur cet appareil et arrêtera les téléversements et sauvegardes automatiques vers Dropbox. Les fichiers existants dans Dropbox et vos entraînements locaux ne seront pas supprimés.</string>
+    <string name="google_drive_disconnect_dialog_title">Se déconnecter de Google Drive ?</string>
+    <string name="google_drive_disconnect_dialog_message">La déconnexion fermera votre session Google Drive sur cet appareil et arrêtera les téléversements et sauvegardes automatiques vers Google Drive. Les fichiers existants dans Google Drive et vos entraînements locaux ne seront pas supprimés.</string>
     <string name="strava_overall_rank_description">Rang global #%1$d</string>
     <string name="no_upload">- Pas de chargement -</string>
     <string name="source_device">Source</string>
@@ -1593,6 +1598,13 @@
     <string name="tuning_default_format">Par défaut : %1$s</string>
     <string name="reset_to_defaults">Rétablir les paramètres par défaut</string>
     <string name="reset_to_defaults_success">Paramètres de réglage rétablis aux valeurs d\'usine par défaut.</string>
+    <string name="tuning_reset_defaults_dialog_title">Réinitialiser les paramètres avancés ?</string>
+    <string name="tuning_reset_defaults_dialog_message">Tous les paramètres avancés, cartes d\'entraînement, onglets de détails, radar et recherche de capteurs seront rétablis aux valeurs d\'usine. Vos entraînements et capteurs couplés ne seront pas supprimés.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Réinitialiser la pause automatique ?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Les paramètres de pause automatique pour %1$s seront rétablis aux valeurs d\'usine.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Réinitialiser les seuils VFC ?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Vos seuils personnalisés VFC DFA α1 (T1 et T2) seront rétablis aux valeurs d\'usine (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Réinitialiser</string>
     <string name="tuning_cat_sensor_search">Recherche de capteurs et déclencheurs</string>
     <string name="tuning_sensor_search_subtitle">%1$d tours de recherche, %2$s recherche automatique</string>
     <string name="tuning_sensor_search_active">Active</string>

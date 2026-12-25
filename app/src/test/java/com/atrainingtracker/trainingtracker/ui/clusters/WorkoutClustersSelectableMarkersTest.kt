@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -45,6 +47,7 @@ class WorkoutClustersSelectableMarkersTest {
         PeriodMarkerType.entries.forEach { prefManager.setPeriodMarkerTypeEnabled(it.name, true) }
     }
 
+    @Tst("TST-SET-045")
     @Test
     fun setClusterMarkerTypeEnabled_persistsAcrossInstancesAndIsolatesPeriodPrefs_TST_SET_045() = runBlocking {
         // TST-SET-045

@@ -2469,5 +2469,900 @@ class TestAtt10788PlatformStateMachineAndEscapedRegressions(unittest.TestCase):
             self.assertEqual(saved["escapes"]["total_process_escapes_count"], 5)
 
 
+class TestAtt10666MethodScorecardAdvisorySignals(unittest.TestCase):
+    """ATT-10666 / TST-PRO-176.3: Non-blocking advisory efficiency signals in method_scorecard.py."""
+
+    @tst("TST-PRO-176.3")
+    def test_advisory_efficiency_health_signals_commit_prod_and_gate3_revision_rate(self):
+        """ATT-10666 AC3: Emit non-blocking advisory warnings for CommitProd% < 65% and Gate 3 revision rate >= 35%."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_warn = os.path.join(tmp, "pm_warn.jsonl")
+            with open(pm_warn, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({
+                    "sprint_name": "2026-12-22_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 6, "completed_story_points": 12.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 5, "revisions": 2},
+                            "gate_6": {"total_tickets": 6, "revisions": 1, "bounces": 1},
+                        }
+                    },
+                }) + "\n")
+
+            low_prod_git = method_scorecard.parse_git_numstat_output("\n".join([
+                "COMMIT:1",
+                "40\t0\tapp/src/main/A.kt",
+                "COMMIT:2",
+                "20\t0\ttools/jira_util.py",
+                "COMMIT:3",
+                "15\t0\tdocs/requirements/req_process_stability_part3.md",
+            ]))
+            with patch("method_scorecard.collect_git_metrics", return_value=low_prod_git):
+                card_warn = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW52",
+                    process_version="aaa-v2",
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path=pm_warn,
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    query_jira=False,
+                )
+
+            adv = card_warn["advisory_health_signals"]
+            self.assertTrue(adv["non_blocking"])
+            self.assertEqual(adv["commit_prod_percent"], 33.3)
+            self.assertTrue(adv["commit_prod_below_target"])
+            self.assertEqual(adv["gate3_revision_rate_percent"], 40.0)
+            self.assertTrue(adv["gate3_revision_rate_above_target"])
+            self.assertEqual(len(adv["warnings"]), 2)
+            md_warn = method_scorecard.render_scorecard_markdown(card_warn)
+            self.assertIn("Advisory Efficiency Warning (Non-Blocking)", md_warn)
+            self.assertIn("CommitProd%` is 33.3% (< 65.0% target", md_warn)
+            self.assertIn("Tier-A Gate 3 first-pass revision rate is 40.0% (>= 35.0% target", md_warn)
+
+            # Healthy week (>= 65% CommitProd% and < 35% Gate 3 revision rate) emits zero advisory warnings
+            pm_ok = os.path.join(tmp, "pm_ok.jsonl")
+            with open(pm_ok, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({
+                    "sprint_name": "2026-12-22_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 6, "completed_story_points": 12.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 5, "revisions": 1},
+                            "gate_6": {"total_tickets": 6, "revisions": 0, "bounces": 0},
+                        }
+                    },
+                }) + "\n")
+            high_prod_git = method_scorecard.parse_git_numstat_output("\n".join([
+                "COMMIT:1",
+                "40\t0\tapp/src/main/A.kt",
+                "COMMIT:2",
+                "30\t0\tapp/src/main/B.kt",
+                "COMMIT:3",
+                "10\t0\ttools/jira_util.py",
+            ]))
+            with patch("method_scorecard.collect_git_metrics", return_value=high_prod_git):
+                card_ok = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW52",
+                    process_version="aaa-v2",
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path=pm_ok,
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    query_jira=False,
+                )
+            adv_ok = card_ok["advisory_health_signals"]
+            self.assertFalse(adv_ok["commit_prod_below_target"])
+            self.assertFalse(adv_ok["gate3_revision_rate_above_target"])
+            self.assertEqual(adv_ok["warnings"], [])
+            md_ok = method_scorecard.render_scorecard_markdown(card_ok)
+            self.assertNotIn("Advisory Efficiency Warning", md_ok)
+            self.assertIn("Advisory Efficiency Health (Non-Blocking)", md_ok)
+
+
+class TestAtt10307BeifangYieldAndContinuousPoReview(unittest.TestCase):
+    """ATT-10307: Report PO Follow-Up + Beifang ticket yield and clarify continuous per-ticket PO reviews."""
+
+    def test_beifang_yield_followup_rejections_and_continuous_po_reviews_in_scorecard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            with open(pm_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "sprint_name": "2026-12-03_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 4, "completed_story_points": 6.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 1, "revisions": 0},
+                            "gate_6": {"total_tickets": 4, "revisions": 0, "bounces": 0},
+                        }
+                    },
+                }) + "\n")
+
+            po_sessions_path = os.path.join(tmp, "po_sessions.jsonl")
+            with open(po_sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "iso_week": "2026-KW49",
+                    "status": "APPROVED",
+                    "minutes": 35.0,
+                    "baseline_sha": "abc1234",
+                }) + "\n")
+
+            tier_issues = [
+                {
+                    "key": "ATT-9101",
+                    "fields": {
+                        "summary": "Accepted with bug follow-up and Beifang",
+                        "issuetype": {"name": "Feature", "subtask": False},
+                        "labels": ["tier-b"],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 2.0,
+                        "issuelinks": [
+                            {"type": {"name": "Follow-up"}, "inwardIssue": {"key": "ATT-9111", "fields": {"issuetype": {"name": "Bug"}}}},
+                            {"type": {"name": "Beifang"}, "inwardIssue": {"key": "ATT-9121", "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]}}},
+                        ],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-03, FixVersion V5.0.0): Bug follow-up filed."}]},
+                    },
+                },
+                {
+                    "key": "ATT-9102",
+                    "fields": {
+                        "summary": "Accepted with refinement follow-up and Beifang",
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                        "labels": ["tier-b"],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 1.0,
+                        "issuelinks": [
+                            {"type": {"name": "Follow-up"}, "inwardIssue": {"key": "ATT-9112", "fields": {"issuetype": {"name": "Verbesserung"}}}},
+                            {"type": {"name": "Beifang"}, "inwardIssue": {"key": "ATT-9122", "fields": {"issuetype": {"name": "Verbesserung"}, "labels": ["review-beifang"]}}},
+                        ],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-04, FixVersion V5.0.0): Refinement follow-up filed."}]},
+                    },
+                },
+                {
+                    "key": "ATT-9103",
+                    "fields": {
+                        "summary": "Clean accepted despite Beifang sighting",
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                        "labels": ["tier-c"],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 1.0,
+                        "issuelinks": [
+                            {"type": {"name": "Beifang"}, "inwardIssue": {"key": "ATT-9123", "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]}}},
+                        ],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-05, FixVersion V5.0.0): Clean acceptance."}]},
+                    },
+                },
+                {
+                    "key": "ATT-9104",
+                    "fields": {
+                        "summary": "Deferred field test with PO comment",
+                        "issuetype": {"name": "Feature", "subtask": False},
+                        "labels": ["tier-b"],
+                        "status": {"name": "Final Review (Human)"},
+                        "customfield_10016": 2.0,
+                        "issuelinks": [],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-06): Deferred to Pixel 10 ride."}]},
+                    },
+                },
+            ]
+
+            non_accepted_po_issues = [
+                {
+                    "key": "ATT-9105",
+                    "fields": {
+                        "summary": "Outright rejected ticket",
+                        "issuetype": {"name": "Feature", "subtask": False},
+                        "labels": ["tier-b"],
+                        "status": {"name": "Analysis"},
+                        "issuelinks": [],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-06): n.i.O. Crash on resume."}]},
+                    },
+                },
+            ]
+
+            followup_issues = [
+                {
+                    "key": "ATT-9111",
+                    "fields": {
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["po-review-followup"],
+                        "created": "2026-12-03T10:00:00.000+0100",
+                    },
+                },
+                {
+                    "key": "ATT-9112",
+                    "fields": {
+                        "issuetype": {"name": "Verbesserung"},
+                        "labels": ["po-review-followup"],
+                        "created": "2026-12-04T11:00:00.000+0100",
+                    },
+                },
+            ]
+
+            beifang_issues = [
+                {
+                    "key": "ATT-9121",
+                    "fields": {
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["review-beifang"],
+                        "created": "2026-12-03T10:05:00.000+0100",
+                    },
+                },
+                {
+                    "key": "ATT-9122",
+                    "fields": {
+                        "issuetype": {"name": "Verbesserung"},
+                        "labels": ["review-beifang"],
+                        "created": "2026-12-04T11:05:00.000+0100",
+                    },
+                },
+                {
+                    "key": "ATT-9123",
+                    "fields": {
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["review-beifang"],
+                        "created": "2026-12-05T09:00:00.000+0100",
+                    },
+                },
+                {
+                    "key": "ATT-9124",
+                    "fields": {
+                        "issuetype": {"name": "Feature"},
+                        "labels": [],
+                        "issuelinks": [
+                            {"type": {"name": "Beifang"}, "outwardIssue": {"key": "ATT-9103"}},
+                        ],
+                        "created": "2026-12-05T12:00:00.000+0100",
+                    },
+                },
+                # Reviewed parent ticket returned by issueLinkType = Beifang (has inwardIssue only, no review-beifang) -> must NOT count as Beifang!
+                {
+                    "key": "ATT-9103",
+                    "fields": {
+                        "issuetype": {"name": "Verbesserung"},
+                        "labels": ["tier-c"],
+                        "issuelinks": [
+                            {"type": {"name": "Beifang"}, "inwardIssue": {"key": "ATT-9123"}},
+                        ],
+                        "created": "2026-12-02T08:00:00.000+0100",
+                    },
+                },
+                # Out-of-window Beifang (prior week) -> must NOT be counted in KW49!
+                {
+                    "key": "ATT-9199",
+                    "fields": {
+                        "issuetype": {"name": "Bug"},
+                        "labels": ["review-beifang"],
+                        "created": "2026-11-29T18:00:00.000+0100",
+                    },
+                },
+            ]
+
+            def fake_paged_search(jql, fields, role="coordinator", config=None, max_total=5000):
+                if "Final Review (Human)" in jql:
+                    return tier_issues
+                if "po-review-followup" in jql:
+                    return followup_issues
+                if "review-beifang" in jql:
+                    return beifang_issues
+                if "status != 'Erledigt'" in jql:
+                    return non_accepted_po_issues
+                return []
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n20\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW49",
+                    repo_root=REPO_ROOT,
+                    ref="HEAD",
+                    baseline_path="/nonexistent/b.json",
+                    process_metrics_path=pm_path,
+                    po_sessions_path=po_sessions_path,
+                    query_jira=True,
+                )
+
+            # Invariant Rule 3.1.4: Beifang MUST NOT pollute single-ticket acceptance buckets
+            split = card["po_acceptance_split"]
+            self.assertEqual(split["total_accepted"], 3)
+            self.assertEqual(split["clean_accepted"], 1)
+            self.assertEqual(split["accepted_with_refinement"], 1)
+            self.assertEqual(split["accepted_with_bug_escape"], 1)
+
+            # PO Review Yield (Follow-ups + Beifang + Rejections)
+            y = card["po_review_yield"]
+            self.assertEqual(y["direct_followups"]["total"], 2)
+            self.assertEqual(y["direct_followups"]["bugs_count"], 1)
+            self.assertEqual(y["direct_followups"]["bug_keys"], ["ATT-9111"])
+            self.assertEqual(y["direct_followups"]["refinements_count"], 1)
+            self.assertEqual(y["direct_followups"]["refinement_keys"], ["ATT-9112"])
+            self.assertEqual(y["direct_followups"]["with_refinement_parents_count"], 1)
+            self.assertEqual(y["direct_followups"]["with_po_bug_followup_parents_count"], 1)
+
+            bf = y["beifang"]
+            self.assertTrue(bf["excluded_from_single_ticket_escape_buckets"])
+            self.assertEqual(bf["total"], 4)
+            self.assertEqual(bf["bugs_count"], 2)
+            self.assertEqual(bf["bug_keys"], ["ATT-9121", "ATT-9123"])
+            self.assertEqual(bf["refinements_count"], 2)
+            self.assertEqual(bf["refinement_keys"], ["ATT-9122", "ATT-9124"])
+            self.assertEqual(bf["verbesserung_keys"], ["ATT-9122"])
+            self.assertEqual(bf["feature_keys"], ["ATT-9124"])
+
+            self.assertEqual(y["outright_rejections"]["count"], 1)
+            self.assertEqual(y["outright_rejections"]["issue_keys"], ["ATT-9105"])
+            self.assertEqual(y["total_yield_tickets"], 7)
+
+            # Continuous per-ticket PO reviews alongside weekly PO session minutes
+            cont = card["continuous_po_reviews"]
+            self.assertEqual(cont["individually_reviewed_tickets_count"], 5)
+            self.assertEqual(cont["accepted_with_po_comment_count"], 3)
+            self.assertEqual(cont["non_accepted_with_po_comment_count"], 2)
+            self.assertEqual(cont["weekly_session_minutes"], 35.0)
+
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Weekly PO Decision Session minutes (`po_sessions.jsonl`)", md)
+            self.assertNotIn("| Measured human PO minutes |", md)
+            self.assertIn("**PO Review Yield (Follow-Ups, Beifang & Rejections)**", md)
+            self.assertIn("`ATT-9121`, `ATT-9123`", md)
+            self.assertIn("`ATT-9122`, `ATT-9124`", md)
+            self.assertIn("`ATT-9111`", md)
+            self.assertIn("`ATT-9112`", md)
+            self.assertIn("Outright Rejections=1 (`ATT-9105`)", md)
+            self.assertIn("**PO Effort & Continuous Review Cadence Note**", md)
+            self.assertIn("5 individually PO-reviewed/commented ticket(s) in-window (3 accepted, 2 deferred/rejected/in-flight)", md)
+
+    def test_beifang_jql_fallback_on_missing_link_type_and_offline_cadence_note(self):
+        import datetime as dt
+
+        def fake_paged_search(jql, fields, role="coordinator", config=None, max_total=5000):
+            if "issueLinkType = Beifang" in jql:
+                raise RuntimeError("HTTP 400: Link type Beifang does not exist")
+            if "labels = review-beifang" in jql:
+                return [{"key": "ATT-9201", "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"], "created": "2026-12-03T10:00:00.000+0100"}}]
+            return []
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
+            res = method_scorecard.collect_jira_metrics(dt.date(2026, 11, 30), dt.date(2026, 12, 6))
+
+        self.assertEqual(res["po_review_yield"]["beifang"]["bug_keys"], ["ATT-9201"])
+        self.assertEqual(res["po_review_yield"]["beifang"]["total"], 1)
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/a.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+            offline_card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW49",
+                baseline_path="/nonexistent/b.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                po_minutes_override=40.0,
+                query_jira=False,
+            )
+        md_offline = method_scorecard.render_scorecard_markdown(offline_card)
+        self.assertIn("Weekly PO Decision Session minutes (`po_sessions.jsonl`)", md_offline)
+        self.assertIn("40.0 min", md_offline)
+        self.assertIn("n/a (Jira query skipped)", md_offline)
+
+
+class TestAtt10767Stage6ByReviewerModel(unittest.TestCase):
+    """ATT-10767 AC 3: Stratify Stage 6 metrics by reviewer plan_model/model and render compact markdown."""
+
+    def test_stage6_by_reviewer_model_stratification_and_markdown_rendering(self):
+        import sprint_metrics
+
+        self.assertEqual(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M562"), "google")
+        self.assertEqual(sprint_metrics.ACTIVE_PROCESS_VERSION, "aaa-v2")
+
+        issues = [
+            # M530 (Hydrogen High) - 1 evaluated, 0 bounced, Erledigt clean
+            {
+                "key": "ATT-2001",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-c"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 1.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-hydrogen-tiered-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-h1 plan_model=MODEL_PLACEHOLDER_M530]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M562 (Helium xhigh) - ticket 1: bounced once then PASS, Erledigt clean
+            {
+                "key": "ATT-2002",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 2.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he1 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he2 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # M562 (Helium xhigh) - ticket 2: no bounce, Erledigt with PO-caught Bug follow-up
+            {
+                "key": "ATT-2003",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 2.0,
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up"},
+                            "inwardIssue": {
+                                "key": "ATT-2099",
+                                "fields": {"issuetype": {"name": "Bug"}, "labels": ["po-review-followup"]},
+                            },
+                        }
+                    ],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-helium-tiered-xhigh "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-he3 plan_model=MODEL_PLACEHOLDER_M562]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M532 (Neon High) - 1 evaluated, 1 bounced, Final Review (Human) (not yet accepted)
+            {
+                "key": "ATT-2004",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["tier-b"],
+                    "status": {"name": "Final Review (Human)"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-n1 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=none "
+                                    "conv_id=c-n2 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # M405 (Claude Sonnet) - 1 evaluated, 0 bounced, Erledigt clean
+            {
+                "key": "ATT-2005",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # M402 (Claude Opus) - 1 evaluated, 1 bounced, Erledigt clean
+            {
+                "key": "ATT-2006",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 5.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-opus-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c2 plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-opus-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-c2 plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+        ]
+
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        by_model = prov["stage6_by_reviewer_model"]
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M530"],
+            {
+                "evaluated_tickets": 1,
+                "bounced_tickets": 0,
+                "bounce_rate_percent": 0.0,
+                "accepted_clean": 1,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 1,
+            },
+        )
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M562"],
+            {
+                "evaluated_tickets": 2,
+                "bounced_tickets": 1,
+                "bounce_rate_percent": 50.0,
+                "accepted_clean": 1,
+                "accepted_with_bug_escape": 1,
+                "accepted_with_refinement": 0,
+                "accepted_total": 2,
+            },
+        )
+        self.assertEqual(
+            by_model["MODEL_PLACEHOLDER_M532"],
+            {
+                "evaluated_tickets": 1,
+                "bounced_tickets": 1,
+                "bounce_rate_percent": 100.0,
+                "accepted_clean": 0,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 0,
+            },
+        )
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["evaluated_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["bounce_rate_percent"], 0.0)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M405"]["accepted_clean"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["evaluated_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["bounced_tickets"], 1)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["bounce_rate_percent"], 100.0)
+        self.assertEqual(by_model["MODEL_PLACEHOLDER_M402"]["accepted_clean"], 1)
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/a.py\n")
+        followup_bug = {
+            "key": "ATT-2099",
+            "fields": {"issuetype": {"name": "Bug"}, "labels": ["po-review-followup"]},
+        }
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, [followup_bug], [], []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW52",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+            )
+        self.assertEqual(card["process_version"], "aaa-v2")
+        self.assertIn("MODEL_PLACEHOLDER_M562", card["stage6_by_reviewer_model"])
+        self.assertEqual(card["stage_6_cold_review"]["by_reviewer_model"], card["stage6_by_reviewer_model"])
+
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("stage6_by_reviewer_model", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M530` | 1 | 0 | 0.0% | 1 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M562` | 2 | 1 | 50.0% | 1 | 1", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M532` | 1 | 1 | 100.0% | 0 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M405` | 1 | 0 | 0.0% | 1 | 0", md)
+        self.assertIn("`MODEL_PLACEHOLDER_M402` | 1 | 1 | 100.0% | 1 | 0", md)
+
+
+class TestAtt10789DualProbeScorecardVerification(unittest.TestCase):
+    """ATT-10789 (REQ-PRO-178.3): Verify both Sonnet (M405) and Opus (M402) outage probes and isolate legacy single-probe rows."""
+
+    @tst("TST-PRO-178.3")
+    def test_dual_probe_agentapi_verification_and_legacy_single_probe_distinction(self):
+        issues = [
+            # 1. Valid dual-probe row (M405 + M402, 0 planner steps)
+            {
+                "key": "ATT-3001",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-25T09:05:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps;opus=0steps "
+                                    "sonnet_probe_conv_id=s4050001-0000-0000-0000-000000000001 "
+                                    "opus_probe_conv_id=o4020001-0000-0000-0000-000000000002 "
+                                    "probe_ts=2026-12-25T09:00:00Z conv_id=c-n1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+            # 2. Failed dual-probe row (Opus probe ran 3 steps & resolved to M532)
+            {
+                "key": "ATT-3002",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-25T09:10:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps;opus=3steps "
+                                    "sonnet_probe_conv_id=s4050002-0000-0000-0000-000000000003 "
+                                    "opus_probe_conv_id=o402bad1-0000-0000-0000-000000000004 "
+                                    "probe_ts=2026-12-25T09:05:00Z conv_id=c-n2 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+            # 3. Historical pre-cutoff single-probe legacy row (no opus_probe_conv_id) -> distinguished cleanly without crash
+            {
+                "key": "ATT-3003",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-16T09:10:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet=0steps "
+                                    "probe_conv_id=a057f1f4-0000-0000-0000-000000000005 "
+                                    "probe_ts=2026-12-16T09:05:00Z conv_id=c-n3 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+        meta_map = {
+            "s4050001-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "o4020001-0000-0000-0000-000000000002": {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": 0},
+            "s4050002-0000-0000-0000-000000000003": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "o402bad1-0000-0000-0000-000000000004": {"plan_model": "MODEL_PLACEHOLDER_M532", "planner_steps": 3},
+        }
+        prov = method_scorecard.compute_independent_stage6_metrics(
+            issues,
+            probe_metadata_resolver=lambda cid: meta_map.get(cid, {}),
+        )
+        self.assertEqual(prov["dual_probe_rows_count"], 2)
+        self.assertEqual(prov["dual_probe_verified_count"], 1)
+        self.assertEqual(prov["single_probe_legacy_count"], 1)
+        self.assertEqual(prov["dual_probe_verification_failure_count"], 1)
+        self.assertEqual(prov["dual_probe_verification_failures"][0]["ticket"], "ATT-3002")
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M532!=MODEL_PLACEHOLDER_M402", prov["dual_probe_verification_failures"][0]["reason"])
+        self.assertIn("planner_steps=3!=0", prov["dual_probe_verification_failures"][0]["reason"])
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]), \
+             patch("jira_util.resolve_agentapi_conversation_provenance", side_effect=lambda cid: meta_map.get(cid, {})):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW52",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                post_hoc_rereview_queue_path="/nonexistent/queue.md",
+            )
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("`dual_probes`: 1/2 (`legacy_single`: 1)", md)
+        self.assertIn("Stage 6 Dual-Probe Verification Failure", md)
+        self.assertIn("`ATT-3002`", md)
+
+        # 4. Bounce 1/5 regressions: partial Opus {} or planner_steps=None -> unverified_offline (NOT verified); identical Sonnet==Opus offline -> failed
+        edge_issues = [
+            {
+                "key": "ATT-3004",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:05:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=s405part-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=o402miss-0000-0000-0000-000000000002 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n4 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+            {
+                "key": "ATT-3005",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:06:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=s405nostep-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=o402nostep-0000-0000-0000-000000000002 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n5 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+            {
+                "key": "ATT-3006",
+                "fields": {
+                    "issuetype": {"name": "Bug", "subtask": False}, "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {"comments": [{"created": "2026-12-25T09:07:00Z", "body": (
+                        "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                        "independent=false fallback=anthropic_upstream_outage "
+                        "sonnet_probe_conv_id=same0001-0000-0000-0000-000000000001 "
+                        "opus_probe_conv_id=same0001-0000-0000-0000-000000000001 "
+                        "probe_ts=2026-12-25T09:00:00Z conv_id=c-n6 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                    )}]},
+                },
+            },
+        ]
+        edge_meta = {
+            "s405part-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0},
+            "s405nostep-0000-0000-0000-000000000001": {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": None},
+            "o402nostep-0000-0000-0000-000000000002": {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": None},
+        }
+        edge_prov = method_scorecard.compute_independent_stage6_metrics(
+            edge_issues, probe_metadata_resolver=lambda cid: edge_meta.get(cid, {}),
+        )
+        self.assertEqual(edge_prov["dual_probe_rows_count"], 3)
+        self.assertEqual(edge_prov["dual_probe_verified_count"], 0)
+        self.assertEqual(edge_prov["dual_probe_verification_failure_count"], 1)
+        self.assertEqual(edge_prov["dual_probe_verification_failures"][0]["ticket"], "ATT-3006")
+
+    def test_c51_09_scorecard_persists_population_query_and_consumes_android_python_breakdown(self):
+        """ATT-10799 / C51-09: Scorecard persists explicit population_query & window definitions and surfaces Android vs Python breakdown."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "weekly_2026_KW51.json"), "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW51",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 12146, "passed": 12146, "failures": 0, "errors": 0, "skipped": 0},
+                    "android_tests": {"total": 11085, "passed": 11085, "failures": 0, "errors": 0, "skipped": 0},
+                    "python_tests": {"total": 1061, "passed": 1061, "failures": 0, "errors": 0, "skipped": 0},
+                    "coverage": {"global": {"line_percent": 90.92, "branch_percent": 71.6}},
+                }, f)
+
+            tier_a_issue = {
+                "key": "ATT-9001",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "customfield_10016": 3.0,
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-18T10:00:00Z",
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=c-1 plan_model=MODEL_PLACEHOLDER_M405]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ]
+                    },
+                },
+            }
+
+            def _fake_jql(jql, fields_arg, role="coordinator", config=None):
+                if "Final Review (Human)" in jql:
+                    return [tier_a_issue]
+                return []
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={}), \
+                 patch("jira_util.paged_jql_search", side_effect=_fake_jql):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW51",
+                    repo_root=tmp,
+                    query_jira=True,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    flake_register_path="/nonexistent/flake.jsonl",
+                    post_hoc_rereview_queue_path="/nonexistent/queue.md",
+                )
+
+            pop_q = card.get("population_query") or {}
+            self.assertEqual(pop_q["iso_week"], "2026-KW51")
+            self.assertEqual(pop_q["window_start"], "2026-12-14")
+            self.assertEqual(pop_q["window_end"], "2026-12-20")
+            self.assertEqual(pop_q["window_end_exclusive"], "2026-12-21")
+            self.assertEqual(pop_q["snapshot_timestamp_field"], "recorded_at")
+            s6_pq = pop_q["independent_stage6_rate"]
+            self.assertIn("Final Review (Human)", s6_pq["population_query"])
+            self.assertIn("2026-12-14", s6_pq["population_query"])
+            self.assertIn("2026-12-21", s6_pq["population_query"])
+            self.assertEqual(s6_pq["window_semantics"], "updated_in_iso_week_point_in_time_snapshot")
+            self.assertEqual(card["stage_6_cold_review"]["population_query"], s6_pq)
+            self.assertIn("population_definition", card["stage_6_cold_review"]["provenance"])
+
+            wte = card["weekly_test_evidence"]
+            self.assertEqual(wte["total_tests"], 12146)
+            self.assertEqual(wte["android_total_tests"], 11085)
+            self.assertEqual(wte["python_total_tests"], 1061)
+            self.assertTrue(wte["unit_tests_is_combined"])
+
+            # Idempotency check across distinct recorded_at timestamps
+            out_jsonl = os.path.join(tmp, "method_scorecard.jsonl")
+            card["recorded_at"] = "2026-12-20T14:06:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card, out_jsonl)
+            card2 = json.loads(json.dumps(card))
+            card2["recorded_at"] = "2026-12-20T18:00:00+00:00"
+            method_scorecard.persist_scorecard_jsonl(card2, out_jsonl)
+            with open(out_jsonl, "r", encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f if line.strip()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recorded_at"], "2026-12-20T14:06:00+00:00")
+
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("KPI Population & Snapshot (`population_query`)", md)
+            self.assertIn("11,085 Android + 1,061 Python", md)
+
+
 if __name__ == "__main__":
     unittest.main()

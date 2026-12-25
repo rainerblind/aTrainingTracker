@@ -40,7 +40,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.lang.reflect.Modifier
 
 /**
  * Architectural and behavioral contract tests for multi-tier map polyline layering:
@@ -206,23 +205,6 @@ class RouteClimbSegmentLayeringContractTest {
     @Tst("TST-UI-279")
     @Test
     fun testClimbHighlightData_zIndexAndMapContentScopeContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapContentScopeImpl\$ClimbHighlightData")
-        assertNotNull("MapContentScopeImpl\$ClimbHighlightData class must exist", clazz)
-
-        val fieldNames = clazz.declaredFields.map { it.name }
-        assertTrue("ClimbHighlightData must declare baseZIndex field", fieldNames.contains("baseZIndex"))
-        assertTrue("ClimbHighlightData must declare zIndex field", fieldNames.contains("zIndex"))
-        assertTrue("ClimbHighlightData must declare width field", fieldNames.contains("width"))
-        assertTrue("ClimbHighlightData must declare isDashed field", fieldNames.contains("isDashed"))
-        assertTrue("ClimbHighlightData must declare path field", fieldNames.contains("path"))
-        assertTrue("ClimbHighlightData must declare color field", fieldNames.contains("color"))
-
-        val mapLayersClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
-        assertNotNull(
-            "ClimbHighlightLayer composable must be declared in MapLayersKt",
-            mapLayersClass.declaredMethods.find { it.name.startsWith("ClimbHighlightLayer") }
-        )
-
         assertEquals("CLIMB_BASE_Z_INDEX must be 4.5f", 4.5f, MapVisualization.CLIMB_BASE_Z_INDEX, 0.001f)
         assertEquals("CLIMB_Z_INDEX must be 28.0f", 28.0f, MapVisualization.CLIMB_Z_INDEX, 0.001f)
         assertEquals("CLIMB_WIDTH must be 10.0f", 10.0f, MapVisualization.CLIMB_WIDTH, 0.001f)
@@ -340,21 +322,6 @@ class RouteClimbSegmentLayeringContractTest {
     @Tst("TST-UI-279")
     @Test
     fun testMapLayers_twoLayerXRaySandwichAndAntiDoubleDarkeningContract() {
-        val mapLayersClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
-        assertNotNull("MapLayersKt class must exist", mapLayersClass)
-        assertNotNull(
-            "XRayPolyline composable must be declared in MapLayersKt",
-            mapLayersClass.declaredMethods.find { it.name.startsWith("XRayPolyline") }
-        )
-
-        val routeScreenClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        assertNotNull(
-            "RouteOnMapScreen composable must be declared and public",
-            routeScreenClass.declaredMethods.find {
-                it.name.startsWith("RouteOnMapScreen") && Modifier.isPublic(it.modifiers)
-            }
-        )
-
         val xRaySegment = MapSegment(
             stravaId = 2001L,
             name = "Partial-Overlap Segment",

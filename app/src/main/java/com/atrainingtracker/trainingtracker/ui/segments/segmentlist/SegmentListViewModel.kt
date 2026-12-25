@@ -63,7 +63,11 @@ class SegmentListViewModel(
     private val segmentsRepository: SegmentsRepository,
     private val routesRepository: RoutesRepository,
     private val banalServiceRepository: BANALServiceRepository
-) : BaseMappableListViewModel<SegmentWithPath, SegmentSortOrder>(application, SegmentSortOrder.DISTANCE_TO_USER, SegmentSortOrder.DISTANCE_TO_USER) {
+) : BaseMappableListViewModel<SegmentWithPath, SegmentSortOrder>(
+    application,
+    SegmentSortOrder.DISTANCE_TO_USER,
+    SegmentSortOrder.DISTANCE_TO_USER
+) {
 
     private val preferenceManager = MyPreferenceManager.getInstance(application)
 
@@ -168,7 +172,8 @@ class SegmentListViewModel(
 
     /**
      * Refreshes starred segments for the specified [sport] on [viewModelScope].
-     * Catches and logs all non-cancellation exceptions to prevent crashes during pull-to-refresh (REQ-MAP-061.2, ATT-6165).
+     * Catches and logs all non-cancellation exceptions to prevent crashes during pull-to-refresh
+     * (REQ-MAP-061.2, ATT-6165).
      */
     fun onRefresh(sport: BSportType) {
         viewModelScope.launch {

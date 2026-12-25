@@ -474,6 +474,32 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             self.assertIn(f"SYS-INT-{i:03d}", apk_txt)
             self.assertIn(f"SYS-IF-{i:02d}", apk_txt)
 
+    def test_kw49_po_retro_review_later_and_fab_placement_contracts(self):
+        """ATT-10299: KW49 PO retro rules in sprint-planner SKILL.md (453 vs 454) and design_guidelines.md (bottom-right FAB)."""
+        sprint_planner = _read_repo_file(".agents/skills/sprint-planner/SKILL.md")
+        for tok in (
+            "I will review this later",
+            "Bereit für PO Abnahme",
+            "453",
+            "Final Review (Human)",
+            "MUST NOT",
+            "defer-systemtest",
+            "454",
+            "SYS.5",
+        ):
+            self.assertIn(tok, sprint_planner)
+
+        design_guidelines = _read_repo_file("docs/design_guidelines.md")
+        for tok in (
+            "FloatingActionButton",
+            "Scaffold(floatingActionButton = ...)",
+            "bottom-right",
+            "Add Sensor, Add Equipment, Add Race",
+            "MUST NOT",
+            "inside page or section headings",
+        ):
+            self.assertIn(tok, design_guidelines)
+
 
 if __name__ == "__main__":
     unittest.main()

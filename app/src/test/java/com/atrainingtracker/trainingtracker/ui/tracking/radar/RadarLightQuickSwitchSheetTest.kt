@@ -42,12 +42,14 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeMode
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -429,9 +431,24 @@ class RadarLightQuickSwitchSheetTest {
             }
         }
 
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("QuickSwitchThemeCapture_$fileName").assertIsDisplayed()
+        assertEquals(
+            "Both Non-StVZO and StVZO columns must render RadarLightMode_AUTO chip",
+            2,
+            composeTestRule.onAllNodesWithTag("RadarLightMode_AUTO").fetchSemanticsNodes().size
+        )
+        assertEquals(
+            "Non-StVZO and StVZO columns must both render SOLID chip",
+            2,
+            composeTestRule.onAllNodesWithTag("RadarLightMode_SOLID").fetchSemanticsNodes().size
+        )
+
         val bmp = composeTestRule.onNodeWithTag("QuickSwitchThemeCapture_$fileName")
             .captureToImage()
             .asAndroidBitmap()
+        assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
+        assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
         val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/$fileName")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
@@ -445,6 +462,7 @@ class RadarLightQuickSwitchSheetTest {
      * in docs/engineering/walkthroughs/img/ for visual self-inspection.
      */
     @Test
+    @Tst("TST-CON-047.4")
     @Config(qualifiers = "w880dp-h1200dp-xxhdpi")
     fun testContent_captureLightScreenshot_ATT8674() {
         captureQuickSwitchThemeScreenshot(darkTheme = false, fileName = "ATT-8674_quick_switch_light.png")
@@ -455,6 +473,7 @@ class RadarLightQuickSwitchSheetTest {
      * in docs/engineering/walkthroughs/img/ for visual self-inspection.
      */
     @Test
+    @Tst("TST-CON-047.4")
     @Config(qualifiers = "w880dp-h1200dp-xxhdpi")
     fun testContent_captureDarkScreenshot_ATT8674() {
         captureQuickSwitchThemeScreenshot(darkTheme = true, fileName = "ATT-8674_quick_switch_dark.png")

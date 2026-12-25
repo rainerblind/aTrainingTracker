@@ -42,6 +42,8 @@ DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH = os.path.join(
     REPO_ROOT, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md"
 )
 DEFAULT_V5_TARGET_RELEASE_DATE = "2026-12-28"
+ADVISORY_COMMIT_PROD_MIN_PERCENT = 65.0
+ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT = 35.0
 
 PO_APPROVED_SPRINT_ID = 447
 PO_ACCEPTANCE_SPRINT_ID = 453
@@ -69,6 +71,7 @@ KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
     "MODEL_PLACEHOLDER_M405": "anthropic",
     "MODEL_PLACEHOLDER_M532": "google",
     "MODEL_PLACEHOLDER_M530": "google",
+    "MODEL_PLACEHOLDER_M562": "google",
 }
 POST_HOC_QUEUE_ROW_RE = re.compile(
     r"^\|\s*(P[0-9]+)\s*\|\s*`?(ATT-\d+)`?\s*\|.*\|\s*`?(PENDING|IN_PROGRESS|COMPLETED|DONE|WAIVED)`?\s*\|",
@@ -500,9 +503,53 @@ def _is_valid_circuit_breaker_probe_reuse(occurrences, jira_util_mod, window_min
     return True
 
 
-def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_path=None):
+def _verify_stage6_outage_probes(prov, jira_util_mod, resolver_fn, cache):
+    """Verify Sonnet (M405) + Opus (M402) outage probes via cached agentapi metadata; distinguish legacy rows."""
+    sonnet_id = (prov.get("sonnet_probe_conv_id") or prov.get("probe_conv_id") or "").strip()
+    opus_id = (prov.get("opus_probe_conv_id") or "").strip()
+    if not opus_id:
+        return "legacy_single_probe", None
+    if not sonnet_id:
+        return "failed", "missing Sonnet probe ID"
+    if jira_util_mod._normalize_probe_id(sonnet_id) == jira_util_mod._normalize_probe_id(opus_id):
+        return "failed", f"Sonnet and Opus probe IDs must be distinct ({sonnet_id[:8]})"
+
+    def _lookup(pid):
+        if pid not in cache:
+            try:
+                cache[pid] = resolver_fn(pid) or {}
+            except Exception:
+                cache[pid] = {}
+        return cache[pid]
+
+    failures = []
+    both_verified = True
+    for lbl, pid, exp_pm in (("Sonnet", sonnet_id, "MODEL_PLACEHOLDER_M405"), ("Opus", opus_id, "MODEL_PLACEHOLDER_M402")):
+        meta = _lookup(pid)
+        pm = (meta.get("plan_model") or "").strip()
+        steps = meta.get("planner_steps")
+        if pm and pm != exp_pm:
+            failures.append(f"{lbl} {pid[:8]} plan_model={pm}!={exp_pm}")
+        if steps is not None and int(steps) != 0:
+            failures.append(f"{lbl} {pid[:8]} planner_steps={steps}!=0")
+        if not (pm == exp_pm and steps is not None and int(steps) == 0):
+            both_verified = False
+    if failures:
+        return "failed", "; ".join(failures)
+    return ("verified" if both_verified else "unverified_offline"), None
+
+
+def compute_independent_stage6_metrics(
+    issues,
+    queued_ticket_keys=None,
+    queue_path=None,
+    followup_issue_types_by_key=None,
+    probe_metadata_resolver=None,
+    verify_probe_metadata=True,
+):
     """
-    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues.
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues,
+    plus per-reviewer-model stratification (stage6_by_reviewer_model, ATT-10767).
     Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket for verdict metrics, scans ALL Stage 6
     provenance rows per tier-a ticket for cross-ticket stale probe conversation ID reuse (ATT-10050 S-01 / Q50-02,
     deduplicating per-ticket so intra-ticket bounce reuse is not double-counted, and recognizing valid <= 60 min
@@ -525,6 +572,12 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
     all_tagged_total = 0
     all_independent = 0
     tier_a_non_independent_keys = []
+    stage6_by_reviewer_model = {}
+    dual_probe_rows_count = 0
+    dual_probe_verified_count = 0
+    single_probe_legacy_count = 0
+    dual_probe_verification_failures = []
+    probe_meta_cache = {}
 
     queue_key_set = None
     if queued_ticket_keys is not None:
@@ -569,6 +622,35 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         if is_independent:
             all_independent += 1
 
+        model_name = (prov.get("model") or "").strip()
+        bucket_key = (
+            plan_model
+            if plan_model and plan_model.lower() not in ("unspecified", "none", "null")
+            else (model_name if model_name and model_name.lower() not in ("unspecified", "none", "null") else "unspecified")
+        )
+        m_bucket = stage6_by_reviewer_model.setdefault(
+            bucket_key,
+            {
+                "evaluated_tickets": 0,
+                "bounced_tickets": 0,
+                "bounce_rate_percent": 0.0,
+                "accepted_clean": 0,
+                "accepted_with_bug_escape": 0,
+                "accepted_with_refinement": 0,
+                "accepted_total": 0,
+            },
+        )
+        m_bucket["evaluated_tickets"] += 1
+        if jira_util.count_final_review_bounces(comments) > 0:
+            m_bucket["bounced_tickets"] += 1
+        st_lower = ((fields.get("status") or {}).get("name") or "").strip().lower()
+        if st_lower == "erledigt":
+            m_bucket["accepted_total"] += 1
+            acc = classify_po_acceptance_buckets([issue], followup_issue_types_by_key=followup_issue_types_by_key)
+            m_bucket["accepted_clean"] += int(acc.get("clean_accepted", 0) or 0)
+            m_bucket["accepted_with_bug_escape"] += int(acc.get("accepted_with_bug_escape", 0) or 0)
+            m_bucket["accepted_with_refinement"] += int(acc.get("accepted_with_refinement", 0) or 0)
+
         if jira_util.extract_risk_tier(issue) == "tier-a":
             tier_a_total += 1
             if is_independent:
@@ -583,9 +665,27 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
                     tier_a_fallback_by_reason["unsanctioned_other"] += 1
                 if quota_probe and quota_probe.lower() != "unverified":
                     tier_a_fallback_with_quota_probe += 1
+                if fallback == "anthropic_upstream_outage":
+                    res_fn = probe_metadata_resolver or (
+                        jira_util.resolve_agentapi_conversation_provenance if verify_probe_metadata else (lambda _cid: {})
+                    )
+                    dp_status, dp_reason = _verify_stage6_outage_probes(prov, jira_util, res_fn, probe_meta_cache)
+                    if dp_status == "legacy_single_probe":
+                        single_probe_legacy_count += 1
+                    else:
+                        dual_probe_rows_count += 1
+                        if dp_status == "verified":
+                            dual_probe_verified_count += 1
+                        elif dp_status == "failed":
+                            dual_probe_verification_failures.append({
+                                "ticket": issue_key.upper(),
+                                "reason": dp_reason,
+                                "sonnet_probe_conv_id": prov.get("sonnet_probe_conv_id") or prov.get("probe_conv_id"),
+                                "opus_probe_conv_id": prov.get("opus_probe_conv_id"),
+                            })
             for row_prov in prov_list:
                 row_fb = (row_prov.get("fallback") or "none").strip().lower()
-                if row_fb not in ("", "none") or row_prov.get("probe_conv_id"):
+                if row_fb not in ("", "none") or any(row_prov.get(k) for k in ("probe_conv_id", "sonnet_probe_conv_id", "opus_probe_conv_id")):
                     for pid in jira_util.extract_stage6_probe_ids(row_prov):
                         probe_id_occurrences.setdefault(pid, []).append((issue_key.upper(), row_prov))
             if plan_model or prov.get("conv_id"):
@@ -607,6 +707,10 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         if queue_key_set is not None
         else []
     )
+    for m_bucket in stage6_by_reviewer_model.values():
+        ev = m_bucket["evaluated_tickets"]
+        m_bucket["bounce_rate_percent"] = round(100.0 * m_bucket["bounced_tickets"] / ev, 1) if ev > 0 else 0.0
+
     rate = round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None
     return {
         "independent_stage6_rate": rate,
@@ -626,6 +730,17 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         "queue_crosscheck_enabled": queue_key_set is not None,
         "missing_from_rereview_queue_count": len(missing_from_queue_keys) if queue_key_set is not None else None,
         "missing_from_rereview_queue_keys": missing_from_queue_keys,
+        "stage6_by_reviewer_model": stage6_by_reviewer_model,
+        "dual_probe_rows_count": dual_probe_rows_count,
+        "dual_probe_verified_count": dual_probe_verified_count,
+        "single_probe_legacy_count": single_probe_legacy_count,
+        "dual_probe_verification_failures": dual_probe_verification_failures,
+        "dual_probe_verification_failure_count": len(dual_probe_verification_failures),
+        "population_definition": {
+            "numerator": "tier_a_independent (latest [STAGE6-PROVENANCE ...] comment per tier-a issue with independent=true, vendor != author_vendor, and matching plan_model vendor)",
+            "denominator": "tier_a_total (tier-a issues in evaluated population carrying >= 1 [STAGE6-PROVENANCE ...] comment)",
+            "rate_formula": "round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None",
+        },
     }
 
 
@@ -973,8 +1088,86 @@ def collect_jira_metrics(
         i["key"]: ((i.get("fields") or {}).get("issuetype") or {}).get("name", "")
         for i in followups
     }
+
+    beifang_fields = ["summary", "issuetype", "labels", "status", "issuelinks", "created"]
+    beifang_jql_primary = (
+        f"project = ATT AND (labels = review-beifang OR issueLinkType = Beifang) "
+        f"AND created >= '{start_s}' AND created < '{end_plus_one}'"
+    )
+    beifang_jql_fallback = (
+        f"project = ATT AND labels = review-beifang "
+        f"AND created >= '{start_s}' AND created < '{end_plus_one}'"
+    )
+    try:
+        beifang_issues = jira_util.paged_jql_search(
+            beifang_jql_primary,
+            beifang_fields,
+            role=role,
+            config=config,
+        )
+    except StopIteration:
+        beifang_issues = []
+    except Exception:
+        try:
+            beifang_issues = jira_util.paged_jql_search(
+                beifang_jql_fallback,
+                beifang_fields,
+                role=role,
+                config=config,
+            )
+        except StopIteration:
+            beifang_issues = []
+
+    non_accepted_po_fields = ["summary", "issuetype", "labels", "status", "issuelinks", "comment", "updated"]
+    non_accepted_po_jql_primary = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() "
+        f"AND status != 'Erledigt' "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one}' "
+        f"AND (status = Abgelehnt OR comment ~ '\"PO Review\"' OR comment ~ '\"Revision needed\"' OR labels = resolution-rejected)"
+    )
+    non_accepted_po_jql_fallback = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() "
+        f"AND status != 'Erledigt' "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one}' "
+        f"AND (comment ~ '\"PO Review\"' OR labels = resolution-rejected)"
+    )
+    try:
+        non_accepted_po_raw = jira_util.paged_jql_search(
+            non_accepted_po_jql_primary,
+            non_accepted_po_fields,
+            role=role,
+            config=config,
+        )
+    except StopIteration:
+        non_accepted_po_raw = []
+    except Exception:
+        try:
+            non_accepted_po_raw = jira_util.paged_jql_search(
+                non_accepted_po_jql_fallback,
+                non_accepted_po_fields,
+                role=role,
+                config=config,
+            )
+        except (StopIteration, Exception):
+            non_accepted_po_raw = []
+    non_accepted_po_issues = [
+        iss for iss in (non_accepted_po_raw or []) if not _is_excluded_scorecard_issue(iss)
+    ]
+
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
     po_bug_details = sprint_metrics.collect_po_review_bug_followup_details(accepted_issues, followup_types)
+    reviewed_scope_issues = list(parent_issues) + list(non_accepted_po_issues)
+    po_review_yield, continuous_po_reviews = sprint_metrics.collect_po_review_yield_and_continuous_stats(
+        reviewed_scope_issues=reviewed_scope_issues,
+        accepted_issues=accepted_issues,
+        po_acceptance_split=po_acceptance_split,
+        followup_issue_types_by_key=followup_types,
+        followup_issues=followups,
+        beifang_issues=beifang_issues,
+        include_beifang_from_parent_links=False,
+        start_date=start_date,
+        end_date=end_date,
+    )
     escaped_regressions = collect_escaped_regressions(
         in_window_bugs,
         followups=followups,
@@ -993,6 +1186,7 @@ def collect_jira_metrics(
     stage6_provenance = compute_independent_stage6_metrics(
         parent_issues,
         queue_path=post_hoc_rereview_queue_path,
+        followup_issue_types_by_key=followup_types,
     )
 
     return {
@@ -1010,8 +1204,20 @@ def collect_jira_metrics(
         "tier_cohort_breakdown": tier_cohort_breakdown,
         "tier_status_breakdown": tier_status_breakdown,
         "po_acceptance_split": po_acceptance_split,
+        "po_review_yield": po_review_yield,
+        "continuous_po_reviews": continuous_po_reviews,
         "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
         "stage_6_provenance": stage6_provenance,
+        "stage6_by_reviewer_model": stage6_provenance["stage6_by_reviewer_model"],
+        "queries": {
+            "tier_jql": tier_jql,
+            "escape_jql": escape_jql,
+            "field_jql": field_jql,
+            "followup_jql": followup_jql,
+            "beifang_jql": beifang_jql_primary,
+            "non_accepted_po_jql": non_accepted_po_jql_primary,
+            "excludes": ["Sub-tasks", "Epics", "Review & Retro", "Wochen Review & Retro"],
+        },
     }
 
 
@@ -1238,6 +1444,20 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
 
     cov_glob = (data.get("coverage") or {}).get("global") or {}
     drift = data.get("drift_since_baseline")
+    breakdown = data.get("test_totals_breakdown") if isinstance(data.get("test_totals_breakdown"), dict) else {}
+    py_data = data.get("python_tests") if isinstance(data.get("python_tests"), dict) else (breakdown.get("python") if isinstance(breakdown.get("python"), dict) else None)
+    and_data = data.get("android_tests") if isinstance(data.get("android_tests"), dict) else (breakdown.get("android") if isinstance(breakdown.get("android"), dict) else None)
+    py_total = int((py_data or {}).get("total", 0) or 0)
+    py_passed = int((py_data or {}).get("passed", 0) or 0)
+    if and_data is not None:
+        and_total = int(and_data.get("total", 0) or 0)
+        and_passed = int(and_data.get("passed", 0) or 0)
+    elif py_total > 0:
+        and_total = max(0, total - py_total)
+        and_passed = max(0, passed - py_passed)
+    else:
+        and_total = total
+        and_passed = passed
     return {
         "target": str(data.get("target") or target_slug),
         "path": json_path,
@@ -1249,11 +1469,61 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
         "integrated_commit": data.get("integrated_commit"),
         "total_tests": total,
         "passed_tests": passed,
+        "android_total_tests": and_total,
+        "android_passed_tests": and_passed,
+        "python_total_tests": py_total,
+        "python_passed_tests": py_passed,
+        "unit_tests_is_combined": True,
         "failures": failures,
         "errors": errors,
         "line_coverage_percent": cov_glob.get("line_percent"),
         "branch_coverage_percent": cov_glob.get("branch_percent"),
         "drift_since_baseline": drift if isinstance(drift, dict) else None,
+    }
+
+
+def evaluate_advisory_efficiency_signals(commits_stats, gates_1_to_5_stats):
+    """
+    Evaluate non-blocking weekly efficiency health targets (ATT-10666):
+      - CommitProd% (commits touching app/src/main/) advisory target >= 65.0%
+      - Tier-A Gate 3 first-pass revision rate advisory target < 35.0%
+    """
+    commits_obj = commits_stats or {}
+    total_commits = int(commits_obj.get("total_non_merge_commits", 0) or 0)
+    raw_commit_prod = commits_obj.get("commits_touching_production_code_percent")
+    commit_prod_pct = float(raw_commit_prod) if (total_commits > 0 and raw_commit_prod is not None) else None
+
+    g15_obj = gates_1_to_5_stats or {}
+    per_gate = g15_obj.get("per_gate") or {}
+    g3 = per_gate.get("gate_3") or {}
+    g3_total = int(g3.get("total_subtasks", 0) or 0)
+    g3_rev = int(g3.get("revisions", 0) or 0)
+    gate3_rev_pct = round(100.0 * g3_rev / g3_total, 2) if g3_total > 0 else None
+
+    commit_prod_below = commit_prod_pct is not None and commit_prod_pct < ADVISORY_COMMIT_PROD_MIN_PERCENT
+    gate3_above = gate3_rev_pct is not None and gate3_rev_pct >= ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT
+
+    warnings = []
+    if commit_prod_below:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Weekly `CommitProd%` is {commit_prod_pct}% "
+            f"(< {ADVISORY_COMMIT_PROD_MIN_PERCENT}% target; {commits_obj.get('commits_touching_production_code', 0)}/{total_commits} commits touched `app/src/main/`)."
+        )
+    if gate3_above:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Tier-A Gate 3 first-pass revision rate is {gate3_rev_pct}% "
+            f"(>= {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}% target; {g3_rev}/{g3_total} revisions)."
+        )
+
+    return {
+        "non_blocking": True,
+        "commit_prod_percent": commit_prod_pct,
+        "commit_prod_target_min_percent": ADVISORY_COMMIT_PROD_MIN_PERCENT,
+        "commit_prod_below_target": commit_prod_below,
+        "gate3_revision_rate_percent": gate3_rev_pct,
+        "gate3_revision_rate_target_max_percent": ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT,
+        "gate3_revision_rate_above_target": gate3_above,
+        "warnings": warnings,
     }
 
 
@@ -1323,6 +1593,20 @@ def compute_scorecard(
             "tier_status_breakdown": None,
             "independent_stage6_rate": None,
             "stage_6_provenance": None,
+            "stage6_by_reviewer_model": None,
+            "po_acceptance_split": None,
+            "po_review_yield": None,
+            "continuous_po_reviews": {
+                "individually_reviewed_tickets_count": None,
+                "individually_reviewed_ticket_keys": [],
+                "accepted_with_po_comment_count": None,
+                "non_accepted_with_po_comment_count": None,
+                "weekly_session_source": "po_sessions.jsonl",
+                "note": (
+                    "Weekly PO Decision Session minutes (po_sessions.jsonl) measure only the weekly baseline "
+                    "decision session and exclude continuous individual per-ticket PO reviews conducted across the week."
+                ),
+            },
         }
 
     baseline = {}
@@ -1401,12 +1685,88 @@ def compute_scorecard(
     for item in comparisons.values():
         item["delta"] = _delta(item["current"], item["baseline"])
 
+    end_plus_one_s = (end_date + dt.timedelta(days=1)).isoformat()
+    start_s = start_date.isoformat()
+    end_s = end_date.isoformat()
+    jira_queries = jira_stats.get("queries") or {}
+    default_tier_jql = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() AND status in ('Final Review (Human)', 'Erledigt') "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one_s}'"
+    )
+    eff_tier_jql = jira_queries.get("tier_jql") or default_tier_jql
+    eff_excludes = jira_queries.get("excludes") or ["Sub-tasks", "Epics", "Review & Retro", "Wochen Review & Retro"]
+
+    population_query = {
+        "schema_version": "1.0.0",
+        "iso_week": week_label,
+        "window_start": start_s,
+        "window_end": end_s,
+        "window_end_exclusive": end_plus_one_s,
+        "snapshot_timestamp_field": "recorded_at",
+        "git_ref_requested": ref,
+        "git_ref_resolved": resolved_git_ref,
+        "jira_queried": bool(query_jira),
+        "independent_stage6_rate": {
+            "numerator": "tier_a_independent (latest [STAGE6-PROVENANCE ...] comment per tier-a issue with independent=true, vendor != author_vendor, and matching plan_model vendor)",
+            "denominator": "tier_a_total (tier-a issues in parent_issues carrying >= 1 [STAGE6-PROVENANCE ...] comment)",
+            "population_query": eff_tier_jql,
+            "excludes": eff_excludes,
+            "window_semantics": "updated_in_iso_week_point_in_time_snapshot",
+            "reconciliation_note": (
+                "Point-in-time snapshot at row 'recorded_at'; re-renders or QA sprint-cohort queries can differ "
+                "when tickets are subsequently updated/accepted or filtered by sprint cohort rather than updated timestamp."
+            ),
+        },
+        "tiers": {
+            "population_query": eff_tier_jql,
+            "excludes": eff_excludes,
+            "window_semantics": "updated_in_iso_week_point_in_time_snapshot",
+        },
+        "po_acceptance_split": {
+            "population_query": f"({eff_tier_jql}) AND status = 'Erledigt'",
+            "excludes": eff_excludes,
+            "window_semantics": "accepted_subset_of_tier_population",
+        },
+        "throughput": {
+            "source": "docs/engineering/metrics/process_metrics.jsonl",
+            "window_semantics": f"closed_schicht_records_in_[{start_s},{end_s}]",
+        },
+        "escapes": {
+            "process_escape_query": jira_queries.get("escape_jql") or (
+                f"project = ATT AND (labels = process-escape OR issuetype = Bug) AND created >= '{start_s}' AND created < '{end_plus_one_s}'"
+            ),
+            "field_escape_query": jira_queries.get("field_jql") or (
+                f"project = ATT AND issuetype = Bug AND labels = field-escape AND created >= '{start_s}' AND created < '{end_plus_one_s}'"
+            ),
+            "followup_query": jira_queries.get("followup_jql") or "project = ATT AND labels = po-review-followup",
+            "window_semantics": "created_in_iso_week",
+        },
+        "git_effort_split": {
+            "command": f"git log --no-merges --numstat --since='{start_s} 00:00:00' --until='{end_s} 23:59:59' {resolved_git_ref or ref}",
+            "excludes": ["docs/engineering/test_evidence/tickets/** (machine_evidence_bundles)"],
+        },
+        "weekly_test_evidence": {
+            "source": f"docs/engineering/test_evidence/weekly_{week_label.replace('-', '_')}.json",
+            "unit_tests_is_combined": True,
+            "note": "Distinguishes android_tests (Android-only) vs python_tests (Python tooling) vs combined unit_tests total.",
+        },
+    }
+
     stage6_cold_review = dict(pm_stats["stage_6_cold_review"])
     stage6_cold_review["independent_stage6_rate"] = jira_stats.get("independent_stage6_rate")
+    stage6_cold_review["window_start"] = start_s
+    stage6_cold_review["window_end"] = end_s
+    stage6_cold_review["population_query"] = population_query["independent_stage6_rate"]
     if jira_stats.get("stage_6_provenance") is not None:
         stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
+    if jira_stats.get("stage6_by_reviewer_model") is not None:
+        stage6_cold_review["by_reviewer_model"] = jira_stats["stage6_by_reviewer_model"]
 
     po_split = jira_stats.get("po_acceptance_split")
+    po_review_yield = jira_stats.get("po_review_yield")
+    continuous_po_reviews = dict(jira_stats.get("continuous_po_reviews") or {})
+    continuous_po_reviews["weekly_session_minutes"] = po_minutes
+    continuous_po_reviews.setdefault("weekly_session_source", "po_sessions.jsonl")
     tiers = jira_stats["tiers"]
     tier_total_tickets = sum(int((v or {}).get("tickets", 0) or 0) for v in tiers.values())
     tier_total_sp = round(sum(float((v or {}).get("story_points", 0.0) or 0.0) for v in tiers.values()), 1)
@@ -1429,6 +1789,8 @@ def compute_scorecard(
         ),
     }
 
+    advisory_health = evaluate_advisory_efficiency_signals(git_stats["commits"], pm_stats["gates_1_to_5"])
+
     return {
         "schema_version": "1.0.0",
         "iso_week": week_label,
@@ -1444,6 +1806,7 @@ def compute_scorecard(
         "gates_1_to_5": pm_stats["gates_1_to_5"],
         "stage_6_cold_review": stage6_cold_review,
         "independent_stage6_rate": jira_stats.get("independent_stage6_rate"),
+        "stage6_by_reviewer_model": jira_stats.get("stage6_by_reviewer_model"),
         "throughput": pm_stats["throughput"],
         "escapes": {
             "process_escape_bugs_count": jira_stats["process_escape_bugs_count"],
@@ -1470,6 +1833,8 @@ def compute_scorecard(
         "tiers": tiers,
         "tier_population_reconciliation": tier_population_reconciliation,
         "po_acceptance_split": po_split,
+        "po_review_yield": po_review_yield,
+        "continuous_po_reviews": continuous_po_reviews,
         "human_po_minutes": po_minutes,
         "po_session_status": po_session_status,
         "open_po_deviations": open_po_deviations,
@@ -1477,6 +1842,8 @@ def compute_scorecard(
         "verified_tst_ratchet": ratchet_summary,
         "post_hoc_claude_rereview_queue": rereview_queue_summary,
         "weekly_test_evidence": weekly_test_evidence,
+        "advisory_health_signals": advisory_health,
+        "population_query": population_query,
         "comparisons": comparisons,
     }
 
@@ -1492,6 +1859,10 @@ def _fmt_delta(val, suffix=""):
         return "n/a"
     sign = "+" if val > 0 else ""
     return f"{sign}{val}{suffix}"
+
+
+def _fmt_keys(keys):
+    return ", ".join(f"`{k}`" for k in keys) if keys else "none"
 
 
 def render_scorecard_markdown(card):
@@ -1537,7 +1908,7 @@ def render_scorecard_markdown(card):
     lines.extend([
         f"| Completed tickets / SP | {_fmt(c['completed_tickets']['baseline'])} / {_fmt(c['completed_story_points']['baseline'])} | {_fmt(c['completed_tickets']['current'])} / {_fmt(c['completed_story_points']['current'])} | {_fmt_delta(c['completed_tickets']['delta'])} / {_fmt_delta(c['completed_story_points']['delta'])} |",
         f"| Mean wall min / ticket | {_fmt(c['mean_wall_minutes_per_ticket']['baseline'], ' min')} | {_fmt(c['mean_wall_minutes_per_ticket']['current'], ' min')} | {_fmt_delta(c['mean_wall_minutes_per_ticket']['delta'], ' min')} |",
-        f"| Measured human PO minutes | {_fmt(c['po_minutes_weekly']['baseline'], ' min')} | {_fmt(c['po_minutes_weekly']['current'], ' min')} | {_fmt_delta(c['po_minutes_weekly']['delta'], ' min')} |",
+        f"| Weekly PO Decision Session minutes (`po_sessions.jsonl`) | {_fmt(c['po_minutes_weekly']['baseline'], ' min')} | {_fmt(c['po_minutes_weekly']['current'], ' min')} | {_fmt_delta(c['po_minutes_weekly']['delta'], ' min')} |",
         "",
         "**Risk-Tier Mix**: " + ", ".join(
             f"`{t}`: {v['tickets']} tickets ({v['story_points']} SP)"
@@ -1591,6 +1962,40 @@ def render_scorecard_markdown(card):
             f"`with_po_bug_followup` (`accepted_with_bug_escape`, pre-release PO Abnahme): {po_split['accepted_with_bug_escape']} "
             f"(total accepted: {po_split['total_accepted']}{cov_str})"
         )
+    po_yield = card.get("po_review_yield")
+    if isinstance(po_yield, dict):
+        fu = po_yield.get("direct_followups") or {}
+        bf = po_yield.get("beifang") or {}
+        rej = po_yield.get("outright_rejections") or {}
+        lines.append(
+            f"**PO Review Yield (Follow-Ups, Beifang & Rejections)**: "
+            f"Direct `po-review-followup`={fu.get('total', 0)} "
+            f"[`Bug`: {fu.get('bugs_count', 0)} ({_fmt_keys(fu.get('bug_keys'))}), "
+            f"`Verbesserung`/`Feature`: {fu.get('refinements_count', 0)} ({_fmt_keys(fu.get('refinement_keys'))}); "
+            f"parents: `with_refinement`={fu.get('with_refinement_parents_count', 0)}, "
+            f"`with_po_bug_followup`={fu.get('with_po_bug_followup_parents_count', 0)}] | "
+            f"`Beifang` (`review-beifang` / link `10039`, excluded from single-ticket escape buckets & REQ/TST auto-revert)={bf.get('total', 0)} "
+            f"[`Bug`: {bf.get('bugs_count', 0)} ({_fmt_keys(bf.get('bug_keys'))}), "
+            f"`Verbesserung`/`Feature`: {bf.get('refinements_count', 0)} ({_fmt_keys(bf.get('refinement_keys'))})] | "
+            f"Outright Rejections={rej.get('count', 0)} ({_fmt_keys(rej.get('issue_keys'))})"
+        )
+    cont_po = card.get("continuous_po_reviews") or {}
+    sess_min_str = _fmt(card.get("human_po_minutes"), " min")
+    rev_cnt = cont_po.get("individually_reviewed_tickets_count")
+    if rev_cnt is not None:
+        cont_detail = (
+            f"{rev_cnt} individually PO-reviewed/commented ticket(s) in-window "
+            f"({cont_po.get('accepted_with_po_comment_count', 0)} accepted, "
+            f"{cont_po.get('non_accepted_with_po_comment_count', 0)} deferred/rejected/in-flight)"
+        )
+    else:
+        cont_detail = "n/a (Jira query skipped)"
+    lines.append(
+        f"**PO Effort & Continuous Review Cadence Note**: "
+        f"`Weekly PO Decision Session minutes` (`po_sessions.jsonl`: {sess_min_str}) measures only the weekly "
+        f"baseline decision session; it excludes continuous individual per-ticket PO reviews conducted across the week "
+        f"({cont_detail})."
+    )
     esc = card.get("escapes") or {}
     if esc and (esc.get("field_escape_bugs_count") is not None or esc.get("escaped_regressions_count") is not None):
         reg_part = ""
@@ -1617,12 +2022,27 @@ def render_scorecard_markdown(card):
             )
         cb_hits = int(prov.get("circuit_breaker_probe_reuse_count", 0) or 0)
         cb_str = f" | `circuit_breaker_<=60m`: {cb_hits}" if cb_hits > 0 else ""
+        dp_rows = int(prov.get("dual_probe_rows_count", 0) or 0)
+        dp_ver = int(prov.get("dual_probe_verified_count", 0) or 0)
+        dp_leg = int(prov.get("single_probe_legacy_count", 0) or 0)
+        dp_str = f" | `dual_probes`: {dp_ver}/{dp_rows}" if dp_rows > 0 else ""
+        if dp_leg > 0:
+            dp_str += f" (`legacy_single`: {dp_leg})"
         lines.append(
             f"**Stage 6 Provenance (`Tier A`)**: `independent_stage6_rate`: {_fmt(prov.get('independent_stage6_rate'), '%')} "
             f"({prov.get('tier_a_independent', 0)}/{prov.get('tier_a_total', 0)}) | "
-            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str}{cb_str} | "
+            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str}{cb_str}{dp_str} | "
             f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
         )
+        dp_fail_cnt = int(prov.get("dual_probe_verification_failure_count", 0) or 0)
+        if dp_fail_cnt > 0:
+            dp_fail_keys = ", ".join(
+                f"`{f['ticket']}` ({f['reason']})" for f in (prov.get("dual_probe_verification_failures") or [])[:5]
+            )
+            lines.append(
+                f"⚠️ **Stage 6 Dual-Probe Verification Failure (`Q51-02`)**: "
+                f"{dp_fail_cnt} outage row(s) failed Sonnet/Opus metadata checks ({dp_fail_keys})."
+            )
         outage_cnt = int(by_reason.get("anthropic_upstream_outage", prov.get("tier_a_outage_fallbacks", 0)) or 0)
         other_cnt = int(by_reason.get("unsanctioned_other", 0) or 0)
         if outage_cnt > 0 or other_cnt > 0:
@@ -1647,6 +2067,32 @@ def render_scorecard_markdown(card):
                 f"⚠️ **Stage 6 Re-Review Queue Cross-Check Violation (`ATT-10501` / `Q50-01`)**: "
                 f"{missing_q_cnt} `tier-a` `independent=false` ticket(s) missing from "
                 f"`post_hoc_claude_rereview_queue.md` ({missing_q_keys}{suffix})."
+            )
+    by_model = card.get("stage6_by_reviewer_model")
+    if by_model is None and prov:
+        by_model = prov.get("stage6_by_reviewer_model")
+    if isinstance(by_model, dict) and by_model:
+        model_order = {
+            "MODEL_PLACEHOLDER_M530": 0,
+            "MODEL_PLACEHOLDER_M562": 1,
+            "MODEL_PLACEHOLDER_M532": 2,
+            "MODEL_PLACEHOLDER_M405": 3,
+            "MODEL_PLACEHOLDER_M402": 4,
+        }
+        ordered_models = sorted(by_model.keys(), key=lambda k: (model_order.get(k, 99), k))
+        lines.extend([
+            "",
+            "**Stage 6 by Reviewer Model (`stage6_by_reviewer_model`)**:",
+            "",
+            "| Reviewer Model | Evaluated | Bounced | Bounce Rate | Accepted Clean | Accepted w/ Bug Escape |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for m_key in ordered_models:
+            mb = by_model[m_key] or {}
+            lines.append(
+                f"| `{m_key}` | {mb.get('evaluated_tickets', 0)} | {mb.get('bounced_tickets', 0)} | "
+                f"{_fmt(mb.get('bounce_rate_percent'), '%')} | {mb.get('accepted_clean', 0)} | "
+                f"{mb.get('accepted_with_bug_escape', 0)} |"
             )
     rereview_q = card.get("post_hoc_claude_rereview_queue")
     if rereview_q and rereview_q.get("total", 0) > 0:
@@ -1720,9 +2166,39 @@ def render_scorecard_markdown(card):
                 f" | Drift: `{drift.get('app_src_main_changed_count', 0)}` main / "
                 f"`{drift.get('app_src_test_changed_count', 0)}` test"
             )
+        py_tot = int(wte.get("python_total_tests") or 0)
+        and_tot = int(wte.get("android_total_tests") or 0)
+        if py_tot > 0:
+            split_note = f" [{and_tot:,} Android + {py_tot:,} Python]"
+        else:
+            split_note = ""
         lines.append(
             f"**Weekly Test Suite (`{wte.get('target')}`)**: `{wte.get('overall_result')}` "
-            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{fr_note}){drift_note}"
+            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{split_note}{fr_note}){drift_note}"
+        )
+    pop_q = card.get("population_query")
+    if isinstance(pop_q, dict) and pop_q:
+        s6_pq = pop_q.get("independent_stage6_rate") or {}
+        snap_ts = card.get("recorded_at") or "n/a"
+        lines.append(
+            f"**KPI Population & Snapshot (`population_query`)**: Snapshot `{snap_ts}` | "
+            f"Window `[{pop_q.get('window_start')}, {pop_q.get('window_end')}]` (`updated < {pop_q.get('window_end_exclusive')}`) | "
+            f"`independent_stage6_rate` (`Tier A`): `{s6_pq.get('population_query', 'n/a')}` "
+            f"(`{s6_pq.get('window_semantics', 'updated_in_iso_week_point_in_time_snapshot')}`)"
+        )
+    adv = card.get("advisory_health_signals") or evaluate_advisory_efficiency_signals(
+        card.get("commits"), card.get("gates_1_to_5")
+    )
+    adv_warnings = adv.get("warnings") or []
+    if adv_warnings:
+        for w in adv_warnings:
+            lines.append(f"⚠️ **{w}**")
+    elif adv.get("commit_prod_percent") is not None or adv.get("gate3_revision_rate_percent") is not None:
+        lines.append(
+            f"**Advisory Efficiency Health (Non-Blocking)**: `CommitProd%`={_fmt(adv.get('commit_prod_percent'), '%')} "
+            f"(target >= {ADVISORY_COMMIT_PROD_MIN_PERCENT}%) | "
+            f"`Gate 3 revision rate`={_fmt(adv.get('gate3_revision_rate_percent'), '%')} "
+            f"(target < {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}%)"
         )
     return "\n".join(lines)
 

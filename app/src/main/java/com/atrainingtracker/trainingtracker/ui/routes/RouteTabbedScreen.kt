@@ -103,35 +103,20 @@ fun RouteTabbedScreen(
     scrollToTop: Boolean,
     isLocationAvailable: Boolean,
     filterCriteria: RouteFilterCriteria = RouteFilterCriteria(),
-    tuningConfig: TuningConfig = TuningConfig(),
     onApplyFilterCriteria: (RouteFilterCriteria) -> Unit = {},
     onClearAllFilters: () -> Unit = {},
     onUpdateFilterCriteria: ((RouteFilterCriteria) -> RouteFilterCriteria) -> Unit = {},
     onMenuClick: (() -> Unit)? = null
 ) {
-    // Define our tabs mapping to BSportType
-    val tabs = listOf(
-        stringResource(R.string.sport_type_tab_all) to null,
-        stringResource(R.string.sport_type_tab_bike) to BSportType.BIKE,
-        stringResource(R.string.sport_type_tab_run) to BSportType.RUN,
-        stringResource(R.string.sport_type_tab_unknown) to BSportType.UNKNOWN
-    )
-
+    val tabs = rememberRouteSportTabs()
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-
     var showFilterBottomSheet by rememberSaveable { mutableStateOf(false) }
-
     if (showFilterBottomSheet) {
         RouteFilterBottomSheet(
-            criteria = filterCriteria,
-            onApplyCriteria = onApplyFilterCriteria,
-            onClearAll = onClearAllFilters,
-            onDismissRequest = { showFilterBottomSheet = false }
+            criteria = filterCriteria, onApplyCriteria = onApplyFilterCriteria,
+            onClearAll = onClearAllFilters, onDismissRequest = { showFilterBottomSheet = false }
         )
     }
-
-    // Identify which routes are in the current tab
     val currentTabSport = tabs[pagerState.currentPage].second
     val routesInCurrentTab = remember(routesWithPath, currentTabSport) {
         if (currentTabSport == null) {
@@ -140,292 +125,397 @@ fun RouteTabbedScreen(
             routesWithPath.filter { it.summary.bSportType == currentTabSport }
         }
     }
+    val (appBarMaxHeightPx, connection) = rememberRouteAppBarConnection(filterCriteria.isNotEmpty)
+    LaunchedEffect(scrollToTop, sortOrder) {
+        if (scrollToTop) {
+            listOf(allSportsListState, bikeListState, runListState, otherListState).forEach { it.scrollToItem(0) }
+        }
+    }
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.nestedScroll(connection)) {
+            RouteTabsPager(
+                tabs, routesWithPath, pagerState, allSportsListState, bikeListState, runListState, otherListState,
+                onMapClick, onHeaderClick, onToggleSelection, onDeleteConfirmed, onDuplicateAsLocal,
+                connection.appBarOffset, appBarMaxHeightPx.toFloat(), filterCriteria.isNotEmpty
+            )
+            RouteTabbedCollapsingHeader(
+                tabs, pagerState, routesInCurrentTab, connection.appBarOffset, isSyncing, sortOrder,
+                isLocationAvailable, filterCriteria, onMenuClick, onToggleSelection, onImportClick,
+                onSyncStravaClick, onSortOrderChange, { showFilterBottomSheet = true },
+                { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                onUpdateFilterCriteria, onClearAllFilters
+            )
+        }
+    }
+}
 
+@Composable
+private fun rememberRouteAppBarConnection(isFilterActive: Boolean): Pair<Int, CollapsingAppBarNestedScrollConnection> {
+    val density = LocalDensity.current
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val chipsRowHeight = if (filterCriteria.isNotEmpty) 40.dp else 0.dp
+    val chipsRowHeight = if (isFilterActive) 40.dp else 0.dp
     val appBarMaxHeightPx = with(density) {
         (statusBarHeight + LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT + chipsRowHeight).roundToPx()
     }
+    val connection = remember(appBarMaxHeightPx) { CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx) }
+    return appBarMaxHeightPx to connection
+}
 
-    val connection = remember(appBarMaxHeightPx) {
-        CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
-    }
+@Composable
+private fun rememberRouteSportTabs(): List<Pair<String, BSportType?>> = listOf(
+    stringResource(R.string.sport_type_tab_all) to null,
+    stringResource(R.string.sport_type_tab_bike) to BSportType.BIKE,
+    stringResource(R.string.sport_type_tab_run) to BSportType.RUN,
+    stringResource(R.string.sport_type_tab_unknown) to BSportType.UNKNOWN
+)
 
-    LaunchedEffect(scrollToTop, sortOrder) {
-        if (scrollToTop) {
-            allSportsListState.scrollToItem(0)
-            bikeListState.scrollToItem(0)
-            runListState.scrollToItem(0)
-            otherListState.scrollToItem(0)
+@Composable
+private fun RouteTabsPager(
+    tabs: List<Pair<String, BSportType?>>,
+    routesWithPath: List<RouteWithPath>,
+    pagerState: PagerState,
+    allSportsListState: LazyListState,
+    bikeListState: LazyListState,
+    runListState: LazyListState,
+    otherListState: LazyListState,
+    onMapClick: (Long) -> Unit,
+    onHeaderClick: (Long) -> Unit,
+    onToggleSelection: (Long, Boolean) -> Unit,
+    onDeleteConfirmed: (Long) -> Unit,
+    onDuplicateAsLocal: (Long) -> Unit,
+    appBarOffsetPx: Int,
+    headerHeightPx: Float,
+    isFilterActive: Boolean
+) {
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = true,
+        verticalAlignment = Alignment.Top
+    ) { pageIndex ->
+        val currentSport = tabs[pageIndex].second
+        val listState = when (currentSport) {
+            BSportType.BIKE -> bikeListState
+            BSportType.RUN -> runListState
+            BSportType.UNKNOWN -> otherListState
+            else -> allSportsListState
         }
+        val baseFiltered = remember(routesWithPath, currentSport) {
+            if (currentSport == null) {
+                routesWithPath
+            } else {
+                routesWithPath.filter { it.summary.bSportType == currentSport }
+            }
+        }
+        RouteList(
+            routes = baseFiltered,
+            bSportType = currentSport,
+            scrollState = listState,
+            onMapClick = onMapClick,
+            onHeaderClick = onHeaderClick,
+            onToggleSelection = onToggleSelection,
+            onDeleteConfirmed = onDeleteConfirmed,
+            onDuplicateAsLocal = onDuplicateAsLocal,
+            appBarOffsetPx = appBarOffsetPx,
+            headerHeightPx = headerHeightPx,
+            isFilterActive = isFilterActive
+        )
     }
+}
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.nestedScroll(connection)) {
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = true,
-                verticalAlignment = Alignment.Top
-            ) { pageIndex ->
-                val currentSport = tabs[pageIndex].second
-                val listState = when (currentSport) {
-                    BSportType.BIKE -> bikeListState
-                    BSportType.RUN -> runListState
-                    BSportType.UNKNOWN -> otherListState
-                    else -> allSportsListState
+@Composable
+private fun RouteTabbedCollapsingHeader(
+    tabs: List<Pair<String, BSportType?>>,
+    pagerState: PagerState,
+    routesInCurrentTab: List<RouteWithPath>,
+    appBarOffset: Int,
+    isSyncing: Boolean,
+    sortOrder: RouteSortOrder,
+    isLocationAvailable: Boolean,
+    filterCriteria: RouteFilterCriteria,
+    onMenuClick: (() -> Unit)?,
+    onToggleSelection: (Long, Boolean) -> Unit,
+    onImportClick: () -> Unit,
+    onSyncStravaClick: () -> Unit,
+    onSortOrderChange: (RouteSortOrder) -> Unit,
+    onOpenFilter: () -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onUpdateFilterCriteria: ((RouteFilterCriteria) -> RouteFilterCriteria) -> Unit,
+    onClearAllFilters: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.offset { IntOffset(0, appBarOffset) },
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Column {
+            RouteTabbedTitleBar(
+                routesInCurrentTab = routesInCurrentTab,
+                isSyncing = isSyncing,
+                sortOrder = sortOrder,
+                isLocationAvailable = isLocationAvailable,
+                filterCriteria = filterCriteria,
+                onMenuClick = onMenuClick,
+                onToggleSelection = onToggleSelection,
+                onImportClick = onImportClick,
+                onSyncStravaClick = onSyncStravaClick,
+                onSortOrderChange = onSortOrderChange,
+                onOpenFilter = onOpenFilter
+            )
+            PrimaryScrollableTabRow(
+                selectedTabIndex = pagerState.currentPage,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                divider = {}
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    Tab(
+                        selected = pagerState.currentPage == index,
+                        onClick = { onSelectTab(index) },
+                        text = { Text(text = tab.first) }
+                    )
                 }
-                val baseFiltered = if (currentSport == null) {
-                    routesWithPath
-                } else {
-                    routesWithPath.filter { it.summary.bSportType == currentSport }
-                }
-
-                RouteList(
-                    routes = baseFiltered,
-                    bSportType = currentSport,
-                    scrollState = listState,
-                    onMapClick = onMapClick,
-                    onHeaderClick = onHeaderClick,
-                    onToggleSelection = onToggleSelection,
-                    onDeleteConfirmed = onDeleteConfirmed,
-                    onDuplicateAsLocal = onDuplicateAsLocal,
-                    appBarOffsetPx = connection.appBarOffset,
-                    headerHeightPx = appBarMaxHeightPx.toFloat(),
-                    isFilterActive = filterCriteria.isNotEmpty
+            }
+            if (filterCriteria.isNotEmpty) {
+                RouteActiveFilterChipsStrip(
+                    filterCriteria = filterCriteria,
+                    onUpdateFilterCriteria = onUpdateFilterCriteria,
+                    onClearAllFilters = onClearAllFilters
                 )
             }
+        }
+    }
+}
 
-            // Check if all visible routes are currently selected
-            val isAllSelected = routesInCurrentTab.isNotEmpty() &&
-                    routesInCurrentTab.all { it.summary.isSelected }
-
-            // --- HEADER (Same as WorkoutTabsScreen) ---
-            Surface(
-                modifier = Modifier.offset { IntOffset(0, connection.appBarOffset) },
-                color = MaterialTheme.colorScheme.primaryContainer,
-                // tonalElevation = 3.dp
-            ) {
-                Column {
-                    Column(modifier = Modifier.statusBarsPadding()) {
-                        // Title Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                                .padding(start = 4.dp, end = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (onMenuClick != null) {
-                                    IconButton(onClick = onMenuClick) {
-                                        Icon(
-                                            imageVector = Icons.Default.Menu,
-                                            contentDescription = stringResource(R.string.navigation_drawer_open),
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = stringResource(R.string.routes),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 4.dp)
-                                )
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // --- SELECT ALL SWITCH ---
-                                if (routesInCurrentTab.isNotEmpty()) {
-                                    Switch(
-                                        modifier = Modifier
-                                            .scale(0.75f) // Make it smaller
-                                            .padding(end = 8.dp),
-                                        checked = isAllSelected,
-                                        onCheckedChange = { checked ->
-                                            routesInCurrentTab.forEach {
-                                                onToggleSelection(it.summary.id, checked)
-                                            }
-                                        },
-                                        thumbContent = if (isAllSelected) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.padding(2.dp)
-                                                )
-                                            }
-                                        } else null
-                                    )
-                                }
-
-                                // --- IMPORT DROPDOWN ---
-                                var showImportMenu by remember { mutableStateOf(false) }
-
-                                Box {
-                                    IconButton(onClick = { showImportMenu = true }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = stringResource(R.string.route_import),
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showImportMenu,
-                                        onDismissRequest = { showImportMenu = false },
-                                        containerColor = MaterialTheme.colorScheme.surface
-                                    ) {
-                                        // GPX Import
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.GPX)) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            },
-                                            onClick = {
-                                                showImportMenu = false
-                                                onImportClick()
-                                            }
-                                        )
-
-                                        // Strava Sync
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.Strava)) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.logo_square_strava),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(24.dp),
-                                                    tint = Color.Unspecified
-                                                )
-                                            },
-                                            enabled = !isSyncing,
-                                            onClick = {
-                                                showImportMenu = false
-                                                onSyncStravaClick()
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // --- SYNC PROGRESS (shown separately if active) ---
-                                if (isSyncing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .padding(horizontal = 8.dp)
-                                            .size(24.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-
-                                // --- SORT BUTTON ---
-                                var showSortMenu by remember { mutableStateOf(false) }
-
-                                Box {
-                                    IconButton(onClick = { showSortMenu = true }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Sort,
-                                            contentDescription = stringResource(R.string.sort),
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        expanded = showSortMenu,
-                                        onDismissRequest = { showSortMenu = false }
-                                    ) {
-                                        RouteSortOrder.entries.forEach { order ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(text = stringResource(order.labelResId),
-                                                        color = if (order == RouteSortOrder.DISTANCE_TO_USER && !isLocationAvailable) {
-                                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                                        }
-                                                        else {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        }
-                                                    )
-                                                },
-                                                onClick = {
-                                                    onSortOrderChange(order)
-                                                    showSortMenu = false
-                                                },
-                                                leadingIcon = {
-                                                    if (sortOrder == order) {
-                                                        Icon(
-                                                            Icons.Default.Check,
-                                                            contentDescription = null,
-                                                            tint = if (order == RouteSortOrder.DISTANCE_TO_USER && !isLocationAvailable) {
-                                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                                                            }
-                                                            else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            }
-                                                        )
-                                                    }
-                                                },
-                                                enabled = !(order == RouteSortOrder.DISTANCE_TO_USER && !isLocationAvailable)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // --- FILTER BUTTON ---
-                                FilterActionButton(
-                                    onClick = { showFilterBottomSheet = true },
-                                    isFilterActive = filterCriteria.isNotEmpty,
-                                    activeFilterCount = filterCriteria.activeFilterCount,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
+@Composable
+private fun RouteTabbedTitleBar(
+    routesInCurrentTab: List<RouteWithPath>,
+    isSyncing: Boolean,
+    sortOrder: RouteSortOrder,
+    isLocationAvailable: Boolean,
+    filterCriteria: RouteFilterCriteria,
+    onMenuClick: (() -> Unit)?,
+    onToggleSelection: (Long, Boolean) -> Unit,
+    onImportClick: () -> Unit,
+    onSyncStravaClick: () -> Unit,
+    onSortOrderChange: (RouteSortOrder) -> Unit,
+    onOpenFilter: () -> Unit
+) {
+    Column(modifier = Modifier.statusBarsPadding()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
+                .padding(start = 4.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                if (onMenuClick != null) {
+                    IconButton(onClick = onMenuClick) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = stringResource(R.string.navigation_drawer_open),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
-                    PrimaryScrollableTabRow(
-                        selectedTabIndex = pagerState.currentPage,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        divider = {}
-                    ) {
-                        tabs.forEachIndexed { index, tab ->
-                            Tab(
-                                selected = pagerState.currentPage == index,
-                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                text = { Text(text = tab.first) }
-                            )
-                        }
-                    }
-
-                    // Active Filter Chips Strip (ATT-736)
-                    if (filterCriteria.isNotEmpty) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            ActiveRouteFilterChipsRow(
-                                criteria = filterCriteria,
-                                onRemoveQuery = { onUpdateFilterCriteria { it.copy(query = "") } },
-                                onRemoveSource = { onUpdateFilterCriteria { it.copy(source = null) } },
-                                onRemoveSelected = { onUpdateFilterCriteria { it.copy(isSelected = null) } },
-                                onRemoveDistanceRange = { onUpdateFilterCriteria { it.copy(minDistanceMeters = null, maxDistanceMeters = null) } },
-                                onRemoveElevationRange = { onUpdateFilterCriteria { it.copy(minElevationGainMeters = null, maxElevationGainMeters = null) } },
-                                onClearAll = onClearAllFilters
-                            )
-                        }
-                    }
-
-
                 }
+                Text(
+                    text = stringResource(R.string.routes),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
+            RouteTabbedTitleActions(
+                routesInCurrentTab = routesInCurrentTab,
+                isSyncing = isSyncing,
+                sortOrder = sortOrder,
+                isLocationAvailable = isLocationAvailable,
+                filterCriteria = filterCriteria,
+                onToggleSelection = onToggleSelection,
+                onImportClick = onImportClick,
+                onSyncStravaClick = onSyncStravaClick,
+                onSortOrderChange = onSortOrderChange,
+                onOpenFilter = onOpenFilter
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteTabbedTitleActions(
+    routesInCurrentTab: List<RouteWithPath>,
+    isSyncing: Boolean,
+    sortOrder: RouteSortOrder,
+    isLocationAvailable: Boolean,
+    filterCriteria: RouteFilterCriteria,
+    onToggleSelection: (Long, Boolean) -> Unit,
+    onImportClick: () -> Unit,
+    onSyncStravaClick: () -> Unit,
+    onSortOrderChange: (RouteSortOrder) -> Unit,
+    onOpenFilter: () -> Unit
+) {
+    val isAllSelected = routesInCurrentTab.isNotEmpty() && routesInCurrentTab.all { it.summary.isSelected }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (routesInCurrentTab.isNotEmpty()) {
+            RouteSelectAllSwitch(
+                isAllSelected = isAllSelected,
+                onCheckedChange = { checked ->
+                    routesInCurrentTab.forEach { onToggleSelection(it.summary.id, checked) }
+                }
+            )
+        }
+        RouteImportDropdownButton(
+            isSyncing = isSyncing,
+            onImportClick = onImportClick,
+            onSyncStravaClick = onSyncStravaClick
+        )
+        if (isSyncing) {
+            CircularProgressIndicator(
+                modifier = Modifier.padding(horizontal = 8.dp).size(24.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        RouteSortDropdownButton(
+            sortOrder = sortOrder,
+            isLocationAvailable = isLocationAvailable,
+            onSortOrderChange = onSortOrderChange
+        )
+        FilterActionButton(
+            onClick = onOpenFilter,
+            isFilterActive = filterCriteria.isNotEmpty,
+            activeFilterCount = filterCriteria.activeFilterCount,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer
+        )
+    }
+}
+
+private const val SELECT_ALL_SWITCH_SCALE = 0.75f
+private const val DISABLED_SORT_ALPHA = 0.38f
+
+@Composable
+private fun RouteSelectAllSwitch(isAllSelected: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Switch(
+        modifier = Modifier.scale(SELECT_ALL_SWITCH_SCALE).padding(end = 8.dp),
+        checked = isAllSelected,
+        onCheckedChange = onCheckedChange,
+        thumbContent = if (isAllSelected) {
+            { Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.padding(2.dp)) }
+        } else {
+            null
+        }
+    )
+}
+
+@Composable
+private fun RouteImportDropdownButton(
+    isSyncing: Boolean,
+    onImportClick: () -> Unit,
+    onSyncStravaClick: () -> Unit
+) {
+    var showImportMenu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { showImportMenu = true }) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = stringResource(R.string.route_import),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        DropdownMenu(
+            expanded = showImportMenu,
+            onDismissRequest = { showImportMenu = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.GPX)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                onClick = { showImportMenu = false; onImportClick() }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.Strava)) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.logo_square_strava),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = Color.Unspecified
+                    )
+                },
+                enabled = !isSyncing,
+                onClick = { showImportMenu = false; onSyncStravaClick() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteSortDropdownButton(
+    sortOrder: RouteSortOrder,
+    isLocationAvailable: Boolean,
+    onSortOrderChange: (RouteSortOrder) -> Unit
+) {
+    var showSortMenu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { showSortMenu = true }) {
+            Icon(
+                imageVector = Icons.Default.Sort,
+                contentDescription = stringResource(R.string.sort),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        DropdownMenu(
+            containerColor = MaterialTheme.colorScheme.surface,
+            expanded = showSortMenu,
+            onDismissRequest = { showSortMenu = false }
+        ) {
+            RouteSortOrder.entries.forEach { order ->
+                val disabled = order == RouteSortOrder.DISTANCE_TO_USER && !isLocationAvailable
+                val itemColor = if (disabled) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_SORT_ALPHA)
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(order.labelResId), color = itemColor) },
+                    onClick = { onSortOrderChange(order); showSortMenu = false },
+                    leadingIcon = {
+                        if (sortOrder == order) Icon(Icons.Default.Check, contentDescription = null, tint = itemColor)
+                    },
+                    enabled = !disabled
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun RouteActiveFilterChipsStrip(
+    filterCriteria: RouteFilterCriteria,
+    onUpdateFilterCriteria: ((RouteFilterCriteria) -> RouteFilterCriteria) -> Unit,
+    onClearAllFilters: () -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        ActiveRouteFilterChipsRow(
+            criteria = filterCriteria,
+            onRemoveQuery = { onUpdateFilterCriteria { it.copy(query = "") } },
+            onRemoveSource = { onUpdateFilterCriteria { it.copy(source = null) } },
+            onRemoveSelected = { onUpdateFilterCriteria { it.copy(isSelected = null) } },
+            onRemoveDistanceRange = {
+                onUpdateFilterCriteria { it.copy(minDistanceMeters = null, maxDistanceMeters = null) }
+            },
+            onRemoveElevationRange = {
+                onUpdateFilterCriteria { it.copy(minElevationGainMeters = null, maxElevationGainMeters = null) }
+            },
+            onClearAll = onClearAllFilters
+        )
     }
 }

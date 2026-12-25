@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +48,7 @@ class RouteClimbsLocalizationTest {
         "climb_category_uc"
     )
 
+    @Tst("TST-UI-234.3")
     @Test
     fun testRouteClimbsStringsParityAcrossAll9Locales() {
         val resDir = findResDirectory()

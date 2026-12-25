@@ -836,7 +836,7 @@ class TestSecondVendorStage6(unittest.TestCase):
             )
         self.assertEqual(cm_pm.exception.code, 1)
 
-        # 3. Valid anthropic_upstream_outage with agentapi-resolved plan_model & fresh probe_conv_id accepted
+        # 3. Valid anthropic_upstream_outage with agentapi-resolved plan_model & dual probes accepted
         res_ok = jira_util.final_review_verdict(
             "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
             vendor="google", model="gemini-4-neon-high",
@@ -844,12 +844,17 @@ class TestSecondVendorStage6(unittest.TestCase):
             quota_probe="sonnet:0steps_10m;opus:0steps_10m",
             reviewer_conv_id="conv-neon-10105",
             probe_conv_id="aa11bb22-1111-2222-3333-444444444444",
-            metadata_resolver=lambda _cid: {"plan_model": "MODEL_PLACEHOLDER_M532", "requested_model": None},
+            opus_probe_conv_id="cc33dd44-1111-2222-3333-555555555555",
+            probe_ts="2026-12-10T10:00:00Z",
+            now_utc="2026-12-10T10:03:00Z",
+            metadata_resolver=lambda cid: {"plan_model": "MODEL_PLACEHOLDER_M532", "requested_model": None} if cid == "conv-neon-10105" else {},
         )
         self.assertEqual(res_ok, "PASS")
         posted_ok = mock_comment.call_args[0][1]
         self.assertIn("fallback=anthropic_upstream_outage", posted_ok)
         self.assertIn("probe_conv_id=aa11bb22-1111-2222-3333-444444444444", posted_ok)
+        self.assertIn("sonnet_probe_conv_id=aa11bb22-1111-2222-3333-444444444444", posted_ok)
+        self.assertIn("opus_probe_conv_id=cc33dd44-1111-2222-3333-555555555555", posted_ok)
         self.assertIn("plan_model=MODEL_PLACEHOLDER_M532", posted_ok)
 
         # 4. probe_conv_id == reviewer_conv_id rejected
@@ -861,6 +866,9 @@ class TestSecondVendorStage6(unittest.TestCase):
                 quota_probe="sonnet:0steps_10m;opus:0steps_10m",
                 reviewer_conv_id="conv-dup-1",
                 probe_conv_id="conv-dup-1",
+                opus_probe_conv_id="cc33dd44-1111-2222-3333-555555555555",
+                probe_ts="2026-12-10T10:00:00Z",
+                now_utc="2026-12-10T10:03:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 metadata_resolver=empty_resolver,
             )
@@ -895,6 +903,9 @@ class TestSecondVendorStage6(unittest.TestCase):
                 quota_probe="sonnet:0steps_10m;opus:0steps_10m",
                 reviewer_conv_id="conv-neon-b2",
                 probe_conv_id="bcce9057-0000-0000-0000-000000000001",
+                opus_probe_conv_id="cc33dd44-1111-2222-3333-555555555555",
+                probe_ts="2026-12-10T10:00:00Z",
+                now_utc="2026-12-10T10:03:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 metadata_resolver=empty_resolver,
             )
@@ -908,6 +919,9 @@ class TestSecondVendorStage6(unittest.TestCase):
             quota_probe="sonnet:0steps_10m;opus:0steps_10m",
             reviewer_conv_id="conv-neon-b2",
             probe_conv_id="ff99ee88-0000-0000-0000-000000000002",
+            opus_probe_conv_id="ee88dd77-0000-0000-0000-000000000003",
+            probe_ts="2026-12-10T10:00:00Z",
+            now_utc="2026-12-10T10:03:00Z",
             plan_model="MODEL_PLACEHOLDER_M532",
             metadata_resolver=empty_resolver,
         )
@@ -1075,6 +1089,9 @@ class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
                 quota_probe="sonnet:0steps_10m;opus:0steps_10m",
                 reviewer_conv_id="conv-neon-10901",
                 probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="cc112233-0000-0000-0000-000000000003",
+                probe_ts="2026-12-13T10:00:00Z",
+                now_utc="2026-12-13T10:03:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 metadata_resolver=lambda _cid: {},
                 repo_root=tmpdir,
@@ -1101,6 +1118,9 @@ class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
                 quota_probe="sonnet:0steps_10m;opus:0steps_10m",
                 reviewer_conv_id="conv-neon-10901",
                 probe_conv_id="bb112233-0000-0000-0000-000000000002",
+                opus_probe_conv_id="dd112233-0000-0000-0000-000000000004",
+                probe_ts="2026-12-13T10:00:00Z",
+                now_utc="2026-12-13T10:03:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 metadata_resolver=lambda _cid: {},
                 repo_root=tmpdir,
@@ -1230,6 +1250,9 @@ class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
                     quota_probe="sonnet:0steps_10m;opus:0steps_10m",
                     reviewer_conv_id="conv-neon-10960",
                     probe_conv_id="2ee9c317-1111-2222-3333-444444444444",
+                    opus_probe_conv_id="3ff9c317-1111-2222-3333-555555555555",
+                    probe_ts="2026-12-14T10:00:00Z",
+                    now_utc="2026-12-14T10:03:00Z",
                     plan_model="MODEL_PLACEHOLDER_M532",
                     metadata_resolver=lambda _cid: {},
                 )

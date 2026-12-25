@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.235  
+**Version**: 1.0.245  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,8 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 168
+**Total Tests**: 174
+**Total Tests**: 169
 
 ---
 
@@ -3084,10 +3085,139 @@
 
 ---
 
+### TST-PRO-176: **1-of-3 Process-Lane Cap, CL1/CL2 Audit Pragmatism Filter & Advisory Efficiency Health Signals Suite (`ATT-10666`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-176` (`REQ-PRO-176.1`–`REQ-PRO-176.4`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/sprint_metrics.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`
+- **Jira**: `ATT-10666`
+- **Test Description**:
+  1. *1-of-3 Process-Lane Capacity Cap Verification (`TST-PRO-176.1`, `tools/test_jira_util.py`)*:
+     • Verify `pack_sprint_from_po_queue(..., max_lanes=3)` and `select_greedy_bin_pack_tickets()` pack at most 1 process ticket (across `ATT-232`, `ATT-10406`, `ATT-9494`, `ATT-6142`..`ATT-6145`, `ATT-8138`, `ATT-10843`) and at least 2 Android product tickets when `447` leads with 3 process tickets followed by product tickets, including when 1 process lane is already active in-sprint (`get_active_sprint_lane_occupancy()`) and while preserving `pack-barrier`, upstream-blocker, and disjoint-Epic invariants. Tag `@tst("TST-PRO-176.1")`.
+  2. *Product-Empty Fallback Verification (`TST-PRO-176.2`, `tools/test_jira_util.py`)*:
+     • Verify `pack_sprint_from_po_queue(..., max_lanes=3)` and `select_greedy_bin_pack_tickets()` fall back to filling open lanes with eligible disjoint-Epic process tickets when zero eligible product tickets remain in `447` (or ahead of `pack-barrier`) and log the fallback explicitly to `stdout`. Tag `@tst("TST-PRO-176.2")`.
+  3. *CL1/CL2 Pragmatism Filter & Advisory Health Signals Verification (`TST-PRO-176.3`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`, `tools/verify_skills.py`)*:
+     • Verify `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `ensure_weekly_aspice_audit_ticket()`, and `build_weekly_qa_sample_description()` enforce the CL1/CL2 pragmatism filter (auto-filing Jira tickets only for real defects or hard CL1/CL2 blockers; routing CL3–CL5 nits to 1-line `Wochen Review & Retro` observations until 3-Strikes), and verify `method_scorecard.py` & `sprint_metrics.py` emit non-blocking advisory warnings for `CommitProd% < 65%` and `Tier-A Gate 3` revision rate `>= 35%` (and omit warnings when healthy). Tag `@tst("TST-PRO-176.3")`.
+
+---
+
+### TST-PRO-175: **Behavioral Unit Test Assertions, `@Tst` Annotation Ratchet & Test Suite Hygiene Verification Suite (`ATT-10287`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-175` (`REQ-PRO-175.1`–`REQ-PRO-175.4`)
+- **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/build/StaticTestHygieneContractTest.kt`, `app/tst-annotation-baseline.txt`, `DarkMapStyleTest.kt`, `ProcessStabilityComposeUiTest.kt`, `MorningHrvCheckViewModelTest.kt`, `WorkoutSummaryMapMemoizationTest.kt`, `UiTrackingSafetyContractTest.kt`, `ANTBikeRadarDeviceTest.kt`, `DeviceManagerTeardownTest.kt`, `AftermathDesignGuidelineComplianceUiTest.kt`, `SupporterCardsScreenshotTest.kt`, `QuotaDialogsUiTest.kt`, `WorkoutPauseMapUiTest.kt`, `EditDeviceFusedSourcesUiTest.kt`, `RadarLightQuickSwitchSheetTest.kt`, `TimeFormatterTest.kt`
+- **Jira**: `ATT-10287`
+- **Test Description**:
+  1. *Behavioral Assertions in G-08 Unit & Compose Tests (`TST-PRO-175.1`)*:
+     • Verify `DarkMapStyleTest.testParseStyleJsonInvalidReturnsNull` asserts `assertNull(result)` and handles invalid JSON deterministically; verify `ProcessStabilityComposeUiTest` checks populated `MapContentScopeImpl.tracks` and `MorningHrvCheckViewModelTest` verifies `assertFalse(workoutDbFile.exists())` / zero workouts without `assertTrue(..., true)`; verify `WorkoutSummaryMapMemoizationTest`, `UiTrackingSafetyContractTest`, `ANTBikeRadarDeviceTest`, `DeviceManagerTeardownTest`, and the 6 screenshot-capture suites assert semantic UI/device/teardown outcomes. Tag `@Tst("TST-PRO-175.1")` where applicable alongside domain `@Tst` tags.
+  2. *Zero New Tautological Assertions Contract (`TST-PRO-175.2`, `StaticTestHygieneContractTest.kt`)*:
+     • Verify `StaticTestHygieneContractTest` finds 0 tautological `assertTrue(..., true)` / `assertFalse(..., false)` calls across `app/src/test/` and deterministically rejects synthetic `assertTrue("msg", true)` and `assertFalse(false)` snippets. Tag `@Tst("TST-PRO-175.2")`.
+  3. *Downward-Ratcheting `@Tst` Annotation Baseline (`TST-PRO-175.3`, `StaticTestHygieneContractTest.kt`, `app/tst-annotation-baseline.txt`)*:
+     • Verify `StaticTestHygieneContractTest` enforces `AuditBaselineRatchet.assertOneDirectionalSetBaseline` against `app/tst-annotation-baseline.txt`, passes with an `INFO` ratchet hint when untagged files shrink below baseline, and fails deterministically when an unallowlisted `@Test` file lacks `@Tst(...)` or exceeds the ratcheted ceiling. Tag `@Tst("TST-PRO-175.3")`.
+  4. *Test Suite Maintainability Alignment (`TST-PRO-175.4`, `TimeFormatterTest.kt`, Robolectric SDK alignment)*:
+     • Verify `TimeFormatterTest.kt` passes all formatting and signed-delta cases with `TimeFormatterTest.java` deleted, all 12 `@Config(sdk = [33])` outliers align to `sdk=34` (`robolectric.properties`) while `SensorSourceDialogContractTest` retains `@Config(sdk = [31])`, top safe empty `catch` blocks are remediated, and the `>= 1,200` LoC split plan is documented in `docs/engineering/tickets/ATT-10287.md`. Tag `@Tst("TST-PRO-175.4")`.
+
+---
+
+### TST-PRO-174: **Höchstmaß IEC 62304 MedTech Engineering Profile, Crosswalk & Opt-In Skill Hooks Verification Suite (`ATT-10844`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-174` (`REQ-PRO-174.1`, `REQ-PRO-174.2`, `REQ-PRO-174.3`, `REQ-PRO-174.4`)
+- **Component**: `docs/engineering/medtech/iec62304_profile.md`, `tools/verify_requirement_governance.py`, `.agents/skills/stage1-analysis/SKILL.md`, `.agents/skills/stage2-req-test-spec/SKILL.md`, `.agents/skills/stage3-impl-plan/SKILL.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10844`
+- **Test Description**:
+  1. *IEC 62304 Crosswalk Completeness (`TST-PRO-174.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Parse `docs/engineering/medtech/iec62304_profile.md` and assert `DOC-PRO-MEDTECH` metadata header, `## Change History`, and explicit mappings for Clauses `4.3`, `5.1`–`5.8`, `6`, `7`, `8`, and `9` tagged exclusively with `COVERED_BY_ASPICE`, `EXTENDED_BY_MEDTECH_PROFILE`, or `OUT_OF_SCOPE_REGULATORY_QMS`. Tag `@tst("TST-PRO-174.1")`.
+  2. *Safety Class Mapping & DSP Segregation (`TST-PRO-174.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `iec62304_profile.md` maps `Class A`/`B`/`C` to `tier-c`/`tier-b`/`tier-a`, defines required opt-in MedTech artifacts (Hazard, SOUP, Use-Error, Verification Dossier), and specifies pure-JVM DSP decoupling boundaries (`hrv/`, `physiology/`, ECG R-peak/EDR) from Android UI/BLE/Export layers. Tag `@tst("TST-PRO-174.2")`.
+  3. *Non-Medical Boundary & Opt-In Skill Hooks (`TST-PRO-174.3`, `tools/test_verify_requirement_governance.py`, `tools/verify_skills.py`)*:
+     • Verify `iec62304_profile.md` enforces the non-medical sports & wellness boundary (`🐞` disclaimer, zero CE/EU MDR/FDA/diagnostic claims), verify Stage `1`/`2`/`3`/`6` `SKILL.md` files include opt-in MedTech hooks scoped strictly to `medtech-profile` or physiological ECG/HRV/respiration tickets, and verify `tools/verify_skills.py` passes. Tag `@tst("TST-PRO-174.3")`.
+  4. *Canonical `medtech/` Allowlist Registration (`TST-PRO-174.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Assert `"medtech"` is in `ALLOWED_ENGINEERING_ENTRIES` and `verify_engineering_directory_structure()` passes on a workspace containing `docs/engineering/medtech/iec62304_profile.md` with zero new `tools/*.py` scripts added. Tag `@tst("TST-PRO-174.4")`.
+
+---
+
+### TST-PRO-177: **Streamlined Per-Schicht Handoff, Host-Local Tier-2 State, Weekly Formal Ceremony & Compacted `risk_register.md` Verification Suite (`ATT-10664`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-177` (`REQ-PRO-177.1`, `REQ-PRO-177.2`, `REQ-PRO-177.3`, `REQ-PRO-177.4`, `REQ-PRO-177.5`)
+- **Component**: `tools/baseline_manager.py`, `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/schichtbetrieb.md`, `docs/management/risk_register.md`, `docs/engineering/risk_register_archive_2026.md`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10664`
+- **Test Description**:
+  1. *Lightweight Per-`Schicht` Handoff CLI (`TST-PRO-177.1`, `tools/test_jira_util.py`)*:
+     • Verify `post_schicht_handoff()` / `post-schicht-handoff` formats an append-only `[Schicht-Handoff: <SCHICHT>]` comment strictly `<= 15` non-empty lines (including overflow truncation when >10 tickets delivered), posts directly onto the rolling `Wochen Review & Retro` ticket without creating per-`Schicht` retro tickets or files, checks duplicates via paginated `find_weekly_rollup_comment()`, and preserves existing `ensure-retro`/`close-retro`/`post-weekly-rollup` behavior. Tag `@tst("TST-PRO-177.1")`.
+  2. *Host-Local Daily Tier-2 Recency State, Isolation & `weekly_*` Parsing (`TST-PRO-177.2`, `tools/test_baseline_manager.py`)*:
+     • Verify `state_file` (`--state-file` / `ATT_TIER2_STATE_FILE`) threading across `record_tier2_pass()`, `find_latest_daily_tier2_baseline()`, `determine_tier2_gate_mode()`, `check_tier2_mode()`, and `generate_baseline_manifest()`; verify `generate_baseline_manifest()` on a temp repo does NOT pollute host `~/.cache/att_schicht_apks/tier2_state.json`; verify `exclude_baseline` filtering on `tier2_state.json`; verify `Merge-Safety Gate` within `24h` and `Daily Tier-2 Gate` rollover past `24h` via `commit_sha`; verify foreign-repo SHA isolation and `_parse_manifest_metadata()` deriving `weekly/` + `is_daily_tier2 = True` for `weekly_*/manifest.md`. Tag `@tst("TST-PRO-177.2")`.
+  3. *Weekly `SUP.8` Baseline, `weekly_audit_*` Stratified `>= 5%` QA Audit, `verify_test_evidence()` Normalization & `weekly/*` First-Parent Audit (`TST-PRO-177.3`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `baseline_manager.py tag weekly/2026-KW52` and `manifest weekly/2026-KW52` emit `Type: weekly` at `docs/releases/weekly_2026-KW52/manifest.md` bridging `weekly_2026_KW52.{json,md}`, and `verify_test_evidence("weekly/2026-KW52")` / `verify_test_evidence("weekly_2026-KW52")` resolves `weekly_2026_KW52.json`; verify `qa_audit(..., weekly="2026-KW52")` reuses `select_stratified_weekly_qa_sample(..., sample_rate=0.05, min_sample=2)`, writes non-colliding `docs/engineering/qa_audits/weekly_audit_2026_KW52.md`, and `verify_qa_audits()` validates `weekly_audit_*.md` (`>= 5%`) while keeping `weekly_qa_*.md` exclusively on Pillar 5 `_validate_weekly_qa_sample()`; verify `_collect_develop_commits_since_prior_baseline()` resolves the chronologically newest tag across both `refs/tags/sprint/*` and `refs/tags/weekly/*`. Tag `@tst("TST-PRO-177.3")`.
+  4. *Compacted `risk_register.md` (`<= 30 KB`), Archive Allowlist & Contract Parity (`TST-PRO-177.4`, `tools/test_verify_requirement_governance.py`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Verify `docs/management/risk_register.md` is `<= 30 KB`, preserves `DOC-MGT-RISK`, `RISK-001`..`RISK-013`, `2026-46.1`/`2026-11-10`, `2026-46.6`/`SKIPPED`, and `Rule 3.4 / Rule 83`; verify `docs/engineering/risk_register_archive_2026.md` is non-empty, preserves historical rows, is allowlisted in `ALLOWED_ENGINEERING_ENTRIES`, and is protected in `RETRO_PROTECTED_EXACT`. Tag `@tst("TST-PRO-177.4")`.
+  5. *Governance Rules, Skills & `schichtbetrieb.md` Synchronization (`TST-PRO-177.5`, `tools/test_baseline_manager.py`, `tools/test_aspice_swe_audit.py`, `tools/verify_skills.py`)*:
+     • Verify `.agents/rules/aspice_governance.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, and `docs/management/schichtbetrieb.md` (preserving `Status: Approved`, `Approver: Rainer Blind (PO)`, `Last-Approved-Baseline`, and `Working-Tip-State: Reviewed (delta since d05af810)`) document `post-schicht-handoff`, `record-tier2-pass`, and `weekly/YYYY-KWww` weekly formal cadence while passing `verify_skills.py`, full `tools/test_*.py` discovery (`test_jira_accounts.py`, `test_auto_gate.py`, `test_flock_serialization.py`, `test_host_memory_hygiene.py`, `test_po_weekly_session.py`, `test_aspice_swe_audit.py`, `test_baseline_manager.py`, `test_doc_and_system_contracts.py`), and `ReleaseCiAndLintConfigContractTest` with zero new `tools/*.py` scripts. Tag `@tst("TST-PRO-177.5")`.
+
+---
+
+### TST-PRO-178: **Stage 6 Dual Sonnet+Opus Probe IDs, `probe_ts`/Circuit-Breaker Hygiene & Canonical `--model` Enum Suite (`ATT-10789`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-178` (`REQ-PRO-178.1`, `REQ-PRO-178.2`, `REQ-PRO-178.3`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10789`
+- **Test Description**:
+  1. *Dual Sonnet+Opus Probe IDs, `agentapi` `M402`/`0`-Step Validation & 400-Char `quota_probe` Cap (`TST-PRO-178.1`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`)*:
+     • Verify `final_review_verdict()` / CLI `--sonnet-probe-conv-id` & `--opus-probe-conv-id` (plus `--probe-conv-id` Sonnet alias) emit `sonnet_probe_conv_id=` and `opus_probe_conv_id=` in `[STAGE6-PROVENANCE ...]`, reject `anthropic_upstream_outage` verdicts missing either probe ID, identical Sonnet/Opus IDs, or reachable `agentapi`/`transcript.jsonl` Opus metadata with wrong `planModel` (`!= M402`) or `planner_steps > 0`, fail open cleanly when `agentapi` is absent/empty, and preserve `>= 320`-char `quota_probe` UUIDs without truncation (`ATT-10503`). Tag `@tst("TST-PRO-178.1")`.
+  2. *Mandatory `probe_ts`, `circuit_breaker` Window Consistency & Canonical `--model` Enum (`TST-PRO-178.2`, `tools/test_jira_util.py`, `tools/test_jira_story_points.py`)*:
+     • Verify `final_review_verdict()` rejects omitted `--probe-ts` on `anthropic_upstream_outage`, rejects omitting `--circuit-breaker` when `probe_ts` is `> 5 min` (`> 300s`) old (e.g. `47.8 min`), rejects `> 60 min` (`> 3600s`) stale probes, and enforces canonical `--model` enum (`CANONICAL_STAGE6_MODELS`, accepting `ATT-10767` Option A models while rejecting `gemini-2.5-flash`, `gemini-flash`, and vendor/model mismatches). Tag `@tst("TST-PRO-178.2")`.
+  3. *`method_scorecard.py` Dual-Probe Verification & Pre-Cutoff Legacy Distinction (`TST-PRO-178.3`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_independent_stage6_metrics()` and `render_scorecard_markdown()` verify both Sonnet (`M405`, `0` steps) and Opus (`M402`, `0` steps) via `agentapi` metadata resolver, flag wrong-model or `> 0`-step probe failures, and cleanly distinguish historical pre-cutoff single-probe rows without crashing. Tag `@tst("TST-PRO-178.3")`.
+
+---
+
+### TST-PRO-179: **Coordinator Authorship, Full Section Body & `cmd_move` Guard in `post-weekly-rollup` and `close-retro` Suite (`ATT-10791`, Finding `Q51-04`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-179` (`REQ-PRO-179.1`, `REQ-PRO-179.2`, `REQ-PRO-179.3`, `REQ-PRO-179.4`)
+- **Component**: `tools/jira_util.py`, `tools/test_retro_rollup.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `docs/engineering/retros/Sprint_Review_and_Retro_ATT-10614.md`
+- **Jira**: `ATT-10791`
+- **Test Description**:
+  1. *`post-weekly-rollup` Role Guard & Full 4-Section Extraction (`TST-PRO-179.1`, `tools/test_retro_rollup.py`)*:
+     • Verify `post_weekly_retro_rollup()` rejects `agent1`, `agent2`, and `qa` roles (`SystemExit`), extracts full non-empty bodies for Delivery Summary (`ATT-10507`), Proposals, QA Findings, and Risk Review, fails loudly when the retro file or any required section is missing/empty/placeholder-only, supports `--weekly-key` / `--no-scorecard`, and ignores prior `Agent 1` / stub markers so Coordinator backfill succeeds. Tag `@tst("TST-PRO-179.1")`.
+  2. *`close-retro` Coordinator Authorship & Section-Body Validation (`TST-PRO-179.2`, `tools/test_retro_rollup.py`)*:
+     • Verify `close_retro_ticket()` rejects `[Schicht-Retro-Rollup: ...]` comments authored by `AI Agent 1 (Implementer)` or non-coordinator accounts (even with spoofed body text), rejects `< 300`-char stubs (`ATT-10614` 195-char pattern) and heading-only/missing Proposals, QA Findings, or Risk Review sections, and accepts a valid Coordinator-authored full rollup comment (even when an older `Agent 1` stub precedes it, across paginated comments). Tag `@tst("TST-PRO-179.2")`.
+  3. *`cmd_move` `Final Review (Human)` Guard (`TST-PRO-179.3`, `tools/test_retro_rollup.py`)*:
+     • Verify `cmd_move()` blocks `agent1` (and `qa`) from moving a ticket directly to `Final Review (Human)` (including aliases `"final review"`, `"human_review"`, `"i.o."`) while allowing `coordinator` and `agent2` (`final-review-verdict PASS`). Tag `@tst("TST-PRO-179.3")`.
+  4. *`ATT-10614` Backfill, `tools/jira_util.py` LoC Ceiling & Governance Parity (`TST-PRO-179.4`, `tools/test_retro_rollup.py`, `tools/verify_requirement_governance.py`, `tools/check_static_analysis_baselines.py`)*:
+     • Verify `Sprint_Review_and_Retro_ATT-10614.md` passes `extract_retro_highlights_markdown()` with all 4 non-empty sections, `tools/jira_util.py <= 13,540` LoC, `verify_requirement_governance.py --base-ref sprint/2026-12-25_01_Früh` passes, and live `ATT-10536` shows the Coordinator-authored `2026-12-16_02_Spät` rollup. Tag `@tst("TST-PRO-179.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.245` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` after `test_retro_rollup.py` (`7/7`), `test_jira_util.py`, `test_jira_accounts.py`, and `ATT-10536` backfill + idempotency checks passed. |
+| `1.0.244` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `Q51-04`) covering `post-weekly-rollup` role/4-section extraction & stub supersession, `close-retro` Coordinator authorship & section-body enforcement, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill + LoC ceiling verification. |
+| `1.0.243` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `TST-PRO-178` (`TST-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python unit tests PASS across all 4 suites (`0` fail, `0` err, `0` skip) and governance checks PASS. |
+| `1.0.242` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Added `[Planned]` `TST-PRO-178` (`TST-PRO-178.1`–`.3`) covering dual Sonnet+Opus probe IDs & `0`-step `M402` validation, `400`-char `quota_probe` cap (`ATT-10503`), mandatory `probe_ts` & `> 5 min` `--circuit-breaker` hygiene, canonical `--model` enum (`Q51-09`), and `method_scorecard.py` dual-probe verification. |
+| `1.0.241` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Promoted `TST-PRO-177` (`TST-PRO-177.1`–`.5`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `1,131/1,131` full Python discovery PASS, `41/41` `ReleaseCiAndLintConfigContractTest` PASS, `12/12` `verify_skills.py` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10664/`). |
+| `1.0.240` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Added `[Planned]` `TST-PRO-177` (`TST-PRO-177.1`–`.5`, incl. Gate 3 Rev 1 hardening) covering paginated `<= 15`-line `post-schicht-handoff`, host-local `tier2_state.json` `state_file` threading/isolation + `weekly_*/manifest.md` parsing, `weekly/YYYY-KWww` SUP.8 baseline + `verify_test_evidence()` normalization + `weekly_audit_<YYYY>_<KWww>.md` stratified `>= 5%` QA audit + `refs/tags/weekly/*` audit, `<= 30 KB` `risk_register.md` compaction + archive allowlist, and full governance/skill/doc contract suite. |
+| `1.0.236` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `TST-PRO-176` (`TST-PRO-176.1`–`.3`) covering 1-of-3 process-lane capacity cap, product-empty fallback logging, CL1/CL2 audit pragmatism filter, and advisory `CommitProd%` / `Gate 3` revision rate warnings. |
+| `1.0.237` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `TST-PRO-176` (`TST-PRO-176.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after targeted Python suites, `verify_skills.py`, `check_secrets_hygiene.py`, and governance verification PASS. |
+| `1.0.237` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Promoted `TST-PRO-175` (`TST-PRO-175.1`–`.4`) to `[Verified]` after all targeted unit/Compose/contract suites passed (`StaticTestHygieneContractTest` `5/5`, G-08/G-10 suites) and `verify_requirement_governance.py` passed. |
+| `1.0.236` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Added `[Planned]` `TST-PRO-175` (`TST-PRO-175.1`–`.4`) covering G-08 behavioral assertion fixes, G-09 `StaticTestHygieneContractTest` zero-tautology & `@Tst` ratchet, and G-10 `TimeFormatterTest.kt` + `sdk=34` alignment + empty-catch cleanup + monolith split plan. |
+| `1.0.236` | 2026-12-25 | Lane 3 Author (`ATT-10844`, `--as agent1`) | `ATT-10844` | Added and promoted `[Verified]` `TST-PRO-174` (`TST-PRO-174.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) covering `docs/engineering/medtech/iec62304_profile.md` Clause `4.3`–`9` crosswalk, Safety Class `A/B/C` mapping & DSP segregation, non-medical boundary + opt-in Stage `1`/`2`/`3`/`6` skill hooks, and `medtech` allowlist registration. |
 | `1.0.233` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `TST-PRO-172` (`TST-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS and `verify_skills.py` (`12/12`) PASS. |
 | `1.0.232` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `TST-PRO-172` (`TST-PRO-172.1`–`.3`) covering `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, `docs/coding_standards.md` & `stage6-final-review/SKILL.md` real platform state-machine testing checks, and `tools/method_scorecard.py` escaped-regression tracking (`Q51-01`). |
 | `1.0.231` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `TST-PRO-171` (`TST-PRO-171.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) covering first-parent sign-off lineage regression, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition. |

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.FactoryResetConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.navigation.checkAreAllPermissionsGranted
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PermissionOnboardingSheet
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.checkHasBackgroundLocationPermission
@@ -99,29 +101,49 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.Sensor
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SwimmingSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.WorkoutMasksAndCardsSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.resolvePoolLengthPreset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Dedicated full-screen screen for Advanced Settings / Advanced Tuning (REQ-UI-357).
  * Decoupled from ModalBottomSheet gestures to eliminate accidental scroll dismissals.
  * Categories organized in 3-phase athletic lifecycle sequence.
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdvancedTuningScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
-    onSettingsChanged: (() -> Unit)? = null
+    onSettingsChanged: (() -> Unit)? = null,
+    tuningDataStoreOverride: TuningPreferencesDataStore? = null,
+    preferenceManagerOverride: MyPreferenceManager? = null,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    swimActivatedLoader: (Context) -> Boolean = { SportTypesRepository.getInstance(it).isSwimSportTypeActivated() },
+    sensorSearchLoader: (Context) -> SensorSearchPreferences = { SensorSearchPreferences.load(it) },
+    stravaRadarSummaryLoader: () -> Boolean = { TrainingApplication.uploadStravaRadarSummary() },
+    stravaRadarSummarySaver: (Boolean) -> Unit = { TrainingApplication.setUploadStravaRadarSummary(it) },
+    sensorSearchSaver: (Context, SensorSearchPreferences) -> Unit = SensorSearchPreferences::save,
+    sensorSearchResetter: (Context) -> Unit = { SensorSearchPreferences.reset(it) },
+    swimActivator: (Context) -> Unit = { SportTypesRepository.getInstance(it).ensureSwimSportTypeExists() }
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val scope = rememberCoroutineScope()
-    val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
+    val tuningDataStore = remember(tuningDataStoreOverride, appContext) {
+        tuningDataStoreOverride ?: TuningPreferencesDataStore.getInstance(appContext)
+    }
     val persistedConfig by tuningDataStore.tuningConfigFlow.collectAsState(initial = null)
-    val preferenceManager = remember { MyPreferenceManager.getInstance(context.applicationContext) }
+    val preferenceManager = remember(preferenceManagerOverride, appContext) {
+        preferenceManagerOverride ?: MyPreferenceManager.getInstance(appContext)
+    }
     val persistedWorkoutCardPrefs by preferenceManager.workoutCardPreferencesFlow.collectAsState(initial = null)
     val persistedWorkoutDetailPrefs by preferenceManager.workoutDetailPreferencesFlow.collectAsState(initial = null)
     val persistedWorkoutSectionsOrder by preferenceManager.workoutSectionsOrderFlow.collectAsState(initial = null)
-    val persistedDetailTabs by preferenceManager.workoutDetailTabsOrderFlow.collectAsState(initial = remember(preferenceManager) { preferenceManager.getWorkoutDetailTabs() })
+    val persistedDetailTabs by preferenceManager.workoutDetailTabsOrderFlow.collectAsState(initial = null)
 
     var elevationXAxisDomain by remember { mutableStateOf(TuningPreferencesDefaults.ELEVATION_X_AXIS_DOMAIN) }; var telemetryXAxisDomain by remember { mutableStateOf(TuningPreferencesDefaults.TELEMETRY_X_AXIS_DOMAIN) }
     var fullDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.FULL_DIM_FACTOR) }; var mediumDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.MEDIUM_DIM_FACTOR) }
@@ -162,8 +184,8 @@ fun AdvancedTuningScreen(
     var enableContextTags by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS) }
     var showMorningCheckOnStartScreen by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN) }
     var morningCheckCutoffHour by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR) }
-    val persistedSwimActivated = remember { runCatching { SportTypesRepository.getInstance(context).isSwimSportTypeActivated() }.getOrDefault(false) }
-    var isSwimActivated by remember { mutableStateOf(persistedSwimActivated) }
+    var persistedSwimActivated by remember { mutableStateOf(false) }
+    var isSwimActivated by remember { mutableStateOf(false) }
     var defaultPoolLengthMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS) }
     var defaultPoolLengthUnit by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_UNIT) }
     var selectedPoolLengthPreset by remember { mutableStateOf(PoolLengthPreset.M_25) }
@@ -182,11 +204,18 @@ fun AdvancedTuningScreen(
     var showGroundContactBalance by remember {
         mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_BALANCE)
     }
-    var sensorSearchPrefs by remember { mutableStateOf(SensorSearchPreferences.load(context)) }
+    var sensorSearchPrefs by remember { mutableStateOf(SensorSearchPreferences()) }
+    var stagedRadarConfig by remember { mutableStateOf(TuningConfig()) }
+    var stagedStravaRadarSummary by remember { mutableStateOf(false) }
+    var isIoPrefsHydrated by remember { mutableStateOf(false) }
 
     var workoutCardPrefs by remember { mutableStateOf(WorkoutCardSectionPreferences()) }; var isAftermathPrefsInitialized by remember { mutableStateOf(false) }
     var workoutDetailPrefs by remember { mutableStateOf(WorkoutDetailPreferences()) }; var isDetailPrefsInitialized by remember { mutableStateOf(false) }
     var workoutSectionsOrder by remember { mutableStateOf(WorkoutSectionType.DEFAULT_ORDER) }; var isSectionsOrderInitialized by remember { mutableStateOf(false) }
+    var workoutDetailTabs by remember { mutableStateOf(WorkoutDetailTabConfig.DEFAULT_TABS) }
+    var isDetailTabsInitialized by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     var expandedSections by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var showPermissionOnboardingSheet by rememberSaveable { mutableStateOf(false) }
@@ -213,9 +242,30 @@ fun AdvancedTuningScreen(
         expandedSections = if (expandedSections.contains(section.name)) expandedSections - section.name else expandedSections + section.name
     }
 
+    LaunchedEffect(appContext) {
+        val (swimActive, loadedSearchPrefs, loadedStravaRadar) = withContext(ioDispatcher) {
+            fun <T> safeLoad(default: T, loader: () -> T): T = try { loader() }
+                catch (e: CancellationException) { throw e }
+                catch (_: java.io.IOException) { default }
+                catch (_: RuntimeException) { default }
+            Triple(
+                safeLoad(false) { swimActivatedLoader(appContext) },
+                safeLoad(SensorSearchPreferences()) { sensorSearchLoader(appContext) },
+                safeLoad(false) { stravaRadarSummaryLoader() }
+            )
+        }
+        persistedSwimActivated = swimActive; isSwimActivated = swimActive
+        sensorSearchPrefs = loadedSearchPrefs; stagedStravaRadarSummary = loadedStravaRadar
+        isIoPrefsHydrated = true
+    }
+
     LaunchedEffect(persistedWorkoutCardPrefs) { persistedWorkoutCardPrefs?.let { if (!isAftermathPrefsInitialized) { workoutCardPrefs = it; isAftermathPrefsInitialized = true } } }
     LaunchedEffect(persistedWorkoutDetailPrefs) { persistedWorkoutDetailPrefs?.let { if (!isDetailPrefsInitialized) { workoutDetailPrefs = it; isDetailPrefsInitialized = true } } }
     LaunchedEffect(persistedWorkoutSectionsOrder) { persistedWorkoutSectionsOrder?.let { if (!isSectionsOrderInitialized) { workoutSectionsOrder = it; isSectionsOrderInitialized = true } } }
+    LaunchedEffect(persistedDetailTabs) {
+        val tabs = persistedDetailTabs
+        if (!isDetailTabsInitialized && tabs != null) { workoutDetailTabs = tabs; isDetailTabsInitialized = true }
+    }
 
     fun applyConfig(config: TuningConfig) {
         elevationXAxisDomain = config.elevationXAxisDomain; telemetryXAxisDomain = config.telemetryXAxisDomain
@@ -261,6 +311,7 @@ fun AdvancedTuningScreen(
         showGroundContactTime = config.showGroundContactTime
         showVerticalRatio = config.showVerticalRatio
         showGroundContactBalance = config.showGroundContactBalance
+        stagedRadarConfig = config
     }
     var isInitialized by remember { mutableStateOf(false) }
     LaunchedEffect(persistedConfig) {
@@ -270,22 +321,37 @@ fun AdvancedTuningScreen(
             isInitialized = true
         }
     }
+    val isAllHydrated = isInitialized && isAftermathPrefsInitialized && isDetailPrefsInitialized &&
+        isSectionsOrderInitialized && isDetailTabsInitialized && isIoPrefsHydrated
 
     fun onResetToDefaults() {
+        if (isSaving) return
+        isSaving = true
         scope.launch {
-            tuningDataStore.resetToDefaults()
-            preferenceManager.setWorkoutCardPreferences(WorkoutCardSectionPreferences()); workoutCardPrefs = WorkoutCardSectionPreferences()
-            preferenceManager.setWorkoutDetailPreferences(WorkoutDetailPreferences()); workoutDetailPrefs = WorkoutDetailPreferences()
-            preferenceManager.setWorkoutSectionsOrder(WorkoutSectionType.DEFAULT_ORDER); workoutSectionsOrder = WorkoutSectionType.DEFAULT_ORDER
-            SensorSearchPreferences.reset(context); sensorSearchPrefs = SensorSearchPreferences()
-            applyConfig(TuningConfig())
-            onSettingsChanged?.invoke()
-            Toast.makeText(context, R.string.reset_to_defaults_success, Toast.LENGTH_SHORT).show()
+            try {
+                tuningDataStore.resetToDefaults()
+                preferenceManager.setWorkoutCardPreferences(WorkoutCardSectionPreferences()); workoutCardPrefs = WorkoutCardSectionPreferences()
+                preferenceManager.setWorkoutDetailPreferences(WorkoutDetailPreferences()); workoutDetailPrefs = WorkoutDetailPreferences()
+                preferenceManager.setWorkoutSectionsOrder(WorkoutSectionType.DEFAULT_ORDER); workoutSectionsOrder = WorkoutSectionType.DEFAULT_ORDER
+                preferenceManager.resetWorkoutDetailTabs(); workoutDetailTabs = WorkoutDetailTabConfig.DEFAULT_TABS
+                withContext(ioDispatcher) { sensorSearchResetter(appContext); stravaRadarSummarySaver(false) }
+                sensorSearchPrefs = SensorSearchPreferences(); stagedStravaRadarSummary = false
+                isSwimActivated = persistedSwimActivated
+                applyConfig(TuningConfig())
+                isInitialized = true; isAftermathPrefsInitialized = true; isDetailPrefsInitialized = true
+                isSectionsOrderInitialized = true; isDetailTabsInitialized = true; isIoPrefsHydrated = true
+                onSettingsChanged?.invoke()
+                Toast.makeText(appContext, R.string.reset_to_defaults_success, Toast.LENGTH_SHORT).show()
+            } finally { isSaving = false }
         }
     }
 
+    @Suppress("LongMethod")
     fun onSaveSettings() {
+        if (!isAllHydrated || isSaving) return
+        isSaving = true
         val baseConfig = persistedConfig ?: TuningConfig()
+        val r = stagedRadarConfig
         val newConfig = baseConfig.copy(
             elevationXAxisDomain = elevationXAxisDomain, telemetryXAxisDomain = telemetryXAxisDomain,
             cockpitFontFamily = cockpitFontFamily, cockpitFontWeight = cockpitFontWeight,
@@ -327,18 +393,32 @@ fun AdvancedTuningScreen(
             showVerticalOscillation = showVerticalOscillation,
             showGroundContactTime = showGroundContactTime,
             showVerticalRatio = showVerticalRatio,
-            showGroundContactBalance = showGroundContactBalance
+            showGroundContactBalance = showGroundContactBalance,
+            radarOverlayMode = r.radarOverlayMode, radarEdgeSide = r.radarEdgeSide,
+            radarSmartOverlayVehicleStyle = r.radarSmartOverlayVehicleStyle,
+            radarAudioAlertMode = r.radarAudioAlertMode, radarAlertVolume = r.radarAlertVolume,
+            radarSpeakerBoost = r.radarSpeakerBoost, radarAudioRoute = r.radarAudioRoute,
+            radarHapticAlert = r.radarHapticAlert, radarBrakeLightEnabled = r.radarBrakeLightEnabled,
+            radarPelotonAudioSync = r.radarPelotonAudioSync, radarSmartUrbanMute = r.radarSmartUrbanMute,
+            radarSpatialAudioEnabled = r.radarSpatialAudioEnabled,
+            radarSpeedPitchModulation = r.radarSpeedPitchModulation,
+            radarTrafficOrientation = r.radarTrafficOrientation,
+            radarLaneChangeTickEnabled = r.radarLaneChangeTickEnabled,
+            radarClosePassThresholdM = r.radarClosePassThresholdM
         )
         scope.launch {
-            tuningDataStore.saveTuningConfig(newConfig)
-            if (isSwimActivated) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    SportTypesRepository.getInstance(context).ensureSwimSportTypeExists()
+            try {
+                tuningDataStore.saveTuningConfig(newConfig)
+                preferenceManager.setWorkoutCardPreferences(workoutCardPrefs); preferenceManager.setWorkoutDetailPreferences(workoutDetailPrefs)
+                preferenceManager.setWorkoutSectionsOrder(workoutSectionsOrder); preferenceManager.setWorkoutDetailTabs(workoutDetailTabs)
+                val shouldActivateSwim = isSwimActivated && !persistedSwimActivated
+                withContext(ioDispatcher) {
+                    if (shouldActivateSwim) swimActivator(appContext)
+                    sensorSearchSaver(appContext, sensorSearchPrefs); stravaRadarSummarySaver(stagedStravaRadarSummary)
                 }
-            }
-            preferenceManager.setWorkoutCardPreferences(workoutCardPrefs); preferenceManager.setWorkoutDetailPreferences(workoutDetailPrefs)
-            preferenceManager.setWorkoutSectionsOrder(workoutSectionsOrder); SensorSearchPreferences.save(context, sensorSearchPrefs)
-            onSettingsChanged?.invoke(); onNavigateBack()
+                if (shouldActivateSwim) persistedSwimActivated = true
+                onSettingsChanged?.invoke(); onNavigateBack()
+            } finally { isSaving = false }
         }
     }
 
@@ -364,14 +444,21 @@ fun AdvancedTuningScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { onResetToDefaults() }) { Icon(imageVector = Icons.Default.RestartAlt, contentDescription = stringResource(R.string.reset_to_defaults)) }
+                    IconButton(onClick = { if (!isSaving) showResetConfirmDialog = true }, enabled = !isSaving) {
+                        Icon(Icons.Default.RestartAlt, stringResource(R.string.reset_to_defaults))
+                    }
                 }
             )
         },
         bottomBar = {
             Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    AppDialogActions.SaveCancel(onSave = { onSaveSettings() }, onCancel = onNavigateBack, saveText = stringResource(R.string.save))
+                    AppDialogActions.SaveCancel(
+                        onSave = { onSaveSettings() },
+                        onCancel = onNavigateBack,
+                        saveText = stringResource(R.string.save),
+                        saveEnabled = isAllHydrated && !isSaving
+                    )
                 }
             }
         }
@@ -543,13 +630,19 @@ fun AdvancedTuningScreen(
                 )
             }
 
-            // Section 6: Fahrrad-Radar (REQ-UI-512, ATT-6702)
+            // Section 6: Fahrrad-Radar (REQ-UI-512, ATT-6702, REQ-SET-157.2)
             TuningAccordionSection(
                 icon = Icons.Default.Sensors, title = stringResource(R.string.tuning_cat_cycling_radar),
-                subtitle = TuningSubtitleFormatter.formatCyclingRadarSubtitle(persistedConfig ?: TuningConfig(), context),
+                subtitle = TuningSubtitleFormatter.formatCyclingRadarSubtitle(stagedRadarConfig, context),
                 isExpanded = isSectionExpanded(TuningSection.CYCLING_RADAR), onToggle = { toggleSection(TuningSection.CYCLING_RADAR) }
             ) {
-                RadarSettingsSection(tuningDataStore = tuningDataStore)
+                RadarSettingsSection(
+                    tuningDataStore = tuningDataStore,
+                    stagedConfig = stagedRadarConfig,
+                    onStagedConfigChange = { stagedRadarConfig = it },
+                    stagedStravaRadarSummary = stagedStravaRadarSummary,
+                    onStagedStravaRadarSummaryChange = { stagedStravaRadarSummary = it }
+                )
             }
 
             // Block 3: Analyse & Modelle (ATT-5670 / REQ-UI-463)
@@ -558,14 +651,18 @@ fun AdvancedTuningScreen(
             // Section 7: Workout-Masken & Detailkarten
             TuningAccordionSection(
                 icon = Icons.AutoMirrored.Filled.ViewList, title = stringResource(R.string.tuning_cat_workout_masks_cards),
-                subtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(workoutCardPrefs, persistedDetailTabs, context),
+                subtitle = TuningSubtitleFormatter.formatWorkoutMatrixSubtitle(
+                    workoutCardPrefs, workoutDetailTabs, context
+                ),
                 isExpanded = isSectionExpanded(TuningSection.WORKOUT_MASKS_CARDS), onToggle = { toggleSection(TuningSection.WORKOUT_MASKS_CARDS) }
             ) {
                 WorkoutMasksAndCardsSection(
                     workoutCardPrefs = workoutCardPrefs, onWorkoutCardPrefsChange = { workoutCardPrefs = it },
                     workoutDetailPrefs = workoutDetailPrefs, onWorkoutDetailPrefsChange = { workoutDetailPrefs = it },
                     workoutSectionsOrder = workoutSectionsOrder, onWorkoutSectionsOrderChange = { workoutSectionsOrder = it },
-                    detailTabs = persistedDetailTabs
+                    detailTabs = workoutDetailTabs,
+                    onDetailTabsChange = { workoutDetailTabs = it },
+                    onResetDetailTabs = { workoutDetailTabs = WorkoutDetailTabConfig.DEFAULT_TABS }
                 )
             }
 
@@ -712,6 +809,18 @@ fun AdvancedTuningScreen(
                     tuningDataStore.setHasCompletedPermissionOnboarding(true)
                 }
             }
+        )
+    }
+
+    if (showResetConfirmDialog) {
+        FactoryResetConfirmationDialog(
+            title = stringResource(R.string.tuning_reset_defaults_dialog_title),
+            message = stringResource(R.string.tuning_reset_defaults_dialog_message),
+            onConfirm = {
+                showResetConfirmDialog = false
+                onResetToDefaults()
+            },
+            onDismiss = { showResetConfirmDialog = false }
         )
     }
 }

@@ -9,15 +9,16 @@ description: Executes Stage 2 (Requirement & Test Specification) of the agile AS
 This skill guides the agent through **Stage 2 (Requirement & Test Specification)**. It defines the formal requirement (`REQ-XXX`) and the concrete verification procedures (`TST-XXX`) required to validate the feature or fix prior to planning software construction.
 
 ## Subagent Model Pairing ("Zipper Principle" & Persistent Ping-Pong — Core Rule 7)
-Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message`:
-- **Doing (`--as agent1`)**: **`subagent_flash`** (`send_message` to the ticket's `flash` subagent, which is already warm from auditing Gate 1!) — Translating the approved Stage 1 analysis into formal `REQ-XXX` (`SHALL`), `TST-XXX` (`Given-When-Then`), and 9-locale string tables is structured specification drafting.
-- **Gate 2 Review (`--as agent2`)**: **`subagent_pro`** (`send_message` to the ticket's `pro` subagent, which authored Stage 1!) — Deep semantic scrutiny challenging whether the specified tests genuinely prove the fix/invariants and auditing all 4 fields of *Chesterton's Fence*, followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...`.
+Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message` (obeying `Rule 7.2`: `Model: "flash"` = Gemini 4 Hydrogen High `M530`; strictly `Model: "inherit"` = Gemini 4 Neon High `M532`, NOT `Model: "pro"`, for `tier-a`/complex/graphical tasks):
+- **Doing (`--as agent1`)**: **`subagent_flash`** (`Model: "flash"`, Hydrogen High `M530` — already warm from auditing Gate 1 on `tier-a`, or authoring Section 2–3 on routine `tier-b`) — Translating the approved Stage 1 analysis into formal `REQ-XXX` (`SHALL`), `TST-XXX` (`Given-When-Then`), and 9-locale string tables is structured specification drafting.
+- **Gate 2 Review (`--as agent2`)**: **`subagent_neon`** (`Model: "inherit"`, Gemini 4 Neon High `M532` — explicitly NOT `Model: "pro"`; applies to `tier-a` / complex / graphical tasks; under `Rule 3.2`, `tier-b` and `tier-c` bypass Gate 2) — Deep semantic scrutiny challenging whether the specified tests genuinely prove the fix/invariants and auditing all 4 fields of *Chesterton's Fence*, followed by executing `python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> PASS ...`.
 
-## Key Responsibilities (`subagent_flash` as `agent1` — `flash`)
+## Key Responsibilities (`subagent_flash` as `agent1` — `Model: "flash"` `M530`)
 1. **Requirement Formulation (`REQ-XXX`)**:
    - Write clear SHALL/MUST clauses, structured architectural constraints, and Given-When-Then acceptance criteria.
    - Insert new requirement rows into the appropriate domain shard under `docs/requirements/` (`docs/requirements.md` master index) using the multi-line section format:
    - **`SYS.2` / `SYS.3` System Traceability & Impact Check (`REQ-PRO-131.4`, `ATT-8201`)**: For any `SYSTEM_REFINED_PREFIXES` requirement (`CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`, `DAT`, `EXP`, `EXT`, `MIG`, `GEO`, `MAP`, `NAV`, `ROU`, `CLM`, `RAD`), populate `- **System Requirement(s)**:` with an authentic `SYSREQ-*` parent (or `Derived (SW-only)` rationale) and specify any required `SYS.2` (`docs/system/sysreq_*.md`) or `SYS.3` (`docs/system/system_architecture.md`, `system_context.md`) updates when external sensors, RF protocols, platform HALs, or cloud APIs change.
+   - **Opt-In MedTech Profile Hook (`ATT-10844`)**: *Applies ONLY if ticket carries `medtech-profile` or touches physiological ECG/HRV/respiration modules (skip on ordinary tickets).* Link risk-control requirements/tests (`HAZ-XXX`/`REQ-SAF-*`/`TST-SAF-*`), verify `🐞` non-medical disclaimer parity if UI/export strings change, and reference [`docs/engineering/medtech/iec62304_profile.md`](../../../docs/engineering/medtech/iec62304_profile.md).
      ```markdown
      ### REQ-DOM-NNN: Formal Title [Planned]
      - **Tests**: `TST-DOM-NNN`
@@ -46,8 +47,8 @@ Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message
      ```
    - **One Commit per Ticket (Core Rule 8)**: Do not create an intermediate git commit for Stage 2; keep changes on the working branch until Stage 5.
 
-## Gate 2 Independent Review Checklist (`subagent_pro` as `agent2` — `pro`, Fused with Stage 3 Doing)
-Message the ticket's persistent `subagent_pro` (`send_message`) to audit the Stage 2 deliverable and living documentation against this checklist, record the verdict via `--as agent2 gate-verdict`, and **immediately execute Stage 3 Doing (`--as agent1`) in the same turn if Gate 2 is `PASS`**:
+## Gate 2 Independent Review Checklist (`subagent_neon` as `agent2` — `Model: "inherit"` Neon High `M532`, Fused with Stage 3 Doing)
+Message the ticket's persistent `subagent_neon` (`Model: "inherit"`, Gemini 4 Neon High `M532`, `send_message`) to audit the Stage 2 deliverable and living documentation against this checklist, record the verdict via `--as agent2 gate-verdict`, and **immediately execute Stage 3 Doing (`--as agent1`) in the same turn if Gate 2 is `PASS`**:
 1. **Requirement Phrasing Standards**:
    - Verify standard syntax: `SHALL` for functional behavior, `MUST` for technical constraints.
    - Verify atomic, unambiguous, system-centric, and state-oriented descriptions (not implementation steps).

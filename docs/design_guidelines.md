@@ -1,8 +1,8 @@
 # aTrainingTracker: UI & Interaction Design Guidelines
 
 **Document ID**: `DOC-STD-DESIGN`  
-**Version**: 1.0.6  
-**Status**: Approved  
+**Version**: 1.0.7  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Reviewed (delta since d05af810)  
@@ -301,6 +301,9 @@ Post-workout analysis combines geographic terrain (Elevation Profile) with conti
 
 ### 5.6 Placement, Entry Points & Screen Headers
 * New features are entered from the screen where the athlete expects them (e.g. route selection on the Control Tracking screen, ATT-2458) using the same button/chip style as neighbouring actions — not via new floating or branded elements.
+* **Primary `+` / *Add* Creation Action Placement (`FloatingActionButton` — `ATT-9866`, `ATT-10028`, `ATT-10299`)**:
+  * Whenever a screen offers a primary `+` / *Add* creation action (e.g., Add Sensor, Add Equipment, Add Race), it **MUST** use a standard bottom-right Material 3 `FloatingActionButton` (`Scaffold(floatingActionButton = ...)` or equivalent `Alignment.BottomEnd` overlay with `navigationBarsPadding()` and list bottom clearance).
+  * Primary `+` creation buttons **MUST NOT** be placed inside page or section headings (e.g., as an `IconButton` in a screen or section header row).
 * **Compact Icon Actions in Top Headers (ATT-3184, ATT-3188, ATT-3675)**:
   * Top screen headers (`Row`) **MUST NOT** pack multiple multi-word `TextButton`s alongside a title and status chip on a single horizontal line. Across 9 localized languages (especially German, e.g. `"Auf Standardwerte zurücksetzen"`), horizontal text buttons starve the layout width and wrap vertically 1 character per line across the screen. Use compact `IconButton` symbol actions (with accessible `contentDescription` tooltips) or a wrapping `FlowRow`.
 * **No Single-Character or Word Wrapping in Dense Horizontal Chip / SegmentedButton Rows (Rule 38 — ATT-3184, ATT-3676)**:
@@ -509,3 +512,4 @@ Every UI/Compose/Icon ticket MUST capture PNG screenshots and inspect them via `
 | `1.0.4` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): all destructive confirmation dialogs must use `AppDialogActions.DestructiveConfirmButton` (`error` / `onError` filled `Button`) paired with a borderless `TextButton` cancel action across Light, Dark, and AMOLED themes. |
 | `1.0.5` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined §5.3 Canonical Red Destructive Confirmation Action rule (`REQ-UI-2807`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red Material 3 `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) to avoid excessive visual prominence on irreversible actions while preserving red contrast across Light, Dark, and AMOLED themes. |
 | `1.0.6` | 2026-12-21 | Lane 1 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Added Canonical Physiological Zone Palette Invariant to §5.4 (`TTColor.Zone1..Zone6` verbatim across Light/Dark/AMOLED; single narrow `Zone7` Dark/AMOLED contrast fallback; zero darkened `Z1..Z6` remaps) and Z1+Z2 + adjacent marginal histogram parity check to §5.21 (`Rule 8.5`). |
+| `1.0.7` | 2026-12-25 | Lane 2 Author (`ATT-10299`, `--as agent1`) | `ATT-10299` | Codified KW49 PO retro rule in §5.6 requiring primary `+` / *Add* creation actions (Add Sensor, Add Equipment, Add Race) to use a standard bottom-right Material 3 `FloatingActionButton` (`Scaffold(floatingActionButton = ...)`) and prohibiting primary `+` creation buttons inside page or section headings. |

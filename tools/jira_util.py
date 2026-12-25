@@ -103,6 +103,19 @@ ALLOWED_FIBONACCI_STORY_POINTS = (0, 1, 2, 3, 5, 8, 13, 21)
 MAX_DIRECT_ANALYSIS_SP = 5
 PO_DECISION_ANALYSIS_SP = 8
 DEFAULT_MAX_SP_PER_LANE = 13
+DEFAULT_MAX_PROCESS_LANES = 1
+DEFAULT_PROCESS_GOVERNANCE_EPICS = frozenset({
+    "ATT-232",    # [Epic] Process
+    "ATT-10406",  # [Epic] Höchstmaß v3: Pragmatic Tooling Diet & Governance Simplification
+    "ATT-6142",   # [Epic] ASPICE CL2
+    "ATT-6143",   # [Epic] ASPICE CL3
+    "ATT-6144",   # [Epic] ASPICE CL4
+    "ATT-6145",   # [Epic] ASPICE CL5
+    "ATT-8138",   # [Epic] ASPICE 4.0 Audit Remediation 2026-11
+    "ATT-9494",   # [Epic] ASPICE 4.0 Audit Remediation 2026-11-21
+    "ATT-9537",   # [Epic] Lean AAA v2
+    "ATT-10843",  # [Epic] Höchstmaß MedTech Profile
+})
 VALID_RISK_TIERS = ("tier-a", "tier-b", "tier-c")
 RISK_TIER_RANK = {"tier-a": 3, "tier-b": 2, "tier-c": 1}
 RISK_TIER_FIELD_ID = "customfield_10206"
@@ -1534,7 +1547,12 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     sys.exit(1)
 
 
-def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None):
+def cmd_move(issue_key, target_status, role="agent1"):
+    """CLI entrypoint for `move` (delegates to transition_issue with role-scoped Final Review (Human) guard)."""
+    return transition_issue(issue_key, target_status, role=role)
+
+
+def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None, allow_direct_human_review=None):
     config = get_config()
     # Check if issue is a subtask, its current status, summary, labels, and parent
     issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{RISK_TIER_FIELD_ID},{STORY_POINTS_FIELD}"
@@ -1567,86 +1585,45 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
                   file=sys.stderr)
             sys.exit(1)
 
-    aliases = {}
-    if is_subtask:
-        aliases = {
-            "todo": "zu erledigen",
-            "in_progress": "in bearbeitung",
-            "in_review": "in überprüfung",
-            "review": "in überprüfung",
-            "freigabe": "freigabe",
-            "human": "freigabe",
-            "done": "freigabe",
-            "erledigt": "freigabe",
-            "revision": "in bearbeitung",
-            "rework": "in bearbeitung",
-            "nochmals von vorne": "in bearbeitung",
-            "überarbeitung notwendig": "in bearbeitung"
+    aliases = (
+        {
+            "todo": "zu erledigen", "in_progress": "in bearbeitung", "in_review": "in überprüfung",
+            "review": "in überprüfung", "freigabe": "freigabe", "human": "freigabe",
+            "done": "freigabe", "erledigt": "freigabe", "revision": "in bearbeitung",
+            "rework": "in bearbeitung", "nochmals von vorne": "in bearbeitung",
+            "überarbeitung notwendig": "in bearbeitung",
         }
-    else:
-        aliases = {
-            "todo": "zu erledigen",
-            "zu erledigen": "zu erledigen",
-            "zurück zum start": "zu erledigen",
-            "1": "analysis",
-            "stage1": "analysis",
-            "stage 1": "analysis",
-            "analysis": "analysis",
-            "2": "test spec",
-            "stage2": "test spec",
-            "stage 2": "test spec",
-            "test_spec": "test spec",
-            "test spec": "test spec",
-            "test-spec": "test spec",
-            "req-test-spec": "test spec",
-            "spec": "test spec",
-            "3": "implementation plan",
-            "stage3": "implementation plan",
-            "stage 3": "implementation plan",
-            "plan": "implementation plan",
-            "impl-plan": "implementation plan",
-            "impl_plan": "implementation plan",
-            "implementation_plan": "implementation plan",
-            "implementation plan": "implementation plan",
-            "4": "implementation",
-            "stage4": "implementation",
-            "stage 4": "implementation",
-            "implementation": "implementation",
-            "impl": "implementation",
-            "zurück zur implementierung": "implementation",
-            "5": "test",
-            "stage5": "test",
-            "stage 5": "test",
-            "test": "test",
-            "testing": "test",
-            "verification": "test",
-            "final_review_agent": "final review (agent)",
-            "final review (agent)": "final review (agent)",
-            "final review agent": "final review (agent)",
-            "agent_review": "final review (agent)",
-            "agent review": "final review (agent)",
-            "stage6": "final review (agent)",
-            "stage 6": "final review (agent)",
-            "final_review": "final review (human)",
-            "final review": "final review (human)",
-            "final_review_human": "final review (human)",
-            "final review (human)": "final review (human)",
-            "final review human": "final review (human)",
-            "review": "final review (human)",
-            "human": "final review (human)",
-            "human_review": "final review (human)",
-            "human review": "final review (human)",
-            "i.o.": "final review (human)",
-            "revision": "implementation",
-            "rework": "implementation"
+        if is_subtask
+        else {
+            "todo": "zu erledigen", "zu erledigen": "zu erledigen", "zurück zum start": "zu erledigen",
+            "1": "analysis", "stage1": "analysis", "stage 1": "analysis", "analysis": "analysis",
+            "2": "test spec", "stage2": "test spec", "stage 2": "test spec", "test_spec": "test spec",
+            "test spec": "test spec", "test-spec": "test spec", "req-test-spec": "test spec", "spec": "test spec",
+            "3": "implementation plan", "stage3": "implementation plan", "stage 3": "implementation plan",
+            "plan": "implementation plan", "impl-plan": "implementation plan", "impl_plan": "implementation plan",
+            "implementation_plan": "implementation plan", "implementation plan": "implementation plan",
+            "4": "implementation", "stage4": "implementation", "stage 4": "implementation",
+            "implementation": "implementation", "impl": "implementation", "zurück zur implementierung": "implementation",
+            "5": "test", "stage5": "test", "stage 5": "test", "test": "test",
+            "testing": "test", "verification": "test",
+            "final_review_agent": "final review (agent)", "final review (agent)": "final review (agent)",
+            "final review agent": "final review (agent)", "agent_review": "final review (agent)",
+            "agent review": "final review (agent)", "stage6": "final review (agent)", "stage 6": "final review (agent)",
+            "final_review": "final review (human)", "final review": "final review (human)",
+            "final_review_human": "final review (human)", "final review (human)": "final review (human)",
+            "final review human": "final review (human)", "review": "final review (human)",
+            "human": "final review (human)", "human_review": "final review (human)",
+            "human review": "final review (human)", "i.o.": "final review (human)",
+            "revision": "implementation", "rework": "implementation",
         }
-        if (allow_epic_close and is_epic) or is_allowed_retro_close:
-            aliases["erledigt"] = "erledigt"
-            aliases["done"] = "erledigt"
-            aliases["freigabe"] = "erledigt"
-            aliases["close"] = "erledigt"
-            aliases["closed"] = "erledigt"
+    )
+    if not is_subtask and ((allow_epic_close and is_epic) or is_allowed_retro_close):
+        aliases.update({"erledigt": "erledigt", "done": "erledigt", "freigabe": "erledigt", "close": "erledigt", "closed": "erledigt"})
     normalized_target = aliases.get(normalized_input, normalized_input)
+    can_human_review = (role in ("agent2", "coordinator")) if allow_direct_human_review is None else bool(allow_direct_human_review)
+    if not is_subtask and normalized_target == "final review (human)" and not can_human_review:
+        print(f"ERROR: Role '{role}' cannot move parent ticket '{issue_key}' directly to 'Final Review (Human)' (restricted to coordinator/agent2).", file=sys.stderr)
+        sys.exit(1)
 
     # Complexity split guardrail on parent tickets (Fibonacci scale: 0-5 SP direct, 8 SP PO decision, > 8 SP mandatory split)
     if not is_subtask and (
@@ -1753,6 +1730,9 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
 
     target_name = chosen_trans.get("to", {}).get("name", "").lower()
     trans_name = chosen_trans.get("name", "").lower()
+    if not is_subtask and target_name == "final review (human)" and not can_human_review:
+        print(f"ERROR: Role '{role}' cannot transition parent ticket '{issue_key}' directly to 'Final Review (Human)'.", file=sys.stderr)
+        sys.exit(1)
     if not is_subtask and (target_name == "erledigt" or trans_name == "freigabe erteilt"):
         if not ((allow_epic_close and is_epic) or is_allowed_retro_close):
             print(f"ERROR: Transition '{chosen_trans['name']}' to '{chosen_trans.get('to', {}).get('name')}' is strictly prohibited for AI agents on parent tickets.\n"
@@ -2972,6 +2952,8 @@ KNOWN_STAGE6_PROVENANCE_KEYS = (
     "author_model",
     "quota_probe",
     "probe_conv_id",
+    "sonnet_probe_conv_id",
+    "opus_probe_conv_id",
     "probe_ts",
     "circuit_breaker",
     "conv_id",
@@ -3307,14 +3289,23 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 MAX_STAGE6_BOUNCES = 5
 STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
+STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS = STAGE6_OUTAGE_PROBE_STALL_MINUTES * 60
 STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
+CANONICAL_STAGE6_MODELS = {
+    "anthropic": frozenset({"claude-sonnet-5-5-high", "claude-opus-5-5-high"}),
+    "google": frozenset({
+        "gemini-4-hydrogen-tiered-high", "gemini-helium-tiered-xhigh",
+        "gemini-4-neon-high", "gemini-4-flash", "gemini-4-pro", "gemini-4-carbon",
+    }),
+}
 KNOWN_PLAN_MODEL_METADATA = {
     "MODEL_PLACEHOLDER_M402": {"vendor": "anthropic", "model": "claude-opus-5-5-high"},
     "MODEL_PLACEHOLDER_M405": {"vendor": "anthropic", "model": "claude-sonnet-5-5-high"},
     "MODEL_PLACEHOLDER_M532": {"vendor": "google", "model": "gemini-4-neon-high"},
     "MODEL_PLACEHOLDER_M530": {"vendor": "google", "model": "gemini-4-flash"},
+    "MODEL_PLACEHOLDER_M562": {"vendor": "google", "model": "gemini-helium-tiered-xhigh"},
 }
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
     k: v["vendor"] for k, v in KNOWN_PLAN_MODEL_METADATA.items()
@@ -3372,9 +3363,8 @@ def extract_stage6_probe_ids(prov_or_text):
     if not prov_or_text:
         return ids
     if isinstance(prov_or_text, dict):
-        explicit = prov_or_text.get("probe_conv_id")
-        if explicit:
-            norm = _normalize_probe_id(explicit)
+        for k in ("probe_conv_id", "sonnet_probe_conv_id", "opus_probe_conv_id"):
+            norm = _normalize_probe_id(prov_or_text.get(k)) if prov_or_text.get(k) else None
             if norm:
                 ids.add(norm)
         texts = [prov_or_text.get("quota_probe") or "", prov_or_text.get("fallback") or ""]
@@ -3396,7 +3386,7 @@ def extract_stage6_probe_ids(prov_or_text):
     return ids
 
 
-def _sanitize_provenance_token(value, max_len=160):
+def _sanitize_provenance_token(value, max_len=400):
     """Sanitize a single provenance tag value so [STAGE6-PROVENANCE ...] remains single-line and space-delimited."""
     if value is None:
         return None
@@ -3464,7 +3454,7 @@ def infer_vendor_for_model(model_name):
             return prefix
     if low.startswith(("claude-", "sonnet-", "opus-", "haiku-")):
         return "anthropic"
-    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite"):
+    if low.startswith("gemini-") or low in ("flash", "pro", "flash-lite", "flash_lite", "hydrogen", "helium"):
         return "google"
     if low.startswith("gpt-"):
         return "openai"
@@ -3620,51 +3610,77 @@ def get_actor_provenance(ticket_key, actor_role="agent1", role="agent2", config=
     return {}
 
 
-def resolve_agentapi_conversation_provenance(conv_id, timeout=5):
+def resolve_agentapi_conversation_provenance(conv_id, timeout=5, brain_dir=None):
     """
-    Safely query `agentapi get-conversation-metadata <conv_id>` to extract verified
-    runtime `planModel` and `requestedModel` metadata without failing or blocking offline tests.
-    Returns dict with keys: conv_id, plan_model, requested_model (values may be None).
+    Safely query `agentapi get-conversation-metadata <conv_id>` and local `transcript.jsonl`
+    to extract verified `plan_model`, `requested_model`, `planner_steps`, and `created_at` offline-safely.
     """
     clean_conv_id = _sanitize_provenance_token(conv_id, max_len=128)
-    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None}
+    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None, "planner_steps": None, "created_at": None}
     if not clean_conv_id:
         return result
     try:
         proc = subprocess.run(
             ["agentapi", "get-conversation-metadata", clean_conv_id],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+            capture_output=True, text=True, timeout=timeout, check=False,
         )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return result
-        payload = json.loads(proc.stdout)
-        meta = (
-            payload.get("response", {})
-            .get("conversationMetadata", {})
-            .get("metadata", {})
-        )
-        planner_cfg = (
-            meta.get("staticConfig", {})
-            .get("cascadeConfig", {})
-            .get("plannerConfig", {})
-        )
-        if not planner_cfg:
-            planner_cfg = (
-                meta.get("agentScript", {})
-                .get("config", {})
-                .get("cascadeConfig", {})
-                .get("plannerConfig", {})
+        if proc.returncode == 0 and proc.stdout.strip():
+            payload = json.loads(proc.stdout)
+            conv_meta = payload.get("response", {}).get("conversationMetadata", {})
+            meta = conv_meta.get("metadata", {}) if isinstance(conv_meta, dict) else {}
+            if not isinstance(meta, dict):
+                meta = {}
+            raw_created = (
+                meta.get("createdAt") or meta.get("createdTime") or meta.get("created_at")
+                or (conv_meta.get("createdAt") or conv_meta.get("createdTime") if isinstance(conv_meta, dict) else None)
             )
-        if isinstance(planner_cfg, dict):
-            raw_plan = planner_cfg.get("planModel")
-            raw_req = planner_cfg.get("requestedModel")
-            if raw_plan:
-                result["plan_model"] = _sanitize_provenance_token(raw_plan, max_len=128)
-            if raw_req:
-                result["requested_model"] = _sanitize_provenance_token(raw_req, max_len=128)
+            if raw_created:
+                result["created_at"] = _sanitize_provenance_token(raw_created, max_len=64)
+            planner_cfg = (
+                meta.get("staticConfig", {}).get("cascadeConfig", {}).get("plannerConfig", {})
+                or meta.get("agentScript", {}).get("config", {}).get("cascadeConfig", {}).get("plannerConfig", {})
+            )
+            if isinstance(planner_cfg, dict):
+                if planner_cfg.get("planModel"):
+                    result["plan_model"] = _sanitize_provenance_token(planner_cfg["planModel"], max_len=128)
+                if planner_cfg.get("requestedModel"):
+                    result["requested_model"] = _sanitize_provenance_token(planner_cfg["requestedModel"], max_len=128)
+                for sk in ("plannerSteps", "planner_steps"):
+                    if planner_cfg.get(sk) is not None:
+                        result["planner_steps"] = int(planner_cfg[sk])
+    except Exception:
+        pass
+    try:
+        if (result["planner_steps"] is None or result["created_at"] is None) and "/" not in clean_conv_id and "\\" not in clean_conv_id and ".." not in clean_conv_id:
+            bdir = brain_dir or os.environ.get("ANTIGRAVITY_BRAIN_DIR") or os.path.expanduser("~/.gemini/antigravity/brain")
+            t_path = os.path.join(bdir, clean_conv_id, ".system_generated", "logs", "transcript.jsonl")
+            if os.path.isfile(t_path):
+                need_steps = result["planner_steps"] is None
+                steps = 0
+                checked_first = False
+                with open(t_path, "r", encoding="utf-8", errors="replace") as fh:
+                    for ln in fh:
+                        if not checked_first and ln.strip():
+                            checked_first = True
+                            if result["created_at"] is None:
+                                try:
+                                    first_obj = json.loads(ln)
+                                    if isinstance(first_obj, dict):
+                                        c_raw = first_obj.get("created_at") or first_obj.get("createdAt") or first_obj.get("createdTime")
+                                        if c_raw:
+                                            result["created_at"] = _sanitize_provenance_token(c_raw, max_len=64)
+                                except Exception:
+                                    pass
+                            if not need_steps:
+                                break
+                        if need_steps and '"PLANNER_RESPONSE"' in ln:
+                            try:
+                                if json.loads(ln).get("type") == "PLANNER_RESPONSE":
+                                    steps += 1
+                            except Exception:
+                                pass
+                if need_steps:
+                    result["planner_steps"] = steps
     except Exception:
         pass
     return result
@@ -3760,91 +3776,93 @@ def _resolve_utc_timestamp_arg(now_utc):
     return datetime.now(timezone.utc)
 
 
+def _die_stage6(msg):
+    """Print Stage 6 provenance validation error and exit 1."""
+    print(f"Error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
 def _validate_stage6_probe_window_and_reuse(
-    parent_key,
-    comments,
-    norm_fb_reason,
-    norm_quota_probe,
-    norm_probe_conv_id,
-    parsed_probe_dt,
-    norm_probe_ts,
-    cb_active,
-    current_utc,
+    parent_key, comments, norm_fb_reason, norm_quota_probe, norm_probe_conv_id,
+    parsed_probe_dt, norm_probe_ts, cb_active, current_utc,
+    norm_sonnet_probe=None, norm_opus_probe=None,
 ):
-    """
-    Enforce ATT-10563 60-minute circuit-breaker window bounds and same-ticket stale-probe reuse guard.
-    Returns (parsed_probe_dt, norm_probe_ts) — auto-stamping probe_ts on originating outage probes.
-    """
+    """Enforce ATT-10563 / ATT-10789 probe_ts, >5m circuit-breaker, <=60m window, and same-ticket reuse guards."""
     max_cb_sec = STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES * 60
     if cb_active:
         if norm_fb_reason != "anthropic_upstream_outage":
-            print(
-                f"Error: --circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage "
-                f"(use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        if not norm_probe_conv_id or parsed_probe_dt is None:
-            print(
-                f"Error: --circuit-breaker on '{parent_key}' requires both --probe-conv-id and --probe-ts=<ISO_UTC> "
-                f"citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-
+            _die_stage6(f"--circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage (use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).")
+        if not (norm_sonnet_probe or norm_probe_conv_id) or not norm_opus_probe or parsed_probe_dt is None:
+            _die_stage6(f"--circuit-breaker on '{parent_key}' requires --sonnet-probe-conv-id, --opus-probe-conv-id, and --probe-ts=<ISO_UTC> citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10789).")
+    if norm_fb_reason == "anthropic_upstream_outage" and parsed_probe_dt is None:
+        _die_stage6(f"Missing --probe-ts=<ISO_UTC> on '{parent_key}' for --fallback-reason=anthropic_upstream_outage (ATT-10789 / Q51-09).")
     if parsed_probe_dt is not None:
         skew_sec = (parsed_probe_dt - current_utc).total_seconds()
         if skew_sec > 300:
-            print(
-                f"Error: Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now "
-                f"({skew_sec:.0f}s ahead) (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            _die_stage6(f"Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now ({skew_sec:.0f}s ahead) (ATT-10563).")
         probe_age_sec = (current_utc - parsed_probe_dt).total_seconds()
         if probe_age_sec > max_cb_sec:
-            print(
-                f"Error: Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is "
-                f"{probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). "
-                f"Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    elif norm_fb_reason == "anthropic_upstream_outage" and norm_probe_conv_id:
-        parsed_probe_dt = current_utc
-        norm_probe_ts = current_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+            _die_stage6(f"Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is {probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).")
+        if norm_fb_reason == "anthropic_upstream_outage" and probe_age_sec > 300 and not cb_active:
+            _die_stage6(f"Probe timestamp '{norm_probe_ts}' on '{parent_key}' is {probe_age_sec / 60.0:.1f} min old (> 5 min); --circuit-breaker is required when reusing a <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min probe (ATT-10789 / Q51-09).")
 
-    current_probe_ids = extract_stage6_probe_ids(
-        {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
-    )
+    current_probe_ids = extract_stage6_probe_ids({
+        "probe_conv_id": norm_probe_conv_id, "sonnet_probe_conv_id": norm_sonnet_probe,
+        "opus_probe_conv_id": norm_opus_probe, "quota_probe": norm_quota_probe,
+    })
     reused = set()
     for prior_prov in parse_stage6_provenance_from_comments(comments):
-        prior_dt = (
-            _parse_jira_timestamp_utc(prior_prov.get("probe_ts"))
-            or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
-        )
+        prior_dt = _parse_jira_timestamp_utc(prior_prov.get("probe_ts")) or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
         for pid in extract_stage6_probe_ids(prior_prov):
             if pid not in current_probe_ids:
                 continue
             valid_cb_reuse = (
-                cb_active
-                and norm_fb_reason == "anthropic_upstream_outage"
-                and parsed_probe_dt is not None
-                and prior_dt is not None
-                and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
+                cb_active and norm_fb_reason == "anthropic_upstream_outage" and parsed_probe_dt is not None
+                and prior_dt is not None and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
                 and (parsed_probe_dt - prior_dt).total_seconds() >= -300
             )
             if not valid_cb_reuse:
                 reused.add(pid)
     if reused:
-        print(
-            f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} "
-            f"already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min "
-            f"circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        _die_stage6(f"Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).")
     return parsed_probe_dt, norm_probe_ts
+
+
+def parse_final_review_verdict_cli_args(remaining_argv):
+    """Parse CLI flags for final-review-verdict into kwargs dict."""
+    val_map = {
+        "--bounce-target": "bounce_target", "--vendor": "vendor", "--model": "model",
+        "--author-vendor": "author_vendor", "--author-model": "author_model",
+        "--fallback-reason": "fallback_reason", "--quota-probe": "quota_probe",
+        "--reviewer-conv-id": "reviewer_conv_id", "--plan-model": "plan_model",
+        "--probe-conv-id": "probe_conv_id", "--sonnet-probe-conv-id": "sonnet_probe_conv_id",
+        "--opus-probe-conv-id": "opus_probe_conv_id", "--probe-ts": "probe_ts",
+    }
+    out = {
+        "parent_key": remaining_argv[1], "verdict_arg": remaining_argv[2], "text_or_file": None,
+        "bounce_target": "implementation", "author_vendor": "google",
+        "allow_same_vendor_fallback": False, "circuit_breaker": False,
+    }
+    idx = 3
+    while idx < len(remaining_argv):
+        arg = remaining_argv[idx]
+        if "=" in arg and arg.split("=", 1)[0] in val_map:
+            k, v = arg.split("=", 1)
+            out[val_map[k]] = v
+        elif arg in val_map and idx + 1 < len(remaining_argv):
+            out[val_map[arg]] = remaining_argv[idx + 1]
+            idx += 1
+        elif arg == "--allow-same-vendor-fallback":
+            out["allow_same_vendor_fallback"] = True
+        elif arg == "--circuit-breaker":
+            out["circuit_breaker"] = True
+        elif arg.startswith("--circuit-breaker="):
+            out["circuit_breaker"] = arg.split("=", 1)[1]
+        elif out["text_or_file"] is None and (arg == "-" or not arg.startswith("--")):
+            out["text_or_file"] = arg
+        idx += 1
+    out["text_or_file"] = out["text_or_file"] or ""
+    return out
 
 
 def final_review_verdict(
@@ -3864,6 +3882,8 @@ def final_review_verdict(
     reviewer_conv_id=None,
     plan_model=None,
     probe_conv_id=None,
+    sonnet_probe_conv_id=None,
+    opus_probe_conv_id=None,
     probe_ts=None,
     circuit_breaker=False,
     now_utc=None,
@@ -3955,6 +3975,12 @@ def final_review_verdict(
     norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
     norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
     norm_probe_conv_id = _sanitize_provenance_token(probe_conv_id, max_len=128) if probe_conv_id else None
+    raw_sonnet_probe = _sanitize_provenance_token(sonnet_probe_conv_id, max_len=128) if sonnet_probe_conv_id else None
+    if norm_probe_conv_id and raw_sonnet_probe and norm_probe_conv_id != raw_sonnet_probe:
+        _die_stage6(f"Conflicting --probe-conv-id ('{norm_probe_conv_id}') and --sonnet-probe-conv-id ('{raw_sonnet_probe}') on '{parent_key}' (ATT-10789).")
+    norm_sonnet_probe = raw_sonnet_probe or norm_probe_conv_id
+    norm_probe_conv_id = norm_probe_conv_id or norm_sonnet_probe
+    norm_opus_probe = _sanitize_provenance_token(opus_probe_conv_id, max_len=128) if opus_probe_conv_id else None
     current_utc = _resolve_utc_timestamp_arg(now_utc)
 
     if isinstance(circuit_breaker, bool):
@@ -3998,6 +4024,7 @@ def final_review_verdict(
                 if not norm_vendor and actor_vendor:
                     norm_vendor = actor_vendor
 
+    resolved_conv_created_at = None
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
         resolved_meta = resolver_fn(norm_conv_id) or {}
@@ -4005,11 +4032,18 @@ def final_review_verdict(
             norm_plan_model = _sanitize_provenance_token(resolved_meta["plan_model"], max_len=128)
         if resolved_meta.get("requested_model"):
             norm_req_model = _sanitize_provenance_token(resolved_meta["requested_model"], max_len=128)
+        resolved_conv_created_at = resolved_meta.get("created_at") or resolved_meta.get("createdAt") or resolved_meta.get("createdTime")
 
     if not norm_vendor and norm_model:
         inferred_v = infer_vendor_for_model(norm_model)
         if inferred_v in ALLOWED_STAGE6_VENDORS:
             norm_vendor = inferred_v
+
+    all_canonical_models = CANONICAL_STAGE6_MODELS["anthropic"] | CANONICAL_STAGE6_MODELS["google"]
+    if norm_model and norm_model not in all_canonical_models:
+        _die_stage6(f"Non-canonical Stage 6 --model '{model}' on {parent_key}. Allowed: {', '.join(sorted(all_canonical_models))} (ATT-10789 / Q51-09).")
+    if norm_model and norm_vendor in CANONICAL_STAGE6_MODELS and norm_model not in CANONICAL_STAGE6_MODELS[norm_vendor]:
+        _die_stage6(f"Stage 6 --model '{norm_model}' does not match --vendor '{norm_vendor}' on {parent_key} (ATT-10789).")
 
     if not norm_author_model:
         actor_records = parse_actor_provenance_from_comments(comments)
@@ -4046,60 +4080,57 @@ def final_review_verdict(
     norm_fb_reason = None
     if ticket_tier == "tier-a":
         if not norm_vendor or not norm_model:
-            print(
-                f"Error: Tier A ticket '{parent_key}' requires controlled --vendor ({'|'.join(ALLOWED_STAGE6_VENDORS)}) "
-                f"and --model provenance on final-review-verdict (ATT-9546).",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            _die_stage6(f"Tier A ticket '{parent_key}' requires controlled --vendor ({'|'.join(ALLOWED_STAGE6_VENDORS)}) and --model provenance on final-review-verdict (ATT-9546).")
         if norm_vendor == norm_author_vendor and not allow_same_vendor_fallback:
-            print(
-                f"Error: Tier A ticket '{parent_key}' requires a second-vendor reviewer (vendor '{norm_vendor}' matches author_vendor '{norm_author_vendor}') (ATT-9546).\n"
+            _die_stage6(
+                f"Tier A ticket '{parent_key}' requires a second-vendor reviewer (vendor '{norm_vendor}' matches author_vendor '{norm_author_vendor}') (ATT-9546).\n"
                 f"Use Anthropic Claude (--vendor anthropic --model claude-sonnet-5-5-high or claude-opus-5-5-high), or after probing both Sonnet (M405) & Opus (M402) pass "
-                f"--allow-same-vendor-fallback --fallback-reason=<{'|'.join(ALLOWED_STAGE6_FALLBACK_REASONS)}> --quota-probe=... --reviewer-conv-id=... --plan-model=... (ATT-10105).",
-                file=sys.stderr,
+                f"--allow-same-vendor-fallback --fallback-reason=<{'|'.join(ALLOWED_STAGE6_FALLBACK_REASONS)}> --quota-probe=... --reviewer-conv-id=... --plan-model=... (ATT-10105)."
             )
-            sys.exit(1)
         if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
             norm_fb_reason = (fallback_reason or "").strip().lower()
             if norm_fb_reason not in ALLOWED_STAGE6_FALLBACK_REASONS:
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' requires a controlled --fallback-reason in "
-                    f"{{{', '.join(ALLOWED_STAGE6_FALLBACK_REASONS)}}}, got {fallback_reason!r} (ATT-10105 / Q49-02).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            missing_prov = []
-            if not norm_quota_probe:
-                missing_prov.append("--quota-probe")
-            if not norm_conv_id:
-                missing_prov.append("--reviewer-conv-id")
-            if not norm_plan_model:
-                missing_prov.append("--plan-model")
+                _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' requires a controlled --fallback-reason in {{{', '.join(ALLOWED_STAGE6_FALLBACK_REASONS)}}}, got {fallback_reason!r} (ATT-10105 / Q49-02).")
+            missing_prov = [f for f, v in (("--quota-probe", norm_quota_probe), ("--reviewer-conv-id", norm_conv_id), ("--plan-model", norm_plan_model)) if not v]
             if missing_prov:
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' is missing mandatory provenance flag(s): "
-                    f"{', '.join(missing_prov)} (ATT-10105 / Q49-02).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            if norm_probe_conv_id and norm_conv_id and _normalize_probe_id(norm_probe_conv_id) == _normalize_probe_id(norm_conv_id):
-                print(
-                    f"Error: Tier A same-vendor fallback on '{parent_key}' has --probe-conv-id equal to --reviewer-conv-id "
-                    f"('{norm_probe_conv_id}'). Supply the distinct Anthropic probe conversation ID (ATT-10105 / ATT-10050 S-01).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
+                _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' is missing mandatory provenance flag(s): {', '.join(missing_prov)} (ATT-10105 / Q49-02).")
+            if norm_fb_reason == "anthropic_upstream_outage":
+                if not norm_sonnet_probe or not norm_opus_probe:
+                    _die_stage6(f"Tier A anthropic_upstream_outage on '{parent_key}' requires both Sonnet (--sonnet-probe-conv-id or --probe-conv-id) and Opus (--opus-probe-conv-id) probe IDs (ATT-10789 / Q51-02).")
+                if _normalize_probe_id(norm_sonnet_probe) == _normalize_probe_id(norm_opus_probe):
+                    _die_stage6(f"Sonnet and Opus probe IDs on '{parent_key}' must be distinct conversations (ATT-10789).")
+                probe_res_fn = metadata_resolver or resolve_agentapi_conversation_provenance
+                rev_dt = _parse_jira_timestamp_utc(str(resolved_conv_created_at)) if resolved_conv_created_at else None
+                for p_lbl, p_id, exp_pm in (("Sonnet", norm_sonnet_probe, "MODEL_PLACEHOLDER_M405"), ("Opus", norm_opus_probe, "MODEL_PLACEHOLDER_M402")):
+                    p_meta = probe_res_fn(p_id) or {}
+                    p_pm = _sanitize_provenance_token(p_meta.get("plan_model"), max_len=128) if p_meta.get("plan_model") else None
+                    if p_pm and p_pm != exp_pm:
+                        _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' resolved to planModel '{p_pm}', expected '{exp_pm}' (ATT-10789).")
+                    if p_meta.get("planner_steps") is not None and int(p_meta["planner_steps"]) != 0:
+                        _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' has {p_meta['planner_steps']} planner steps (expected 0) (ATT-10789).")
+                    p_created = p_meta.get("created_at") or p_meta.get("createdAt") or p_meta.get("createdTime")
+                    p_dt = _parse_jira_timestamp_utc(str(p_created)) if p_created else None
+                    if rev_dt is not None and p_dt is not None:
+                        delta_sec = (rev_dt - p_dt).total_seconds()
+                        if delta_sec < 0:
+                            _die_stage6(
+                                f"{p_lbl} probe '{p_id}' on '{parent_key}' was created AFTER reviewer '{norm_conv_id}' "
+                                f"(probe.created_at={p_created}, reviewer.created_at={resolved_conv_created_at}, delta={delta_sec:.1f}s < 0s) (ATT-10790 / Q51-03)."
+                            )
+                        if delta_sec < STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS:
+                            _die_stage6(
+                                f"Reviewer '{norm_conv_id}' on '{parent_key}' was created before {STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s "
+                                f"{p_lbl} probe stall threshold (probe '{p_id}' created_at={p_created}, reviewer.created_at={resolved_conv_created_at}, "
+                                f"delta={delta_sec:.1f}s < {STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s) (ATT-10790 / Q51-03)."
+                            )
+            for p_id in (norm_sonnet_probe, norm_opus_probe, norm_probe_conv_id):
+                if p_id and norm_conv_id and _normalize_probe_id(p_id) == _normalize_probe_id(norm_conv_id):
+                    _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' has probe ID equal to --reviewer-conv-id ('{p_id}'). Supply distinct Anthropic probe conversation IDs (ATT-10105 / ATT-10789).")
             parsed_probe_dt, norm_probe_ts = _validate_stage6_probe_window_and_reuse(
-                parent_key=parent_key,
-                comments=comments,
-                norm_fb_reason=norm_fb_reason,
-                norm_quota_probe=norm_quota_probe,
-                norm_probe_conv_id=norm_probe_conv_id,
-                parsed_probe_dt=parsed_probe_dt,
-                norm_probe_ts=norm_probe_ts,
-                cb_active=cb_active,
-                current_utc=current_utc,
+                parent_key=parent_key, comments=comments, norm_fb_reason=norm_fb_reason,
+                norm_quota_probe=norm_quota_probe, norm_probe_conv_id=norm_probe_conv_id,
+                parsed_probe_dt=parsed_probe_dt, norm_probe_ts=norm_probe_ts, cb_active=cb_active,
+                current_utc=current_utc, norm_sonnet_probe=norm_sonnet_probe, norm_opus_probe=norm_opus_probe,
             )
 
     provenance_line = ""
@@ -4111,6 +4142,8 @@ def final_review_verdict(
         or norm_plan_model
         or norm_req_model
         or norm_probe_conv_id
+        or norm_sonnet_probe
+        or norm_opus_probe
         or norm_probe_ts
         or norm_cb_token
     ):
@@ -4132,6 +4165,10 @@ def final_review_verdict(
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
         if norm_probe_conv_id:
             prov_tokens.append(f"probe_conv_id={norm_probe_conv_id}")
+        if norm_sonnet_probe:
+            prov_tokens.append(f"sonnet_probe_conv_id={norm_sonnet_probe}")
+        if norm_opus_probe:
+            prov_tokens.append(f"opus_probe_conv_id={norm_opus_probe}")
         if norm_probe_ts:
             prov_tokens.append(f"probe_ts={norm_probe_ts}")
         if norm_cb_token:
@@ -4167,6 +4204,7 @@ def final_review_verdict(
             squash_sha="Pending merge",
             fallback_reason=norm_fb_reason or "fallback",
             probe_conv_id=norm_probe_conv_id,
+            opus_probe_conv_id=norm_opus_probe,
             reviewer_conv_id=norm_conv_id,
             plan_model=norm_plan_model,
             queue_path=queue_path,
@@ -4963,7 +5001,7 @@ def resolve_bug(issue_key, resolution_arg, duplicate_of=None, reason=None, role=
 
     cur_status = str((fields_data.get("status") or {}).get("name", "")).strip().lower()
     if advance_to_human and cur_status not in ("final review (human)", "erledigt", "closed", "done"):
-        transition_issue(issue_key, "final review (human)", role=role, inject_context=False)
+        transition_issue(issue_key, "final review (human)", role=role, inject_context=False, allow_direct_human_review=True)
     print(f"BUG_RESOLVED: {issue_key} -> {display_res} (label={res_label}, jira_resolution={matched_jira_res or 'label-only'}).")
     return {"key": issue_key, "resolution": display_res, "label": res_label, "jira_resolution": matched_jira_res}
 
@@ -5880,7 +5918,20 @@ def _has_unresolved_blocks_link(issue, parent_key="", in_sprint_keys=None):
     return False
 
 
-def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None, sprint_state_out=None):
+def _normalize_process_epic_set(process_epics=None):
+    """Normalizes configurable process/governance/tooling Epic keys to an uppercase frozenset."""
+    if process_epics is None:
+        return DEFAULT_PROCESS_GOVERNANCE_EPICS
+    return frozenset(str(e).strip().upper() for e in process_epics if str(e).strip())
+
+
+def get_active_sprint_lane_occupancy(
+    target_sprint_id,
+    role="coordinator",
+    config=None,
+    sprint_state_out=None,
+    process_epics=None,
+):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
     via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
@@ -5892,9 +5943,9 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     excluded from `occupied_lanes` so autonomous Schichten are not starved (ATT-10560).
 
     When `sprint_state_out` (dict) is supplied, populates `active_barrier_keys` (non-terminal
-    non-ceremony tickets carrying `pack-barrier`) and `non_ceremony_keys` (all non-ceremony
-    tickets in any status, including `Final Review (Human)` / `Erledigt`) for release-cut
-    barrier enforcement (ATT-10901).
+    non-ceremony tickets carrying `pack-barrier`), `non_ceremony_keys` (all non-ceremony
+    tickets in any status, including `Final Review (Human)` / `Erledigt`), and
+    `active_process_lanes` / `active_process_epics` for the 1-of-3 process-lane cap (ATT-10666).
     """
     if config is None:
         config = get_config(role=role)
@@ -5905,11 +5956,14 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         "summary,status,issuetype,parent,labels,assignee,issuelinks",
         role=role,
     )
+    effective_process_epics = _normalize_process_epic_set(process_epics)
     in_sprint_keys = {str(i.get("key") or "").strip().upper() for i in issues if isinstance(i, dict) and i.get("key")}
     active_epics = set()
     occupied_lanes = 0
     active_barrier_keys = []
     non_ceremony_keys = []
+    active_process_epics = set()
+    active_process_lanes = 0
     for issue in issues:
         fields = issue.get("fields") or {}
         itype = (fields.get("issuetype") or {}).get("name", "").lower()
@@ -5933,9 +5987,14 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         ):
             continue
         occupied_lanes += 1
+        if str(epic_key).strip().upper() in effective_process_epics:
+            active_process_epics.add(str(epic_key).strip().upper())
+            active_process_lanes += 1
     if isinstance(sprint_state_out, dict):
         sprint_state_out["active_barrier_keys"] = active_barrier_keys
         sprint_state_out["non_ceremony_keys"] = non_ceremony_keys
+        sprint_state_out["active_process_epics"] = active_process_epics
+        sprint_state_out["active_process_lanes"] = active_process_lanes
     return active_epics, occupied_lanes
 
 
@@ -6177,9 +6236,12 @@ def select_greedy_bin_pack_tickets(
     upstream_statuses=None,
     status_resolver=None,
     sprint_has_non_ceremony=None,
+    process_epics=None,
+    max_process_lanes=DEFAULT_MAX_PROCESS_LANES,
+    active_process_lanes=None,
 ):
     """
-    Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540):
+    Multi-Lane Just-in-Time (JIT) Disjoint-Epic Pull & Legacy Bin-Packing (ATT-8030, ATT-8162, REQ-PRO-097.2, ATT-9540, ATT-10666):
     Iterates ranked issues in strict ORDER BY rank ASC (never top[:X]) and selects eligible
     `Zu erledigen` tickets across disjoint Parent Epics.
 
@@ -6188,6 +6250,12 @@ def select_greedy_bin_pack_tickets(
       target sprint and capping total active lanes (`occupied_lanes + len(newly_opened_lanes) <= max_lanes`).
       This guarantees strict PO rank order (`ORDER BY rank ASC`) across all Epics so lower-ranked
       follow-up tickets never leapfrog higher-ranked tickets from a 4th+ Epic.
+    - **1-of-3 Process-Lane Capacity Cap (`ATT-10666`)**: At most `max_process_lanes` (default `1`)
+      parallel lane may simultaneously hold a ticket from `process_epics` (default
+      `DEFAULT_PROCESS_GOVERNANCE_EPICS`) whenever eligible Android product Epic tickets exist in
+      `Vom PO Freigegeben` (`447`), reserving `>= 2` lanes for product Epics. Excess process-epic
+      candidates encountered before any `pack-barrier` are deferred and used strictly as an explicit
+      logged fallback when zero eligible product tickets remain to fill open lanes.
     - **Optional legacy batch mode (`max_sp_per_lane=<float>`)**: Accumulates multiple tickets per
       opened Epic lane up to `max_sp_per_lane`.
 
@@ -6236,6 +6304,15 @@ def select_greedy_bin_pack_tickets(
     if available_lanes == 0:
         return []
 
+    effective_process_epics = _normalize_process_epic_set(process_epics)
+    if active_process_lanes is not None:
+        used_process_lanes = int(active_process_lanes)
+    else:
+        used_process_lanes = sum(
+            1 for e in excluded_epics if str(e).strip().upper() in effective_process_epics
+        )
+    process_cap = int(max_process_lanes) if max_process_lanes is not None else None
+
     known_statuses = {}
     known_epic_keys = set()
     for issue in ranked_issues:
@@ -6255,6 +6332,8 @@ def select_greedy_bin_pack_tickets(
     selected = []
     lane_epics = []
     lane_sp = {}
+    selected_process_epics = set()
+    deferred_process_candidates = []
     has_non_ceremony_in_sprint = (
         bool(sprint_has_non_ceremony)
         if sprint_has_non_ceremony is not None
@@ -6278,6 +6357,7 @@ def select_greedy_bin_pack_tickets(
 
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
+        is_process_epic = str(epic_key).strip().upper() in effective_process_epics
 
         # Story Points extraction (default 3.0 SP per ATT-8162); skip oversized > 8 SP (13/21 SP) tickets requiring mandatory split
         raw_sp = fields.get(STORY_POINTS_FIELD)
@@ -6325,6 +6405,8 @@ def select_greedy_bin_pack_tickets(
                 lane_epics.append(epic_key)
                 lane_sp[epic_key] = issue_sp
                 selected.append(issue)
+                if is_process_epic:
+                    selected_process_epics.add(str(epic_key).strip().upper())
                 print(
                     f"Pack-barrier {candidate_key}: clean cut boundary reached "
                     f"(0 eligible tickets above barrier in queue, 0 non-ceremony tickets in target sprint); "
@@ -6358,23 +6440,73 @@ def select_greedy_bin_pack_tickets(
                     lane_sp[epic_key] += issue_sp
                     selected.append(issue)
                 # Excess tickets exceeding max_sp_per_lane remain in Vom PO Freigegeben
+        elif any(d_epic == epic_key for _, d_epic, _ in deferred_process_candidates):
+            # Same-Epic legacy batch accumulation for an already-deferred process Epic
+            if max_sp_per_lane is not None:
+                deferred_process_candidates.append((issue, epic_key, issue_sp))
         else:
-            # Epic not yet assigned; can we open a free lane?
+            # Epic not yet assigned; check 1-of-3 process-lane cap before opening a free lane
+            if (
+                is_process_epic
+                and process_cap is not None
+                and (used_process_lanes + len(selected_process_epics)) >= process_cap
+            ):
+                deferred_process_candidates.append((issue, epic_key, issue_sp))
+                print(
+                    f"Process-lane cap ({process_cap}/{max_lanes}): deferring {candidate_key} "
+                    f"(Epic {epic_key}) to reserve capacity for Android product Epics."
+                )
+                continue
             if len(lane_epics) < available_lanes:
                 lane_epics.append(epic_key)
                 lane_sp[epic_key] = issue_sp
                 selected.append(issue)
+                if is_process_epic:
+                    selected_process_epics.add(str(epic_key).strip().upper())
                 if max_sp_per_lane is None and len(lane_epics) >= available_lanes:
                     break
+
+    # Explicit fallback when zero eligible product tickets remained to fill remaining open lanes (ATT-10666)
+    if len(lane_epics) < available_lanes and deferred_process_candidates:
+        fallback_keys = []
+        for issue, epic_key, issue_sp in deferred_process_candidates:
+            c_key = str(issue.get("key") or "?").strip().upper()
+            if epic_key in lane_sp:
+                if max_sp_per_lane is not None and lane_sp[epic_key] + issue_sp <= max_sp_per_lane:
+                    lane_sp[epic_key] += issue_sp
+                    selected.append(issue)
+                    fallback_keys.append(c_key)
+                continue
+            if len(lane_epics) >= available_lanes:
+                break
+            lane_epics.append(epic_key)
+            lane_sp[epic_key] = issue_sp
+            selected.append(issue)
+            fallback_keys.append(c_key)
+        if fallback_keys:
+            print(
+                f"Process-lane cap fallback: 0 eligible product tickets remain in '{PO_RELEASED_QUEUE_NAME}' "
+                f"(ID {PO_RELEASED_QUEUE_SPRINT_ID}); filling {len(fallback_keys)} open lane(s) with "
+                f"process ticket(s): {', '.join(fallback_keys)}."
+            )
 
     return selected
 
 
-def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=None, role="coordinator", require_tier=True):
+def pack_sprint_from_po_queue(
+    target_sprint_id,
+    max_lanes=3,
+    max_sp_per_lane=None,
+    role="coordinator",
+    require_tier=True,
+    process_epics=None,
+    max_process_lanes=DEFAULT_MAX_PROCESS_LANES,
+):
     """
     Pulls PO-approved tickets out of 'Vom PO Freigegeben' (ID 447) into target sprint.
     In default JIT mode (`max_sp_per_lane=None`), inspects in-flight tickets in `target_sprint_id`
-    and pulls strictly 1 highest-ranked disjoint-Epic ticket per free lane.
+    and pulls strictly 1 highest-ranked disjoint-Epic ticket per free lane, enforcing the 1-of-3
+    process-lane capacity cap across `process_epics` whenever eligible product tickets exist (ATT-10666).
     """
     if role != "coordinator":
         print("Error: pack-sprint is restricted to '--as coordinator'.", file=sys.stderr)
@@ -6387,10 +6519,22 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
     occupied_lanes = 0
     sprint_state = {}
     has_non_ceremony_in_sprint = False
+    active_process_lanes = None
     if max_sp_per_lane is None:
-        active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
-            target_sprint_id, role=role, config=config, sprint_state_out=sprint_state
-        )
+        try:
+            active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
+                target_sprint_id,
+                role=role,
+                config=config,
+                sprint_state_out=sprint_state,
+                process_epics=process_epics,
+            )
+        except TypeError:
+            active_epics, occupied_lanes = get_active_sprint_lane_occupancy(
+                target_sprint_id, role=role, config=config, sprint_state_out=sprint_state
+            )
+        if "active_process_lanes" in sprint_state:
+            active_process_lanes = int(sprint_state.get("active_process_lanes") or 0)
         active_barrier_keys = sprint_state.get("active_barrier_keys") or []
         if active_barrier_keys:
             print(
@@ -6441,6 +6585,9 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
         occupied_lanes=occupied_lanes if max_sp_per_lane is None else None,
         status_resolver=_resolve_upstream_status,
         sprint_has_non_ceremony=has_non_ceremony_in_sprint if max_sp_per_lane is None else False,
+        process_epics=process_epics,
+        max_process_lanes=max_process_lanes,
+        active_process_lanes=active_process_lanes if max_sp_per_lane is None else None,
     )
     keys = [c["key"] for c in chosen]
     if not keys:
@@ -6880,59 +7027,155 @@ def resolve_weekly_retro_ticket_for_post(target_week, role="coordinator"):
     return ensure_weekly_retro_ticket(role=role, target_week=week_label)
 
 
-def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
-    """
-    Searches comments on `weekly_key` for `marker` and returns the latest matching
-    comment dict (`{"id": ..., "body": ..., "text": ..., "author_account_id": ...}`),
-    preferring the latest comment authored by `role` (so EDIT_OWN_COMMENTS permissions
-    always update an editable comment in place) before falling back to the latest match
-    by any author, or None if absent.
-    """
-    try:
+def _fetch_all_issue_comments(issue_key, role="coordinator", config=None, api_ver=2):
+    """Paginates Jira issue comments (REST v2 or v3) across >100-comment tickets."""
+    if config is None:
         config = get_config()
-        base = config["JIRA_URL"].rstrip("/")
-        role_account_id = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
-        start_at = 0
-        page_size = 100
-        latest_any = None
-        latest_own = None
-        while True:
-            res = jira_request(
-                f"{base}/rest/api/2/issue/{weekly_key}/comment?startAt={start_at}&maxResults={page_size}",
-                role=role,
-            )
-            comments = (res or {}).get("comments", [])
-            for c in comments:
-                text = extract_text_from_comment_body(c.get("body", ""))
-                if marker in text:
-                    author_id = (c.get("author") or {}).get("accountId")
-                    rec = {
-                        "id": c.get("id"),
-                        "body": c.get("body"),
-                        "text": text,
-                        "author_account_id": author_id,
-                    }
-                    latest_any = rec
-                    if role_account_id and author_id == role_account_id:
-                        latest_own = rec
-            total = int((res or {}).get("total", len(comments)) or 0)
-            start_at += len(comments)
-            if not comments or start_at >= total:
-                break
+    base = config["JIRA_URL"].rstrip("/")
+    all_c, start_at = [], 0
+    while True:
+        res = jira_request(f"{base}/rest/api/{api_ver}/issue/{issue_key}/comment?startAt={start_at}&maxResults=100", role=role)
+        batch = (res or {}).get("comments") or []
+        all_c.extend(batch)
+        total = int((res or {}).get("total", len(all_c)) or 0)
+        start_at += len(batch)
+        if not batch or start_at >= total:
+            break
+    return all_c
+
+
+def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
+    """Returns latest comment matching `marker`, preferring comments authored by `role`, or None."""
+    try:
+        role_acc = ROLE_ACCOUNT_IDS.get((role or "").strip().lower())
+        latest_any = latest_own = None
+        for c in _fetch_all_issue_comments(weekly_key, role=role, api_ver=2):
+            text = extract_text_from_comment_body(c.get("body", ""))
+            if marker in text:
+                acc_id = (c.get("author") or {}).get("accountId")
+                rec = {"id": c.get("id"), "body": c.get("body"), "text": text, "author_account_id": acc_id}
+                latest_any = rec
+                if role_acc and acc_id == role_acc:
+                    latest_own = rec
         return latest_own if latest_own is not None else latest_any
     except Exception:
         return None
 
 
-def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator"):
-    """Checks whether a rollup comment containing `marker` is already present on `weekly_key`."""
+MIN_RETRO_ROLLUP_BODY_CHARS = 300
+_RETRO_PLACEHOLDER_RE = re.compile(r"^(?:[-*_.]+|tbd|todo|n/?a|none|pending|\.\.\.)$", re.IGNORECASE)
+_NON_COORDINATOR_DISP_RE = re.compile(r"\b(?:agent\s*[12]|implementer|reviewer|auditor|qa)\b", re.IGNORECASE)
+
+
+def _has_substantive_section_body(body_lines):
+    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars)."""
+    kept = [str(ln or "").strip() for ln in (body_lines or ()) if str(ln or "").strip() and not _RETRO_PLACEHOLDER_RE.match(str(ln or "").strip())]
+    return len(re.sub(r"[^A-Za-z0-9]", "", "\n".join(kept))) >= 10
+
+
+def _is_coordinator_comment(comment, config=None):
+    """Verifies Jira comment authorship against Coordinator accountId/displayName (rejects missing/spoofed authors)."""
+    author = (comment or {}).get("author") or {}
+    acc_id = str(author.get("accountId") or "").strip()
+    disp = str(author.get("displayName") or author.get("name") or "").strip()
+    coord_id = str(((config or {}).get("JIRA_COORDINATOR_ACCOUNT_ID") or ROLE_ACCOUNT_IDS.get("coordinator") or "")).strip()
+    if acc_id:
+        if coord_id:
+            return acc_id == coord_id
+        non_coord_ids = {str(v).strip() for k, v in ROLE_ACCOUNT_IDS.items() if k != "coordinator" and str(v or "").strip()}
+        if acc_id in non_coord_ids:
+            return False
+    if disp:
+        if _NON_COORDINATOR_DISP_RE.search(disp):
+            return False
+        return "coordinator" in disp.lower()
+    return False
+
+
+def _adf_body_to_lines(body):
+    """Converts Jira Cloud v3 ADF dict (preserving heading levels, inlineCard URLs, and block newlines) or raw text to lines."""
+    if not isinstance(body, dict):
+        return str(body or "")
+    block_types = {"paragraph", "listItem", "codeBlock", "blockquote"}
+    lines = []
+    def _inline(n):
+        if isinstance(n, list):
+            return "".join(_inline(c) for c in n)
+        if not isinstance(n, dict):
+            return ""
+        nt, attrs = n.get("type"), n.get("attrs") or {}
+        if nt == "hardBreak": return "\n"
+        if nt == "text": return str(n.get("text") or "")
+        if nt in ("inlineCard", "blockCard", "embedCard"): return str(attrs.get("url") or attrs.get("text") or "")
+        if nt in ("mention", "emoji"): return str(attrs.get("text") or attrs.get("shortName") or "")
+        return _inline(n.get("content") or ())
+    def _walk(n):
+        if isinstance(n, list):
+            for c in n: _walk(c)
+            return
+        if not isinstance(n, dict):
+            return
+        nt = n.get("type")
+        if nt == "heading":
+            t = _inline(n.get("content") or ()).strip()
+            if t: lines.append(f"h{(n.get('attrs') or {}).get('level', 4)}. {t}")
+        elif nt == "tableRow":
+            cells = [_inline(c).strip() for c in (n.get("content") or ()) if isinstance(c, dict)]
+            if any(cells): lines.append(" | ".join(cells))
+        elif nt in block_types:
+            kids = n.get("content") or ()
+            if nt == "listItem" and any(isinstance(k, dict) and k.get("type") in (block_types | {"bulletList", "orderedList", "heading"}) for k in kids):
+                _walk(kids)
+            else:
+                t = _inline(kids).strip()
+                if t: lines.append(t)
+        else:
+            _walk(n.get("content") or ())
+    _walk(body)
+    return "\n".join(lines)
+
+
+def _validate_retro_rollup_comment(comment, sprint_name=None, retro_key=None, retro_filename=None, config=None):
+    """Validates matching [Schicht-Retro-Rollup] comment for Coordinator authorship, >= 300 chars, and non-empty Proposals/QA Findings/Risk Review."""
+    txt = _adf_body_to_lines((comment or {}).get("body", ""))
+    if "[Schicht-Retro-Rollup:" not in txt:
+        return False, None
+    if not (bool(sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt) or bool((retro_key and retro_key in txt) or (retro_filename and retro_filename in txt))):
+        return False, None
+    if not _is_coordinator_comment(comment, config=config):
+        author = (comment or {}).get("author") or {}
+        return False, f"non-coordinator author '{author.get('displayName') or author.get('accountId') or 'unknown'}'"
+    body_clean = re.sub(r"^\s*\[Automated comment by [^\]]+\]\s*", "", txt).strip()
+    if len(body_clean) < MIN_RETRO_ROLLUP_BODY_CHARS:
+        return False, f"body too short ({len(body_clean)} < {MIN_RETRO_ROLLUP_BODY_CHARS} chars)"
+    sections, cur_sec = {"proposals": [], "qa_findings": [], "risk_review": []}, None
+    for raw_ln in body_clean.splitlines():
+        s = raw_ln.strip()
+        m_h = re.match(r"^(?:h[1-6]\.\s*|#{1,6}\s*|\*\s+\*|\*\*)([^\n]+)$", s)
+        if m_h:
+            low = m_h.group(1).lower()
+            if re.search(r"\bproposals?\b", low):
+                cur_sec = "proposals"; continue
+            if re.search(r"\bqa\s+findings\b", low):
+                cur_sec = "qa_findings"; continue
+            if re.search(r"\brisk\s+(?:register\s+)?review\b", low):
+                cur_sec = "risk_review"; continue
+            if s.startswith(("h1.", "h2.", "h3.", "h4.", "## ")):
+                cur_sec = None; continue
+        if cur_sec is not None:
+            sections[cur_sec].append(raw_ln)
+    missing = [k for k in ("proposals", "qa_findings", "risk_review") if not _has_substantive_section_body(sections[k])]
+    return (False, f"missing/empty required sections ({', '.join(missing)})") if missing else (True, "ok")
+
+
+def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator", require_valid_retro_rollup=False, sprint_name=None):
+    """Checks whether a rollup comment containing `marker` (optionally validated) is already present."""
     try:
         config = get_config()
-        base = config["JIRA_URL"].rstrip("/")
-        res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
-        for c in (res or {}).get("comments", []):
-            text = extract_text_from_comment_body(c.get("body", ""))
-            if marker in text:
+        for c in _fetch_all_issue_comments(weekly_key, role=role, config=config, api_ver=3):
+            if marker not in extract_text_from_comment_body(c.get("body", "")):
+                continue
+            if not require_valid_retro_rollup or _validate_retro_rollup_comment(c, sprint_name=sprint_name, config=config)[0]:
                 return True
     except Exception:
         pass
@@ -6989,6 +7232,13 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
             lines.append(f"** {w}")
     elif (spc or {}).get("has_history"):
         lines.append("* *PA 4.2 SPC Status*: In Statistical Control")
+    try:
+        from sprint_metrics import evaluate_advisory_efficiency_signals
+        advisory = evaluate_advisory_efficiency_signals(metrics)
+        for adv_w in (advisory.get("warnings") or []):
+            lines.append(f"* ⚠️ {adv_w}")
+    except Exception:
+        pass
     return "\n".join(lines)
 
 
@@ -7012,29 +7262,32 @@ def post_metrics_rollup_to_weekly_retro(metrics, spc=None, retro_key=None, role=
     return weekly_key
 
 
-def extract_retro_highlights_markdown(retro_file_path):
+def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     """
-    Extracts key qualitative findings from docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
-    (Delivered headline, Retrospective Insights/Proposals, and QA Findings & Corrective Actions)
-    for automated rollup into the rolling Wochen Review & Retro ticket.
+    Extracts full non-empty Delivery Summary (ATT-10507), Proposals, QA Findings, and Risk Review
+    sections from docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md.
+    When require_complete=True, raises ValueError if any of the 4 required sections is missing/empty.
     """
     if not retro_file_path or not os.path.isfile(retro_file_path):
+        if require_complete:
+            raise ValueError(f"Retro file not found: {retro_file_path}")
         return ""
     with open(retro_file_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
 
     title = ""
-    delivered_heading = ""
-    captured_sections = []
-    current_heading = None
-    current_body = []
+    sections = {}
+    cur_key = None
+    cur_heading = None
+    cur_body = []
 
     def _flush():
-        nonlocal current_heading, current_body
-        if current_heading and any(ln.strip() for ln in current_body):
-            captured_sections.append((current_heading, list(current_body)))
-        current_heading = None
-        current_body = []
+        nonlocal cur_key, cur_heading, cur_body
+        if cur_key and cur_heading and _has_substantive_section_body(cur_body):
+            sections[cur_key] = (cur_heading, list(cur_body))
+        cur_key = None
+        cur_heading = None
+        cur_body = []
 
     for line in lines:
         stripped = line.strip()
@@ -7045,26 +7298,47 @@ def extract_retro_highlights_markdown(retro_file_path):
             _flush()
             heading = stripped[3:].strip()
             low = heading.lower()
-            if "sprint review" in low or "delivered" in low:
-                delivered_heading = heading
-            elif any(tok in low for tok in ("retrospective", "insight", "proposal", "improvement", "qa findings", "corrective action", "escalation", "anomaly", "anomalies", "spot-check")):
-                current_heading = heading
+            if ("sprint review" in low or "delivered" in low or "delivery" in low) and "risk" not in low:
+                cur_key, cur_heading = "delivery_summary", heading
+            elif any(tok in low for tok in ("proposal", "retrospective", "insight", "improvement")):
+                cur_key, cur_heading = "proposals", heading
+            elif any(tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")):
+                cur_key, cur_heading = "qa_findings", heading
+            elif any(tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")):
+                cur_key, cur_heading = "risk_review", heading
             continue
-        if current_heading is not None:
-            if stripped == "---":
+        if stripped.startswith("### ") and "risk_review" not in sections and cur_key != "risk_review":
+            sub_h = stripped[4:].strip()
+            if any(tok in sub_h.lower() for tok in ("risk review", "risk register")):
+                _flush()
+                cur_key, cur_heading = "risk_review", sub_h
                 continue
-            current_body.append(line)
+        if cur_key is not None:
+            if stripped != "---":
+                cur_body.append(line)
     _flush()
+
+    required_specs = (
+        ("delivery_summary", "Delivery Summary", ("delivery",)),
+        ("proposals", "Proposals & Retrospective Insights", ("proposal",)),
+        ("qa_findings", "QA Findings & Corrective Actions", ("qa findings",)),
+        ("risk_review", "Risk Review", ("risk review", "risk register")),
+    )
+    missing = [label for key, label, _ in required_specs if key not in sections]
+    if require_complete and missing:
+        raise ValueError(f"Retro file '{retro_file_path}' missing or empty required section(s): {', '.join(missing)}")
 
     out = []
     if title:
-        out.append(f"* *Source Retro*: {title} (`{os.path.relpath(retro_file_path)}`)" if os.path.isabs(retro_file_path) else f"* *Source Retro*: {title} (`{retro_file_path}`)")
-    if delivered_heading:
-        out.append(f"* *Delivery Summary*: {delivered_heading}")
-    for heading, body_lines in captured_sections:
-        out.append("")
-        out.append(f"h4. {heading}")
-        out.extend(body_lines)
+        disp_path = os.path.relpath(retro_file_path) if os.path.isabs(retro_file_path) else retro_file_path
+        out.append(f"* *Source Retro*: {title} (`{disp_path}`)")
+    for key, label, match_tokens in required_specs:
+        if key not in sections:
+            continue
+        heading, body_lines = sections[key]
+        low_h = heading.lower()
+        rendered_h = heading if any(tok in low_h for tok in match_tokens) else f"{label} — {heading}"
+        out.extend(["", f"h4. {rendered_h}", *body_lines])
     return "\n".join(out).strip()
 
 
@@ -7161,12 +7435,19 @@ def post_weekly_retro_rollup(
     role="coordinator",
     sync_scorecard=False,
     repo_root=None,
+    weekly_key=None,
 ):
     """
-    Extracts qualitative retrospective insights, tooling/governance proposals, and QA findings
-    from the closing Schicht's Sprint_Review_and_Retro_<KEY>.md deliverable and idempotently posts
-    them onto the active rolling 'Wochen Review & Retro' ticket (Interactive-PO / ATT-8223).
+    Requires --as coordinator; extracts full Delivery Summary, Proposals, QA Findings, and Risk Review
+    sections from Sprint_Review_and_Retro_<KEY>.md and idempotently posts them onto Wochen Review & Retro.
     """
+    if role != "coordinator":
+        print(
+            f"ERROR: Role '{role}' is not authorized to run 'post-weekly-rollup'. Restricted strictly to '--as coordinator' (Q51-04).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     config = get_config()
     base = config["JIRA_URL"].rstrip("/")
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
@@ -7194,30 +7475,32 @@ def post_weekly_retro_rollup(
             candidate = os.path.join(effective_root, "docs", "engineering", "retros", f"Sprint_Review_and_Retro_{retro_key}.md")
             if os.path.isfile(candidate):
                 retro_file = candidate
+    else:
+        m_rk = re.search(r"Sprint_Review_and_Retro_(ATT-\d+)\.md$", os.path.basename(retro_file))
+        if m_rk:
+            retro_key = m_rk.group(1)
+
+    try:
+        extracted = extract_retro_highlights_markdown(retro_file, require_complete=True)
+    except ValueError as exc:
+        print(f"ERROR: post-weekly-rollup rejected incomplete retro deliverable: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     marker = f"[Schicht-Retro-Rollup: {s_name}]"
-    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
-    if not weekly_key:
+    resolved_weekly_key = weekly_key or ensure_weekly_retro_ticket(role=role, sprint_name=s_name)
+    if not resolved_weekly_key:
         print("Warning: Could not resolve rolling Wochen Review & Retro ticket.", file=sys.stderr)
         return None
-    if _weekly_rollup_already_posted(weekly_key, marker, role=role):
-        print(f"Weekly retro findings rollup for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
+    if _weekly_rollup_already_posted(
+        resolved_weekly_key, marker, role=role, require_valid_retro_rollup=True, sprint_name=s_name
+    ):
+        print(f"Weekly retro findings rollup for '{s_name}' already posted by Coordinator to {resolved_weekly_key}; skipping duplicate.")
     else:
-        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else "")]
-        if retro_file:
-            extracted = extract_retro_highlights_markdown(retro_file)
-            if extracted:
-                parts.append(extracted)
-            else:
-                parts.append(f"* *Retro File*: `{retro_file}` (no Section 3/4 highlights parsed)")
+        parts = [f"h3. {marker}" + (f" ({retro_key})" if retro_key else ""), extracted]
         if note:
             parts.append(f"\n* *Additional PO/Coordinator Note*: {note}")
-        if len(parts) == 1:
-            parts.append(f"* Schicht `{s_name}` closed; see `docs/engineering/retros/` for full details.")
-
-        comment_body = "\n".join(parts)
-        add_comment(weekly_key, comment_body, role=role)
-        print(f"Posted weekly retro findings rollup for '{s_name}' to {weekly_key}.")
+        add_comment(resolved_weekly_key, "\n".join(parts), role=role)
+        print(f"Posted weekly retro findings rollup for '{s_name}' to {resolved_weekly_key}.")
 
     if sync_scorecard:
         try:
@@ -7229,7 +7512,59 @@ def post_weekly_retro_rollup(
             )
         except Exception as exc:
             print(f"Warning: Failed to sync weekly method scorecard: {exc}", file=sys.stderr)
-    return weekly_key
+    return resolved_weekly_key
+
+
+def format_schicht_handoff_comment(
+    schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
+    delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
+    archived_453=0, blockers=None, max_lines=15,
+):
+    """ATT-10664 / REQ-PRO-177.1: Concise <= 15-line per-Schicht handoff for rolling Wochen Review & Retro."""
+    s_name = str(schicht_name or "").strip()
+    deliv_items = [str(x).strip() for x in (delivered or []) if str(x).strip()]
+    deliv_str = (", ".join(deliv_items[:6]) + f" (+{len(deliv_items) - 6} more)") if len(deliv_items) > 6 else (", ".join(deliv_items) or "None")
+    sp_suffix = f" ({delivered_sp} SP)" if delivered_sp is not None and str(delivered_sp).strip() != "" else ""
+    wip_items = [str(x).strip() for x in (wip or []) if str(x).strip()]
+    wip_str = ("; ".join(wip_items[:4]) + f" (+{len(wip_items) - 4} more)") if len(wip_items) > 4 else ("; ".join(wip_items) or "None")
+    blk_items = [str(x).strip() for x in (blockers or []) if str(x).strip()]
+    blk_str = ("; ".join(blk_items[:3]) + f" (+{len(blk_items) - 3} more)") if len(blk_items) > 3 else ("; ".join(blk_items) or "None")
+    lines = [
+        f"h4. [Schicht-Handoff: {s_name}]",
+        f"* *develop SHA*: `{str(develop_sha or 'UNKNOWN').strip()[:12]}` | *Tier-2*: `{str(tier2_mode or 'merge-safety').strip()}` ({str(tier2_status or 'PASS').strip()})",
+        f"* *Delivered*: {len(deliv_items)} ticket(s){sp_suffix} — {deliv_str}",
+        f"* *Carryover WIP*: {wip_str}",
+        f"* *APK / 453*: {str(apk_status or 'N/A').strip()} | Archived to `453`: {int(archived_453 or 0)}",
+        f"* *Blockers / Notes*: {blk_str}",
+    ]
+    cap = max(1, min(int(max_lines or 15), 15))
+    return "\n".join([ln for ln in lines if ln.strip()][:cap])
+
+
+def post_schicht_handoff(
+    schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
+    delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
+    archived_453=0, blockers=None, target_week=None, role="coordinator",
+):
+    """ATT-10664 / REQ-PRO-177.1: Posts idempotent <= 15-line handoff onto rolling Wochen Review & Retro (paginated dedup)."""
+    s_name = str(schicht_name or "").strip()
+    if not s_name:
+        raise ValueError("Error: --schicht is required for post-schicht-handoff.")
+    marker = f"[Schicht-Handoff: {s_name}]"
+    weekly_key = ensure_weekly_retro_ticket(role=role, sprint_name=s_name, target_week=target_week)
+    if not weekly_key:
+        raise RuntimeError(f"Error: Could not resolve rolling Wochen Review & Retro ticket for '{s_name}'.")
+    if find_weekly_rollup_comment(weekly_key, marker, role=role) is not None:
+        print(f"Schicht handoff for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
+        return {"weekly_key": weekly_key, "posted": False, "marker": marker}
+    body = format_schicht_handoff_comment(
+        schicht_name=s_name, develop_sha=develop_sha, tier2_mode=tier2_mode, tier2_status=tier2_status,
+        delivered=delivered, delivered_sp=delivered_sp, wip=wip, apk_status=apk_status,
+        archived_453=archived_453, blockers=blockers,
+    )
+    add_comment(weekly_key, body, role=role)
+    print(f"Posted lightweight Schicht handoff for '{s_name}' to {weekly_key}.")
+    return {"weekly_key": weekly_key, "posted": True, "marker": marker, "body": body}
 
 
 def _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=None, role="coordinator"):
@@ -7372,29 +7707,33 @@ def close_retro_ticket(
         sys.exit(1)
 
     try:
-        w_res = jira_request(f"{base}/rest/api/3/issue/{weekly_key}/comment?maxResults=100", role=role)
-        w_comments = (w_res or {}).get("comments") or []
+        w_comments = _fetch_all_issue_comments(weekly_key, role=role, config=config, api_ver=3)
     except Exception:
         w_comments = []
 
     expected_retro_filename = os.path.basename(expected_retro_path)
     rollup_verified = False
+    rejection_reasons = []
     for c in w_comments:
-        txt = extract_text_from_comment_body(c.get("body", ""))
-        if "[Schicht-Retro-Rollup:" not in txt:
-            continue
-        if sprint_name and f"[Schicht-Retro-Rollup: {sprint_name}]" in txt:
+        ok, reason = _validate_retro_rollup_comment(
+            c,
+            sprint_name=sprint_name,
+            retro_key=retro_key,
+            retro_filename=expected_retro_filename,
+            config=config,
+        )
+        if ok:
             rollup_verified = True
             break
-        if retro_key in txt or expected_retro_filename in txt:
-            rollup_verified = True
-            break
+        if reason:
+            rejection_reasons.append(reason)
 
     if not rollup_verified:
         sprint_hint = f" for Schicht '{sprint_name}'" if sprint_name else ""
+        reason_detail = f" Rejected candidate(s): {'; '.join(rejection_reasons)}." if rejection_reasons else ""
         print(
             f"ERROR: Cannot close '{retro_key}' — rolling Wochen Review & Retro ticket '{weekly_key}' "
-            f"lacks '[Schicht-Retro-Rollup: ...]' confirmation{sprint_hint}.\n"
+            f"lacks a valid Coordinator-authored full '[Schicht-Retro-Rollup: ...]' comment{sprint_hint}.{reason_detail}\n"
             f"Run 'python3 tools/jira_util.py --as coordinator post-weekly-rollup --retro-file {os.path.relpath(expected_retro_path, repo_root)}' first.",
             file=sys.stderr,
         )
@@ -8053,6 +8392,7 @@ def append_post_hoc_rereview_queue_row(
     resolved_date=None,
     fallback_reason="",
     probe_conv_id=None,
+    opus_probe_conv_id=None,
     reviewer_conv_id=None,
     plan_model=None,
     queue_path=None,
@@ -8093,6 +8433,8 @@ def append_post_hoc_rereview_queue_row(
     prov_details = []
     if probe_conv_id:
         prov_details.append(f"probe `{_sanitize_rereview_md_cell(probe_conv_id, max_len=48)}`")
+    if opus_probe_conv_id:
+        prov_details.append(f"opus `{_sanitize_rereview_md_cell(opus_probe_conv_id, max_len=48)}`")
     if reviewer_conv_id:
         prov_details.append(f"rev `{_sanitize_rereview_md_cell(reviewer_conv_id, max_len=48)}`")
     if plan_model:
@@ -8408,7 +8750,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
         "6. *Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full cross-audit alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the audit report. Otherwise, if external Claude execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
-        "8. File net-new defects or process non-conformances (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` tickets) as Jira tickets under Epic `ATT-232` (or active ASPICE remediation Epic `ATT-9494` / `ATT-9537`).\n"
+        "8. *CL1/CL2 Pragmatism Filter on Ticket Filing (`Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks strictly as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only upon hitting the `ATT-10410` 3-Strikes threshold).\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -8998,7 +9340,7 @@ def build_weekly_qa_sample_description(
         "  * *Plus 1 Process Check*: e.g., `Rule 2.7` allowlist, Stage 6 `[STAGE6-PROVENANCE]` / fallback honesty, `close-retro` rollup routing, or `po_sessions.jsonl`.\n"
         "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit summary/XML totals, and `[STAGE6-PROVENANCE]` tags.\n"
         f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
-        "5. *Remediation*: File net-new findings (deduplicated against open `ATT-232` / `ATT-9494` tickets) as prioritized Jira tickets.\n"
+        "5. *Remediation (CL1/CL2 Pragmatism Filter — `Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-232` / `ATT-9494` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only at the `ATT-10410` 3-Strikes threshold).\n"
     )
 
 
@@ -10761,7 +11103,7 @@ def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pa
     return deliv_str, gate_str
 
 
-def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None, provenance=None):
+def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, auditor_role="qa", total_tickets=None, random_seed=None, provenance=None, sample_rate=0.10, is_weekly=False):
     import datetime
     date_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     s_id = sprint_info.get("id")
@@ -10775,7 +11117,8 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     prov = provenance if isinstance(provenance, dict) else resolve_qa_audit_provenance({})
 
     sampled_keys = [r["key"] for r in audit_results]
-    sampled_keys_str = ", ".join(sampled_keys) if sampled_keys else "N/A (0 merged tickets in sprint)"
+    sampled_keys_str = ", ".join(sampled_keys) if sampled_keys else ("N/A (0 merged tickets in week)" if is_weekly else "N/A (0 merged tickets in sprint)")
+    pct_int = int(round(float(sample_rate) * 100))
     if total_tickets == 0 and total_sampled == 0:
         sample_size_str = "0 / 0 merged tickets (N/A (0 merged tickets in sprint))"
         compliant_summary_str = "0 / 0 (N/A)"
@@ -10783,11 +11126,13 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
         sample_size_str = f"{total_sampled} / {total_tickets} merged ticket (all merged tickets audited)"
         compliant_summary_str = f"{compliant_count} / {total_sampled}"
     else:
-        sample_size_str = f"{total_sampled} / {total_tickets} tickets (>= 10% dynamic threshold enforced)"
+        qual = "stratified " if is_weekly else ""
+        sample_size_str = f"{total_sampled} / {total_tickets} tickets (>= {pct_int}% {qual}dynamic threshold enforced)"
         compliant_summary_str = f"{compliant_count} / {total_sampled}"
 
+    title_line = f"# Weekly QA Process-Compliance Audit: {s_name}" if is_weekly else f"# Sprint QA Process-Compliance Audit: Sprint {s_name} (ID: {s_id})"
     lines = [
-        f"# Sprint QA Process-Compliance Audit: Sprint {s_name} (ID: {s_id})",
+        title_line,
         "",
         f"**Date**: {date_str}  ",
         f"**Auditor Role**: `{auditor_role}`  ",
@@ -10905,9 +11250,9 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
     ])
 
     if overall_compliant:
-        lines.append("Zero process non-compliances detected across the audited sample. All tickets adhered strictly to the ASPICE CL2 lifecycle.")
+        lines.append("Zero CL1/CL2 process non-compliances detected across the audited sample. All tickets adhered strictly to the ASPICE CL2 lifecycle (non-blocking CL3–CL5 observations belong in `Wochen Review & Retro` per Rule 3.5).")
     else:
-        lines.append("Non-compliances detected during sampling. Action items and tracking tickets:")
+        lines.append("Hard ASPICE CL1/CL2 process non-compliances detected during sampling (auto-filed per Rule 3.5 CL1/CL2 Pragmatism Filter; non-blocking CL3–CL5 nits logged in `Wochen Review & Retro`). Action items and tracking tickets:")
         for r in audit_results:
             if not r["compliant"]:
                 ca_key_str = r.get("corrective_action")
@@ -11191,28 +11536,18 @@ def extract_concrete_req_ids(text):
 
 
 def qa_audit(
-    sprint_arg=None,
-    sample_size=None,
-    out_path=None,
-    role="qa",
-    as_role=None,
-    repo_root=None,
-    seed=None,
-    allow_detached=False,
-    model=None,
-    vendor=None,
-    author_vendor="google",
+    sprint_arg=None, sample_size=None, out_path=None, role="qa", as_role=None,
+    repo_root=None, seed=None, allow_detached=False, model=None, vendor=None,
+    author_vendor="google", weekly=None, sample_rate=None,
 ):
     """
-    REQ-PRO-061.1 / TST-PRO-061.1 / REQ-PRO-091 / TST-PRO-091:
-    Samples >= max(2, ceil(N * 0.10)) sprint tickets and conducts an ASPICE SUP.1 QA process-compliance audit.
-    Requires dedicated 'qa' role (--as qa), refusing agent1/agent2/coordinator (ATT-9517 / SUP.1.BP1).
-    Generates structured markdown report in docs/engineering/qa_audits/<sprint>.md.
+    REQ-PRO-061.1 / REQ-PRO-091 / REQ-PRO-177.3:
+    Per-sprint (>= 10%) or weekly (--weekly YYYY-KWww, stratified >= 5% -> weekly_audit_<YYYY>_<KWww>.md)
+    ASPICE SUP.1 QA process-compliance audit. Strictly requires --as qa.
     """
     if as_role:
         role = as_role
-    norm_role = (role or "").strip().lower()
-    if norm_role != "qa":
+    if (role or "").strip().lower() != "qa":
         raise ValueError(
             f"Error: Auditor role cannot be '{role}'. "
             "Under ASPICE SUP.1.BP1 (ATT-9517, REQ-PRO-091), QA audit must be performed strictly by the dedicated 'qa' role (--as qa); 'agent1', 'agent2', and 'coordinator' are prohibited."
@@ -11239,12 +11574,7 @@ def qa_audit(
         provenance_config = get_config(role="qa", strip_other_roles=False)
     except TypeError:
         provenance_config = config
-    provenance = resolve_qa_audit_provenance(
-        config=provenance_config,
-        model=model,
-        vendor=vendor,
-        author_vendor=author_vendor,
-    )
+    provenance = resolve_qa_audit_provenance(config=provenance_config, model=model, vendor=vendor, author_vendor=author_vendor)
     base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -11252,86 +11582,81 @@ def qa_audit(
         sys.exit(1)
     board_id = boards[0]["id"]
 
-    target_sprint = resolve_sprint_object(base, board_id, sprint_arg=sprint_arg, role=role)
-    if not target_sprint:
-        s_desc = sprint_arg if sprint_arg else "active sprint"
-        print(f"Error: Sprint '{s_desc}' not found on board {board_id}.", file=sys.stderr)
-        sys.exit(1)
+    is_weekly_mode = bool(weekly and str(weekly).strip())
+    eff_sample_rate = float(sample_rate) if sample_rate is not None else (0.05 if is_weekly_mode else 0.10)
+    fields_csv = f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}"
+    subtask_comments, parent_issues = {}, []
 
-    s_id = target_sprint["id"]
-    s_name = target_sprint["name"].strip()
-
-    sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
-    if sprint_head["behind_count"] > 0:
-        if not allow_detached:
-            raise ValueError(
-                f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
-                "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
-            )
-        for w in sprint_head["warnings"]:
-            print(f"Warning: {w}", file=sys.stderr)
-
-    print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
-
-    issues = fetch_all_sprint_issues(
-        base,
-        s_id,
-        f"summary,description,status,issuetype,priority,labels,subtasks,comment,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}",
-        role=role
-    )
-
-    subtask_comments = {
-        i["key"]: i.get("fields", {}).get("comment", {}).get("comments", [])
-        for i in issues
-        if i.get("fields", {}).get("issuetype", {}).get("subtask", False) and i.get("key")
-    }
-
-    parent_issues = [
-        i for i in issues
-        if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-        and not is_ceremony_retro_ticket(i)
-        and i.get("key") != "ATT-232"
-    ]
-
-    if not parent_issues:
-        # Archived closed sprints move completed tickets out of the sprint into Bereit für PO Abnahme (453)
-        # with label sprint-<s_name>; fall back to JQL label lookup when sprint issue list has no parents.
-        safe_s_name = s_name.replace('"', '\\"')
-        label_candidates = [f"sprint-{safe_s_name}"]
-        underscored = re.sub(r"\s+", "_", safe_s_name)
-        if underscored != safe_s_name:
-            label_candidates.append(f"sprint-{underscored}")
-        labels_jql = ", ".join(f'"{lbl}"' for lbl in label_candidates)
-        fallback_jql = (
-            f"project = ATT AND issuetype != Sub-task "
-            f"AND labels in ({labels_jql}) ORDER BY key ASC"
-        )
-        fallback_fields = [
-            "summary", "description", "status", "issuetype", "priority", "labels", "subtasks", "comment", STORY_POINTS_FIELD, RISK_TIER_FIELD_ID
-        ]
-        archived_issues = paged_jql_search(fallback_jql, fallback_fields, role=role, config=config)
-        parent_issues = [
-            i for i in archived_issues
+    def _collect_sprint_parents(sp_id, sp_name):
+        sp_issues = fetch_all_sprint_issues(base, sp_id, fields_csv, role=role)
+        for i in sp_issues:
+            if i.get("fields", {}).get("issuetype", {}).get("subtask", False) and i.get("key"):
+                subtask_comments[i["key"]] = i.get("fields", {}).get("comment", {}).get("comments", [])
+        found = [
+            i for i in sp_issues
             if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
-            and not is_ceremony_retro_ticket(i)
-            and i.get("key") != "ATT-232"
+            and not is_ceremony_retro_ticket(i) and i.get("key") != "ATT-232"
         ]
+        if not found and sp_name:
+            safe_s = sp_name.replace('"', '\\"')
+            lbls = [f"sprint-{safe_s}"] + ([f"sprint-{re.sub(r'\\s+', '_', safe_s)}"] if re.sub(r"\s+", "_", safe_s) != safe_s else [])
+            jql = f"project = ATT AND issuetype != Sub-task AND labels in ({', '.join(f'\"{l}\"' for l in lbls)}) ORDER BY key ASC"
+            found = [
+                i for i in paged_jql_search(jql, fields_csv.split(","), role=role, config=config)
+                if not i.get("fields", {}).get("issuetype", {}).get("subtask", False)
+                and not is_ceremony_retro_ticket(i) and i.get("key") != "ATT-232"
+            ]
+        return found
+
+    if is_weekly_mode:
+        target_week = resolve_target_iso_week(target_week=str(weekly).strip())
+        s_id, s_name = target_week, target_week
+        print(f"Conducting Weekly QA process-compliance audit for ISO week '{target_week}'...")
+        sprints, start_at = [], 0
+        while True:
+            page = jira_request(f"{base}/rest/agile/1.0/board/{board_id}/sprint?state=active,closed&startAt={start_at}&maxResults=50", role=role) or {}
+            vals = page.get("values", [])
+            sprints.extend(vals)
+            if page.get("isLast", True) or not vals:
+                break
+            start_at += len(vals)
+        seen_keys = set()
+        for sp in sprints:
+            if sp.get("id") not in PROTECTED_PSEUDO_SPRINT_IDS and _extract_sprint_iso_week(sp.get("name", "")) == target_week:
+                for p in _collect_sprint_parents(sp["id"], str(sp.get("name") or "").strip()):
+                    if p.get("key") and p["key"] not in seen_keys:
+                        seen_keys.add(p["key"])
+                        parent_issues.append(p)
+    else:
+        target_sprint = resolve_sprint_object(base, board_id, sprint_arg=sprint_arg, role=role)
+        if not target_sprint:
+            print(f"Error: Sprint '{sprint_arg or 'active sprint'}' not found on board {board_id}.", file=sys.stderr)
+            sys.exit(1)
+        s_id, s_name = target_sprint["id"], target_sprint["name"].strip()
+        sprint_head = _check_git_repo_head_state(repo_root, sprint_name=s_name)
+        if sprint_head["behind_count"] > 0:
+            if not allow_detached:
+                raise ValueError(
+                    f"Error: Refusing qa-audit in '{repo_root}': {'; '.join(sprint_head['warnings'])} "
+                    "Checkout the target sprint branch (or pass --repo-root <DIR> / --allow-detached to override)."
+                )
+            for w in sprint_head["warnings"]:
+                print(f"Warning: {w}", file=sys.stderr)
+        print(f"Conducting QA process-compliance audit for Sprint '{s_name}' (ID: {s_id})...")
+        parent_issues = _collect_sprint_parents(s_id, s_name)
 
     for p in parent_issues:
-        subtasks = p.get("fields", {}).get("subtasks", [])
-        for st in subtasks:
+        for st in p.get("fields", {}).get("subtasks", []):
             st_key = st.get("key")
             if st_key and not st.get("comments"):
                 if st_key in subtask_comments:
                     st["comments"] = subtask_comments[st_key]
                 else:
                     try:
-                        c_res = jira_request(f"{base}/rest/api/2/issue/{st_key}/comment", role=role)
-                        st["comments"] = c_res.get("comments", [])
+                        st["comments"] = jira_request(f"{base}/rest/api/2/issue/{st_key}/comment", role=role).get("comments", [])
                     except Exception:
                         st["comments"] = []
 
-    # Sampling >= max(2, ceil(len(completed_parents) * 0.10)) merged tickets (REQ-PRO-134.1/.2)
     import math
     import random
     completed_parents = [
@@ -11340,21 +11665,17 @@ def qa_audit(
         in ("final review (human)", "final review", "erledigt", "closed", "done")
     ]
     total_merged = len(completed_parents)
-    if total_merged == 0:
-        effective_sample_size = 0
-    elif total_merged < 2:
-        effective_sample_size = total_merged
+    seed = random.randint(10000, 99999) if seed is None else int(seed)
+    if is_weekly_mode:
+        min_req = max(2, int(sample_size)) if sample_size is not None else 2
+        strat_res = select_stratified_weekly_qa_sample(completed_parents, seed=seed, sample_rate=eff_sample_rate, min_sample=min_req)
+        sampled = strat_res["selected"] if isinstance(strat_res, dict) else list(strat_res)
     else:
-        min_sample = max(2, math.ceil(total_merged * 0.10))
-        requested_sample = min_sample if sample_size is None else max(int(sample_size), min_sample)
-        effective_sample_size = min(requested_sample, total_merged)
-    pool = completed_parents
-    if seed is None:
-        seed = random.randint(10000, 99999)
-    else:
-        seed = int(seed)
-    rng = random.Random(seed)
-    sampled = rng.sample(pool, effective_sample_size) if effective_sample_size > 0 and len(pool) >= effective_sample_size else list(pool)
+        effective_sample_size = 0 if total_merged == 0 else (total_merged if total_merged < 2 else min(
+            max(2, math.ceil(total_merged * eff_sample_rate)) if sample_size is None else max(int(sample_size), max(2, math.ceil(total_merged * eff_sample_rate))),
+            total_merged,
+        ))
+        sampled = random.Random(seed).sample(completed_parents, effective_sample_size) if effective_sample_size > 0 and len(completed_parents) >= effective_sample_size else list(completed_parents)
 
     audit_results = []
     overall_compliant = True
@@ -11623,15 +11944,21 @@ def qa_audit(
         total_tickets=total_merged,
         random_seed=seed,
         provenance=provenance,
+        sample_rate=eff_sample_rate,
+        is_weekly=is_weekly_mode,
     )
 
     if not out_path:
-        slug = re.sub(r"[/\\ ]+", "_", s_name).lower()
-        if not slug.startswith("sprint_"):
-            slug = f"sprint_{slug}"
-        if not slug.endswith(".md"):
-            slug += ".md"
-        out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", slug)
+        if is_weekly_mode:
+            wk_slug = re.sub(r"[-/\s]+", "_", s_name)
+            out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", f"weekly_audit_{wk_slug}.md")
+        else:
+            slug = re.sub(r"[/\\ ]+", "_", s_name).lower()
+            if not slug.startswith("sprint_"):
+                slug = f"sprint_{slug}"
+            if not slug.endswith(".md"):
+                slug += ".md"
+            out_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", slug)
 
     out_dir = os.path.dirname(out_path)
     if out_dir:
@@ -11957,6 +12284,7 @@ def parse_qa_audit_cli_args(remaining_argv):
     model_arg = None
     vendor_arg = None
     author_vendor_arg = "google"
+    weekly_arg = None
     idx = 1
     while idx < len(remaining_argv):
         a = remaining_argv[idx]
@@ -11964,6 +12292,11 @@ def parse_qa_audit_cli_args(remaining_argv):
             sprint_arg = a.split("=", 1)[1]
         elif a == "--sprint" and idx + 1 < len(remaining_argv):
             sprint_arg = remaining_argv[idx + 1]
+            idx += 1
+        elif a.startswith("--weekly="):
+            weekly_arg = a.split("=", 1)[1]
+        elif a == "--weekly" and idx + 1 < len(remaining_argv):
+            weekly_arg = remaining_argv[idx + 1]
             idx += 1
         elif a.startswith("--sample="):
             sample_arg = int(a.split("=", 1)[1])
@@ -12015,6 +12348,7 @@ def parse_qa_audit_cli_args(remaining_argv):
         "model": model_arg,
         "vendor": vendor_arg,
         "author_vendor": author_vendor_arg,
+        "weekly": weekly_arg,
     }
 
 
@@ -12035,7 +12369,8 @@ USAGE_TEXT = (
     "  close-retro KEY [--sprint <ID|NAME>] [--retro-file <FILE>]\n"
     "                                                        Close a per-Schicht Review & Retro ticket to Erledigt after verifying rollup evidence (coordinator only)\n"
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
-    "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
+    "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>] [--weekly-key <KEY>] [--no-scorecard]\n"
+    "  post-schicht-handoff --schicht <NAME> [--sha <SHA>] [--tier2-mode <MODE>] [--tier2-status <STATUS>] [--delivered <CSV>] [--sp <N>] [--wip <CSV>] [--apk <STATUS>] [--archived-453 <N>] [--blockers <CSV>] [--week <YYYY-KWww>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
     "  ensure-weekly-reviews [--force] [--claude-completion]\n"
     "                                                        Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
@@ -12047,7 +12382,7 @@ USAGE_TEXT = (
     "                                                        Mark a post_hoc_claude_rereview_queue.md row COMPLETED with Claude conv_id, planModel & defect count (ATT-10516)\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
-    "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
+    "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP] [--max-process-lanes K] [--process-epics K1,K2]\n"
     "                                                        JIT pull 1 highest-ranked disjoint-Epic ticket per free lane from Vom PO Freigegeben (447) respecting active sprint Epics (optional --max-sp-per-lane for legacy batch cap)\n"
     "  return-unstarted [SPRINT_ARG]                         Return untouched Zu erledigen sprint tickets to Vom PO Freigegeben (447)\n"
     "  swap-po-queue FUTURE_SPRINT_ID                        Keep Vom PO Freigegeben (447) positioned right above Product Backlog\n"
@@ -12065,7 +12400,7 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--sonnet-probe-conv-id=ID] [--opus-probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
@@ -12088,7 +12423,7 @@ USAGE_TEXT = (
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
     "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
-    "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
+    "  qa-audit [--sprint <ID|NAME> | --weekly <YYYY-KWww>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
     "  reserve-id DOMAIN TYPE TICKET [--count N] [--id SPECIFIC_ID] [--ttl-days D] [--ledger-dir DIR]\n"
     "                                                        Atomically reserve REQ/TST ID(s) across parallel sprint lanes\n"
@@ -12104,6 +12439,44 @@ USAGE_TEXT = (
     "                                                        Revert [Verified] REQ/TST entries linked to KEY back to [Implemented] (ATT-9516)\n"
     "  create-issue SUMMARY DESC [TYPE_ID|Bug|Feature|Verbesserung] [PARENT_KEY] [--type=...] [--parent=...] [--follow-up-of=KEY | --beifang-of=KEY] [--acceptance-window-days=N] [--bottom] [--points=N] [--severity=critical|major|minor|cosmetic]"
 )
+
+def _parse_pack_sprint_cli_args(args):
+    """Parses CLI options for `pack-sprint TARGET_SPRINT_ID ...` into kwargs dict."""
+    max_lanes = 3
+    max_sp_per_lane = None
+    max_process_lanes = DEFAULT_MAX_PROCESS_LANES
+    process_epics_arg = None
+    idx = 0
+    while idx < len(args):
+        a = args[idx]
+        if a.startswith("--lanes="):
+            max_lanes = int(a.split("=", 1)[1])
+        elif a == "--lanes" and idx + 1 < len(args):
+            max_lanes = int(args[idx + 1])
+            idx += 1
+        elif a.startswith("--max-sp-per-lane="):
+            max_sp_per_lane = float(a.split("=", 1)[1])
+        elif a == "--max-sp-per-lane" and idx + 1 < len(args):
+            max_sp_per_lane = float(args[idx + 1])
+            idx += 1
+        elif a.startswith("--max-process-lanes="):
+            max_process_lanes = int(a.split("=", 1)[1])
+        elif a == "--max-process-lanes" and idx + 1 < len(args):
+            max_process_lanes = int(args[idx + 1])
+            idx += 1
+        elif a.startswith("--process-epics="):
+            process_epics_arg = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+        elif a == "--process-epics" and idx + 1 < len(args):
+            process_epics_arg = [x.strip() for x in args[idx + 1].split(",") if x.strip()]
+            idx += 1
+        idx += 1
+    return {
+        "max_lanes": max_lanes,
+        "max_sp_per_lane": max_sp_per_lane,
+        "process_epics": process_epics_arg,
+        "max_process_lanes": max_process_lanes,
+    }
+
 
 if __name__ == "__main__":
     active_role, remaining_argv = parse_role_from_args(sys.argv[1:])
@@ -12165,36 +12538,53 @@ if __name__ == "__main__":
             idx += 1
         ensure_weekly_retro_ticket(role=active_role, sprint_name=sprint_arg, target_week=week_arg)
     elif cmd in ("post-weekly-rollup", "post_weekly_rollup"):
-        sprint_arg = None
-        retro_file_arg = None
-        note_arg = None
+        opts = {"sprint": None, "retro-file": None, "note": None, "weekly-key": None}
+        no_scorecard, idx = False, 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a == "--no-scorecard":
+                no_scorecard = True
+            else:
+                matched = False
+                for k in opts:
+                    if a.startswith(f"--{k}=") or (a == f"--{k}" and idx + 1 < len(remaining_argv)):
+                        opts[k] = a.split("=", 1)[1] if "=" in a else remaining_argv[idx + 1]
+                        idx += 0 if "=" in a else 1
+                        matched = True
+                        break
+                if not matched and not a.startswith("--") and not opts["sprint"]:
+                    opts["sprint"] = a
+            idx += 1
+        post_weekly_retro_rollup(
+            sprint_arg=opts["sprint"], retro_file=opts["retro-file"], note=opts["note"],
+            role=active_role, sync_scorecard=(not no_scorecard), weekly_key=opts["weekly-key"],
+        )
+    elif cmd in ("post-schicht-handoff", "post_schicht_handoff"):
+        opts = {"schicht": None, "sha": "", "tier2-mode": "merge-safety", "tier2-status": "PASS", "sp": None, "apk": "N/A", "archived-453": "0", "week": None}
+        lists = {"delivered": [], "wip": [], "blockers": []}
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
-            if a.startswith("--sprint="):
-                sprint_arg = a.split("=", 1)[1]
-            elif a == "--sprint" and idx + 1 < len(remaining_argv):
-                sprint_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--retro-file="):
-                retro_file_arg = a.split("=", 1)[1]
-            elif a == "--retro-file" and idx + 1 < len(remaining_argv):
-                retro_file_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--note="):
-                note_arg = a.split("=", 1)[1]
-            elif a == "--note" and idx + 1 < len(remaining_argv):
-                note_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif not a.startswith("--") and not sprint_arg:
-                sprint_arg = a
+            matched = False
+            for k in list(opts) + list(lists):
+                if a.startswith(f"--{k}=") or (a == f"--{k}" and idx + 1 < len(remaining_argv)):
+                    val = a.split("=", 1)[1] if "=" in a else remaining_argv[idx + 1]
+                    if "=" not in a:
+                        idx += 1
+                    if k in lists:
+                        lists[k].extend([x.strip() for x in val.split(",") if x.strip()])
+                    else:
+                        opts[k] = val
+                    matched = True
+                    break
+            if not matched and not a.startswith("--") and not opts["schicht"]:
+                opts["schicht"] = a
             idx += 1
-        post_weekly_retro_rollup(
-            sprint_arg=sprint_arg,
-            retro_file=retro_file_arg,
-            note=note_arg,
-            role=active_role,
-            sync_scorecard=True,
+        post_schicht_handoff(
+            schicht_name=opts["schicht"], develop_sha=opts["sha"], tier2_mode=opts["tier2-mode"],
+            tier2_status=opts["tier2-status"], delivered=lists["delivered"], delivered_sp=opts["sp"],
+            wip=lists["wip"], apk_status=opts["apk"], archived_453=int(opts["archived-453"] or 0),
+            blockers=lists["blockers"], target_week=opts["week"], role=active_role,
         )
     elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
         force = "--force" in remaining_argv
@@ -12305,23 +12695,8 @@ if __name__ == "__main__":
         link_issues(remaining_argv[1], remaining_argv[2], link_type=lt, role=active_role)
     elif cmd in ("pack-sprint", "pack_sprint") and len(remaining_argv) >= 2:
         t_sprint = remaining_argv[1]
-        max_lanes = 3
-        max_sp_per_lane = None
-        idx = 2
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a.startswith("--lanes="):
-                max_lanes = int(a.split("=", 1)[1])
-            elif a == "--lanes" and idx + 1 < len(remaining_argv):
-                max_lanes = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--max-sp-per-lane="):
-                max_sp_per_lane = float(a.split("=", 1)[1])
-            elif a == "--max-sp-per-lane" and idx + 1 < len(remaining_argv):
-                max_sp_per_lane = float(remaining_argv[idx + 1])
-                idx += 1
-            idx += 1
-        pack_sprint_from_po_queue(t_sprint, max_lanes=max_lanes, max_sp_per_lane=max_sp_per_lane, role=active_role)
+        pack_kwargs = _parse_pack_sprint_cli_args(remaining_argv[2:])
+        pack_sprint_from_po_queue(t_sprint, role=active_role, **pack_kwargs)
     elif cmd in ("return-unstarted", "return_unstarted"):
         s_arg = remaining_argv[1] if len(remaining_argv) >= 2 else None
         return_unstarted_to_po_queue(sprint_arg=s_arg, role=active_role)
@@ -12484,97 +12859,9 @@ if __name__ == "__main__":
             role=active_role,
         )
     elif cmd in ("final-review-verdict", "final_review_verdict") and len(remaining_argv) >= 4:
-        parent_k = remaining_argv[1]
-        verdict_a = remaining_argv[2]
-        text_a = None
-        b_target = "implementation"
-        v_arg = None
-        m_arg = None
-        av_arg = "google"
-        am_arg = None
-        allow_fb = False
-        fb_reason = None
-        qp_arg = None
-        conv_arg = None
-        pm_arg = None
-        probe_conv_arg = None
-        probe_ts_arg = None
-        cb_arg = False
-        idx = 3
-        while idx < len(remaining_argv):
-            arg = remaining_argv[idx]
-            if arg.startswith("--bounce-target="):
-                b_target = arg.split("=", 1)[1]
-            elif arg == "--bounce-target" and idx + 1 < len(remaining_argv):
-                b_target = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--vendor="):
-                v_arg = arg.split("=", 1)[1]
-            elif arg == "--vendor" and idx + 1 < len(remaining_argv):
-                v_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--model="):
-                m_arg = arg.split("=", 1)[1]
-            elif arg == "--model" and idx + 1 < len(remaining_argv):
-                m_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--author-vendor="):
-                av_arg = arg.split("=", 1)[1]
-            elif arg == "--author-vendor" and idx + 1 < len(remaining_argv):
-                av_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--author-model="):
-                am_arg = arg.split("=", 1)[1]
-            elif arg == "--author-model" and idx + 1 < len(remaining_argv):
-                am_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg == "--allow-same-vendor-fallback":
-                allow_fb = True
-            elif arg.startswith("--fallback-reason="):
-                fb_reason = arg.split("=", 1)[1]
-            elif arg == "--fallback-reason" and idx + 1 < len(remaining_argv):
-                fb_reason = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--quota-probe="):
-                qp_arg = arg.split("=", 1)[1]
-            elif arg == "--quota-probe" and idx + 1 < len(remaining_argv):
-                qp_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--reviewer-conv-id="):
-                conv_arg = arg.split("=", 1)[1]
-            elif arg == "--reviewer-conv-id" and idx + 1 < len(remaining_argv):
-                conv_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--plan-model="):
-                pm_arg = arg.split("=", 1)[1]
-            elif arg == "--plan-model" and idx + 1 < len(remaining_argv):
-                pm_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--probe-conv-id="):
-                probe_conv_arg = arg.split("=", 1)[1]
-            elif arg == "--probe-conv-id" and idx + 1 < len(remaining_argv):
-                probe_conv_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--probe-ts="):
-                probe_ts_arg = arg.split("=", 1)[1]
-            elif arg == "--probe-ts" and idx + 1 < len(remaining_argv):
-                probe_ts_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif arg == "--circuit-breaker":
-                cb_arg = True
-            elif arg.startswith("--circuit-breaker="):
-                cb_arg = arg.split("=", 1)[1]
-            elif text_a is None and (arg == "-" or not arg.startswith("--")):
-                text_a = arg
-            idx += 1
         _reject_qa_role_for_non_audit(active_role, "issuing Stage 6 verdicts via final-review-verdict")
-        final_review_verdict(
-            parent_k, verdict_a, text_a or "", bounce_target=b_target, role="agent2",
-            vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
-            allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
-            quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
-            probe_conv_id=probe_conv_arg, probe_ts=probe_ts_arg, circuit_breaker=cb_arg,
-        )
+        frv_kw = parse_final_review_verdict_cli_args(remaining_argv)
+        final_review_verdict(role="agent2", **frv_kw)
     elif cmd == "versions":
         list_versions(role=active_role)
     elif cmd in ("set-fixversion", "set-fix-version") and len(remaining_argv) >= 3:
@@ -12609,7 +12896,7 @@ if __name__ == "__main__":
     elif cmd in ("upload", "upload-attachment", "attach") and len(remaining_argv) == 3:
         upload_attachment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "move" and (len(remaining_argv) == 3 or (len(remaining_argv) == 4 and "--force" in remaining_argv)):
-        transition_issue(remaining_argv[1], remaining_argv[2], role=active_role)
+        cmd_move(remaining_argv[1], remaining_argv[2], role=active_role)
     elif (cmd == "comment" or cmd == "add-comment") and len(remaining_argv) == 3:
         add_comment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "search" and len(remaining_argv) == 2:

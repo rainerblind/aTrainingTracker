@@ -19,9 +19,23 @@
 package com.atrainingtracker.trainingtracker.ui.climbs
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Badge
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,7 +52,10 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
-import com.atrainingtracker.trainingtracker.ui.map.*
+import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
+import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
+import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
+import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import kotlin.math.roundToInt
@@ -214,7 +231,8 @@ fun ClimbHeader(
                 Text(
                     text = stringResource(
                         R.string.routes_climb_start_at,
-                        formatters.distance.format_with_units(startDistMeters) ?: "${(startDistMeters / 1000.0).roundToInt()} km"
+                        formatters.distance.format_with_units(startDistMeters)
+                            ?: "${(startDistMeters / 1000.0).roundToInt()} km"
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -246,7 +264,8 @@ fun ClimbDetails(
         ) {
             MetricItem(
                 iconRes = R.drawable.ic_distance,
-                value = formatters.distance.format_with_units(climb.distanceMeters) ?: "${(climb.distanceMeters / 1000.0).roundToInt()} km",
+                value = formatters.distance.format_with_units(climb.distanceMeters)
+                    ?: "${(climb.distanceMeters / 1000.0).roundToInt()} km",
                 isPrimary = true
             )
         }

@@ -34,16 +34,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -93,11 +98,13 @@ class SupporterCardsScreenshotTest {
         }
 
     @Test
+    @Tst("TST-SET-117.5")
     fun testCaptureSupporterCardsComparisonScreenshot_en() {
         captureComparison("docs/engineering/test_evidence/tickets/ATT-9637/screenshots/ATT-9637_cards_en_360dp.png")
     }
 
     @Test
+    @Tst("TST-SET-117.5")
     @Config(sdk = [34], qualifiers = "de-w820dp-h2100dp-xhdpi")
     fun testCaptureSupporterCardsComparisonScreenshot_de() {
         captureComparison("docs/engineering/test_evidence/tickets/ATT-9637/screenshots/ATT-9637_cards_de_360dp.png")
@@ -139,9 +146,21 @@ class SupporterCardsScreenshotTest {
             }
         }
 
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("supporter_cards_comparison").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Light Theme — Silver-First (360dp cols)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Dark Theme — Silver-First (360dp cols)").assertIsDisplayed()
+        assertEquals(
+            "Both Light and Dark columns must render Free + Trial Eligible column",
+            2,
+            composeTestRule.onAllNodesWithText("Free + Trial Eligible + Gold Garage").fetchSemanticsNodes().size
+        )
+
         val bmp = composeTestRule.onNodeWithTag("supporter_cards_comparison")
             .captureToImage()
             .asAndroidBitmap()
+        assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
+        assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
 
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         val outFile = File(repoRoot, relativeOutputPath)

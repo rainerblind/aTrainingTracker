@@ -106,7 +106,13 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             retro_path = os.path.join(tmpdir, "Sprint_Review_and_Retro_ATT-9898.md")
             with open(retro_path, "w", encoding="utf-8") as f:
-                f.write("# Retro\n\n## 3. Retrospective Insights\n- ISO week strictness.\n")
+                f.write(
+                    "# Retro\n\n"
+                    "## 1. Sprint Delivery Summary\n- Delivered 2/2 tickets cleanly.\n\n"
+                    "## 3. Retrospective Insights & Proposals\n- ISO week strictness.\n\n"
+                    "## 4. QA Findings & Corrective Actions\n- QA Audit: 2/2 COMPLIANT.\n\n"
+                    "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable, 0 High risks.\n"
+                )
 
             key = jira_util.post_weekly_retro_rollup(
                 sprint_arg="2026-11-29_03_Nacht", retro_file=retro_path, role="coordinator"
@@ -264,7 +270,20 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
                     "isLast": True,
                 }
             if "/rest/api/3/issue/ATT-9740/comment" in url:
-                return {"comments": [{"body": "h3. [Schicht-Retro-Rollup: 2026-11-29_03_Nacht] (ATT-9898)"}]}
+                return {
+                    "comments": [
+                        {
+                            "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
+                            "body": (
+                                "h3. [Schicht-Retro-Rollup: 2026-11-29_03_Nacht] (ATT-9898)\n"
+                                "h4. Delivery Summary\n* Delivered 2/2 tickets cleanly.\n"
+                                "h4. Proposals & Retrospective Insights\n* Enforced strict ISO week routing.\n"
+                                "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT with zero CAs.\n"
+                                "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero high-exposure items."
+                            ),
+                        }
+                    ]
+                }
             if "/rest/api/3/issue/ATT-9898/transitions" in url:
                 if method == "GET":
                     return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
@@ -379,7 +398,13 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_root:
             retro_path = os.path.join(tmp_root, "Sprint_Review_and_Retro_ATT-9919.md")
             with open(retro_path, "w", encoding="utf-8") as f:
-                f.write("# Retro\n\n## 3. Retrospective Insights\n- Automated scorecard.\n")
+                f.write(
+                    "# Retro\n\n"
+                    "## 1. Sprint Delivery Summary\n- Delivered 3/3 tickets cleanly.\n\n"
+                    "## 3. Retrospective Insights & Proposals\n- Automated scorecard.\n\n"
+                    "## 4. QA Findings & Corrective Actions\n- QA Audit: 2/2 COMPLIANT.\n\n"
+                    "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable, 0 High risks.\n"
+                )
             fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
 
             with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
@@ -3754,7 +3779,22 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             )
         self.assertEqual(cm_cb_q.exception.code, 1)
 
-        # 2. Originating outage verdict auto-stamps probe_ts from now_utc
+        # 2. Originating outage verdict requires explicit probe_ts + dual Sonnet & Opus probe IDs
+        with self.assertRaises(SystemExit) as cm_no_ts:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_3m;opus:0steps_3m",
+                reviewer_conv_id="conv-neon-orig",
+                sonnet_probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T22:00:00Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_no_ts.exception.code, 1)
+
         mock_comment.reset_mock()
         res_orig = jira_util.final_review_verdict(
             "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
@@ -3762,13 +3802,17 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
             quota_probe="sonnet:0steps_3m;opus:0steps_3m",
             reviewer_conv_id="conv-neon-orig",
-            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            sonnet_probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
             plan_model="MODEL_PLACEHOLDER_M532",
-            now_utc="2026-12-14T22:00:00Z",
+            now_utc="2026-12-14T22:03:00Z",
             metadata_resolver=empty_resolver,
         )
         self.assertEqual(res_orig, "PASS")
         self.assertIn("probe_ts=2026-12-14T22:00:00Z", mock_comment.call_args[0][1])
+        self.assertIn("sonnet_probe_conv_id=aa112233-0000-0000-0000-000000000001", mock_comment.call_args[0][1])
+        self.assertIn("opus_probe_conv_id=bb223344-0000-0000-0000-000000000001", mock_comment.call_args[0][1])
 
         # 3. Subsequent verdict at exact 60 min (3600s) boundary with --circuit-breaker accepted
         mock_comment.reset_mock()
@@ -3779,6 +3823,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
             reviewer_conv_id="conv-neon-cb60",
             probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
             probe_ts="2026-12-14T22:00:00Z",
             circuit_breaker=True,
             plan_model="MODEL_PLACEHOLDER_M532",
@@ -3799,6 +3844,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                 quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
                 reviewer_conv_id="conv-neon-cb61",
                 probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
                 probe_ts="2026-12-14T22:00:00Z",
                 circuit_breaker=True,
                 plan_model="MODEL_PLACEHOLDER_M532",
@@ -3823,6 +3869,8 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                                 "independent=false fallback=anthropic_upstream_outage "
                                 "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
                                 "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "sonnet_probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "opus_probe_conv_id=bb223344-0000-0000-0000-000000000001 "
                                 "probe_ts=2026-12-14T22:00:00Z conv_id=conv-b1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
                                 "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
                             ),
@@ -3837,8 +3885,10 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                 "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
                 vendor="google", model="gemini-4-neon-high",
                 allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
-                quota_probe="sonnet:0steps_3m", reviewer_conv_id="conv-b2",
+                quota_probe="sonnet:0steps_3m;opus:0steps_3m", reviewer_conv_id="conv-b2",
                 probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z",
                 plan_model="MODEL_PLACEHOLDER_M532",
                 now_utc="2026-12-14T22:30:00Z",
                 metadata_resolver=empty_resolver,
@@ -3852,6 +3902,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
             quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
             reviewer_conv_id="conv-b2",
             probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            opus_probe_conv_id="bb223344-0000-0000-0000-000000000001",
             probe_ts="2026-12-14T22:00:00Z",
             circuit_breaker=True,
             plan_model="MODEL_PLACEHOLDER_M532",
@@ -3869,6 +3920,7 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
                     allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
                     quota_probe="cb", reviewer_conv_id="conv-bad-ts",
                     probe_conv_id="ff00ee11-0000-0000-0000-000000000001",
+                    opus_probe_conv_id="ee00dd22-0000-0000-0000-000000000002",
                     probe_ts=bad_ts, circuit_breaker=True,
                     plan_model="MODEL_PLACEHOLDER_M532",
                     now_utc=now_str, metadata_resolver=empty_resolver,
@@ -4826,6 +4878,809 @@ class TestAtt10901PackBarrierSupport(unittest.TestCase):
             role="coordinator",
             source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID,
         )
+
+
+class TestAtt10666ProcessLaneCapAndCl1Cl2Filter(unittest.TestCase):
+    """ATT-10666 / REQ-PRO-176 / TST-PRO-176: 1-of-3 process-lane cap, product-empty fallback, and CL1/CL2 pragmatism filter."""
+
+    mock_config = {"JIRA_URL": "https://mock.atlassian.net"}
+
+    @staticmethod
+    def _issue(
+        key,
+        *,
+        status="Zu erledigen",
+        epic="ATT-232",
+        labels=None,
+        sp=2.0,
+        itype="Verbesserung",
+        assignee=None,
+        issuelinks=None,
+        description=None,
+    ):
+        fields = {
+            "summary": f"Ticket {key}",
+            "issuetype": {"name": itype},
+            "status": {"name": status},
+            "labels": list(labels if labels is not None else ["tier-b"]),
+            "parent": {"key": epic} if epic else None,
+            jira_util.STORY_POINTS_FIELD: sp,
+        }
+        if assignee is not None:
+            fields["assignee"] = assignee
+        if issuelinks is not None:
+            fields["issuelinks"] = issuelinks
+        if description is not None:
+            fields["description"] = description
+        return {"key": key, "fields": fields}
+
+    @tst("TST-PRO-176.1")
+    def test_process_lane_cap_limits_to_one_of_three_and_reserves_two_product_lanes(self):
+        """AC1: 3 top-ranked Process/Governance Epic tickets followed by Android product tickets -> 1 process + 2 product."""
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-P3", epic="ATT-9494", labels=["tier-c"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-166", labels=["tier-a"]),
+        ]
+        out = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 0, "issues": []}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+             patch("sys.stdout", out):
+            pulled = jira_util.pack_sprint_from_po_queue(605, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-A1", "ATT-A2"])
+        mock_move.assert_called_once_with(
+            605, ["ATT-P1", "ATT-A1", "ATT-A2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+        self.assertIn("Process-lane cap (1/3): deferring ATT-P2 (Epic ATT-10406)", out.getvalue())
+
+    @tst("TST-PRO-176.1")
+    def test_active_in_sprint_process_lane_prevents_second_process_lane_across_epics(self):
+        """AC1: When 1 process lane is already active in-sprint (ATT-10406), JIT refill skips ATT-6142/ATT-10843 for product Epics."""
+        sprint_issues = [
+            self._issue("ATT-ACTIVE-PROC", status="Implementation", epic="ATT-10406", labels=["tier-b"]),
+        ]
+        po_queue = [
+            self._issue("ATT-P2", epic="ATT-6142", labels=["tier-c"]),
+            self._issue("ATT-P3", epic="ATT-10843", labels=["tier-b"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-235", labels=["tier-a"]),
+        ]
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 1, "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            pulled = jira_util.pack_sprint_from_po_queue(606, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-A1", "ATT-A2"])
+        mock_move.assert_called_once_with(
+            606, ["ATT-A1", "ATT-A2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+
+    @tst("TST-PRO-176.1")
+    def test_terminal_and_human_held_process_tickets_do_not_consume_active_process_cap(self):
+        """Terminal or human-held process tickets in sprint do not starve the 1 active process lane."""
+        sprint_issues = [
+            self._issue("ATT-DONE-PROC", status="Final Review (Human)", epic="ATT-8138", labels=["tier-c"]),
+            self._issue(
+                "ATT-HELD-PROC",
+                status="Final Review (Agent)",
+                epic="ATT-9494",
+                labels=["tier-b"],
+                assignee={"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]},
+            ),
+        ]
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-A1", epic="ATT-68", labels=["tier-b"]),
+            self._issue("ATT-A2", epic="ATT-166", labels=["tier-b"]),
+        ]
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 2, "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded"):
+            pulled = jira_util.pack_sprint_from_po_queue(607, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-A1", "ATT-A2"])
+
+    @tst("TST-PRO-176.2")
+    def test_fallback_fills_open_lanes_when_zero_eligible_product_tickets_exist(self):
+        """AC2: Zero eligible product tickets in 447 -> fallback fills open lanes with process tickets and logs explicitly."""
+        blocked_link = [
+            {
+                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                "inwardIssue": {"key": "ATT-9991", "fields": {"status": {"name": "In Bearbeitung"}}},
+            }
+        ]
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-P3", epic="ATT-9494", labels=["tier-c"]),
+            # Ineligible product tickets must NOT prevent fallback:
+            self._issue("ATT-A-HUMAN", epic="ATT-68", labels=["tier-b", "human-execution"]),
+            self._issue("ATT-A-BIG", epic="ATT-166", labels=["tier-a"], sp=13.0),
+            self._issue("ATT-A-BLOCKED", epic="ATT-235", labels=["tier-b"], issuelinks=blocked_link),
+        ]
+        out = io.StringIO()
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": 0, "issues": []}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move, \
+             patch("sys.stdout", out):
+            pulled = jira_util.pack_sprint_from_po_queue(608, max_lanes=3, role="coordinator")
+        self.assertEqual(pulled, ["ATT-P1", "ATT-P2", "ATT-P3"])
+        mock_move.assert_called_once_with(
+            608, ["ATT-P1", "ATT-P2", "ATT-P3"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+        self.assertIn("Process-lane cap fallback: 0 eligible product tickets remain", out.getvalue())
+        self.assertIn("ATT-P2, ATT-P3", out.getvalue())
+
+    @tst("TST-PRO-176.2")
+    def test_fallback_preserves_pack_barrier_and_cli_override(self):
+        """AC2: Fallback never crosses pack-barrier to reach lower product tickets, and CLI --process-epics/--max-process-lanes wire through."""
+        po_queue = [
+            self._issue("ATT-P1", epic="ATT-232", labels=["tier-b"]),
+            self._issue("ATT-P2", epic="ATT-10406", labels=["tier-b"]),
+            self._issue("ATT-BARRIER", epic="ATT-232", labels=["tier-a", "pack-barrier"], sp=1.0),
+            self._issue("ATT-A-AFTER", epic="ATT-68", labels=["tier-b"]),
+        ]
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            selected = jira_util.select_greedy_bin_pack_tickets(
+                po_queue, max_lanes=3, require_tier=True, sprint_has_non_ceremony=False
+            )
+        self.assertEqual([i["key"] for i in selected], ["ATT-P1", "ATT-P2"])
+        self.assertIn("Stopping at pack-barrier ATT-BARRIER", out.getvalue())
+        self.assertIn("Process-lane cap fallback", out.getvalue())
+
+        # Configurable custom process_epics + max_process_lanes=2 via CLI helper + pack_sprint_from_po_queue
+        parsed_cli = jira_util._parse_pack_sprint_cli_args(
+            ["--lanes", "3", "--max-process-lanes", "2", "--process-epics", "ATT-CUSTOM1,ATT-CUSTOM2"]
+        )
+        self.assertEqual(parsed_cli["max_lanes"], 3)
+        self.assertEqual(parsed_cli["max_process_lanes"], 2)
+        self.assertEqual(parsed_cli["process_epics"], ["ATT-CUSTOM1", "ATT-CUSTOM2"])
+        custom_queue = [
+            self._issue("ATT-C1", epic="ATT-CUSTOM1", labels=["tier-b"]),
+            self._issue("ATT-C2", epic="ATT-CUSTOM2", labels=["tier-b"]),
+            self._issue("ATT-C3", epic="ATT-CUSTOM3", labels=["tier-b"]),
+            self._issue("ATT-N1", epic="ATT-232", labels=["tier-b"]),
+        ]
+        custom_selected = jira_util.select_greedy_bin_pack_tickets(
+            custom_queue,
+            max_lanes=parsed_cli["max_lanes"],
+            require_tier=True,
+            process_epics=parsed_cli["process_epics"],
+            max_process_lanes=1,
+        )
+        self.assertEqual([i["key"] for i in custom_selected], ["ATT-C1", "ATT-C3", "ATT-N1"])
+
+    @tst("TST-PRO-176.3")
+    def test_cl1_cl2_pragmatism_filter_in_audit_prompts_and_governance_docs(self):
+        """AC3: Rule 3.5, sprint-planner, and weekly QA/ASPICE audit prompt generators enforce CL1/CL2 pragmatism filter."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
+        skill_path = os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_txt = fh.read()
+        with open(skill_path, "r", encoding="utf-8") as fh:
+            skill_txt = fh.read()
+        for doc_txt, label in ((gov_txt, "aspice_governance.md"), (skill_txt, "sprint-planner/SKILL.md")):
+            self.assertIn("CL1/CL2 Pragmatism Filter", doc_txt, msg=label)
+            self.assertIn("Wochen Review & Retro", doc_txt, msg=label)
+            self.assertIn("3-Strikes", doc_txt, msg=label)
+            self.assertIn("1-of-3 Process-Lane", doc_txt, msg=label)
+
+        qa_desc = jira_util.build_weekly_qa_sample_description(
+            week_label="2026-KW52",
+            qa_target="docs/engineering/qa_audits/weekly_qa_2026_KW52.md",
+            sample_info={},
+        )
+        self.assertIn("CL1/CL2 Pragmatism Filter", qa_desc)
+        self.assertIn("Wochen Review & Retro", qa_desc)
+        self.assertIn("3-Strikes", qa_desc)
+
+        with patch("jira_util.is_weekly_aspice_audit_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.paged_jql_search", return_value=[]), \
+             patch("jira_util.create_issue", return_value="ATT-10999") as mock_create:
+            created_key = jira_util.ensure_weekly_aspice_audit_ticket(role="coordinator")
+        self.assertEqual(created_key, "ATT-10999")
+        audit_desc = mock_create.call_args[1]["description"]
+        self.assertIn("CL1/CL2 Pragmatism Filter", audit_desc)
+        self.assertIn("Wochen Review & Retro", audit_desc)
+        self.assertIn("3-Strikes", audit_desc)
+
+
+class TestAtt10767HeliumM562Provenance(unittest.TestCase):
+    """ATT-10767 AC 2: MODEL_PLACEHOLDER_M562 (Gemini Helium xhigh) provenance acceptance & mismatch rejection."""
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_m562_provenance_registered_accepted_for_google_and_rejected_for_anthropic(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        self.assertEqual(jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M562"), "google")
+        self.assertEqual(jira_util.infer_vendor_for_model("MODEL_PLACEHOLDER_M562"), "google")
+
+        meta = jira_util.resolve_actor_agentapi_metadata(
+            conv_id="conv-helium-1",
+            metadata_resolver=lambda _cid: {
+                "conv_id": _cid,
+                "plan_model": "MODEL_PLACEHOLDER_M562",
+                "requested_model": None,
+            },
+            include_transcript=False,
+        )
+        self.assertEqual(meta["vendor"], "google")
+        self.assertEqual(meta["model"], "gemini-helium-tiered-xhigh")
+        self.assertEqual(meta["plan_model"], "MODEL_PLACEHOLDER_M562")
+
+        report = (
+            "* *Pros (Was ist gut/gelungen?)*:\n  - Clean diff.\n"
+            "* *Cons / Auffälligkeiten / Defects Identified (Was ist kritisch/unvollständig?)*:\n  - None.\n"
+            "* *Würdest du das freigeben? (Freigabe-Empfehlung)*:\n  - JA — Freigabe empfohlen."
+        )
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Routine Tier-B backend fix",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-b"],
+                "comment": {
+                    "comments": [
+                        {"body": "Marker: `[auto-gate:ATT-10767:1234abcd:PASS]`"},
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+
+        res = jira_util.final_review_verdict(
+            "ATT-10767",
+            "PASS",
+            report,
+            vendor="google",
+            model="gemini-helium-tiered-xhigh",
+            plan_model="MODEL_PLACEHOLDER_M562",
+            reviewer_conv_id="conv-helium-6",
+            config={"JIRA_URL": "https://mock.atlassian.net"},
+            metadata_resolver=lambda _cid: {
+                "conv_id": _cid,
+                "plan_model": "MODEL_PLACEHOLDER_M562",
+                "requested_model": None,
+            },
+        )
+        self.assertEqual(res, "PASS")
+        posted = mock_comment.call_args[0][1]
+        self.assertIn("vendor=google", posted)
+        self.assertIn("model=gemini-helium-tiered-xhigh", posted)
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M562", posted)
+
+        with self.assertRaises(SystemExit) as cm:
+            jira_util.final_review_verdict(
+                "ATT-10767",
+                "PASS",
+                report,
+                vendor="anthropic",
+                model="claude-sonnet-5-5-high",
+                plan_model="MODEL_PLACEHOLDER_M562",
+                reviewer_conv_id="conv-mismatch-6",
+                config={"JIRA_URL": "https://mock.atlassian.net"},
+                metadata_resolver=lambda _cid: {
+                    "conv_id": _cid,
+                    "plan_model": "MODEL_PLACEHOLDER_M562",
+                    "requested_model": None,
+                },
+            )
+        self.assertEqual(cm.exception.code, 1)
+
+
+class TestAtt10664StreamlinedCeremonyCadence(unittest.TestCase):
+    """ATT-10664 / REQ-PRO-177 / TST-PRO-177.1 & TST-PRO-177.3: Lightweight handoff & weekly stratified QA audit."""
+
+    @tst("TST-PRO-177.1")
+    def test_post_schicht_handoff_compact_cap_and_paginated_idempotency(self):
+        from unittest import mock
+        # 1. <= 15 non-empty lines even with 12 delivered tickets, 6 WIP items, 5 blockers
+        body = jira_util.format_schicht_handoff_comment(
+            schicht_name="2026-12-25_02_Spät",
+            develop_sha="abcdef1234567890",
+            tier2_mode="daily",
+            tier2_status="PASS",
+            delivered=[f"ATT-{1000 + i}" for i in range(12)],
+            delivered_sp="28.0",
+            wip=[f"feature/ATT-{2000 + i}@sha{i}" for i in range(6)],
+            apk_status="5.0.0-dev-2026-12-25_02_Spaet-abcdef12",
+            archived_453=12,
+            blockers=[f"blk-{i}" for i in range(5)],
+        )
+        non_empty = [ln for ln in body.splitlines() if ln.strip()]
+        self.assertLessEqual(len(non_empty), 15)
+        self.assertIn("[Schicht-Handoff: 2026-12-25_02_Spät]", body)
+        self.assertIn("(+6 more)", body)
+        self.assertIn("(+2 more)", body)
+        self.assertIn("(+2 more)", body)
+        self.assertIn("28.0 SP", body)
+
+        # 2. First post writes onto rolling Wochen Review & Retro; second post deduplicates via paginated find_weekly_rollup_comment
+        with mock.patch.object(jira_util, "ensure_weekly_retro_ticket", return_value="ATT-10812") as mock_ensure, \
+             mock.patch.object(jira_util, "find_weekly_rollup_comment", side_effect=[None, {"id": "999", "text": "[Schicht-Handoff: 2026-12-25_02_Spät]"}]) as mock_find, \
+             mock.patch.object(jira_util, "add_comment") as mock_add:
+            res1 = jira_util.post_schicht_handoff(
+                schicht_name="2026-12-25_02_Spät",
+                develop_sha="abcdef12",
+                tier2_mode="daily",
+                tier2_status="PASS",
+                delivered=["ATT-10664"],
+                delivered_sp="3.0",
+                archived_453=1,
+            )
+            res2 = jira_util.post_schicht_handoff(
+                schicht_name="2026-12-25_02_Spät",
+                develop_sha="abcdef12",
+                tier2_mode="daily",
+                tier2_status="PASS",
+                delivered=["ATT-10664"],
+                delivered_sp="3.0",
+                archived_453=1,
+            )
+            self.assertTrue(res1["posted"])
+            self.assertFalse(res2["posted"])
+            self.assertEqual(mock_add.call_count, 1)
+            self.assertEqual(mock_find.call_count, 2)
+            mock_ensure.assert_called()
+
+    @tst("TST-PRO-177.3")
+    def test_qa_audit_weekly_mode_stratified_5pct_and_non_colliding_output(self):
+        from unittest import mock
+        parsed = jira_util.parse_qa_audit_cli_args(["qa-audit", "--weekly", "2026-KW52", "--seed=42", "--model=gemini-4-neon-high", "--vendor=google"])
+        self.assertEqual(parsed["weekly"], "2026-KW52")
+        self.assertEqual(parsed["seed"], 42)
+
+        # Build 40 completed tickets across 2 Schichten in 2026-KW52 (tier-a, tier-b, tier-c) -> ceil(40*0.05)=2
+        def _mk_issue(num, tier):
+            return {
+                "key": f"ATT-{num}",
+                "fields": {
+                    "summary": f"Ticket {num}",
+                    "description": "",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "priority": {"name": "Medium"},
+                    "labels": [tier],
+                    "subtasks": [],
+                    "comment": {"comments": [], "total": 0},
+                },
+            }
+
+        sprint1_issues = [_mk_issue(11000 + i, "tier-a" if i < 4 else "tier-b") for i in range(20)]
+        sprint2_issues = [_mk_issue(11020 + i, "tier-c") for i in range(20)]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.email", "t@e.com"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.name", "Test"], cwd=tmpdir)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-11000: init"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+
+            fake_sprints = [
+                {"id": 600, "name": "2026-12-24_02_Spät", "state": "closed"},
+                {"id": 601, "name": "2026-12-24_03_Nacht", "state": "closed"},
+                {"id": 590, "name": "2026-12-17_01_Früh", "state": "closed"},  # KW51 - excluded
+            ]
+
+            def _fake_jira_req(url, *args, **kwargs):
+                if url.endswith("/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                return {"comments": []}
+
+            with mock.patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://mock.atlassian.net", "JIRA_QA_USER": "qa@example.com", "JIRA_USER": "a1@example.com"}), \
+                 mock.patch.object(jira_util, "jira_request", side_effect=_fake_jira_req), \
+                 mock.patch.object(jira_util, "fetch_all_sprint_issues", side_effect=lambda _b, sid, *_a, **_k: sprint1_issues if sid == 600 else sprint2_issues), \
+                 mock.patch.object(jira_util, "create_issue", return_value="ATT-19999"), \
+                 mock.patch.object(jira_util, "paged_jql_search", return_value=[]):
+                out_path, results = jira_util.qa_audit(
+                    weekly="2026-KW52",
+                    role="qa",
+                    repo_root=tmpdir,
+                    seed=202652,
+                    allow_detached=True,
+                    model="gemini-4-neon-high",
+                    vendor="google",
+                )
+            self.assertTrue(out_path.endswith(os.path.join("docs", "engineering", "qa_audits", "weekly_audit_2026_KW52.md")))
+            self.assertNotIn("weekly_qa_", os.path.basename(out_path))
+            self.assertEqual(len(results), 2)
+            with open(out_path, "r", encoding="utf-8") as fh:
+                md = fh.read()
+            self.assertIn("# Weekly QA Process-Compliance Audit: 2026-KW52", md)
+            self.assertIn(">= 5% stratified dynamic threshold enforced", md)
+            self.assertNotIn(">= 10%", md)
+
+
+class TestATT10789DualProbeHygieneAndModelEnum(unittest.TestCase):
+    """ATT-10789 (REQ-PRO-178.1/.2): Dual Sonnet+Opus probes, 400-char quota_probe, probe_ts/CB hygiene, canonical --model enum."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @tst("TST-PRO-178.1")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_dual_probe_ids_agentapi_0_step_validation_and_400_char_quota_probe(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        from unittest import mock
+
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A dual probe check",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        sonnet_id = "1111aaaa-0000-0000-0000-000000000405"
+        opus_id = "2222bbbb-0000-0000-0000-000000000402"
+        rev_id = "3333cccc-0000-0000-0000-000000000532"
+
+        # 1. Missing Opus probe ID rejected
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, probe_ts="2026-12-25T09:00:00Z",
+                now_utc="2026-12-25T09:03:00Z", plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+            )
+
+        # 2. Missing Sonnet probe ID rejected
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                opus_probe_conv_id=opus_id, probe_ts="2026-12-25T09:00:00Z",
+                now_utc="2026-12-25T09:03:00Z", plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+            )
+
+        # 3. Opus probe resolving to non-M402 or >0 planner steps via transcript.jsonl / agentapi rejected
+        with tempfile.TemporaryDirectory() as tmpbrain:
+            for step_lines, pm, should_reject in (
+                ([{"type": "SYSTEM_MESSAGE"}], "MODEL_PLACEHOLDER_M405", True),
+                ([{"type": "SYSTEM_MESSAGE"}, {"type": "PLANNER_RESPONSE"}], "MODEL_PLACEHOLDER_M402", True),
+                ([{"type": "SYSTEM_MESSAGE"}], "MODEL_PLACEHOLDER_M402", False),
+            ):
+                for cid_dir in (sonnet_id, opus_id):
+                    log_dir = os.path.join(tmpbrain, cid_dir, ".system_generated", "logs")
+                    os.makedirs(log_dir, exist_ok=True)
+                    entries = [{"type": "SYSTEM_MESSAGE"}] if cid_dir == sonnet_id else step_lines
+                    with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                        for entry in entries:
+                            tf.write(json.dumps(entry) + "\n")
+
+                def _fake_agentapi(cmd, *args, **kwargs):
+                    cid = cmd[2]
+                    if cid == sonnet_id:
+                        m_val = "MODEL_PLACEHOLDER_M405"
+                    elif cid == opus_id:
+                        m_val = pm
+                    else:
+                        m_val = "MODEL_PLACEHOLDER_M532"
+                    payload = {"response": {"conversationMetadata": {"metadata": {"staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": m_val}}}}}}}
+                    return mock.Mock(returncode=0, stdout=json.dumps(payload))
+
+                long_qp = (
+                    f"swarm(models,all=true)@2026-12-25T09:00:00Z:sonnet=100%,opus=100%;"
+                    f"3m_parallel_stalled_0_steps:sonnet_M405={sonnet_id};opus_M402={opus_id};"
+                    f"extra_telemetry=0000000000000000000000000000000000000000_preserved_past_160_chars"
+                )
+                self.assertGreater(len(long_qp), 200)
+                with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                     mock.patch("jira_util.subprocess.run", side_effect=_fake_agentapi):
+                    if should_reject:
+                        with self.assertRaises(SystemExit):
+                            jira_util.final_review_verdict(
+                                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                                vendor="google", model="gemini-4-neon-high",
+                                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                                quota_probe=long_qp, reviewer_conv_id=rev_id,
+                                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                            )
+                    else:
+                        mock_comment.reset_mock()
+                        res = jira_util.final_review_verdict(
+                            "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                            vendor="google", model="gemini-4-neon-high",
+                            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                            quota_probe=long_qp, reviewer_conv_id=rev_id,
+                            sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                            probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                        )
+                        self.assertEqual(res, "PASS")
+                        posted = mock_comment.call_args[0][1]
+                        self.assertIn(f"sonnet_probe_conv_id={sonnet_id}", posted)
+                        self.assertIn(f"opus_probe_conv_id={opus_id}", posted)
+                        self.assertIn("preserved_past_160_chars", posted)
+
+        # 4. CLI flags --sonnet-probe-conv-id and --opus-probe-conv-id parse cleanly
+        parsed_cli = jira_util.parse_final_review_verdict_cli_args([
+            "final-review-verdict", "ATT-10789", "PASS", self.VALID_REPORT,
+            "--vendor", "google", "--model", "gemini-4-neon-high", "--allow-same-vendor-fallback",
+            "--fallback-reason", "anthropic_upstream_outage", "--quota-probe", "sonnet=0;opus=0",
+            "--sonnet-probe-conv-id", sonnet_id, "--opus-probe-conv-id", opus_id,
+            "--probe-ts", "2026-12-25T09:00:00Z", "--circuit-breaker", "--reviewer-conv-id", rev_id,
+            "--plan-model", "MODEL_PLACEHOLDER_M532",
+        ])
+        self.assertEqual(parsed_cli["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(parsed_cli["opus_probe_conv_id"], opus_id)
+        self.assertEqual(parsed_cli["probe_ts"], "2026-12-25T09:00:00Z")
+        self.assertTrue(parsed_cli["circuit_breaker"])
+
+        # 5. Bounce 1/5 regressions: agentapi error still reads transcript.jsonl >0 steps, and conflicting probe_conv_id vs sonnet_probe_conv_id rejected
+        with tempfile.TemporaryDirectory() as tmpbrain2:
+            log_dir = os.path.join(tmpbrain2, opus_id, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                tf.write(json.dumps({"type": "PLANNER_RESPONSE"}) + "\n")
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain2}), \
+                 mock.patch("jira_util.subprocess.run", side_effect=FileNotFoundError("agentapi missing")):
+                prov_meta = jira_util.resolve_agentapi_conversation_provenance(opus_id)
+                self.assertEqual(prov_meta["planner_steps"], 1)
+                with self.assertRaises(SystemExit):
+                    jira_util.final_review_verdict(
+                        "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                        vendor="google", model="gemini-4-neon-high",
+                        allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                        quota_probe="sonnet=0;opus=1", reviewer_conv_id=rev_id,
+                        sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                        probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                        plan_model="MODEL_PLACEHOLDER_M532",
+                    )
+
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10789", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet=0;opus=0", reviewer_conv_id=rev_id,
+                probe_conv_id="aaaa1111-0000-0000-0000-000000000405",
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:00Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+
+    @tst("TST-PRO-178.2")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_probe_ts_circuit_breaker_gt_5m_and_canonical_model_enum(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-B/A hygiene check",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        empty_res = lambda _cid: {}
+
+        # 1. probe_ts > 5 min (e.g. 47.8 min, ATT-10709) without --circuit-breaker rejected; with --circuit-breaker passes
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps;opus:0steps", reviewer_conv_id="conv-rev-1",
+                sonnet_probe_conv_id="1111aaaa-0000-0000-0000-000000000405",
+                opus_probe_conv_id="2222bbbb-0000-0000-0000-000000000402",
+                probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:47:48Z",
+                circuit_breaker=False, plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_res,
+            )
+        res_cb = jira_util.final_review_verdict(
+            "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps;opus:0steps", reviewer_conv_id="conv-rev-1",
+            sonnet_probe_conv_id="1111aaaa-0000-0000-0000-000000000405",
+            opus_probe_conv_id="2222bbbb-0000-0000-0000-000000000402",
+            probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:47:48Z",
+            circuit_breaker=True, plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_res,
+        )
+        self.assertEqual(res_cb, "PASS")
+
+        # 2. Canonical --model enum: reject non-canonical & vendor-mismatched models; accept ATT-10767 Option A models
+        mock_req.return_value["fields"]["labels"] = ["tier-b"]
+        mock_req.return_value["fields"]["comment"]["comments"] = [
+            {"body": "[auto-gate:ATT-10709:abcd1234:PASS]"}
+        ]
+        for bad_model in ("gemini-2.5-flash", "gemini-flash", "gemini-3-flash", "flash"):
+            with self.assertRaises(SystemExit):
+                jira_util.final_review_verdict(
+                    "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model=bad_model, plan_model="MODEL_PLACEHOLDER_M562",
+                )
+        with self.assertRaises(SystemExit):
+            jira_util.final_review_verdict(
+                "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="claude-sonnet-5-5-high", plan_model="MODEL_PLACEHOLDER_M532",
+            )
+        for good_model, pm in (
+            ("gemini-4-hydrogen-tiered-high", "MODEL_PLACEHOLDER_M530"),
+            ("gemini-helium-tiered-xhigh", "MODEL_PLACEHOLDER_M562"),
+            ("gemini-4-neon-high", "MODEL_PLACEHOLDER_M532"),
+        ):
+            self.assertEqual(
+                jira_util.final_review_verdict(
+                    "ATT-10709", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model=good_model, plan_model=pm,
+                ),
+                "PASS",
+            )
+
+
+class TestATT10790ProbeBeforeReviewerChronology(unittest.TestCase):
+    """ATT-10790 (Q51-03): Enforce probe-before-reviewer chronology and 180s stall threshold on anthropic_upstream_outage."""
+
+    VALID_REPORT = TestATT10789DualProbeHygieneAndModelEnum.VALID_REPORT
+
+    def test_resolve_agentapi_conversation_provenance_extracts_created_at(self):
+        from unittest import mock
+
+        cid = "aaaaaaaa-0000-0000-0000-000000000790"
+        payload_created_at = {
+            "response": {
+                "conversationMetadata": {
+                    "metadata": {
+                        "createdAt": "2026-12-25T10:08:31.679436963Z",
+                        "staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M405"}}},
+                    }
+                }
+            }
+        }
+        with mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_created_at))):
+            res = jira_util.resolve_agentapi_conversation_provenance(cid)
+            self.assertEqual(res["created_at"], "2026-12-25T10:08:31.679436963Z")
+            self.assertEqual(res["plan_model"], "MODEL_PLACEHOLDER_M405")
+
+        payload_created_time = {
+            "response": {
+                "conversationMetadata": {
+                    "metadata": {
+                        "createdTime": "2026-12-25T10:00:00Z",
+                        "staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M402", "plannerSteps": 0}}},
+                    }
+                }
+            }
+        }
+        with mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_created_time))):
+            res = jira_util.resolve_agentapi_conversation_provenance(cid)
+            self.assertEqual(res["created_at"], "2026-12-25T10:00:00Z")
+            self.assertEqual(res["planner_steps"], 0)
+
+        with tempfile.TemporaryDirectory() as tmpbrain:
+            log_dir = os.path.join(tmpbrain, cid, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                tf.write(json.dumps({"type": "SYSTEM_MESSAGE", "created_at": "2026-12-25T09:55:00Z"}) + "\n")
+            payload_no_ts = {
+                "response": {
+                    "conversationMetadata": {
+                        "metadata": {"staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M405", "plannerSteps": 0}}}}
+                    }
+                }
+            }
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                 mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_no_ts))):
+                res = jira_util.resolve_agentapi_conversation_provenance(cid)
+                self.assertEqual(res["created_at"], "2026-12-25T09:55:00Z")
+                self.assertEqual(res["planner_steps"], 0)
+
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                 mock.patch("jira_util.subprocess.run", side_effect=FileNotFoundError("offline")):
+                res = jira_util.resolve_agentapi_conversation_provenance(cid)
+                self.assertEqual(res["created_at"], "2026-12-25T09:55:00Z")
+                self.assertEqual(res["planner_steps"], 0)
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_probe_before_reviewer_chronology_and_stall_threshold(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A probe chronology",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        sonnet_id = "1111aaaa-0000-0000-0000-000000000405"
+        opus_id = "2222bbbb-0000-0000-0000-000000000402"
+        rev_id = "3333cccc-0000-0000-0000-000000000532"
+
+        def _make_resolver(rev_ts, sonnet_ts, opus_ts):
+            mapping = {
+                rev_id: {"plan_model": "MODEL_PLACEHOLDER_M532", "created_at": rev_ts},
+                sonnet_id: {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0, "created_at": sonnet_ts},
+                opus_id: {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": 0, "created_at": opus_ts},
+            }
+            return lambda cid: mapping.get(cid, {})
+
+        def _call(resolver, cb=False, probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:30Z", fb_reason="anthropic_upstream_outage"):
+            return jira_util.final_review_verdict(
+                "ATT-10790", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason=fb_reason,
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id if fb_reason == "anthropic_upstream_outage" else None,
+                opus_probe_conv_id=opus_id if fb_reason == "anthropic_upstream_outage" else None,
+                probe_ts=probe_ts if fb_reason == "anthropic_upstream_outage" else None,
+                circuit_breaker=cb, now_utc=now_utc,
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=resolver,
+            )
+
+        # 1. Reject probe created AFTER reviewer conversation
+        with self.assertRaises(SystemExit) as cm_after:
+            _call(_make_resolver("2026-12-25T09:00:00Z", "2026-12-25T09:20:00Z", "2026-12-25T09:20:00Z"))
+        self.assertEqual(cm_after.exception.code, 1)
+
+        # 2. Reject premature reviewer (< 180s after probe, e.g. +60s)
+        with self.assertRaises(SystemExit) as cm_early:
+            _call(_make_resolver("2026-12-25T09:01:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z"))
+        self.assertEqual(cm_early.exception.code, 1)
+
+        # 3. Accept reviewer >= probe + 180s (fresh probe at exact 180s and circuit-breaker at +25m)
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:03:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z")), "PASS")
+        self.assertEqual(
+            _call(_make_resolver("2026-12-25T09:25:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z"), cb=True, now_utc="2026-12-25T09:26:00Z"),
+            "PASS",
+        )
+
+        # 4. Check both Sonnet and Opus probes (if Opus created after reviewer while Sonnet is >= 180s before, still rejects)
+        with self.assertRaises(SystemExit) as cm_opus_after:
+            _call(_make_resolver("2026-12-25T09:05:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:10:00Z"))
+        self.assertEqual(cm_opus_after.exception.code, 1)
+
+        # 5. Offline fail-open when created_at is unavailable
+        self.assertEqual(_call(_make_resolver(None, "2026-12-25T09:20:00Z", "2026-12-25T09:20:00Z")), "PASS")
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:00:00Z", None, None)), "PASS")
+
+        # 6. claude_quota_exhausted does not demand probe timestamps
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:00:00Z", None, None), fb_reason="claude_quota_exhausted"), "PASS")
 
 
 if __name__ == "__main__":

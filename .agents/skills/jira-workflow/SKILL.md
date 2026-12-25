@@ -8,10 +8,10 @@ description: Guides role-safe Jira operations, composite stage transitions (subm
 ## Overview
 This skill provides standardized guidance for interacting with Jira in accordance with the project's Scrum/ASPICE workflow rules and multi-account CLI tooling (`tools/jira_util.py`).
 
-## Roles & Persistent `pro` / `flash` Ping-Pong Subagents (Core Rule 7)
+## Roles & Persistent `neon` / `flash` Ping-Pong Subagents (Core Rule 7)
 * **`agent1` (Implementer)**: Role used during a stage's Doing turn for authoring deliverables, submitting stages (`--as agent1 submit-stage`), and moving tickets between work states.
 * **`agent2` (Auditor)**: Independent role used during a stage's Gate 1–5 Review turn (`--as agent2 gate-verdict`). Hardwired in `gate-verdict` to prevent impersonation.
-* **Epic-Scoped Persistent Ping-Pong Pattern (`Rules 61, 62 & 63`, `Core Rule 7.2`)**: Run **3 parallel lanes** across disjoint Parent Epics (`1× ATT-8138` + `2× Product Epics`), maintaining a dedicated pair of persistent `TypeName: "self"` subagents per **Parent Epic** (`epic_agents[epic_key] = (author_id, reviewer_id)`, or per ticket when a ticket has no Parent Epic). Routine Stages 1–5 use **`Flash`** (`Model: "flash"`), reserving **`Pro` / Gemini 4 Neon** (`Model: "inherit"` when Coordinator runs on Neon, otherwise `Model: "pro"`) **strictly for complex or graphical tasks** (`Rule 7.2`). Reuse their `conversationId`s across all 5 stages via `send_message`, maintaining strictly separated authorship where the Gate N reviewer never authors Stage N+1 on that ticket (`REQ-PRO-107.1`, `Rule 7.4`):
+* **Epic-Scoped Persistent Ping-Pong Pattern (`Rules 61, 62 & 63`, `Core Rule 7.2`)**: Run **3 parallel lanes** across disjoint Parent Epics (at most 1 Process/Governance lane per `Rule 7.2`), maintaining a dedicated pair of persistent `TypeName: "self"` subagents per **Parent Epic** (`epic_agents[epic_key] = (author_id, reviewer_id)`, or per ticket when a ticket has no Parent Epic). Under the 3-tier Google mapping (`Model: "flash"` = Gemini 4 Hydrogen High `MODEL_PLACEHOLDER_M530`; `Model: "pro"` = Gemini Helium xhigh `MODEL_PLACEHOLDER_M562` [routine `tier-b` Stage 6]; strictly `Model: "inherit"` on `gemini-4-neon-high` Coordinator = Gemini 4 Neon High `MODEL_PLACEHOLDER_M532`), Stages 1–5 use **`Model: "flash"`** (`M530`) for `tier-c` and routine `tier-b`, reserving **`Model: "inherit"`** (`M532` — explicitly **NOT** `Model: "pro"`) strictly for `tier-a`, complex, or graphical (`Rule 8.5`) tasks. Reuse their `conversationId`s across Stages 1–5 via `send_message`, maintaining strictly separated authorship where the Gate N reviewer never authors Stage N+1 on that ticket (`REQ-PRO-107.1`, `Rule 7.4`):
   * **Author (`--as agent1`)**: Constructs deliverables across Stages 1–5 (`submit-stage`).
   * **Reviewer (`--as agent2`)**: Conducts independent evidence-backed reviews across Gates 1–5 (`gate-verdict`).
   * Proactively rotate Epic-scoped subagent pairs after every 3 completed tickets (`Rule 62`), and terminate standalone ticket subagents or completed Epic subagent pairs via `manage_subagents`.
@@ -30,7 +30,7 @@ python3 tools/jira_util.py --as agent1 submit-stage <PARENT_KEY> <STAGE> - <<'EO
 EOF
 
 # 2. Record an independent Gate 1-5 audit verdict as agent2 (PASS or REVISION):
-#    Executed directly by the reviewing persistent subagent (subagent_flash or subagent_pro).
+#    Executed directly by the reviewing persistent subagent (subagent_flash or subagent_neon).
 #    Atomically assigns subtask to agent2, posts role-attributed audit comment, and either:
 #    - PASS: moves subtask via 'freigabe' to Erledigt, advances parent ticket to next stage (Stage 5 -> Final Review (Agent)), and injects next stage SKILL.md!
 #    - REVISION: moves subtask back to In Bearbeitung and reassigns to agent1.
@@ -39,7 +39,7 @@ python3 tools/jira_util.py --as agent2 gate-verdict <SUBTASK_KEY> REVISION - <<'
 <AUDIT_REPORT>
 EOF
 
-# 3. Record Stage 6 ('Final Review (Agent)') Cold Carbon verdict as agent2 (PASS or BOUNCE):
+# 3. Record Stage 6 ('Final Review (Agent)') Cold Review verdict as agent2 (PASS or BOUNCE) with --plan-model provenance:
 #    Executed by an independent Cold reviewer on the parent ticket in Final Review (Agent):
 #    - PASS: posts [FINAL REVIEW (AGENT) — PASS], transitions parent to Final Review (Human), assigns to human.
 #    - BOUNCE: posts [FINAL REVIEW (AGENT) — BOUNCE X/5] (up to 5 bounces), transitions parent back to implementation|analysis|zu erledigen, assigns to agent1 (escalates to Final Review (Human) after 5 bounces).

@@ -85,7 +85,7 @@ object WorkoutClusterTrendMath {
      * Builds a chronological effort trend series for a list of cluster member workouts.
      *
      * ### Data Cleansing & Filtering:
-     * - Filters out workouts with non-positive duration (`activeTimeSec <= 0`) or non-positive velocity (`avgSpeedMps <= 0.0`).
+     * - Filters out workouts with non-positive duration (`activeTimeSec <= 0`) or velocity (`avgSpeedMps <= 0.0`).
      * - Sorts surviving workouts in ascending chronological order based on `startTimeS`.
      * - If fewer than 2 valid workouts remain (`N < 2`), returns an empty [ClusterTrendSeries] with `isEmpty == true`.
      *
@@ -104,7 +104,7 @@ object WorkoutClusterTrendMath {
      *
      * ### Division-by-Zero & Boundary Safety:
      * When all valid workouts have identical performance metrics (`max == min`), the normalization denominator is zero.
-     * In this edge case, `normY` safely evaluates to `0.5f` (centered baseline), completely preventing `NaN`, `Infinity`,
+     * In this edge case, `normY` safely evaluates to `0.5f` (centered baseline), preventing `NaN`, `Infinity`,
      * or arithmetic exceptions.
      *
      * @param workouts The raw list of workouts associated with the cluster.

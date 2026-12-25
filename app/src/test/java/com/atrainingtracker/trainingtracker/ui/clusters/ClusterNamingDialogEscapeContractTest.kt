@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
@@ -141,6 +143,7 @@ class ClusterNamingDialogEscapeContractTest {
         }
     }
 
+    @Tst("TST-UI-462", "TST-UI-462.5")
     @Test
     fun testWorkoutClusterSelectionDialog_rendersCreateNewOptionAndInvokesCallback() {
         var createNewCalled = false

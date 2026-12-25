@@ -103,7 +103,6 @@ fun RoutesScreen(
     val isLocationAvailable by viewModel.isLocationAvailable.collectAsStateWithLifecycle()
     val isSyncingStrava by viewModel.isSyncingStrava.collectAsStateWithLifecycle()
     val syncStravaStatus by viewModel.syncStravaStatus.collectAsStateWithLifecycle()
-    val tuningConfig by viewModel.tuningConfig.collectAsStateWithLifecycle()
     val activeNavigatedRouteId by viewModel.activeNavigatedRouteId.collectAsStateWithLifecycle()
     val batchImportProgress by viewModel.batchImportProgress.collectAsStateWithLifecycle()
     val batchImportResult by viewModel.batchImportResult.collectAsStateWithLifecycle()
@@ -126,7 +125,9 @@ fun RoutesScreen(
         batchImportResult?.let { result ->
             val message = when {
                 result.failedCount == 0 -> appContext.getString(R.string.routes_import_success, result.importedCount)
-                result.importedCount > 0 -> appContext.getString(R.string.routes_import_partial, result.importedCount, result.failedCount)
+                result.importedCount > 0 -> appContext.getString(
+                    R.string.routes_import_partial, result.importedCount, result.failedCount
+                )
                 else -> appContext.getString(R.string.routes_import_all_failed)
             }
             snackbarHostState.showSnackbar(message)
@@ -259,7 +260,6 @@ fun RoutesScreen(
                     scrollToTop = viewModel.shouldScrollToTop(sortOrder),
                     isLocationAvailable = isLocationAvailable,
                     filterCriteria = filterCriteria,
-                    tuningConfig = tuningConfig,
                     onApplyFilterCriteria = { viewModel.setFilterCriteria(it) },
                     onClearAllFilters = { viewModel.clearFilterCriteria() },
                     onUpdateFilterCriteria = { viewModel.updateFilterCriteria(it) },

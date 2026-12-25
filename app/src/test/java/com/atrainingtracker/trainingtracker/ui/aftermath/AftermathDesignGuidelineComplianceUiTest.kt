@@ -521,8 +521,17 @@ class AftermathDesignGuidelineComplianceUiTest {
             }
         }
 
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("light_dark_amoled_gallery").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Light").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Dark").assertIsDisplayed()
+        composeTestRule.onNodeWithText("AMOLED").assertIsDisplayed()
+
         val bitmap = composeTestRule.onNodeWithTag("light_dark_amoled_gallery").captureToImage().asAndroidBitmap()
-        saveScreenshot(bitmap, "att10156_swim_touch_targets_light_dark_amoled.png")
+        assertTrue("Gallery bitmap width must be > 100px", bitmap.width > 100)
+        assertTrue("Gallery bitmap height must be > 100px", bitmap.height > 100)
+        val outFile = saveScreenshot(bitmap, "att10156_swim_touch_targets_light_dark_amoled.png")
+        assertTrue("Gallery screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
     @Tst("TST-UI-2809.3")
@@ -570,8 +579,15 @@ class AftermathDesignGuidelineComplianceUiTest {
             }
         }
 
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stress_de_130").assertIsDisplayed()
+        composeTestRule.onNodeWithText("DE Stress (130% @ 360dp)").assertIsDisplayed()
+
         val bitmap = composeTestRule.onNodeWithTag("stress_de_130").captureToImage().asAndroidBitmap()
-        saveScreenshot(bitmap, "att10156_stress_de_130_360dp.png")
+        assertTrue("Stress DE bitmap width must be > 100px", bitmap.width > 100)
+        assertTrue("Stress DE bitmap height must be > 100px", bitmap.height > 100)
+        val outFile = saveScreenshot(bitmap, "att10156_stress_de_130_360dp.png")
+        assertTrue("Stress DE screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
     @Composable

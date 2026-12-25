@@ -18,8 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,12 +56,18 @@ fun SegmentLiveDetails(
                 when (liveSegmentData.segmentStatus) {
                     LiveSegmentStatus.APPROACHING -> {
                         Text(
-                            text = stringResource(id = R.string.segment_status_start_in, liveSegmentData.distanceToStart),
+                            text = stringResource(
+                                id = R.string.segment_status_start_in,
+                                liveSegmentData.distanceToStart
+                            ),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = stringResource(id = R.string.segment_status_remaining, liveSegmentData.remainingDistance),
+                            text = stringResource(
+                                id = R.string.segment_status_remaining,
+                                liveSegmentData.remainingDistance
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -68,7 +79,10 @@ fun SegmentLiveDetails(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = stringResource(id = R.string.segment_status_past_finish, liveSegmentData.distancePastFinish),
+                            text = stringResource(
+                                id = R.string.segment_status_past_finish,
+                                liveSegmentData.distancePastFinish
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -84,7 +98,10 @@ fun SegmentLiveDetails(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = stringResource(id = R.string.segment_status_remaining, liveSegmentData.remainingDistance),
+                            text = stringResource(
+                                id = R.string.segment_status_remaining,
+                                liveSegmentData.remainingDistance
+                            ),
                             style = if (liveSegmentData.segmentStatus == LiveSegmentStatus.ON_SEGMENT_CLOSE_TO_FINISH) {
                                 MaterialTheme.typography.titleLarge
                             } else {
@@ -92,12 +109,14 @@ fun SegmentLiveDetails(
                             },
                             fontWeight = FontWeight.Bold
                         )
+                        val offsetRaw = liveSegmentData.segmentOffset_raw
+                        val threshold = LiveSegmentsRepository.SEGMENT_DISTANCE_THRESHOLD
                         Text(
                             text = stringResource(id = R.string.segment_status_offset, liveSegmentData.segmentOffset),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (liveSegmentData.segmentOffset_raw < LiveSegmentsRepository.SEGMENT_DISTANCE_THRESHOLD * 0.5f) {
+                            color = if (offsetRaw < threshold * 0.5f) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
-                            } else if (liveSegmentData.segmentOffset_raw < LiveSegmentsRepository.SEGMENT_DISTANCE_THRESHOLD * 0.75f) {
+                            } else if (offsetRaw < threshold * 0.75f) {
                                 TTColor.Zone3
                             } else {
                                 TTColor.Zone4
@@ -116,7 +135,9 @@ fun SegmentLiveDetails(
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (liveSegmentData.segmentStatus == LiveSegmentStatus.FINISHED && liveSegmentData.prDeltaFormatted != null) {
+                val isFinishedWithPr = liveSegmentData.segmentStatus == LiveSegmentStatus.FINISHED &&
+                    liveSegmentData.prDeltaFormatted != null
+                if (isFinishedWithPr) {
                     val deltaSeconds = liveSegmentData.prDeltaSeconds ?: 0L
                     Text(
                         text = stringResource(id = R.string.segment_status_pr_delta, liveSegmentData.prDeltaFormatted),

@@ -32,6 +32,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
@@ -66,7 +67,7 @@ fun SensorsGpsFilterSection(
     carDrivingReminderAudioEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED,
     onCarDrivingReminderAudioChange: (Boolean) -> Unit = {}
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = AppLanguageSettingsHelper.resolvePrimaryLocale(LocalConfiguration.current)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)

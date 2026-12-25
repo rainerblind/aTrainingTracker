@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
@@ -93,6 +95,7 @@ class WorkoutClusterSelectionDialogTest {
         )
     }
 
+    @Tst("TST-SET-104.1", "TST-SET-104.4")
     @Test
     fun testWorkoutClusterSelectionDialog_whenOnUnassignProvided_triggersCallbackAndDismisses() {
         var unassignedCalled = false

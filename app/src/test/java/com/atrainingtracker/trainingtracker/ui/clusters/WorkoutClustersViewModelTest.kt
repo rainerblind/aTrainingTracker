@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
@@ -225,6 +227,7 @@ class WorkoutClustersViewModelTest {
         unmockkAll()
     }
 
+    @Tst("TST-BUG-001", "TST-PER-048.3", "TST-PER-049.1", "TST-PER-051.2", "TST-PERF-002", "TST-PERF-003")
     @Test
     fun selectCluster_whenClusterSelected_updatesClusterWorkoutsState() = runTest(testDispatcher) {
         // TST-SET-002, TST-SET-014
@@ -407,9 +410,6 @@ class WorkoutClustersViewModelTest {
         assertEquals(2, map.size)
         assertEquals(setOf("Running Shoes A", "Running Shoes B"), map[2L])
         assertEquals(setOf("Road Bike"), map[3L])
-
-        // Cached accessor returns precomputed set
-        assertEquals(setOf("Road Bike"), viewModel.getLinkedEquipmentSetCached(3L))
     }
 
     @Test

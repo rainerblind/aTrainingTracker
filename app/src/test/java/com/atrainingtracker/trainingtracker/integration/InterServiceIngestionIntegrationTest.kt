@@ -209,7 +209,8 @@ class InterServiceIngestionIntegrationTest {
     fun tearDown() {
         try {
             service.onDestroy()
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored teardown service.onDestroy() error: ${e.message}")
         }
         BANALService.setSensorManagerForTesting(null)
         BANALService.setServiceContextForTesting(null)

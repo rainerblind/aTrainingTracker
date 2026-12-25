@@ -35,6 +35,10 @@ import androidx.work.WorkManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager;
@@ -258,6 +262,40 @@ public class ExportManager {
         }
 
         exportWorkoutTo(fileBaseName, fileFormat);
+    }
+
+    private static final Executor DEFAULT_RECOVERY_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "GoogleDriveExportRecovery");
+        thread.setDaemon(true);
+        return thread;
+    });
+    @Nullable
+    private static volatile Executor sRecoveryExecutorOverride;
+
+    @VisibleForTesting
+    public static void setRecoveryExecutorForTesting(@Nullable Executor executor) {
+        sRecoveryExecutorOverride = executor;
+    }
+
+    /**
+     * Dispatches {@link #recoverStuckGoogleDriveExports(Context)} off the Main Thread using an
+     * application-lifetime background executor so dialog dismissal cannot cancel recovery
+     * ({@code REQ-SET-156.4}).
+     */
+    public static void recoverStuckGoogleDriveExportsAsync(@NonNull Context context) {
+        final Context appContext = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        final Executor executor = sRecoveryExecutorOverride != null
+                ? sRecoveryExecutorOverride
+                : DEFAULT_RECOVERY_EXECUTOR;
+        executor.execute(() -> {
+            try {
+                recoverStuckGoogleDriveExports(appContext);
+            } catch (Exception e) {
+                Log.w(TAG, "Failed recovering stuck Google Drive exports asynchronously", e);
+            }
+        });
     }
 
     /**

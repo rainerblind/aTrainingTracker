@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,7 +57,7 @@ import java.time.LocalDateTime
 
 /**
  * Robolectric `createComposeRule()` behavioral UI tests for [WorkoutClustersTabsScreen],
- * [WorkoutClusterDetails], [ClusterItem], and [UnclusteredWorkoutsList]
+ * [ClusterItem], and [UnclusteredWorkoutsList]
  * (`REQ-PRO-132`, `REQ-PRO-133`: zero `src/main/` reads).
  */
 // Linked test specs: TST-SET-016, TST-SET-017, TST-SET-018, TST-SET-019, TST-SET-020, TST-SET-029, TST-SET-040, TST-SET-041
@@ -169,6 +171,7 @@ class WorkoutClustersTabsUiTest {
         }
     }
 
+    @Tst("TST-SET-016", "TST-SET-017", "TST-SET-018", "TST-SET-019", "TST-SET-020", "TST-SET-029")
     @Test
     fun workoutClusterDetails_displaysEquipmentArrowNotation_andTriggersHitCountClick_TST_SET_016_TST_SET_041() {
         // TST-SET-016, TST-SET-041

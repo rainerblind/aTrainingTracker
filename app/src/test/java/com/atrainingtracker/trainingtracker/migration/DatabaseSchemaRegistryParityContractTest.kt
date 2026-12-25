@@ -115,7 +115,8 @@ class DatabaseSchemaRegistryParityContractTest {
             val field = clazz.getDeclaredField(fieldName)
             field.isAccessible = true
             field.set(null, value)
-        } catch (_: Throwable) {
+        } catch (e: ReflectiveOperationException) {
+            System.err.println("Ignored teardown static field reset on ${clazz.simpleName}.$fieldName: ${e.message}")
         }
     }
 

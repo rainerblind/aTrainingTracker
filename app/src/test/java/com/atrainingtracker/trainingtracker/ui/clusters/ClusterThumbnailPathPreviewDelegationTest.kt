@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -211,6 +213,7 @@ class ClusterThumbnailPathPreviewDelegationTest {
         }
     }
 
+    @Tst("TST-UI-2789", "TST-UI-2789.2", "TST-UI-2789.3")
     @Test
     fun buildClusterThumbnailPolylines_preservesHeatmapAlphaAndAuthoritativeZIndex() {
         // TST-UI-2789.2: Verify multi-polyline heatmap styling, authoritative route overlay & safe stub handling

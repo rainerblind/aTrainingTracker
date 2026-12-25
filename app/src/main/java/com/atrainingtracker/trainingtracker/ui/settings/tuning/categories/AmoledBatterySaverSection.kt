@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -49,7 +50,7 @@ fun AmoledBatterySaverSection(
     downwardDelaySec: Int,
     onDownwardDelayChange: (Int) -> Unit
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = AppLanguageSettingsHelper.resolvePrimaryLocale(LocalConfiguration.current)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)

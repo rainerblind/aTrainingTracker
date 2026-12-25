@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Column
@@ -89,6 +91,7 @@ class ClusterImperialAndLocaleUiTest {
         SportTypesRepository.resetForTesting(null)
     }
 
+    @Tst("TST-SET-015", "TST-SET-030")
     @Test
     fun clusterTuningContent_andSubtitleFormatter_renderImperialMiles_TST_SET_015() {
         // TST-SET-015

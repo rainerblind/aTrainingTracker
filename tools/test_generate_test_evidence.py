@@ -1630,6 +1630,220 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertEqual(rc_force, 0)
             self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.json")))
 
+    def test_c51_10_weekly_first_run_failures_logged_to_custom_flake_register_idempotently(self):
+        """ATT-10799 / C51-10: Weekly first-run failures log to flake_register.jsonl with detection_mode='weekly_first_run' idempotently."""
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root, tempfile.TemporaryDirectory() as ext_dir:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+            # Add a second passing test in results_dir (simulating targeted rerun after initial failure)
+            elev_dir = os.path.join(tmp_root, "app", "src", "test", "java", "com", "atrainingtracker", "ui", "map")
+            os.makedirs(elev_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-com.atrainingtracker.ui.map.ElevationSmoothingMathTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.atrainingtracker.ui.map.ElevationSmoothingMathTest" tests="1" failures="0" errors="0" skipped="0" time="0.03">'
+                    '<testcase classname="com.atrainingtracker.ui.map.ElevationSmoothingMathTest" name="testHighDensityBenchmark_10000Points" time="0.03"/></testsuite>'
+                )
+
+            # Prior snapshot dir where ElevationSmoothingMathTest failed in the initial full run
+            first_run_dir = os.path.join(ext_dir, "first_run_snapshot")
+            os.makedirs(first_run_dir, exist_ok=True)
+            with open(os.path.join(first_run_dir, "TEST-com.atrainingtracker.ui.map.ElevationSmoothingMathTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.atrainingtracker.ui.map.ElevationSmoothingMathTest" tests="1" failures="1" errors="0" skipped="0" time="0.06">'
+                    '<testcase classname="com.atrainingtracker.ui.map.ElevationSmoothingMathTest" name="testHighDensityBenchmark_10000Points" time="0.06">'
+                    '<failure message="56ms > 50ms">budget exceeded</failure></testcase></testsuite>'
+                )
+
+            custom_reg = os.path.join(ext_dir, "custom_metrics", "flake_register.jsonl")
+            out_dir_ext = os.path.join(ext_dir, "test_evidence")
+
+            rc1 = gte_main([
+                "--target", "weekly_2026_KW51",
+                "--repo-root", tmp_root,
+                "--merge-results-dir", first_run_dir,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "2",
+                "--targeted-rerun-suites", "ElevationSmoothingMathTest",
+                "--first-run-failed-tests", "com.example.SampleBaselineTest#testBaselinePass,Gradle :app:testDebugUnitTest batch 1/2 exited non-zero",
+                "--flake-register", custom_reg,
+                "--ticket", "ATT-10755",
+            ])
+            self.assertEqual(rc1, 0)
+            self.assertTrue(os.path.isfile(custom_reg))
+
+            with open(custom_reg, "r", encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f if line.strip()]
+            self.assertEqual(len(rows), 2)
+            by_tid = {r["test_id"]: r for r in rows}
+            self.assertIn("com.atrainingtracker.ui.map.ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points", by_tid)
+            self.assertIn("com.example.SampleBaselineTest.testBaselinePass", by_tid)
+            for row in rows:
+                self.assertEqual(row["detection_mode"], "weekly_first_run")
+                self.assertEqual(row["iso_week"], "2026-KW51")
+                self.assertEqual(row["ticket_key"], "ATT-10755")
+                self.assertEqual(row["transition"], "FULL_RUN_FAIL->TARGETED_PASS")
+                self.assertEqual(row["root_cause_status"], "open")
+                self.assertTrue(row["test_class"])
+                self.assertTrue(row["test_method"])
+
+            # Re-run on the same commit/week with a different timestamp -> strictly idempotent (no duplicate rows)
+            _, _, payload2 = generate_test_evidence(
+                target_id="weekly_2026_KW51",
+                target_type="generic",
+                repo_root=tmp_root,
+                merge_results_dirs=[first_run_dir],
+                results_dir=results_dir,
+                out_dir=os.path.join(ext_dir, "out_rerun"),
+                timestamp="2026-12-21T00:00:00+00:00",
+                skip_kover=True,
+                min_tests=1,
+                first_run_failures=2,
+                targeted_rerun_suites=["ElevationSmoothingMathTest"],
+                first_run_failed_tests=["com.example.SampleBaselineTest.testBaselinePass"],
+                flake_register_path=custom_reg,
+                ticket_key="ATT-10755",
+                allow_dirty_non_baseline=True,
+            )
+            with open(custom_reg, "r", encoding="utf-8") as f:
+                rows_after = [json.loads(line) for line in f if line.strip()]
+            self.assertEqual(len(rows_after), 2)
+            self.assertEqual(payload2["rerun_provenance"]["weekly_flake_register_appended"], 0)
+
+            # Non-weekly sprint target must not write weekly_first_run entries
+            sprint_reg = os.path.join(ext_dir, "custom_metrics", "sprint_flake.jsonl")
+            generate_test_evidence(
+                target_id="sprint_2026-12-21_01_Früh",
+                target_type="sprint",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                out_dir=out_dir,
+                skip_kover=True,
+                min_tests=1,
+                first_run_failed_tests=["com.example.SampleBaselineTest.testBaselinePass"],
+                flake_register_path=sprint_reg,
+            )
+            self.assertFalse(os.path.exists(sprint_reg))
+
+    def test_c51_13_prior_baseline_drift_uses_integrated_commit_and_renders_evidence_as_of(self):
+        """ATT-10799 / C51-13: Prior weekly drift resolves via integrated_commit (fallback to commit only if absent) and weekly MD includes Evidence As-Of."""
+        try:
+            from tools.generate_test_evidence import _find_prior_weekly_baseline
+        except ImportError:
+            from generate_test_evidence import _find_prior_weekly_baseline  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            base_sha, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+            os.makedirs(out_dir, exist_ok=True)
+
+            # Create an orphaned pre-squash commit on a side branch and delete the branch
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10438"], cwd=tmp_root, check=True, capture_output=True)
+            with open(os.path.join(tmp_root, "orphan.txt"), "w", encoding="utf-8") as f:
+                f.write("orphan\n")
+            subprocess.run(["git", "add", "orphan.txt"], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10438: pre-squash"], cwd=tmp_root, check=True, capture_output=True)
+            orphan_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_root, text=True).strip()
+            subprocess.run(["git", "checkout", "develop"], cwd=tmp_root, check=True, capture_output=True)
+            subprocess.run(["git", "branch", "-D", "feature/ATT-10438"], cwd=tmp_root, check=True, capture_output=True)
+
+            # Case 1: integrated_commit present alongside orphaned commit -> resolves integrated_commit
+            kw50_json = os.path.join(out_dir, "weekly_2026_KW50.json")
+            with open(kw50_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW50",
+                    "commit": orphan_sha,
+                    "integrated_commit": base_sha,
+                }, f)
+
+            resolved = _find_prior_weekly_baseline(out_dir, "weekly_2026_KW51", repo_root=tmp_root)
+            self.assertEqual(resolved, ("weekly_2026_KW50", base_sha))
+
+            # Add 1 app/src/main file on develop and generate weekly_2026_KW51
+            main_dir = os.path.join(tmp_root, "app", "src", "main", "java", "com", "example")
+            os.makedirs(main_dir, exist_ok=True)
+            with open(os.path.join(main_dir, "NewFeature.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nclass NewFeature\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10799: land NewFeature"], cwd=tmp_root, check=True, capture_output=True)
+            kw51_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_root, text=True).strip()
+
+            md_path, json_path, payload = generate_test_evidence(
+                target_id="weekly_2026_KW51",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                out_dir=out_dir,
+                timestamp="2026-12-25T12:00:00+00:00",
+                skip_kover=True,
+                min_tests=1,
+            )
+            self.assertEqual(payload["drift_since_baseline"]["baseline_commit"], base_sha)
+            self.assertTrue(payload["drift_since_baseline"]["available"])
+            self.assertEqual(payload["drift_since_baseline"]["app_src_main_changed_count"], 1)
+            with open(md_path, "r", encoding="utf-8") as f:
+                md_text = f.read()
+            self.assertIn(f"- **Evidence As-Of**: `2026-12-25T12:00:00+00:00` @ `{kw51_sha}`", md_text)
+
+            # Case 2: integrated_commit absent/empty -> falls back to commit (or git landing commit if commit is orphaned)
+            with open(kw50_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW50",
+                    "commit": base_sha,
+                    "integrated_commit": "",
+                }, f)
+            resolved_fallback = _find_prior_weekly_baseline(out_dir, "weekly_2026_KW51", repo_root=tmp_root)
+            self.assertEqual(resolved_fallback, ("weekly_2026_KW50", base_sha))
+
+    def test_c51_09_weekly_evidence_clarifies_android_vs_python_vs_combined_totals(self):
+        """ATT-10799 / C51-09: Weekly JSON and Markdown unambiguously separate Android-only, Python-only, and combined totals."""
+        with tempfile.TemporaryDirectory() as tmp_root, tempfile.TemporaryDirectory() as ext_dir:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+            with open(os.path.join(results_dir, "TEST-com.example.ExtraTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.ExtraTest" tests="2" failures="0" errors="0" skipped="0" time="0.2">'
+                    '<testcase classname="com.example.ExtraTest" name="t1" time="0.1"/>'
+                    '<testcase classname="com.example.ExtraTest" name="t2" time="0.1"/></testsuite>'
+                )
+            py_json = os.path.join(ext_dir, "python_junit_summary.json")
+            with open(py_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "schema_version": "1.0.0",
+                    "testcases": [
+                        {"classname": "test_a.A", "name": "test_one", "status": "PASS", "duration_s": 0.01},
+                        {"classname": "test_a.A", "name": "test_two", "status": "PASS", "duration_s": 0.01},
+                    ],
+                }, f)
+
+            md_path, json_path, payload = generate_test_evidence(
+                target_id="weekly_2026_KW51",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                python_results_json_path=py_json,
+                out_dir=out_dir,
+                skip_kover=True,
+                min_tests=1,
+            )
+            self.assertEqual(payload["unit_tests"]["total"], 5)
+            self.assertEqual(payload["android_tests"]["total"], 3)
+            self.assertEqual(payload["python_tests"]["total"], 2)
+            self.assertEqual(payload["test_totals_breakdown"]["android"]["total"], 3)
+            self.assertEqual(payload["test_totals_breakdown"]["python"]["total"], 2)
+            self.assertEqual(payload["test_totals_breakdown"]["combined"]["total"], 5)
+            self.assertTrue(payload["test_totals_breakdown"]["unit_tests_is_combined"])
+
+            with open(md_path, "r", encoding="utf-8") as f:
+                md_text = f.read()
+            self.assertIn("- **Combined Total Tests Executed (Android + Python)**: 5 (3 Android + 2 Python)", md_text)
+            self.assertIn("- **Android-Only Unit Tests**: 3/3 passed", md_text)
+            self.assertIn("- **Python Tooling Tests Included**: 2/2 passed", md_text)
+
 
 if __name__ == "__main__":
     unittest.main()

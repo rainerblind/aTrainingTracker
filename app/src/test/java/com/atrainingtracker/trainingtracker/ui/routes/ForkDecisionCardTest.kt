@@ -18,28 +18,49 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.routes.ForkBranchOption
 import com.atrainingtracker.trainingtracker.routes.ForkDecisionState
 import com.atrainingtracker.trainingtracker.routes.ForkDirection
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Contract, layout, and state verification for ForkDecisionCard (REQ-MAP-031, REQ-UI-330 / TST-UI-290).
+ * Behavioral Compose UI and 9-locale localization tests for [ForkDecisionCard]
+ * (REQ-MAP-031, REQ-UI-330 / TST-UI-290 / TST-UI-297).
  */
-// Linked test specs: TST-UI-297
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class ForkDecisionCardTest {
 
-    private val cardClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.trainingtracker.ui.routes.ForkDecisionCardKt")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
 
     private val forkAlertKeys = listOf(
         "fork_alert_title",
@@ -50,6 +71,13 @@ class ForkDecisionCardTest {
         "fork_direction_right"
     )
 
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
+
+    @Tst("TST-UI-290", "TST-UI-297", "TST-UI-2815")
     @Test
     fun forkDirection_hasValidStringResources() {
         assertEquals(R.string.fork_direction_left, ForkDirection.LEFT.labelRes)
@@ -58,70 +86,40 @@ class ForkDecisionCardTest {
     }
 
     @Test
-    fun forkDecisionState_containsAllBranchDetails() {
-        val branchA = ForkBranchOption(
-            routeId = 101L,
-            routeName = "Waldenbuch Scenic Loop",
-            totalDistanceMeters = 38400.0,
-            totalElevationMeters = 420.0,
-            direction = ForkDirection.LEFT,
-            bearingDiffDegrees = -35.0
-        )
-        val branchB = ForkBranchOption(
-            routeId = 102L,
-            routeName = "Dettenhausen Fast Ridge",
-            totalDistanceMeters = 54200.0,
-            totalElevationMeters = 680.0,
-            direction = ForkDirection.RIGHT,
-            bearingDiffDegrees = 40.0
-        )
-
+    fun forkDecisionCard_rendersGroupedBranchesAndDispatchesSelectionAndDismiss() {
         val state = ForkDecisionState(
             divergenceCoordinate = LatLng(48.5100, 9.0000),
             distanceToForkMeters = 245.0,
-            branches = listOf(branchA, branchB),
+            branches = listOf(
+                ForkBranchOption(101L, "Waldenbuch Scenic Loop", 38400.0, 420.0, ForkDirection.LEFT, -35.0),
+                ForkBranchOption(102L, "Dettenhausen Fast Ridge", 54200.0, 680.0, ForkDirection.RIGHT, 40.0)
+            ),
             isApproaching = true
         )
+        var selectedRouteId: Long? = null
+        var dismissed = false
 
-        assertNotNull(state)
-        assertEquals(2, state.branches.size)
-        assertEquals(245.0, state.distanceToForkMeters, 0.1)
-        assertTrue(state.isApproaching)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ForkDecisionCard(
+                    decisionState = state,
+                    overlayAlpha = 0.85f,
+                    onRouteSelected = { selectedRouteId = it },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
 
-        val firstBranch = state.branches[0]
-        assertEquals(101L, firstBranch.routeId)
-        assertEquals("Waldenbuch Scenic Loop", firstBranch.routeName)
-        assertEquals(38400.0, firstBranch.totalDistanceMeters, 0.1)
-        assertEquals(420.0, firstBranch.totalElevationMeters, 0.1)
-        assertEquals(ForkDirection.LEFT, firstBranch.direction)
+        composeTestRule.onNodeWithText(context.getString(R.string.fork_alert_title), substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.fork_direction_left)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.fork_direction_right)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Waldenbuch Scenic Loop").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(101L, selectedRouteId)
 
-        val secondBranch = state.branches[1]
-        assertEquals(102L, secondBranch.routeId)
-        assertEquals("Dettenhausen Fast Ridge", secondBranch.routeName)
-        assertEquals(ForkDirection.RIGHT, secondBranch.direction)
-    }
-
-    @Test
-    fun forkDirectionGrouping_groupsBranchesByDirectionCorrectly() {
-        val branchStraight1 = ForkBranchOption(1L, "Route A", 10000.0, 100.0, ForkDirection.STRAIGHT, 0.0)
-        val branchStraight2 = ForkBranchOption(2L, "Route B", 12000.0, 150.0, ForkDirection.STRAIGHT, 2.0)
-        val branchRight = ForkBranchOption(3L, "Route C", 15000.0, 200.0, ForkDirection.RIGHT, 45.0)
-
-        val state = ForkDecisionState(
-            divergenceCoordinate = LatLng(48.5000, 9.0000),
-            distanceToForkMeters = 150.0,
-            branches = listOf(branchStraight1, branchStraight2, branchRight),
-            isApproaching = true
-        )
-
-        val grouped = state.branches.groupBy { it.direction }
-        assertEquals(2, grouped.size)
-        assertTrue(grouped.containsKey(ForkDirection.STRAIGHT))
-        assertTrue(grouped.containsKey(ForkDirection.RIGHT))
-        assertEquals(2, grouped[ForkDirection.STRAIGHT]?.size)
-        assertEquals(1, grouped[ForkDirection.RIGHT]?.size)
-        assertEquals("Route A", grouped[ForkDirection.STRAIGHT]?.get(0)?.routeName)
-        assertEquals("Route B", grouped[ForkDirection.STRAIGHT]?.get(1)?.routeName)
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.fork_dismiss)).performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(dismissed)
     }
 
     @Test
@@ -134,53 +132,5 @@ class ForkDecisionCardTest {
                 assertFalse("Value for '$key' in locale $locale must not be blank", value!!.isBlank())
             }
         }
-    }
-
-    @Test
-    fun forkDecisionCardLayout_verifiesM3TokensAndStructure() {
-        assertNotNull("ForkDecisionCardKt class must exist", cardClass)
-        val methods = cardClass.declaredMethods
-
-        val mainComposable = methods.find {
-            it.name == "ForkDecisionCard" && Modifier.isPublic(it.modifiers)
-        }
-        assertNotNull("ForkDecisionCard composable must exist and be public", mainComposable)
-
-        val groupComposable = methods.find {
-            it.name == "ForkDirectionGroup"
-        }
-        assertNotNull("ForkDirectionGroup composable must be declared", groupComposable)
-
-        val rowComposable = methods.find {
-            it.name == "ForkRouteRow"
-        }
-        assertNotNull("ForkRouteRow composable must be declared", rowComposable)
-    }
-
-    @Test
-    fun forkDecisionCard_enforcesZeroTonalElevationAndCleanSurfaces() {
-        assertNotNull("ForkDecisionCardKt class must exist", cardClass)
-        val methods = cardClass.declaredMethods
-
-        val mainComposable = methods.find { it.name == "ForkDecisionCard" }
-        assertNotNull("ForkDecisionCard composable must exist", mainComposable)
-
-        val mainParams = mainComposable!!.parameterTypes
-        assertTrue(
-            "ForkDecisionCard must accept ForkDecisionState parameter",
-            mainParams.any { it == ForkDecisionState::class.java }
-        )
-        assertTrue(
-            "ForkDecisionCard must accept overlayAlpha float parameter",
-            mainParams.contains(Float::class.javaPrimitiveType)
-        )
-
-        val groupComposable = methods.find { it.name == "ForkDirectionGroup" }
-        assertNotNull("ForkDirectionGroup composable must exist", groupComposable)
-        val groupParams = groupComposable!!.parameterTypes
-        assertTrue(
-            "ForkDirectionGroup must support overlayAlpha parameter",
-            groupParams.contains(Float::class.javaPrimitiveType)
-        )
     }
 }

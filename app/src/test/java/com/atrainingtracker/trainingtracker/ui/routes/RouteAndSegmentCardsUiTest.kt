@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,7 @@ class RouteAndSegmentCardsUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    @Tst("TST-UI-034", "TST-UI-035", "TST-UI-036")
     @Test
     fun routeSummaryHeader_rendersStravaVsLocalIdentityBrandingAndCompactMetricsRow_TST_UI_034_TST_UI_035() {
         // TST-UI-034, TST-UI-035

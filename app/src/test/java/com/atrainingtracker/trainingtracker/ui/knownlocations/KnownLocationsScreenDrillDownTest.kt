@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
@@ -45,6 +47,7 @@ class KnownLocationsScreenDrillDownTest {
         source = ElevationSource.MANUAL_USER
     )
 
+    @Tst("TST-MAP-064.1", "TST-MAP-064.2", "TST-MAP-064.3", "TST-MAP-064.4", "TST-UI-138.3")
     @Test
     fun testConstructWorkoutFilterCriteriaFromKnownLocation() {
         val item = sampleItem

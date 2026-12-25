@@ -33,6 +33,9 @@ import kotlin.math.round
  */
 object KnownLocationsUnitConversions {
     const val FEET_TO_METERS = 0.3048
+    private const val TENTHS_SCALE = 10.0
+    private const val MIN_VALID_ALTITUDE = -500.0
+    private const val MAX_VALID_ALTITUDE = 9000.0
 
     /**
      * Converts meters to feet rounded to the nearest whole foot.
@@ -45,7 +48,7 @@ object KnownLocationsUnitConversions {
      * Converts feet to meters rounded to 0.1m precision for persistent storage.
      */
     fun feetToMeters(feet: Double): Double {
-        return round(feet * FEET_TO_METERS * 10.0) / 10.0
+        return round(feet * FEET_TO_METERS * TENTHS_SCALE) / TENTHS_SCALE
     }
 
     /**
@@ -53,7 +56,7 @@ object KnownLocationsUnitConversions {
      */
     fun formatAltitude(meters: Double, isMetric: Boolean): String {
         return if (isMetric) {
-            val rounded = round(meters * 10.0) / 10.0
+            val rounded = round(meters * TENTHS_SCALE) / TENTHS_SCALE
             if (rounded % 1.0 == 0.0) {
                 "${rounded.toInt()} m"
             } else {
@@ -70,7 +73,7 @@ object KnownLocationsUnitConversions {
      */
     fun formatAltitudeForEdit(meters: Double, isMetric: Boolean): String {
         return if (isMetric) {
-            val rounded = round(meters * 10.0) / 10.0
+            val rounded = round(meters * TENTHS_SCALE) / TENTHS_SCALE
             if (rounded % 1.0 == 0.0) {
                 "${rounded.toInt()}"
             } else {
@@ -87,14 +90,13 @@ object KnownLocationsUnitConversions {
      */
     fun parseInputToMeters(input: String, isMetric: Boolean): Double? {
         val sanitized = input.trim().replace(',', '.')
-        val parsed = sanitized.toDoubleOrNull() ?: return null
-        if (parsed.isNaN() || parsed.isInfinite() || parsed < -500.0 || parsed > 9000.0) {
-            return null
-        }
+        val parsed = sanitized.toDoubleOrNull()
+        val isInRange = parsed != null && parsed.isFinite() && parsed in MIN_VALID_ALTITUDE..MAX_VALID_ALTITUDE
+        if (!isInRange) return null
         return if (isMetric) {
-            round(parsed * 10.0) / 10.0
+            round(parsed!! * TENTHS_SCALE) / TENTHS_SCALE
         } else {
-            feetToMeters(parsed)
+            feetToMeters(parsed!!)
         }
     }
 

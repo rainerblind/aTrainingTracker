@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.google.android.gms.maps.model.LatLng
@@ -85,6 +87,7 @@ class ClusterSortOrderTest {
         }
     }
 
+    @Tst("TST-UI-089")
     @Test
     fun testSortByRecordings_mostRecordingsFirst_andTieBreaksByName() {
         val c1 = createCluster(id = 1, name = "Zebra Track", hitCount = 5)

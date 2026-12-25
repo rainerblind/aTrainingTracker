@@ -331,7 +331,7 @@ class RouteSelectorViewModelTest {
         viewModel.onLocationChanged(loc)
         advanceUntilIdle()
 
-        viewModel.activateCandidate(1L)
+        viewModel.selectRoute(1L)
         advanceUntilIdle()
 
         verify { mockRepository.setActiveNavigatedRoute(1L) }
@@ -599,25 +599,6 @@ class RouteSelectorViewModelTest {
         viewModel.selectRoute(4L)
         verify(exactly = 1) { mockRepository.setActiveNavigatedRoute(4L) }
         verify(exactly = 0) { mockBanalRepo.setUserSelectedSportType(any()) }
-    }
-
-    @Test
-    fun testActivateCandidate_bikeRoute_automaticallySynchronizesSportTypeToBike() = runTest {
-        allRoutesFlow.value = sampleRoutes() // Route 2 is BIKE
-        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
-        val viewModel = RouteSelectorViewModel(
-            routesRepository = mockRepository,
-            autoDetector = autoDetector,
-            tuningPreferencesDataStore = mockTuningDataStore,
-            banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
-        )
-        advanceUntilIdle()
-
-        viewModel.activateCandidate(2L)
-
-        verify(exactly = 1) { mockRepository.setActiveNavigatedRoute(2L) }
-        verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.BIKE) }
     }
 
     @Test

@@ -35,13 +35,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * Robolectric SQLite verification suite for [WorkoutMmpBenchmarkQueries] (`TST-REV-023.1`, `REQ-REV-023.1`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class WorkoutMmpBenchmarkQueriesTest {
 
     private lateinit var summariesDb: SQLiteDatabase

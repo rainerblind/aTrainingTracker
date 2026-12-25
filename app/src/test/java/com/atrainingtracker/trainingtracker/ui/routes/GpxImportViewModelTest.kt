@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.net.Uri
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
@@ -70,6 +72,7 @@ class GpxImportViewModelTest {
         Dispatchers.resetMain()
     }
 
+    @Tst("TST-MAP-027", "TST-MAP-056.2", "TST-MAP-056.3")
     @Test
     fun testInitialState_isLoading() {
         assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Loading)

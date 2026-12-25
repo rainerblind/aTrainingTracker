@@ -18,82 +18,84 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.routes.SegmentMatchedRoute
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test for SegmentRoutesSection, SegmentOnMapScreen, and StarredSegmentsScreen
- * (REQ-UI-305, TST-UI-265, ATT-2585).
+ * Behavioral Compose UI tests for [SegmentRoutesSection] (REQ-UI-305, TST-UI-265, ATT-2585).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class SegmentRoutesSectionContractTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
+
+    @Tst("TST-UI-265", "TST-UI-2815")
+    @Test
+    fun testSegmentRoutesSection_rendersMatchingRoutesAndInvokesOnRouteClick() {
+        val route = RouteWithPath(
+            summary = RouteSummary(
+                id = 77L,
+                externalId = "r-77",
+                name = "Starnberg Classic Loop",
+                description = "",
+                isSelected = false,
+                distance = 45000.0,
+                elevationGain = 420.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = emptyList()
+        )
+        val matched = SegmentMatchedRoute(
+            route = route,
+            startDistanceMeters = 12500.0,
+            endDistanceMeters = 13800.0
+        )
+        var clickedRouteId: Long? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SegmentRoutesSection(
+                    matchingRoutes = listOf(matched),
+                    onRouteClick = { clickedRouteId = it }
+                )
+            }
         }
-        dir
-    }
 
-    private val segmentRoutesSectionFile: File by lazy {
-        val file = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentRoutesSection.kt")
-        if (file.exists()) file else File("src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentRoutesSection.kt")
-    }
-
-    private val segmentOnMapScreenFile: File by lazy {
-        val file = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentOnMapScreen.kt")
-        if (file.exists()) file else File("src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentOnMapScreen.kt")
-    }
-
-    private val starredSegmentsScreenFile: File by lazy {
-        val file = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/segmentlist/StarredSegmentsScreen.kt")
-        if (file.exists()) file else File("src/main/java/com/atrainingtracker/trainingtracker/ui/segments/segmentlist/StarredSegmentsScreen.kt")
-    }
-
-    @Test
-    fun testSegmentRoutesSection_isAccessible() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.segments.SegmentRoutesSectionKt")
-        assertNotNull("SegmentRoutesSectionKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val sectionMethod = methods.find { it.name.startsWith("SegmentRoutesSection") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("SegmentRoutesSection composable must exist and be public", sectionMethod)
-    }
-
-    @Test
-    fun testSegmentRoutesSection_cardStructureAndTokens() {
-        assertTrue("SegmentRoutesSection.kt file must exist", segmentRoutesSectionFile.exists())
-        val content = segmentRoutesSectionFile.readText()
-
-        assertTrue("Must use ElevatedCard for route cards", content.contains("ElevatedCard"))
-        assertTrue("Must enforce RoundedCornerShape(12.dp) card styling", content.contains("RoundedCornerShape(12.dp)"))
-        assertTrue("Must use segment_routes_containing_title string resource", content.contains("R.string.segment_routes_containing_title"))
-        assertTrue("Must use routes_segment_start_at string resource", content.contains("R.string.routes_segment_start_at"))
-        assertTrue("Must support onRouteClick callback", content.contains("onRouteClick"))
-    }
-
-    @Test
-    fun testSegmentOnMapScreen_integratesCandidateRoutesAndAnalyticsContent() {
-        assertTrue("SegmentOnMapScreen.kt file must exist", segmentOnMapScreenFile.exists())
-        val content = segmentOnMapScreenFile.readText()
-
-        assertTrue("SegmentOnMapScreen must declare candidateRoutes parameter", content.contains("candidateRoutes: List<RouteWithPath>"))
-        assertTrue("SegmentOnMapScreen must declare onRouteClick parameter", content.contains("onRouteClick: ((Long) -> Unit)?"))
-        assertTrue("SegmentOnMapScreen must invoke RouteSegmentMatcher.findRoutesContainingSegment", content.contains("RouteSegmentMatcher.findRoutesContainingSegment"))
-        assertTrue("SegmentOnMapScreen must pass SegmentRoutesSection into analyticsContent", content.contains("SegmentRoutesSection("))
-    }
-
-    @Test
-    fun testStarredSegmentsScreen_routeDetailSheetOverlay() {
-        assertTrue("StarredSegmentsScreen.kt file must exist", starredSegmentsScreenFile.exists())
-        val content = starredSegmentsScreenFile.readText()
-
-        assertTrue("StarredSegmentsScreen must collect allRoutes from ViewModel", content.contains("val allRoutes by viewModel.allRoutes.collectAsStateWithLifecycle()"))
-        assertTrue("StarredSegmentsScreen must maintain inspectedRouteId state", content.contains("inspectedRouteId"))
-        assertTrue("StarredSegmentsScreen must render RouteDetailSheet on route tap (REQ-UI-316)", content.contains("RouteDetailSheet("))
-        assertTrue("StarredSegmentsScreen must forward candidateRoutes to SegmentOnMapScreen", content.contains("candidateRoutes = allRoutes"))
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_routes_containing_title, 1)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Starnberg Classic Loop").assertIsDisplayed().performClick()
+        assertEquals(77L, clickedRouteId)
     }
 }

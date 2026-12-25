@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +71,7 @@ class WorkoutClusterTrendLocalizationTest {
         return null
     }
 
+    @Tst("TST-SET-078.5")
     @Test
     fun testAllTrendStringsPresentAndNonEmptyInAll9Locales() {
         val resDir = findResDir()

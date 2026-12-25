@@ -18,15 +18,39 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
@@ -69,8 +93,10 @@ import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDownloadState
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
@@ -116,441 +142,576 @@ fun RouteOnMapScreen(
     routeSummary: RouteSummary?,
     backgroundPaths: List<MappablePath> = emptyList(),
     allSegments: List<SegmentWithPath> = emptyList(),
-    onToggleSelection: (Boolean) -> Unit,
+    onToggleSelection: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     useStatusBarsPadding: Boolean = true,
     showMap: Boolean = true,
     onHeaderHeightMeasured: ((Dp) -> Unit)? = null
 ) {
-    val bSportType = route?.bSportType ?: routeSummary?.bSportType ?: BSportType.UNKNOWN
-
-    val context = LocalContext.current
-    val startMarker = remember(route?.path?.firstOrNull()) {
-        route?.path?.firstOrNull()?.let {
-            createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint)
-        }
-    }
-    val endMarker = remember(route?.path?.lastOrNull()) {
-        route?.path?.lastOrNull()?.let {
-            createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint)
-        }
-    }
-    val startMarkerTitle = stringResource(R.string.marker_start)
-    val endMarkerTitle = stringResource(R.string.marker_end)
-
-    val climbs = route?.climbs ?: emptyList()
-
-    val routeBounds = remember(routeSummary) {
-        if (routeSummary?.minLat != null && routeSummary.maxLat != null && routeSummary.minLng != null && routeSummary.maxLng != null) {
-            com.google.android.gms.maps.model.LatLngBounds(
-                LatLng(routeSummary.minLat, routeSummary.minLng),
-                LatLng(routeSummary.maxLat, routeSummary.maxLng)
-            )
-        } else null
-    }
-
-    var selectedBreakdownTab by rememberSaveable { mutableStateOf(RouteBreakdownTab.CLIMBS) }
-    var selectedClimbForDetail by remember { mutableStateOf<Climb?>(null) }
-    var selectedSegmentForDetail by remember { mutableStateOf<MatchedRouteSegment?>(null) }
-    var highlightedSegmentId by remember { mutableStateOf<Long?>(null) }
-    var externalScrubDistance by remember { mutableStateOf<Double?>(null) }
-
-    // Layer visibility state (REQ-UI-308 / ATT-2763)
-    var enabledOverlayLayers by rememberSaveable {
-        mutableStateOf(RouteOverlayLayer.entries.toSet())
-    }
-    var hiddenClimbIds by rememberSaveable {
-        mutableStateOf(emptySet<Long>())
-    }
-    var hiddenSegmentIds by rememberSaveable {
-        mutableStateOf(emptySet<Long>())
-    }
-    var showLayersMenu by remember { mutableStateOf(false) }
-
-    // Pre-ride offline map coverage check (REQ-MAP-074 / ATT-8172 / ATT-9863)
-    val openOfflineMaps = LocalOpenOfflineMaps.current
-    val routeCoverageKey = routeSummary?.id ?: route?.id ?: -1L
-    val coverageEnv = rememberOfflineCoverageEnvironment()
-    val offlineCoverage = rememberOfflineRouteCoverage(
-        routeId = routeCoverageKey,
-        path = route?.path ?: emptyList(),
-        minLat = routeSummary?.minLat ?: route?.minLat,
-        minLng = routeSummary?.minLng ?: route?.minLng,
-        maxLat = routeSummary?.maxLat ?: route?.maxLat,
-        maxLng = routeSummary?.maxLng ?: route?.maxLng,
-        coverageEnv = coverageEnv
+    val state = rememberRouteOnMapState(route = route, routeSummary = routeSummary, allSegments = allSegments)
+    val startEndMarkers = rememberRouteEndpointMarkers(LocalContext.current, route)
+    RouteOnMapScaffold(
+        route = route,
+        routeSummary = routeSummary,
+        backgroundPaths = backgroundPaths,
+        state = state,
+        startEndMarkers = startEndMarkers,
+        onToggleSelection = onToggleSelection,
+        useStatusBarsPadding = useStatusBarsPadding,
+        showMap = showMap,
+        onHeaderHeightMeasured = onHeaderHeightMeasured,
+        modifier = modifier
     )
-    var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
-    var sessionRenderThemeOverride by rememberSaveable(routeCoverageKey) {
-        mutableStateOf<OfflineMapRenderTheme?>(null)
-    }
-    val resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
-        sportTypeId = null,
-        bSportType = bSportType,
-        sessionOverride = sessionRenderThemeOverride
+    RouteOnMapDetailSheets(
+        climbs = state.climbs,
+        selectedClimb = state.selectedClimbForDetail,
+        onDismissClimb = { state.selectedClimbForDetail = null },
+        selectedSegment = state.selectedSegmentForDetail,
+        onDismissSegment = { state.selectedSegmentForDetail = null },
+        bSportType = state.bSportType
     )
+}
 
-    val matchedSegments by produceState<List<MatchedRouteSegment>>(
-        initialValue = emptyList(),
-        key1 = route?.path,
-        key2 = allSegments,
-        key3 = bSportType
-    ) {
-        val path = route?.path
-        value = if (!path.isNullOrEmpty() && allSegments.isNotEmpty()) {
-            RouteSegmentMatcher.matchSegments(path, allSegments, bSportType)
-        } else {
-            emptyList()
-        }
-    }
-
-    val matchedSegmentIds = remember(matchedSegments) {
-        matchedSegments.map { it.segment.summary.stravaId }.toSet()
-    }
-
-    val visibleClimbs = remember(climbs, enabledOverlayLayers, hiddenClimbIds) {
-        if (RouteOverlayLayer.CLIMBS in enabledOverlayLayers) {
-            climbs.filterIndexed { index, climb ->
-                val climbKey = if (climb.id != 0L) climb.id else (index + 1).toLong()
-                climbKey !in hiddenClimbIds
-            }
-        } else {
-            emptyList()
-        }
-    }
-
+@Composable
+private fun RouteOnMapScaffold(
+    route: MapRoute?,
+    routeSummary: RouteSummary?,
+    backgroundPaths: List<MappablePath>,
+    state: RouteOnMapScreenState,
+    startEndMarkers: List<LocationMarker>,
+    onToggleSelection: ((Boolean) -> Unit)?,
+    useStatusBarsPadding: Boolean,
+    showMap: Boolean,
+    onHeaderHeightMeasured: ((Dp) -> Unit)?,
+    modifier: Modifier
+) {
+    val renderState = RouteMapRenderState(
+        route = route, visibleClimbs = state.visibleClimbs, matchedSegments = state.matchedSegments,
+        matchedSegmentIds = state.matchedSegmentIds, backgroundPaths = backgroundPaths,
+        enabledOverlayLayers = state.enabledOverlayLayers, hiddenSegmentIds = state.hiddenSegmentIds,
+        highlightedSegmentId = state.highlightedSegmentId, startEndMarkers = startEndMarkers
+    )
     MapDetailLayout(
-        bSportType = bSportType,
-        zoomFocus = if (routeBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
-        initialBounds = routeBounds,
+        bSportType = state.bSportType,
+        zoomFocus = if (state.routeBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
+        initialBounds = state.routeBounds,
         activeScrubPath = route?.path,
         useStatusBarsPadding = useStatusBarsPadding,
         showMap = showMap,
-        climbs = climbs,
-        externalScrubDistance = externalScrubDistance,
+        climbs = state.climbs,
+        externalScrubDistance = state.externalScrubDistance,
         onHeaderHeightMeasured = onHeaderHeightMeasured,
-        renderThemeOverride = sessionRenderThemeOverride,
+        renderThemeOverride = state.sessionRenderThemeOverride,
         header = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                routeSummary?.let {
-                    RouteSummaryHeader(
-                        summary = it,
-                        modifier = Modifier.fillMaxWidth(),
-                        climbs = climbs,
-                        onToggleSelection = onToggleSelection,
-                        showSwitch = true // Snapshot handled by MapDetailLayout
-                    )
-                }
-                if (offlineCoverage != null) {
-                    if (offlineCoverage.isFullyCovered) {
-                        OfflineRouteCoverageChip(
-                            coverage = offlineCoverage,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
-                        )
-                    } else if (offlineCoverage.needsDownload && !coverageBannerDismissed) {
-                        OfflineRouteCoverageBanner(
-                            coverage = offlineCoverage,
-                            downloadStates = coverageEnv.downloadsByRegionId,
-                            onDownloadRegions = { regions ->
-                                if (enqueueMissingOfflineMapRegions(context, regions).isEmpty()) {
-                                    openOfflineMaps?.invoke()
-                                }
-                            },
-                            onCancelDownload = { regionIds ->
-                                cancelOfflineMapDownloads(context, regionIds)
-                            },
-                            onOpenOfflineMaps = openOfflineMaps,
-                            onDismiss = { coverageBannerDismissed = true },
-                            compact = true,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-                        )
-                    }
-                }
-            }
-        },
-        analyticsContent = if (climbs.isNotEmpty() || matchedSegments.isNotEmpty()) {
-            {
-                if (climbs.isNotEmpty() && matchedSegments.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedBreakdownTab == RouteBreakdownTab.CLIMBS,
-                            onClick = { selectedBreakdownTab = RouteBreakdownTab.CLIMBS },
-                            label = {
-                                Text(stringResource(R.string.routes_climbs_section_title, climbs.size))
-                            }
-                        )
-                        FilterChip(
-                            selected = selectedBreakdownTab == RouteBreakdownTab.SEGMENTS,
-                            onClick = { selectedBreakdownTab = RouteBreakdownTab.SEGMENTS },
-                            label = {
-                                Text(stringResource(R.string.routes_segments_tab_title, matchedSegments.size))
-                            }
-                        )
-                    }
-                }
-
-                val showClimbs = when {
-                    climbs.isNotEmpty() && matchedSegments.isNotEmpty() -> selectedBreakdownTab == RouteBreakdownTab.CLIMBS
-                    climbs.isNotEmpty() -> true
-                    else -> false
-                }
-
-                val hasDualTabs = climbs.isNotEmpty() && matchedSegments.isNotEmpty()
-                if (showClimbs) {
-                    RouteClimbsBreakdownSection(
-                        climbs = climbs,
-                        hiddenClimbIds = hiddenClimbIds,
-                        showHeader = !hasDualTabs,
-                        onToggleClimbVisibility = { climbKey ->
-                            hiddenClimbIds = if (climbKey in hiddenClimbIds) {
-                                hiddenClimbIds - climbKey
-                            } else {
-                                hiddenClimbIds + climbKey
-                            }
-                        },
-                        onClimbClick = { climb -> selectedClimbForDetail = climb }
-                    )
-                } else {
-                    RouteSegmentsBreakdownSection(
-                        segments = matchedSegments,
-                        hiddenSegmentIds = hiddenSegmentIds,
-                        showHeader = !hasDualTabs,
-                        onToggleSegmentVisibility = { segId ->
-                            hiddenSegmentIds = if (segId in hiddenSegmentIds) {
-                                hiddenSegmentIds - segId
-                            } else {
-                                hiddenSegmentIds + segId
-                            }
-                        },
-                        onSegmentClick = { matched ->
-                            selectedSegmentForDetail = matched
-                            highlightedSegmentId = matched.segment.summary.stravaId
-                            externalScrubDistance = matched.startDistanceMeters
-                        }
-                    )
-                }
-            }
-        } else null,
-        mapContent = {
-            if (route != null) {
-                // Waypoint POI filtering (REQ-UI-308): route polyline is permanent, waypoints toggleable
-                val routeToRender = if (RouteOverlayLayer.WAYPOINTS in enabledOverlayLayers) {
-                    route
-                } else {
-                    route.copy(waypoints = emptyList())
-                }
-                routes(listOf(routeToRender))
-
-                // Climb filtering: check layer toggle and individual hidden climbs
-                if (visibleClimbs.isNotEmpty()) {
-                    climbs(visibleClimbs)
-                }
-
-                // Segment filtering: check layer toggle and individual hidden segments
-                if (RouteOverlayLayer.SEGMENTS in enabledOverlayLayers && matchedSegments.isNotEmpty()) {
-                    val visibleSegments = matchedSegments.filter { matched ->
-                        matched.segment.summary.stravaId !in hiddenSegmentIds
-                    }
-                    if (visibleSegments.isNotEmpty()) {
-                        val segmentPaths = visibleSegments.map { matched ->
-                            val isHighlighted = highlightedSegmentId == matched.segment.summary.stravaId
-                            MapSegment(
-                                stravaId = matched.segment.summary.stravaId,
-                                name = matched.segment.summary.name,
-                                bSportType = matched.segment.summary.bSportType,
-                                path = matched.segment.path,
-                                minLat = matched.segment.summary.minLat,
-                                minLng = matched.segment.summary.minLng,
-                                maxLat = matched.segment.summary.maxLat,
-                                maxLng = matched.segment.summary.maxLng,
-                                isDashed = true,
-                                onClick = { id ->
-                                    highlightedSegmentId = if (highlightedSegmentId == id) null else id
-                                    if (highlightedSegmentId != null) {
-                                        externalScrubDistance = matched.startDistanceMeters
-                                    }
-                                }
-                            )
-                        }
-                        segments(
-                            segments = segmentPaths,
-                            activeLiveSegmentIds = highlightedSegmentId?.let { setOf(it) } ?: emptySet(),
-                            onSegmentClick = { id ->
-                                highlightedSegmentId = if (highlightedSegmentId == id) null else id
-                                val clicked = matchedSegments.find { it.segment.summary.stravaId == id }
-                                if (clicked != null && highlightedSegmentId != null) {
-                                    externalScrubDistance = clicked.startDistanceMeters
-                                }
-                            }
-                        )
-                    }
-                }
-                
-                // Add unified Start and End markers (SCRUM-185 / REQ-UI-308: permanently anchored)
-                val allMarkers = mutableListOf<LocationMarker>()
-                if (route.path.isNotEmpty() && startMarker != null && endMarker != null) {
-                    allMarkers.add(
-                        LocationMarker(
-                            position = route.path.first().latLng,
-                            iconResId = R.drawable.control_start,
-                            title = startMarkerTitle,
-                            iconDescriptor = startMarker
-                        )
-                    )
-                    allMarkers.add(
-                        LocationMarker(
-                            position = route.path.last().latLng,
-                            iconResId = R.drawable.control_stop,
-                            title = endMarkerTitle,
-                            iconDescriptor = endMarker
-                        )
-                    )
-                }
-
-                if (allMarkers.isNotEmpty()) {
-                    markers(allMarkers)
-                }
-            }
-
-            // Filter backgroundPaths: suppress MapSegments when SEGMENTS layer is off or hidden (REQ-UI-318);
-            // X-Ray sandwich dashes overlapping stretches and keeps bare stretches solid (REQ-UI-319)
-            val isSegmentsLayerEnabled = RouteOverlayLayer.SEGMENTS in enabledOverlayLayers
-            val visibleBackgroundPaths = resolveRouteVisibleBackgroundPaths(
-                backgroundPaths = backgroundPaths,
-                isSegmentsLayerEnabled = isSegmentsLayerEnabled,
-                hiddenSegmentIds = hiddenSegmentIds,
-                matchedSegmentIds = matchedSegmentIds
+            RouteOnMapHeader(
+                routeSummary = routeSummary, climbs = state.climbs, onToggleSelection = onToggleSelection,
+                offlineCoverage = state.offlineCoverage, coverageBannerDismissed = state.coverageBannerDismissed,
+                onDismissCoverageBanner = { state.coverageBannerDismissed = true },
+                downloadsByRegionId = state.downloadsByRegionId
             )
-            if (visibleBackgroundPaths.isNotEmpty()) {
-                contextualPaths(visibleBackgroundPaths, sameSportAlpha = TTAlpha.Medium)
-            }
         },
+        analyticsContent = buildRouteOnMapAnalyticsLambda(state),
+        mapContent = { renderRouteOnMapContent(renderState, onSelectSegment = state::onToggleSegmentHighlight) },
         overlay = {},
         topEndActions = {
-            val hasClimbs = climbs.isNotEmpty()
-            val hasSegments = matchedSegments.isNotEmpty() || backgroundPaths.any { it is MapSegment }
-            val hasWaypoints = route?.waypoints?.isNotEmpty() == true
-            val hasAnyOverlays = hasClimbs || hasSegments || hasWaypoints
-
-            Box {
-                Surface(
-                    onClick = { showLayersMenu = true },
-                    modifier = Modifier.size(44.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
-                    shadowElevation = 6.dp,
-                    tonalElevation = 2.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        val anyLayerDisabled = hasAnyOverlays && enabledOverlayLayers.size < RouteOverlayLayer.values().size
-                        Icon(
-                            imageVector = Icons.Default.Layers,
-                            contentDescription = stringResource(R.string.route_layers),
-                            modifier = Modifier.size(22.dp),
-                            tint = if (anyLayerDisabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                DropdownMenu(
-                    expanded = showLayersMenu,
-                    onDismissRequest = { showLayersMenu = false }
-                ) {
-                    OfflineMapDropdownSourceBlock(
-                        onDismissMenu = { showLayersMenu = false },
-                        showManageShortcut = true,
-                        selectedRenderTheme = resolvedRenderTheme,
-                        onSelectRenderTheme = { sessionRenderThemeOverride = it }
-                    )
-                    if (hasAnyOverlays) {
-                        HorizontalDivider()
-                        RouteOverlayLayer.entries.forEach { layer ->
-                            val isAvailable = when (layer) {
-                                RouteOverlayLayer.CLIMBS -> hasClimbs
-                                RouteOverlayLayer.SEGMENTS -> hasSegments
-                                RouteOverlayLayer.WAYPOINTS -> hasWaypoints
-                            }
-
-                            val (layerName, layerColor) = when (layer) {
-                                RouteOverlayLayer.CLIMBS -> Pair(
-                                    stringResource(R.string.route_layer_climbs),
-                                    getClimbCategoryColors(ClimbCategory.CAT_1).first
-                                )
-                                RouteOverlayLayer.SEGMENTS -> Pair(
-                                    stringResource(R.string.route_layer_segments),
-                                    TTColor.StravaOrange
-                                )
-                                RouteOverlayLayer.WAYPOINTS -> Pair(
-                                    stringResource(R.string.route_layer_waypoints),
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-
-                            DropdownMenuItem(
-                                enabled = isAvailable,
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.alpha(if (isAvailable) TTAlpha.High else TTAlpha.Disabled)
-                                    ) {
-                                        Checkbox(
-                                            checked = layer in enabledOverlayLayers,
-                                            onCheckedChange = null,
-                                            enabled = isAvailable
-                                        )
-                                        Surface(
-                                            modifier = Modifier.size(12.dp),
-                                            color = layerColor,
-                                            shape = RoundedCornerShape(2.dp)
-                                        ) {}
-                                        Text(
-                                            text = layerName,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    enabledOverlayLayers = if (layer in enabledOverlayLayers) {
-                                        enabledOverlayLayers - layer
-                                    } else {
-                                        enabledOverlayLayers + layer
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            RouteLayersActionButton(
+                hasClimbs = state.climbs.isNotEmpty(),
+                hasSegments = state.matchedSegments.isNotEmpty() || backgroundPaths.any { it is MapSegment },
+                hasWaypoints = route?.waypoints?.isNotEmpty() == true,
+                enabledOverlayLayers = state.enabledOverlayLayers,
+                onToggleLayer = state::toggleOverlayLayer,
+                selectedRenderTheme = state.resolvedRenderTheme,
+                onSelectRenderTheme = { state.sessionRenderThemeOverride = it }
+            )
         },
         modifier = modifier
     )
+}
 
-    selectedClimbForDetail?.let { climb ->
+@Stable
+private data class RouteOnMapScreenState(
+    val bSportType: BSportType,
+    val climbs: List<Climb>,
+    val routeBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    val offlineCoverage: OfflineRouteCoverageResult?,
+    val downloadsByRegionId: Map<String, OfflineMapDownloadState>,
+    val resolvedRenderTheme: OfflineMapRenderTheme?,
+    val matchedSegments: List<MatchedRouteSegment>,
+    val matchedSegmentIds: Set<Long>,
+    val visibleClimbs: List<Climb>,
+    private val selectedBreakdownTabState: MutableState<RouteBreakdownTab>,
+    private val selectedClimbState: MutableState<Climb?>,
+    private val selectedSegmentState: MutableState<MatchedRouteSegment?>,
+    private val highlightedSegmentIdState: MutableState<Long?>,
+    private val externalScrubDistanceState: MutableState<Double?>,
+    private val enabledOverlayLayersState: MutableState<Set<RouteOverlayLayer>>,
+    private val hiddenClimbIdsState: MutableState<Set<Long>>,
+    private val hiddenSegmentIdsState: MutableState<Set<Long>>,
+    private val coverageBannerDismissedState: MutableState<Boolean>,
+    private val sessionRenderThemeOverrideState: MutableState<OfflineMapRenderTheme?>
+) {
+    var selectedBreakdownTab by selectedBreakdownTabState
+    var selectedClimbForDetail by selectedClimbState
+    var selectedSegmentForDetail by selectedSegmentState
+    var highlightedSegmentId by highlightedSegmentIdState
+    var externalScrubDistance by externalScrubDistanceState
+    var enabledOverlayLayers by enabledOverlayLayersState
+    var hiddenClimbIds by hiddenClimbIdsState
+    var hiddenSegmentIds by hiddenSegmentIdsState
+    var coverageBannerDismissed by coverageBannerDismissedState
+    var sessionRenderThemeOverride by sessionRenderThemeOverrideState
+
+    fun toggleOverlayLayer(layer: RouteOverlayLayer) {
+        enabledOverlayLayers = if (layer in enabledOverlayLayers) {
+            enabledOverlayLayers - layer
+        } else {
+            enabledOverlayLayers + layer
+        }
+    }
+
+    fun toggleClimbVisibility(id: Long) {
+        hiddenClimbIds = if (id in hiddenClimbIds) hiddenClimbIds - id else hiddenClimbIds + id
+    }
+
+    fun toggleSegmentVisibility(id: Long) {
+        hiddenSegmentIds = if (id in hiddenSegmentIds) hiddenSegmentIds - id else hiddenSegmentIds + id
+    }
+
+    fun onSegmentDetailClick(matched: MatchedRouteSegment) {
+        selectedSegmentForDetail = matched
+        highlightedSegmentId = matched.segment.summary.stravaId
+        externalScrubDistance = matched.startDistanceMeters
+    }
+
+    fun onToggleSegmentHighlight(id: Long, startDist: Double?) {
+        highlightedSegmentId = if (highlightedSegmentId == id) null else id
+        if (highlightedSegmentId != null && startDist != null) {
+            externalScrubDistance = startDist
+        }
+    }
+}
+
+@Composable
+private fun rememberRouteOnMapState(
+    route: MapRoute?,
+    routeSummary: RouteSummary?,
+    allSegments: List<SegmentWithPath>
+): RouteOnMapScreenState {
+    val bSportType = route?.bSportType ?: routeSummary?.bSportType ?: BSportType.UNKNOWN
+    val climbs = route?.climbs ?: emptyList()
+    val routeCoverageKey = routeSummary?.id ?: route?.id ?: -1L
+    val coverageEnv = rememberOfflineCoverageEnvironment()
+    val offlineCoverage = rememberOfflineRouteCoverage(
+        routeId = routeCoverageKey, path = route?.path ?: emptyList(),
+        minLat = routeSummary?.minLat ?: route?.minLat, minLng = routeSummary?.minLng ?: route?.minLng,
+        maxLat = routeSummary?.maxLat ?: route?.maxLat, maxLng = routeSummary?.maxLng ?: route?.maxLng,
+        coverageEnv = coverageEnv
+    )
+    val sessionOverride = rememberSaveable(routeCoverageKey) { mutableStateOf<OfflineMapRenderTheme?>(null) }
+    val enabledLayers = rememberSaveable { mutableStateOf(RouteOverlayLayer.entries.toSet()) }
+    val hiddenClimbs = rememberSaveable { mutableStateOf(emptySet<Long>()) }
+    val matchedSegments by rememberMatchedRouteSegments(route?.path, allSegments, bSportType)
+    return RouteOnMapScreenState(
+        bSportType = bSportType,
+        climbs = climbs,
+        routeBounds = remember(routeSummary) { computeExplicitRouteBounds(routeSummary) },
+        offlineCoverage = offlineCoverage,
+        downloadsByRegionId = coverageEnv.downloadsByRegionId,
+        resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
+            sportTypeId = null,
+            bSportType = bSportType,
+            sessionOverride = sessionOverride.value
+        ),
+        matchedSegments = matchedSegments,
+        matchedSegmentIds = remember(matchedSegments) { matchedSegments.map { it.segment.summary.stravaId }.toSet() },
+        visibleClimbs = remember(climbs, enabledLayers.value, hiddenClimbs.value) {
+            filterVisibleRouteClimbs(climbs, enabledLayers.value, hiddenClimbs.value)
+        },
+        selectedBreakdownTabState = rememberSaveable { mutableStateOf(RouteBreakdownTab.CLIMBS) },
+        selectedClimbState = remember { mutableStateOf(null) },
+        selectedSegmentState = remember { mutableStateOf(null) },
+        highlightedSegmentIdState = remember { mutableStateOf(null) },
+        externalScrubDistanceState = remember { mutableStateOf(null) },
+        enabledOverlayLayersState = enabledLayers,
+        hiddenClimbIdsState = hiddenClimbs,
+        hiddenSegmentIdsState = rememberSaveable { mutableStateOf(emptySet()) },
+        coverageBannerDismissedState = rememberSaveable(routeCoverageKey) { mutableStateOf(false) },
+        sessionRenderThemeOverrideState = sessionOverride
+    )
+}
+
+@Composable
+private fun rememberMatchedRouteSegments(
+    path: List<com.atrainingtracker.trainingtracker.ui.map.PathPoint>?,
+    allSegments: List<SegmentWithPath>,
+    bSportType: BSportType
+): State<List<MatchedRouteSegment>> = produceState(
+    initialValue = emptyList(),
+    key1 = path,
+    key2 = allSegments,
+    key3 = bSportType
+) {
+    value = if (!path.isNullOrEmpty() && allSegments.isNotEmpty()) {
+        RouteSegmentMatcher.matchSegments(path, allSegments, bSportType)
+    } else {
+        emptyList()
+    }
+}
+
+private fun buildRouteOnMapAnalyticsLambda(
+    state: RouteOnMapScreenState
+): (@Composable ColumnScope.() -> Unit)? = if (state.climbs.isNotEmpty() || state.matchedSegments.isNotEmpty()) {
+    {
+        RouteOnMapAnalyticsBreakdown(
+            climbs = state.climbs,
+            matchedSegments = state.matchedSegments,
+            selectedTab = state.selectedBreakdownTab,
+            onSelectTab = { state.selectedBreakdownTab = it },
+            hiddenClimbIds = state.hiddenClimbIds,
+            onToggleClimbVisibility = state::toggleClimbVisibility,
+            onClimbClick = { state.selectedClimbForDetail = it },
+            hiddenSegmentIds = state.hiddenSegmentIds,
+            onToggleSegmentVisibility = state::toggleSegmentVisibility,
+            onSegmentClick = state::onSegmentDetailClick
+        )
+    }
+} else {
+    null
+}
+
+private fun computeExplicitRouteBounds(
+    routeSummary: RouteSummary?
+): com.google.android.gms.maps.model.LatLngBounds? {
+    val sw = routeSummary?.minLat?.let { lat -> routeSummary.minLng?.let { lng -> LatLng(lat, lng) } }
+    val ne = routeSummary?.maxLat?.let { lat -> routeSummary.maxLng?.let { lng -> LatLng(lat, lng) } }
+    return if (sw != null && ne != null) com.google.android.gms.maps.model.LatLngBounds(sw, ne) else null
+}
+
+private fun filterVisibleRouteClimbs(
+    climbs: List<Climb>,
+    enabledOverlayLayers: Set<RouteOverlayLayer>,
+    hiddenClimbIds: Set<Long>
+): List<Climb> {
+    if (RouteOverlayLayer.CLIMBS !in enabledOverlayLayers) return emptyList()
+    return climbs.filterIndexed { index, climb ->
+        val climbKey = if (climb.id != 0L) climb.id else (index + 1).toLong()
+        climbKey !in hiddenClimbIds
+    }
+}
+
+@Composable
+private fun rememberRouteEndpointMarkers(
+    context: android.content.Context,
+    route: MapRoute?
+): List<LocationMarker> {
+    val path = route?.path.orEmpty()
+    val startMarker = remember(path.firstOrNull()) {
+        path.firstOrNull()?.let { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) }
+    }
+    val endMarker = remember(path.lastOrNull()) {
+        path.lastOrNull()?.let { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) }
+    }
+    val startTitle = stringResource(R.string.marker_start)
+    val endTitle = stringResource(R.string.marker_end)
+    return if (path.isNotEmpty() && startMarker != null && endMarker != null) {
+        listOf(
+            LocationMarker(path.first().latLng, R.drawable.control_start, startTitle, iconDescriptor = startMarker),
+            LocationMarker(path.last().latLng, R.drawable.control_stop, endTitle, iconDescriptor = endMarker)
+        )
+    } else {
+        emptyList()
+    }
+}
+
+@Composable
+private fun RouteOnMapHeader(
+    routeSummary: RouteSummary?,
+    climbs: List<Climb>,
+    onToggleSelection: ((Boolean) -> Unit)?,
+    offlineCoverage: OfflineRouteCoverageResult?,
+    coverageBannerDismissed: Boolean,
+    onDismissCoverageBanner: () -> Unit,
+    downloadsByRegionId: Map<String, OfflineMapDownloadState>
+) {
+    val context = LocalContext.current
+    val openOfflineMaps = LocalOpenOfflineMaps.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        routeSummary?.let {
+            RouteSummaryHeader(
+                summary = it,
+                modifier = Modifier.fillMaxWidth(),
+                climbs = climbs,
+                onToggleSelection = onToggleSelection ?: {},
+                showSwitch = onToggleSelection != null
+            )
+        }
+        if (offlineCoverage == null) return
+        if (offlineCoverage.isFullyCovered) {
+            OfflineRouteCoverageChip(
+                coverage = offlineCoverage,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+            )
+        } else if (offlineCoverage.needsDownload && !coverageBannerDismissed) {
+            OfflineRouteCoverageBanner(
+                coverage = offlineCoverage,
+                downloadStates = downloadsByRegionId,
+                onDownloadRegions = { regions ->
+                    if (enqueueMissingOfflineMapRegions(context, regions).isEmpty()) openOfflineMaps?.invoke()
+                },
+                onCancelDownload = { regionIds -> cancelOfflineMapDownloads(context, regionIds) },
+                onOpenOfflineMaps = openOfflineMaps,
+                onDismiss = onDismissCoverageBanner,
+                compact = true,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteOnMapAnalyticsBreakdown(
+    climbs: List<Climb>,
+    matchedSegments: List<MatchedRouteSegment>,
+    selectedTab: RouteBreakdownTab,
+    onSelectTab: (RouteBreakdownTab) -> Unit,
+    hiddenClimbIds: Set<Long>,
+    onToggleClimbVisibility: (Long) -> Unit,
+    onClimbClick: (Climb) -> Unit,
+    hiddenSegmentIds: Set<Long>,
+    onToggleSegmentVisibility: (Long) -> Unit,
+    onSegmentClick: (MatchedRouteSegment) -> Unit
+) {
+    val hasDualTabs = climbs.isNotEmpty() && matchedSegments.isNotEmpty()
+    if (hasDualTabs) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = selectedTab == RouteBreakdownTab.CLIMBS,
+                onClick = { onSelectTab(RouteBreakdownTab.CLIMBS) },
+                label = { Text(stringResource(R.string.routes_climbs_section_title, climbs.size)) }
+            )
+            FilterChip(
+                selected = selectedTab == RouteBreakdownTab.SEGMENTS,
+                onClick = { onSelectTab(RouteBreakdownTab.SEGMENTS) },
+                label = { Text(stringResource(R.string.routes_segments_tab_title, matchedSegments.size)) }
+            )
+        }
+    }
+    val showClimbs = if (hasDualTabs) selectedTab == RouteBreakdownTab.CLIMBS else climbs.isNotEmpty()
+    if (showClimbs) {
+        RouteClimbsBreakdownSection(
+            climbs = climbs,
+            hiddenClimbIds = hiddenClimbIds,
+            showHeader = !hasDualTabs,
+            onToggleClimbVisibility = onToggleClimbVisibility,
+            onClimbClick = onClimbClick
+        )
+    } else {
+        RouteSegmentsBreakdownSection(
+            segments = matchedSegments,
+            hiddenSegmentIds = hiddenSegmentIds,
+            showHeader = !hasDualTabs,
+            onToggleSegmentVisibility = onToggleSegmentVisibility,
+            onSegmentClick = onSegmentClick
+        )
+    }
+}
+
+private data class RouteMapRenderState(
+    val route: MapRoute?,
+    val visibleClimbs: List<Climb>,
+    val matchedSegments: List<MatchedRouteSegment>,
+    val matchedSegmentIds: Set<Long>,
+    val backgroundPaths: List<MappablePath>,
+    val enabledOverlayLayers: Set<RouteOverlayLayer>,
+    val hiddenSegmentIds: Set<Long>,
+    val highlightedSegmentId: Long?,
+    val startEndMarkers: List<LocationMarker>
+)
+
+private fun com.atrainingtracker.trainingtracker.ui.map.MapContentScope.renderRouteOnMapContent(
+    state: RouteMapRenderState,
+    onSelectSegment: (Long, Double?) -> Unit
+) {
+    if (state.route != null) {
+        val routeToRender = if (RouteOverlayLayer.WAYPOINTS in state.enabledOverlayLayers) {
+            state.route
+        } else {
+            state.route.copy(waypoints = emptyList())
+        }
+        routes(listOf(routeToRender))
+        if (state.visibleClimbs.isNotEmpty()) climbs(state.visibleClimbs)
+        renderMatchedRouteSegments(
+            matchedSegments = state.matchedSegments,
+            enabledOverlayLayers = state.enabledOverlayLayers,
+            hiddenSegmentIds = state.hiddenSegmentIds,
+            highlightedSegmentId = state.highlightedSegmentId,
+            onSelectSegment = onSelectSegment
+        )
+        if (state.startEndMarkers.isNotEmpty()) markers(state.startEndMarkers)
+    }
+    val visibleBackgroundPaths = resolveRouteVisibleBackgroundPaths(
+        backgroundPaths = state.backgroundPaths,
+        isSegmentsLayerEnabled = RouteOverlayLayer.SEGMENTS in state.enabledOverlayLayers,
+        hiddenSegmentIds = state.hiddenSegmentIds,
+        matchedSegmentIds = state.matchedSegmentIds
+    )
+    if (visibleBackgroundPaths.isNotEmpty()) {
+        contextualPaths(visibleBackgroundPaths, sameSportAlpha = TTAlpha.Medium)
+    }
+}
+
+private fun com.atrainingtracker.trainingtracker.ui.map.MapContentScope.renderMatchedRouteSegments(
+    matchedSegments: List<MatchedRouteSegment>,
+    enabledOverlayLayers: Set<RouteOverlayLayer>,
+    hiddenSegmentIds: Set<Long>,
+    highlightedSegmentId: Long?,
+    onSelectSegment: (Long, Double?) -> Unit
+) {
+    if (RouteOverlayLayer.SEGMENTS !in enabledOverlayLayers || matchedSegments.isEmpty()) return
+    val visibleSegments = matchedSegments.filter { it.segment.summary.stravaId !in hiddenSegmentIds }
+    if (visibleSegments.isEmpty()) return
+    val segmentPaths = visibleSegments.map { matched ->
+        val summary = matched.segment.summary
+        MapSegment(
+            stravaId = summary.stravaId,
+            name = summary.name,
+            bSportType = summary.bSportType,
+            path = matched.segment.path,
+            minLat = summary.minLat,
+            minLng = summary.minLng,
+            maxLat = summary.maxLat,
+            maxLng = summary.maxLng,
+            isDashed = true,
+            onClick = { id -> onSelectSegment(id, matched.startDistanceMeters) }
+        )
+    }
+    segments(
+        segments = segmentPaths,
+        activeLiveSegmentIds = highlightedSegmentId?.let { setOf(it) } ?: emptySet(),
+        onSegmentClick = { id ->
+            val startDist = matchedSegments.find { it.segment.summary.stravaId == id }?.startDistanceMeters
+            onSelectSegment(id, startDist)
+        }
+    )
+}
+
+@Composable
+private fun RouteLayersActionButton(
+    hasClimbs: Boolean,
+    hasSegments: Boolean,
+    hasWaypoints: Boolean,
+    enabledOverlayLayers: Set<RouteOverlayLayer>,
+    onToggleLayer: (RouteOverlayLayer) -> Unit,
+    selectedRenderTheme: OfflineMapRenderTheme?,
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit
+) {
+    var showLayersMenu by remember { mutableStateOf(false) }
+    val hasAnyOverlays = hasClimbs || hasSegments || hasWaypoints
+    val anyLayerDisabled = hasAnyOverlays && enabledOverlayLayers.size < RouteOverlayLayer.entries.size
+    Box {
+        Surface(
+            onClick = { showLayersMenu = true },
+            modifier = Modifier.size(44.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = TTAlpha.Overlay),
+            shadowElevation = 6.dp,
+            tonalElevation = 2.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Layers,
+                    contentDescription = stringResource(R.string.route_layers),
+                    modifier = Modifier.size(22.dp),
+                    tint = if (anyLayerDisabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+            }
+        }
+        DropdownMenu(expanded = showLayersMenu, onDismissRequest = { showLayersMenu = false }) {
+            OfflineMapDropdownSourceBlock(
+                onDismissMenu = { showLayersMenu = false },
+                showManageShortcut = true,
+                selectedRenderTheme = selectedRenderTheme,
+                onSelectRenderTheme = onSelectRenderTheme
+            )
+            if (hasAnyOverlays) {
+                HorizontalDivider()
+                RouteOverlayLayer.entries.forEach { layer ->
+                    RouteOverlayLayerMenuItem(
+                        layer = layer,
+                        isAvailable = when (layer) {
+                            RouteOverlayLayer.CLIMBS -> hasClimbs
+                            RouteOverlayLayer.SEGMENTS -> hasSegments
+                            RouteOverlayLayer.WAYPOINTS -> hasWaypoints
+                        },
+                        isChecked = layer in enabledOverlayLayers,
+                        onToggle = { onToggleLayer(layer) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteOverlayLayerMenuItem(
+    layer: RouteOverlayLayer,
+    isAvailable: Boolean,
+    isChecked: Boolean,
+    onToggle: () -> Unit
+) {
+    val (layerName, layerColor) = when (layer) {
+        RouteOverlayLayer.CLIMBS ->
+            stringResource(R.string.route_layer_climbs) to getClimbCategoryColors(ClimbCategory.CAT_1).first
+        RouteOverlayLayer.SEGMENTS ->
+            stringResource(R.string.route_layer_segments) to TTColor.StravaOrange
+        RouteOverlayLayer.WAYPOINTS ->
+            stringResource(R.string.route_layer_waypoints) to MaterialTheme.colorScheme.tertiary
+    }
+    DropdownMenuItem(
+        enabled = isAvailable,
+        text = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.alpha(if (isAvailable) TTAlpha.High else TTAlpha.Disabled)
+            ) {
+                Checkbox(checked = isChecked, onCheckedChange = null, enabled = isAvailable)
+                Surface(modifier = Modifier.size(12.dp), color = layerColor, shape = RoundedCornerShape(2.dp)) {}
+                Text(text = layerName, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        onClick = onToggle
+    )
+}
+
+@Composable
+private fun RouteOnMapDetailSheets(
+    climbs: List<Climb>,
+    selectedClimb: Climb?,
+    onDismissClimb: () -> Unit,
+    selectedSegment: MatchedRouteSegment?,
+    onDismissSegment: () -> Unit,
+    bSportType: BSportType
+) {
+    selectedClimb?.let { climb ->
         val climbIndex = climbs.indexOf(climb).takeIf { it >= 0 }?.let { it + 1 }
         ClimbDetailSheet(
             climb = climb,
             routeIndex = climbIndex,
             totalRouteClimbs = climbs.size,
             bSportType = bSportType,
-            onDismiss = { selectedClimbForDetail = null }
+            onDismiss = onDismissClimb
         )
     }
-
-    selectedSegmentForDetail?.let { matched ->
-        val segIndex = matchedSegments.indexOf(matched).takeIf { it >= 0 }?.let { it + 1 }
-        SegmentDetailSheet(
-            matchedSegment = matched,
-            routeIndex = segIndex,
-            totalRouteSegments = matchedSegments.size,
-            bSportType = bSportType,
-            onDismiss = { selectedSegmentForDetail = null }
-        )
+    selectedSegment?.let { matched ->
+        SegmentDetailSheet(matchedSegment = matched, onDismiss = onDismissSegment)
     }
 }
 
@@ -636,9 +797,19 @@ fun RouteClimbsBreakdownSection(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = stringResource(if (isHidden) R.string.route_item_show else R.string.route_item_hide),
-                                    tint = if (isHidden) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = if (isHidden) {
+                                        Icons.Default.VisibilityOff
+                                    } else {
+                                        Icons.Default.Visibility
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isHidden) R.string.route_item_show else R.string.route_item_hide
+                                    ),
+                                    tint = if (isHidden) {
+                                        MaterialTheme.colorScheme.outline
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -653,7 +824,10 @@ fun RouteClimbsBreakdownSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.routes_climb_start_at, formatters.distance.format_with_units(startDistMeters)),
+                            text = stringResource(
+                                R.string.routes_climb_start_at,
+                                formatters.distance.format_with_units(startDistMeters)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

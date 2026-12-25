@@ -59,6 +59,17 @@ import com.atrainingtracker.trainingtracker.ui.common.filters.FilterSearchField
  * Selecting a chip filters to segments at or above that minimum category; category-0 segments
  * (uncategorized) are always excluded when this filter is active.
  */
+private val SEGMENT_CLIMB_CATEGORY_OPTIONS = listOf(
+    R.string.filter_climb_cat_4 to 1,
+    R.string.filter_climb_cat_3 to 2,
+    R.string.filter_climb_cat_2 to 3,
+    R.string.filter_climb_cat_1 to 4,
+    R.string.filter_climb_cat_hc to 5
+)
+private val SEGMENT_DISTANCE_THRESHOLDS_KM = listOf(5.0, 10.0, 25.0, 50.0)
+private val SEGMENT_ELEVATION_THRESHOLDS_M = listOf(100.0, 250.0, 500.0, 1000.0)
+private const val METERS_PER_KILOMETER = 1000.0
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SegmentFilterBottomSheet(
@@ -81,105 +92,124 @@ fun SegmentFilterBottomSheet(
             onDismissRequest()
         }
     ) {
-        // 1. Text Search Input (REQ-UI-509.1)
         FilterSearchField(
             query = draft.query,
             onQueryChange = { draft = draft.copy(query = it) },
             label = stringResource(R.string.filter_search_segments_hint)
         )
-
-        // 2. Climb Category Selection (1 = Cat.4 … 5 = HC)
-        Column {
-            Text(
-                text = stringResource(R.string.filter_section_climb_category),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Pairs of (displayLabel, categoryValue)
-                listOf(
-                    stringResource(R.string.filter_climb_cat_4) to 1,
-                    stringResource(R.string.filter_climb_cat_3) to 2,
-                    stringResource(R.string.filter_climb_cat_2) to 3,
-                    stringResource(R.string.filter_climb_cat_1) to 4,
-                    stringResource(R.string.filter_climb_cat_hc) to 5
-                ).forEach { (label, value) ->
-                    FilterChip(
-                        selected = (draft.minClimbCategory == value),
-                        onClick = {
-                            draft = draft.copy(
-                                minClimbCategory = if (draft.minClimbCategory == value) null else value
-                            )
-                        },
-                        label = { Text(label) }
-                    )
-                }
+        SegmentClimbCategoryFilterSection(
+            selectedCategory = draft.minClimbCategory,
+            onSelectCategory = { value ->
+                draft = draft.copy(minClimbCategory = if (draft.minClimbCategory == value) null else value)
             }
-        }
-
-        // 3. Distance & Elevation Gain Thresholds
-        Column {
-            Text(
-                text = stringResource(R.string.filter_section_thresholds),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Distance Thresholds: 5km, 10km, 25km, 50km
-                listOf(5.0, 10.0, 25.0, 50.0).forEach { km ->
-                    val meters = km * 1000.0
-                    FilterChip(
-                        selected = (draft.minDistanceMeters == meters),
-                        onClick = {
-                            draft = draft.copy(
-                                minDistanceMeters = if (draft.minDistanceMeters == meters) null else meters
-                            )
-                        },
-                        label = { Text(stringResource(R.string.filter_min_distance_format, km.toInt().toString())) }
-                    )
-                }
-
-                // Elevation Gain Thresholds: 100m, 250m, 500m, 1000m
-                listOf(100.0, 250.0, 500.0, 1000.0).forEach { m ->
-                    FilterChip(
-                        selected = (draft.minElevationGainMeters == m),
-                        onClick = {
-                            draft = draft.copy(
-                                minElevationGainMeters = if (draft.minElevationGainMeters == m) null else m
-                            )
-                        },
-                        label = { Text(stringResource(R.string.filter_min_elevation_format, m.toInt().toString())) }
-                    )
-                }
-            }
-        }
-
-        // 4. Attributes (Has PR)
-        Column {
-            Text(
-                text = stringResource(R.string.filter_section_attributes),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                FilterChip(
-                    selected = (draft.hasPR == true),
-                    onClick = { draft = draft.copy(hasPR = if (draft.hasPR == true) null else true) },
-                    label = { Text(stringResource(R.string.filter_has_pr)) }
+        )
+        SegmentThresholdsFilterSection(
+            selectedDistanceMeters = draft.minDistanceMeters,
+            selectedElevationMeters = draft.minElevationGainMeters,
+            onSelectDistance = { meters ->
+                draft = draft.copy(minDistanceMeters = if (draft.minDistanceMeters == meters) null else meters)
+            },
+            onSelectElevation = { meters ->
+                draft = draft.copy(
+                    minElevationGainMeters = if (draft.minElevationGainMeters == meters) null else meters
                 )
             }
+        )
+        SegmentAttributesFilterSection(
+            hasPr = draft.hasPR == true,
+            onToggleHasPr = { draft = draft.copy(hasPR = if (draft.hasPR == true) null else true) }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SegmentClimbCategoryFilterSection(
+    selectedCategory: Int?,
+    onSelectCategory: (Int) -> Unit
+) {
+    Column {
+        Text(
+            text = stringResource(R.string.filter_section_climb_category),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SEGMENT_CLIMB_CATEGORY_OPTIONS.forEach { (labelRes, value) ->
+                FilterChip(
+                    selected = (selectedCategory == value),
+                    onClick = { onSelectCategory(value) },
+                    label = { Text(stringResource(labelRes)) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SegmentThresholdsFilterSection(
+    selectedDistanceMeters: Double?,
+    selectedElevationMeters: Double?,
+    onSelectDistance: (Double) -> Unit,
+    onSelectElevation: (Double) -> Unit
+) {
+    Column {
+        Text(
+            text = stringResource(R.string.filter_section_thresholds),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SEGMENT_DISTANCE_THRESHOLDS_KM.forEach { km ->
+                val meters = km * METERS_PER_KILOMETER
+                FilterChip(
+                    selected = (selectedDistanceMeters == meters),
+                    onClick = { onSelectDistance(meters) },
+                    label = { Text(stringResource(R.string.filter_min_distance_format, km.toInt().toString())) }
+                )
+            }
+            SEGMENT_ELEVATION_THRESHOLDS_M.forEach { m ->
+                FilterChip(
+                    selected = (selectedElevationMeters == m),
+                    onClick = { onSelectElevation(m) },
+                    label = { Text(stringResource(R.string.filter_min_elevation_format, m.toInt().toString())) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SegmentAttributesFilterSection(
+    hasPr: Boolean,
+    onToggleHasPr: () -> Unit
+) {
+    Column {
+        Text(
+            text = stringResource(R.string.filter_section_attributes),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            FilterChip(
+                selected = hasPr,
+                onClick = onToggleHasPr,
+                label = { Text(stringResource(R.string.filter_has_pr)) }
+            )
         }
     }
 }

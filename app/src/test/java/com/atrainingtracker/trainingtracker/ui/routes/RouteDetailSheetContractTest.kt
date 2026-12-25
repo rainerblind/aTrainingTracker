@@ -18,143 +18,114 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Architectural and contract tests for [RouteDetailSheet] and [calculateRouteBounds]
- * (REQ-UI-316, TST-UI-276, ATT-2861).
+ * Behavioral Compose UI tests for [RouteDetailSheet] verifying rendered route details
+ * and switch visibility when [onToggleSelection] is omitted vs supplied (REQ-UI-316, TST-UI-276, ATT-2861, ATT-10277).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteDetailSheetContractTest {
 
-    @Test
-    fun testRouteDetailSheet_composablesExistAndArePublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteDetailSheetKt")
-        assertNotNull("RouteDetailSheetKt class must exist", clazz)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("RouteDetailSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteDetailSheet composable function must exist and be public", sheetMethod)
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
-    @Test
-    fun testRouteDetailSheet_structuralTokensAndContracts() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteDetailSheetKt")
-        assertNotNull("RouteDetailSheetKt class must exist", clazz)
-
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("RouteDetailSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteDetailSheet composable must exist", sheetMethod)
-
-        // Verify isActiveNavigation boolean parameter
-        assertTrue(
-            "RouteDetailSheet must accept isActiveNavigation boolean parameter",
-            sheetMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
-
-        // Verify obsolete card composables are eliminated (Rule 23 - no duplicated code)
-        assertFalse("Obsolete RouteDetailMetricsCard must not exist", methods.any { it.name.startsWith("RouteDetailMetricsCard") })
-        assertFalse("Obsolete RouteDetailMapCard must not exist", methods.any { it.name.startsWith("RouteDetailMapCard") })
-        assertFalse("Obsolete RouteDetailElevationProfileCard must not exist", methods.any { it.name.startsWith("RouteDetailElevationProfileCard") })
-    }
-
-    @Test
-    fun testCalculateRouteBounds_validRoute_computesCorrectBounds() {
-        val p1 = PathPoint(0.0, LatLng(48.1351, 11.5820), 500.0)
-        val p2 = PathPoint(1000.0, LatLng(48.1400, 11.5900), 580.0)
+    private fun sampleRoute(): RouteWithPath {
         val summary = RouteSummary(
             id = 123L,
             externalId = "ext-1",
-            name = "Test Route",
-            description = "",
+            name = "Tegernsee Panorama",
+            description = "Scenic lake loop",
             isSelected = false,
-            distance = 1000.0,
-            elevationGain = 80.0,
+            distance = 42000.0,
+            elevationGain = 620.0,
             bSportType = BSportType.BIKE,
             source = RouteSource.LOCAL_GPX
         )
-        val route = RouteWithPath(summary = summary, path = listOf(p1, p2))
+        val path = listOf(
+            PathPoint(0.0, LatLng(47.70, 11.75), 730.0),
+            PathPoint(42000.0, LatLng(47.72, 11.77), 730.0)
+        )
+        return RouteWithPath(summary = summary, path = path)
+    }
 
-        val bounds = calculateRouteBounds(route)
-        assertNotNull("Bounds must be non-null for valid points", bounds)
-        assertEquals(48.1351, bounds!!.southwest.latitude, 0.0001)
-        assertEquals(11.5820, bounds.southwest.longitude, 0.0001)
-        assertEquals(48.1400, bounds.northeast.latitude, 0.0001)
-        assertEquals(11.5900, bounds.northeast.longitude, 0.0001)
+    @Tst("TST-UI-276", "TST-UI-2815")
+    @Test
+    fun testRouteDetailSheet_hidesSwitchWhenOnToggleSelectionIsNull() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    RouteDetailSheet(
+                        routeWithPath = sampleRoute(),
+                        isActiveNavigation = false,
+                        onToggleSelection = null,
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Tegernsee Panorama").assertIsDisplayed()
+        composeTestRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertDoesNotExist()
     }
 
     @Test
-    fun testCalculateRouteBounds_emptyPath_fallbackToSummary() {
-        val summary = RouteSummary(
-            id = 456L,
-            externalId = "ext-2",
-            name = "Summary Extrema Route",
-            description = "",
-            isSelected = false,
-            distance = 5000.0,
-            elevationGain = 120.0,
-            bSportType = BSportType.BIKE,
-            source = RouteSource.LOCAL_GPX,
-            minLat = 47.5,
-            maxLat = 47.6,
-            minLng = 10.1,
-            maxLng = 10.2
-        )
-        val route = RouteWithPath(summary = summary, path = emptyList())
+    fun testRouteDetailSheet_showsWorkingSwitchWhenOnToggleSelectionProvided() {
+        var toggledState: Boolean? = null
 
-        val bounds = calculateRouteBounds(route)
-        assertNotNull("Bounds must fall back to summary coordinates", bounds)
-        assertEquals(47.5, bounds!!.southwest.latitude, 0.0001)
-        assertEquals(47.6, bounds.northeast.latitude, 0.0001)
-        assertEquals(10.1, bounds.southwest.longitude, 0.0001)
-        assertEquals(10.2, bounds.northeast.longitude, 0.0001)
-    }
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    RouteDetailSheet(
+                        routeWithPath = sampleRoute(),
+                        isActiveNavigation = true,
+                        onToggleSelection = { toggledState = it },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
 
-    @Test
-    fun testCalculateRouteBounds_singlePoint_expandsBounds() {
-        val p1 = PathPoint(0.0, LatLng(48.0, 11.0), 450.0)
-        val summary = RouteSummary(
-            id = 789L,
-            externalId = "ext-3",
-            name = "Single Point Route",
-            description = "",
-            isSelected = false,
-            distance = 0.0,
-            elevationGain = 0.0,
-            bSportType = BSportType.RUN,
-            source = RouteSource.LOCAL_GPX
-        )
-        val route = RouteWithPath(summary = summary, path = listOf(p1))
-
-        val bounds = calculateRouteBounds(route)
-        assertNotNull("Bounds must be non-null for single point", bounds)
-        assertTrue(bounds!!.southwest.latitude < bounds.northeast.latitude)
-        assertTrue(bounds.southwest.longitude < bounds.northeast.longitude)
-    }
-
-    @Test
-    fun testCalculateRouteBounds_emptyEverything_returnsNull() {
-        val summary = RouteSummary(
-            id = 999L,
-            externalId = "ext-4",
-            name = "Empty Route",
-            description = "",
-            isSelected = false,
-            distance = 0.0,
-            elevationGain = 0.0,
-            bSportType = BSportType.UNKNOWN,
-            source = RouteSource.LOCAL_GPX
-        )
-        val route = RouteWithPath(summary = summary, path = emptyList())
-
-        val bounds = calculateRouteBounds(route)
-        assertNull("Bounds must be null if both path and summary extrema are empty", bounds)
+        composeTestRule.onNodeWithText("Tegernsee Panorama").assertIsDisplayed()
+        composeTestRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(true, toggledState)
     }
 }

@@ -115,21 +115,18 @@ class TrackerServiceMultisportMonotonicLapTest {
 
     @After
     fun tearDown() {
-        try {
+        runCatching {
             val dbExec = getPrivateField<ExecutorService>(service, "mDbExecutor")
             dbExec.shutdownNow()
-        } catch (_: Throwable) {
-        }
-        try {
+        }.onFailure { err -> System.err.println("Ignored teardown mDbExecutor error: ${err.message}") }
+        runCatching {
             val sched = getPrivateField<ExecutorService>(service, "mScheduler")
             sched.shutdownNow()
-        } catch (_: Throwable) {
-        }
-        try {
+        }.onFailure { err -> System.err.println("Ignored teardown mScheduler error: ${err.message}") }
+        runCatching {
             val rrExec = getPrivateField<ExecutorService>(service, "mRrFlushExecutor")
             rrExec.shutdownNow()
-        } catch (_: Throwable) {
-        }
+        }.onFailure { err -> System.err.println("Ignored teardown mRrFlushExecutor error: ${err.message}") }
         unmockkAll()
         WorkoutPostProcessingCoordinator.resetForTesting()
         WorkoutRepository.resetForTesting(null)

@@ -1757,5 +1757,250 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertNotIn("Schedule Timebox Deviation", md_ok)
 
 
+class TestAtt10666SprintMetricsAdvisorySignals(unittest.TestCase):
+    """ATT-10666 / TST-PRO-176.3: Non-blocking advisory efficiency signals in sprint_metrics.py & jira_util.py."""
+
+    @tst("TST-PRO-176.3")
+    def test_advisory_efficiency_signals_for_gate3_revision_and_commit_prod(self):
+        """ATT-10666 AC3: Emit non-blocking advisory warning when Gate 3 revision rate >= 35% or CommitProd% < 65%."""
+        import jira_util
+        from sprint_metrics import evaluate_advisory_efficiency_signals
+
+        # High Gate 3 revision rate (1/2 = 50% >= 35%) + low CommitProd% (40% < 65%)
+        parent_issues = [
+            {
+                "key": f"ATT-1090{idx}",
+                "fields": {
+                    "summary": f"Tier-A {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "priority": {"name": "High"},
+                    "customfield_10016": 3.0,
+                    "comment": {"comments": []},
+                    "subtasks": [
+                        {
+                            "key": f"ATT-1091{idx}",
+                            "fields": {
+                                "summary": "[Impl-Plan] Gate 3",
+                                "status": {"name": "Erledigt"},
+                                "comment": {
+                                    "comments": [
+                                        {
+                                            "author": {"displayName": "Agent 2"},
+                                            "body": f"[ROLE: agent2] GATE_VERDICT: {'REVISION' if idx == 0 else 'PASS'}",
+                                        }
+                                    ]
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+            for idx in range(2)
+        ]
+        metrics = parse_sprint_gate_metrics(parent_issues, {"id": 602, "name": "2026-12-25_01_Früh"})
+        metrics["commit_prod_percent"] = 40.0
+        sig = evaluate_advisory_efficiency_signals(metrics)
+        self.assertTrue(sig["non_blocking"])
+        self.assertEqual(sig["gate3_revision_rate_percent"], 50.0)
+        self.assertTrue(sig["gate3_revision_rate_above_target"])
+        self.assertTrue(sig["commit_prod_below_target"])
+
+        md = format_metrics_markdown(metrics)
+        self.assertIn("Advisory Efficiency Health Signals (Non-Blocking", md)
+        self.assertIn("Tier-A Gate 3 first-pass revision rate is 50.0% (>= 35.0% target", md)
+
+        rollup_md = jira_util.format_weekly_metrics_rollup(metrics)
+        self.assertIn("Advisory Efficiency Warning (Non-Blocking)", rollup_md)
+
+        # Healthy Gate 3 revision rate (0/2 = 0% < 35%) + healthy CommitProd% (70% >= 65%) -> no warning
+        parent_ok = [
+            {
+                "key": f"ATT-1092{idx}",
+                "fields": {
+                    "summary": f"Tier-A OK {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "priority": {"name": "High"},
+                    "customfield_10016": 3.0,
+                    "comment": {"comments": []},
+                    "subtasks": [
+                        {
+                            "key": f"ATT-1093{idx}",
+                            "fields": {
+                                "summary": "[Impl-Plan] Gate 3",
+                                "status": {"name": "Erledigt"},
+                                "comment": {
+                                    "comments": [{"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] GATE_VERDICT: PASS"}]
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+            for idx in range(2)
+        ]
+        metrics_ok = parse_sprint_gate_metrics(parent_ok, {"id": 602, "name": "2026-12-25_01_Früh"})
+        metrics_ok["commit_prod_percent"] = 70.0
+        md_ok = format_metrics_markdown(metrics_ok)
+        self.assertNotIn("Advisory Efficiency Warning", md_ok)
+
+
+class TestAtt10307SprintMetricsBeifangAndContinuousPoReviews(unittest.TestCase):
+    """ATT-10307: Beifang yield reporting, outright rejections, and continuous PO reviews in sprint_metrics.py."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.metrics_file = os.path.join(self.temp_dir.name, "process_metrics.jsonl")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_sprint_metrics_reports_beifang_yield_rejections_and_continuous_reviews_preserving_isolation(self):
+        from sprint_metrics import refresh_human_acceptance_rates
+
+        followup_types = {"ATT-1012": "Verbesserung", "ATT-1014": "Bug"}
+        parent_issues = [
+            {
+                "key": "ATT-1001",
+                "fields": {
+                    "summary": "Clean accepted despite Beifang Bug link",
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Beifang", "inward": "has unrelated sighting", "outward": "spotted during review of"},
+                            "inwardIssue": {"key": "ATT-1011", "fields": {"issuetype": {"name": "Bug"}, "labels": ["review-beifang"]}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-03, FixVersion V5.0.0): Clean."}]},
+                    "subtasks": [],
+                },
+            },
+            {
+                "key": "ATT-1002",
+                "fields": {
+                    "summary": "Accepted with refinement and Beifang Feature",
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of"},
+                            "inwardIssue": {"key": "ATT-1012", "fields": {"issuetype": {"name": "Verbesserung"}}},
+                        },
+                        {
+                            "type": {"name": "Beifang", "inward": "has unrelated sighting", "outward": "spotted during review of"},
+                            "inwardIssue": {"key": "ATT-1013", "fields": {"issuetype": {"name": "Feature"}, "labels": ["review-beifang"]}},
+                        },
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-03, FixVersion V5.0.0): Refinement."}]},
+                    "subtasks": [],
+                },
+            },
+            {
+                "key": "ATT-1003",
+                "fields": {
+                    "summary": "Accepted with PO bug follow-up",
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Follow-up", "inward": "has follow-up", "outward": "is follow-up of"},
+                            "inwardIssue": {"key": "ATT-1014", "fields": {"issuetype": {"name": "Bug"}}},
+                        }
+                    ],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-03, FixVersion V5.0.0): Bug follow-up."}]},
+                    "subtasks": [],
+                },
+            },
+            {
+                "key": "ATT-1004",
+                "fields": {
+                    "summary": "Deferred field test",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-04): Deferred to Pixel 10."}]},
+                    "subtasks": [],
+                },
+            },
+            {
+                "key": "ATT-1005",
+                "fields": {
+                    "summary": "Rejected outright in PO review",
+                    "status": {"name": "Analysis"},
+                    "issuelinks": [],
+                    "comment": {"comments": [{"body": "PO Review (2026-12-04): n.i.O. Crash on resume."}]},
+                    "subtasks": [],
+                },
+            },
+        ]
+        extra_beifang = [
+            {
+                "key": "ATT-1015",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "labels": ["review-beifang"],
+                },
+            }
+        ]
+
+        m = parse_sprint_gate_metrics(
+            parent_issues,
+            {"id": 602, "name": "2026-12-25_01_Früh"},
+            followup_issue_types_by_key=followup_types,
+            beifang_issues=extra_beifang,
+        )
+        qg = m["quality_gates"]
+
+        # Rule 3.1.4 invariant: Beifang MUST remain excluded from single-ticket acceptance buckets
+        self.assertEqual(qg["po_acceptance_split"], {
+            "total_accepted": 3,
+            "clean_accepted": 1,
+            "accepted_with_refinement": 1,
+            "accepted_with_bug_escape": 1,
+            "with_po_comment": 3,
+            "po_comment_coverage_percent": 100.0,
+        })
+
+        # PO Review Yield (Follow-Ups + Beifang + Rejections)
+        y = qg["po_review_yield"]
+        self.assertEqual(y["direct_followups"]["total"], 2)
+        self.assertEqual(y["direct_followups"]["bug_keys"], ["ATT-1014"])
+        self.assertEqual(y["direct_followups"]["refinement_keys"], ["ATT-1012"])
+
+        bf = y["beifang"]
+        self.assertTrue(bf["excluded_from_single_ticket_escape_buckets"])
+        self.assertEqual(bf["total"], 3)
+        self.assertEqual(bf["bugs_count"], 1)
+        self.assertEqual(bf["bug_keys"], ["ATT-1011"])
+        self.assertEqual(bf["refinements_count"], 2)
+        self.assertEqual(bf["refinement_keys"], ["ATT-1015", "ATT-1013"])
+
+        self.assertEqual(y["outright_rejections"]["count"], 1)
+        self.assertEqual(y["outright_rejections"]["issue_keys"], ["ATT-1005"])
+
+        # Continuous per-ticket PO reviews
+        cont = qg["continuous_po_reviews"]
+        self.assertEqual(cont["individually_reviewed_tickets_count"], 5)
+        self.assertEqual(cont["accepted_with_po_comment_count"], 3)
+        self.assertEqual(cont["non_accepted_with_po_comment_count"], 2)
+
+        md = format_metrics_markdown(m)
+        self.assertIn("PO Review Yield (Follow-Ups, Beifang & Rejections)", md)
+        self.assertIn("Beifang (`review-beifang`, excluded from single-ticket escape buckets)=3 [Bug=1 (ATT-1011), Verbesserung/Feature=2 (ATT-1015, ATT-1013)]", md)
+        self.assertIn("Outright Rejections=1 (ATT-1005)", md)
+        self.assertIn("Continuous Per-Ticket PO Reviews*: 5 individually PO-reviewed/commented ticket(s) (3 accepted, 2 deferred/rejected/in-flight)", md)
+        self.assertIn("Weekly PO Decision Session minutes (`po_sessions.jsonl`)", md)
+
+        # Verify refresh_human_acceptance_rates persists po_review_yield & continuous_po_reviews
+        record_sprint_metrics(m, filepath=self.metrics_file)
+        updated = refresh_human_acceptance_rates(
+            lambda sid, sname: parent_issues,
+            filepath=self.metrics_file,
+            followup_issue_types_by_key=followup_types,
+            beifang_issues=extra_beifang,
+        )
+        self.assertEqual(updated[0]["po_review_yield"]["beifang"]["total"], 3)
+        self.assertEqual(updated[0]["continuous_po_reviews"]["individually_reviewed_tickets_count"], 5)
+        reloaded = load_historical_metrics(filepath=self.metrics_file)[0]
+        self.assertEqual(reloaded["quality_gates"]["po_review_yield"]["beifang"]["bug_keys"], ["ATT-1011"])
+        self.assertEqual(reloaded["quality_gates"]["continuous_po_reviews"]["individually_reviewed_tickets_count"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()

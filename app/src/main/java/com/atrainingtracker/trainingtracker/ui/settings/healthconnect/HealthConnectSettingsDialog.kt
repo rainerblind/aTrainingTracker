@@ -18,8 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.healthconnect
 
+import android.content.Context
 import android.content.res.Configuration
+import android.os.RemoteException
 import android.text.format.DateFormat
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,7 +51,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,10 +75,10 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetCon
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import java.util.Date
 
+private const val TAG = "HealthConnectSettings"
 private const val HRV_BACKFILL_DAYS = 60
 private const val DIVIDER_ALPHA = 0.5f
 
@@ -108,7 +110,8 @@ fun HealthConnectSettingsDialog(
                     onDismiss()
                 },
                 onCancel = onDismiss,
-                saveText = stringResource(R.string.save)
+                saveText = stringResource(R.string.save),
+                saveEnabled = state.permissionsLoaded
             )
         }
     ) {
@@ -138,18 +141,20 @@ private class HealthConnectDialogState(
     val sdkStatus: Int,
     initialMorningCheckExportEnabled: Boolean
 ) {
+    private val initialHrvImportEnabled: Boolean = TrainingApplication.isHealthConnectHrvImportEnabled()
+
     var syncEnabled by mutableStateOf(TrainingApplication.syncToHealthConnect())
     var hasPermissions by mutableStateOf(false)
-    var hrvImportEnabled by mutableStateOf(TrainingApplication.isHealthConnectHrvImportEnabled())
+    var hrvImportEnabled by mutableStateOf(initialHrvImportEnabled)
     var hasHrvPermissions by mutableStateOf(false)
     var morningCheckExportEnabled by mutableStateOf(initialMorningCheckExportEnabled)
     var hasAnyMorningCheckPermissions by mutableStateOf(false)
     var hasAllMorningCheckPermissions by mutableStateOf(false)
+    var permissionsLoaded by mutableStateOf(!isAvailable)
 
     var launchSyncPermissions: () -> Unit = {}
     var launchHrvPermissions: () -> Unit = {}
     var launchMorningCheckPermissions: () -> Unit = {}
-    var triggerHrvBackfill: () -> Unit = {}
 
     fun onSyncCheckedChange(checked: Boolean) {
         syncEnabled = checked
@@ -164,15 +169,8 @@ private class HealthConnectDialogState(
 
     fun onHrvCheckedChange(checked: Boolean) {
         hrvImportEnabled = checked
-        if (checked) {
-            if (!hasHrvPermissions) {
-                launchHrvPermissions()
-            } else {
-                TrainingApplication.setHealthConnectHrvImportEnabled(true)
-                triggerHrvBackfill()
-            }
-        } else {
-            TrainingApplication.setHealthConnectHrvImportEnabled(false)
+        if (checked && !hasHrvPermissions) {
+            launchHrvPermissions()
         }
     }
 
@@ -201,20 +199,33 @@ private class HealthConnectDialogState(
         }
     }
 
-    fun savePreferences(context: android.content.Context) {
-        TrainingApplication.setSyncToHealthConnect(syncEnabled && isAvailable)
-        TrainingApplication.setHealthConnectHrvImportEnabled(hrvImportEnabled && isAvailable)
-        HealthConnectMorningCheckExporter.setEnabled(
-            context,
-            morningCheckExportEnabled && isAvailable
-        )
+    fun resetPermissionsFailClosed() {
+        hasPermissions = false
+        hasHrvPermissions = false
+        hasAnyMorningCheckPermissions = false
+        hasAllMorningCheckPermissions = false
+    }
+
+    fun savePreferences(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val effectiveSync = syncEnabled && isAvailable && hasPermissions
+        val effectiveHrv = hrvImportEnabled && isAvailable && hasHrvPermissions
+        val effectiveMorningCheck =
+            morningCheckExportEnabled && isAvailable && hasAnyMorningCheckPermissions
+
+        TrainingApplication.setSyncToHealthConnect(effectiveSync)
+        TrainingApplication.setHealthConnectHrvImportEnabled(effectiveHrv)
+        HealthConnectMorningCheckExporter.setEnabled(appContext, effectiveMorningCheck)
+
+        if (effectiveHrv && !initialHrvImportEnabled) {
+            HealthConnectHrvImporter.launchRecentHrvBackfill(appContext, daysBack = HRV_BACKFILL_DAYS)
+        }
     }
 }
 
 @Composable
 private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val isAvailable = remember { HealthConnectManager.isAvailable(context) }
     val sdkStatus = remember { HealthConnectManager.getSdkStatus(context) }
     val initialMorningExport = remember { HealthConnectMorningCheckExporter.isEnabled(context) }
@@ -231,15 +242,10 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     val hrvPermissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { granted ->
-        state.hasHrvPermissions = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
+        state.hasHrvPermissions =
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
         if (!state.hasHrvPermissions) {
             state.hrvImportEnabled = false
-            TrainingApplication.setHealthConnectHrvImportEnabled(false)
-        } else if (state.hrvImportEnabled) {
-            TrainingApplication.setHealthConnectHrvImportEnabled(true)
-            coroutineScope.launch(Dispatchers.IO) {
-                HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = HRV_BACKFILL_DAYS)
-            }
         }
     }
     val morningCheckPermissionLauncher = rememberLauncherForActivityResult(
@@ -253,13 +259,19 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     state.launchMorningCheckPermissions = {
         morningCheckPermissionLauncher.launch(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
     }
-    state.triggerHrvBackfill = {
-        coroutineScope.launch(Dispatchers.IO) {
-            HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = HRV_BACKFILL_DAYS)
-        }
-    }
 
     LaunchedEffect(Unit) {
+        loadHealthConnectPermissionsSafely(context, isAvailable, state)
+    }
+    return state
+}
+
+private suspend fun loadHealthConnectPermissionsSafely(
+    context: Context,
+    isAvailable: Boolean,
+    state: HealthConnectDialogState
+) {
+    try {
         if (isAvailable) {
             state.hasPermissions = HealthConnectManager.hasAllPermissions(context)
             state.hasHrvPermissions = HealthConnectManager.hasHrvReadPermissions(context)
@@ -268,8 +280,20 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
             state.hasAllMorningCheckPermissions =
                 grantedMorning.containsAll(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SecurityException) {
+        Log.w(TAG, "SecurityException querying Health Connect permissions", e)
+        state.resetPermissionsFailClosed()
+    } catch (e: RemoteException) {
+        Log.w(TAG, "RemoteException querying Health Connect permissions", e)
+        state.resetPermissionsFailClosed()
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "IllegalStateException querying Health Connect permissions", e)
+        state.resetPermissionsFailClosed()
+    } finally {
+        state.permissionsLoaded = true
     }
-    return state
 }
 
 @Composable

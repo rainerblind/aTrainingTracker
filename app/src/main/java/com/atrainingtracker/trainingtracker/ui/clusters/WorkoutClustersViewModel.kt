@@ -45,7 +45,9 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataWithTrack
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
-import com.atrainingtracker.trainingtracker.ui.map.*
+import com.atrainingtracker.trainingtracker.ui.map.MapTrack
+import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.map.toMapTrack
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
@@ -53,7 +55,24 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -406,10 +425,6 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
         }
     }
 
-    suspend fun getStatsForCluster(clusterId: Long): WorkoutClusterStats {
-        return repository.getStatsForCluster(clusterId)
-    }
-
     suspend fun saveTuningParameters() {
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
             .getInstance(getApplication())
@@ -478,24 +493,10 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
                     }
 
                     // Pre-calculate markers to avoid UI jank (SCRUM-199)
+                    val application = getApplication<Application>()
                     val markers = workouts.flatMap { w ->
                         ensureActive()
-                        val list = mutableListOf<ClusterPeakMarker>()
-
-                        val application = getApplication<Application>()
-                        w.startLatLng?.let { list.add(ClusterPeakMarker(w.id, it, R.drawable.control_start, application.getString(R.string.start), ClusterMarkerType.START)) }
-                        w.endLatLng?.let { list.add(ClusterPeakMarker(w.id, it, R.drawable.control_stop, application.getString(R.string.end), ClusterMarkerType.END)) }
-                        w.maxDisplacementLatLng?.let {
-                            val apexTitle = if (w.isPointToPoint) {
-                                application.getString(R.string.route_apex)
-                            } else {
-                                application.getString(R.string.max_line_distance)
-                            }
-                            list.add(ClusterPeakMarker(w.id, it, R.drawable.ic_distance, apexTitle, ClusterMarkerType.DISTANCE))
-                        }
-                        w.minAltitudeLatLng?.let { list.add(ClusterPeakMarker(w.id, it, R.drawable.ic_altitude_min, application.getString(R.string.marker_min_altitude), ClusterMarkerType.ALTITUDE_MIN)) }
-                        w.maxAltitudeLatLng?.let { list.add(ClusterPeakMarker(w.id, it, R.drawable.ic_altitude_max, application.getString(R.string.marker_max_altitude), ClusterMarkerType.ALTITUDE_MAX)) }
-                        list
+                        buildWorkoutPeakMarkers(application, w)
                     }
 
                     _mapState.value = ClusterMapState(
@@ -659,7 +660,8 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Creates a new favorite route from the workout's spatial fingerprint and refreshes cluster state (ATT-7754 / REQ-SET-059).
+     * Creates a new favorite route from the workout's spatial fingerprint and refreshes cluster state
+     * (ATT-7754 / REQ-SET-059).
      */
     fun createNewClusterFromWorkout(workout: WorkoutData) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -733,13 +735,6 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Non-blocking cached accessor for sport-to-equipment associations (REQ-DAT-033 / ATT-4003).
-     */
-    fun getLinkedEquipmentSetCached(sportId: Long): Set<String> {
-        return linkedEquipmentBySport.value[sportId] ?: getLinkedEquipmentSet(sportId)
-    }
-
-    /**
      * Resolves the recognized location name for given coordinates (REQ-UI-493.2, ATT-5846).
      */
     fun getLocationName(lat: Double, lng: Double): String? {
@@ -750,11 +745,6 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
             null
         }
     }
-
-    /**
-     * Resolves the recognized start location name for a cluster's start coordinates (REQ-UI-186, ATT-1402).
-     */
-    fun getStartLocationName(lat: Double, lng: Double): String? = getLocationName(lat, lng)
 
     // --- SPLIT CLUSTER ACTIONS (REQ-SET-096, ATT-5900, REQ-UI-505) ---
     private var corridorJob: Job? = null
@@ -835,5 +825,49 @@ class WorkoutClustersViewModel @JvmOverloads constructor(
     init {
         refresh()
         observeClusterMutations()
+    }
+}
+
+private fun buildWorkoutPeakMarkers(
+    application: Application,
+    w: WorkoutData
+): List<ClusterPeakMarker> = buildList {
+    w.startLatLng?.let {
+        add(
+            ClusterPeakMarker(
+                w.id, it, R.drawable.control_start,
+                application.getString(R.string.start), ClusterMarkerType.START
+            )
+        )
+    }
+    w.endLatLng?.let {
+        add(
+            ClusterPeakMarker(
+                w.id, it, R.drawable.control_stop,
+                application.getString(R.string.end), ClusterMarkerType.END
+            )
+        )
+    }
+    w.maxDisplacementLatLng?.let {
+        val apexTitle = application.getString(
+            if (w.isPointToPoint) R.string.route_apex else R.string.max_line_distance
+        )
+        add(ClusterPeakMarker(w.id, it, R.drawable.ic_distance, apexTitle, ClusterMarkerType.DISTANCE))
+    }
+    w.minAltitudeLatLng?.let {
+        add(
+            ClusterPeakMarker(
+                w.id, it, R.drawable.ic_altitude_min,
+                application.getString(R.string.marker_min_altitude), ClusterMarkerType.ALTITUDE_MIN
+            )
+        )
+    }
+    w.maxAltitudeLatLng?.let {
+        add(
+            ClusterPeakMarker(
+                w.id, it, R.drawable.ic_altitude_max,
+                application.getString(R.string.marker_max_altitude), ClusterMarkerType.ALTITUDE_MAX
+            )
+        )
     }
 }

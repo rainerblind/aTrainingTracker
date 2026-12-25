@@ -18,12 +18,17 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,14 +74,7 @@ fun SegmentOnMapScreen(
 ) {
     val bSportType = segment?.bSportType ?: segmentSummary?.bSportType ?: BSportType.UNKNOWN
 
-    val segmentBounds = remember(segmentSummary) {
-        if (segmentSummary?.minLat != null && segmentSummary.maxLat != null && segmentSummary.minLng != null && segmentSummary.maxLng != null) {
-            com.google.android.gms.maps.model.LatLngBounds(
-                LatLng(segmentSummary.minLat, segmentSummary.minLng),
-                LatLng(segmentSummary.maxLat, segmentSummary.maxLng)
-            )
-        } else null
-    }
+    val segmentBounds = remember(segmentSummary) { computeExplicitSegmentBounds(segmentSummary) }
 
     val matchingRoutes by produceState(
         initialValue = emptyList<SegmentMatchedRoute>(),
@@ -120,7 +118,9 @@ fun SegmentOnMapScreen(
                 Column {
                     SegmentHeader(
                         summary = it,
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
                     )
                     HorizontalDivider(
                         modifier = Modifier.fillMaxWidth(),
@@ -129,7 +129,9 @@ fun SegmentOnMapScreen(
                     )
                     SegmentDetails(
                         summary = it,
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
                     )
                 }
             }
@@ -140,4 +142,12 @@ fun SegmentOnMapScreen(
         },
         modifier = modifier
     )
+}
+
+private fun computeExplicitSegmentBounds(
+    segmentSummary: SegmentSummary?
+): com.google.android.gms.maps.model.LatLngBounds? {
+    val sw = segmentSummary?.minLat?.let { lat -> segmentSummary.minLng?.let { lng -> LatLng(lat, lng) } }
+    val ne = segmentSummary?.maxLat?.let { lat -> segmentSummary.maxLng?.let { lng -> LatLng(lat, lng) } }
+    return if (sw != null && ne != null) com.google.android.gms.maps.model.LatLngBounds(sw, ne) else null
 }

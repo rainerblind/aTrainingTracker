@@ -280,10 +280,12 @@ class ANTBikeRadarDeviceTest {
     }
 
     @Test
+    @Tst("TST-CON-032")
     fun testDecodeBroadcastData_commonPages_handledCleanly() {
-        // Page 0x50: Manufacturer
+        // Page 0x50: Manufacturer (ID = 1 -> Garmin)
         val page50 = byteArrayOf(0x50.toByte(), 0, 0, 1, 1, 0, 10, 0)
         radarDevice.decodeBroadcastData(page50)
+        assertEquals(1, radarDevice.detectedManufacturerId)
 
         // Page 0x51: Product Info
         val page51 = byteArrayOf(0x51.toByte(), 0, 1, 0x39.toByte(), 0x30.toByte(), 0, 0, 0)
@@ -293,6 +295,10 @@ class ANTBikeRadarDeviceTest {
         // descriptiveByte = (2 << 4) | 3 = 0x23
         val page52 = byteArrayOf(0x52.toByte(), 0, 0, 0, 0, 0, 128.toByte(), 0x23.toByte())
         radarDevice.decodeBroadcastData(page52)
+
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertEquals(80, radarDevice.batteryPercentage)
+        assertTrue(radarDevice.getActiveTargets().isEmpty())
     }
 
     @Test

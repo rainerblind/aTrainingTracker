@@ -147,6 +147,8 @@ internal fun KnownLocationsFilterFields(
     )
 }
 
+private val KNOWN_LOCATIONS_START_PRESETS = listOf(3, 5, 10, 25)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KnownLocationsMinStartsSection(
@@ -163,7 +165,7 @@ private fun KnownLocationsMinStartsSection(
         )
         Spacer(modifier = Modifier.height(6.dp))
         val startPresets = remember(configuredMinStarts, activeMinStarts) {
-            (listOf(3, 5, 10, 25) + listOfNotNull(configuredMinStarts, activeMinStarts))
+            (KNOWN_LOCATIONS_START_PRESETS + listOfNotNull(configuredMinStarts, activeMinStarts))
                 .distinct()
                 .sorted()
         }
@@ -248,7 +250,11 @@ private fun KnownLocationsFilterBottomSheetLightPreview() {
     }
 }
 
-@Preview(name = "Known Locations Filter Bottom Sheet - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(
+    name = "Known Locations Filter Bottom Sheet - Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun KnownLocationsFilterBottomSheetDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {

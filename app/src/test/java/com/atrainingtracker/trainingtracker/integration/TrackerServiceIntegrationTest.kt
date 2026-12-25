@@ -225,7 +225,8 @@ class TrackerServiceIntegrationTest {
     fun tearDown() {
         try {
             service.onDestroy()
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored teardown service.onDestroy() error: ${e.message}")
         }
         unmockkAll()
         WorkoutRepository.resetForTesting(null)

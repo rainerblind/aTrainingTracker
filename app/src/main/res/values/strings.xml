@@ -1258,6 +1258,11 @@
     <string name="strava_disconnect_dialog_title">Disconnect from Strava?</string>
     <string name="strava_disconnect_dialog_message">Disconnecting will delete all Strava-synced data from this device:\n\n• Starred segments and segment times\n• Strava routes\n• Equipment links to Strava\n• Strava upload tracking for past workouts\n\nYour recorded workouts (summaries, GPS tracks, sensor data) will not be deleted.</string>
     <string name="strava_disconnect_dialog_confirm">Disconnect</string>
+    <string name="cloud_disconnect_dialog_confirm">Disconnect</string>
+    <string name="dropbox_disconnect_dialog_title">Disconnect from Dropbox?</string>
+    <string name="dropbox_disconnect_dialog_message">Disconnecting will revoke Dropbox access on this device and stop automatic Dropbox uploads and backups. Existing files in Dropbox and your local workouts will not be deleted.</string>
+    <string name="google_drive_disconnect_dialog_title">Disconnect from Google Drive?</string>
+    <string name="google_drive_disconnect_dialog_message">Disconnecting will sign out of Google Drive on this device and stop automatic Google Drive uploads and backups. Existing files in Google Drive and your local workouts will not be deleted.</string>
     <string name="strava_overall_rank_description">Overall Rank #%1$d</string>
     <string name="no_workouts_available">No workouts available</string>
     <string name="no_periods_available">No period summaries available</string>
@@ -1793,6 +1798,13 @@
     <string name="tuning_default_format">Default: %1$s</string>
     <string name="reset_to_defaults">Reset to Defaults</string>
     <string name="reset_to_defaults_success">Tuning preferences restored to factory defaults.</string>
+    <string name="tuning_reset_defaults_dialog_title">Reset Expert Settings?</string>
+    <string name="tuning_reset_defaults_dialog_message">All Expert Settings, workout cards, detail tabs, radar, and sensor search settings will be restored to factory defaults. Your workouts and paired sensors will not be deleted.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Reset Auto-Pause Settings?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Auto-Pause settings for %1$s will be restored to factory defaults.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Reset HRV Thresholds?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Your custom HRV DFA α1 thresholds (T1 and T2) will be restored to factory defaults (0.75 / 0.50).</string>
+    <string name="reset_defaults_dialog_confirm">Reset</string>
     <string name="tuning_cat_sensor_search">Sensor Search &amp; Triggers</string>
     <string name="tuning_sensor_search_subtitle">%1$d search rounds, %2$s auto-search</string>
     <string name="tuning_sensor_search_active">Active</string>

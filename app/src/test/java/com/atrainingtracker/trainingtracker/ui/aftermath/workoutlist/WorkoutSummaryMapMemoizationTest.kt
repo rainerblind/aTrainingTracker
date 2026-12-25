@@ -23,16 +23,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
 import com.atrainingtracker.trainingtracker.ui.map.toMapTrack
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +101,7 @@ class WorkoutSummaryMapMemoizationTest {
     )
 
     @Test
+    @Tst("TST-MAP-071.4")
     fun workoutPathPreviewMap_memoizesAcrossUnrelatedChangesAndInvalidatesOnAll9Keys() {
         var workoutState by mutableStateOf(baseWorkoutData())
         var titleState by mutableStateOf<String?>("Start: Munich")
@@ -169,8 +175,10 @@ class WorkoutSummaryMapMemoizationTest {
     }
 
     @Test
+    @Tst("TST-MAP-071.4")
     fun workoutSummary_rendersMapSectionWithValidatedBoundsSafely() {
         val workout = baseWorkoutData()
+        var mapClicked = false
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -181,7 +189,7 @@ class WorkoutSummaryMapMemoizationTest {
                         onSaveAsRoute = {},
                         onDeleteRequest = {},
                         onEditWorkout = {},
-                        onMapClick = {},
+                        onMapClick = { mapClicked = true },
                         preferences = WorkoutCardSectionPreferences(showMapPreview = true),
                         workoutSectionsOrder = listOf(WorkoutSectionType.MAP)
                     )
@@ -189,5 +197,9 @@ class WorkoutSummaryMapMemoizationTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Isar Loop").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Road Bike").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Isar Loop").performClick()
+        assertTrue("Tapping rendered WorkoutSummary header must invoke onMapClick", mapClicked)
     }
 }

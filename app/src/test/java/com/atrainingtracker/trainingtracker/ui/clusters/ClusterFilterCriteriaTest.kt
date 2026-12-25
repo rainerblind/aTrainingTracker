@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import org.junit.Assert.assertEquals
@@ -57,6 +59,7 @@ class ClusterFilterCriteriaTest {
         )
     }
 
+    @Tst("TST-UI-088", "TST-UI-380.3", "TST-UI-380.4", "TST-UI-380.5", "TST-UI-389.3", "TST-UI-389.4")
     @Test
     fun testEmptyCriteriaMatchesEverything() {
         val criteria = ClusterFilterCriteria()

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -79,7 +80,9 @@ fun CloudProviderSettingsContent(
     ) {
         if (isLoading) {
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("cloud_settings_loading_indicator")
             )
         }
 
@@ -127,7 +130,9 @@ fun CloudProviderSettingsContent(
                     Switch(
                         checked = uploadWorkouts,
                         onCheckedChange = onUploadWorkoutsChange,
-                        modifier = Modifier.scale(0.8f)
+                        modifier = Modifier
+                            .scale(0.8f)
+                            .testTag("cloud_upload_workouts_switch")
                     )
                 }
 
@@ -155,7 +160,9 @@ fun CloudProviderSettingsContent(
                     Switch(
                         checked = uploadBackup,
                         onCheckedChange = onUploadBackupChange,
-                        modifier = Modifier.scale(0.8f)
+                        modifier = Modifier
+                            .scale(0.8f)
+                            .testTag("cloud_upload_backup_switch")
                     )
                 }
 
@@ -208,7 +215,9 @@ fun CloudProviderSettingsContent(
                     Switch(
                         checked = wifiOnly,
                         onCheckedChange = onWifiOnlyChange,
-                        modifier = Modifier.scale(0.8f)
+                        modifier = Modifier
+                            .scale(0.8f)
+                            .testTag("cloud_wifi_only_switch")
                     )
                 }
 

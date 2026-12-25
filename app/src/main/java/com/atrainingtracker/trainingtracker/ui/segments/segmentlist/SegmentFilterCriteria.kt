@@ -137,8 +137,10 @@ data class SegmentFilterCriteria(
                 SegmentFilterCriteria(
                     query = json.optString("query", ""),
                     minClimbCategory = if (json.has("minClimbCategory")) json.getInt("minClimbCategory") else null,
-                    minDistanceMeters = if (json.has("minDistanceMeters")) json.getDouble("minDistanceMeters") else null,
-                    minElevationGainMeters = if (json.has("minElevationGainMeters")) json.getDouble("minElevationGainMeters") else null,
+                    minDistanceMeters = json.optDouble("minDistanceMeters").takeIf { json.has("minDistanceMeters") },
+                    minElevationGainMeters = if (json.has("minElevationGainMeters")) {
+                        json.getDouble("minElevationGainMeters")
+                    } else null,
                     hasPR = if (json.has("hasPR")) json.getBoolean("hasPR") else null
                 )
             } catch (_: Exception) {

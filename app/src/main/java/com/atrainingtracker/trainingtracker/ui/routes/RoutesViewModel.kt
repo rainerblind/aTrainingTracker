@@ -68,7 +68,11 @@ class RoutesViewModel @JvmOverloads constructor(
     private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
     private val segmentsRepository: SegmentsRepository = SegmentsRepository.getInstance(application),
     private val gpxRouteImporter: GpxRouteImporter = GpxRouteImporter(application)
-) : BaseMappableListViewModel<RouteWithPath, RouteSortOrder>(application, RouteSortOrder.DISTANCE_TO_USER, RouteSortOrder.DISTANCE_TO_USER) {
+) : BaseMappableListViewModel<RouteWithPath, RouteSortOrder>(
+    application,
+    RouteSortOrder.DISTANCE_TO_USER,
+    RouteSortOrder.DISTANCE_TO_USER
+) {
     private val preferenceManager = MyPreferenceManager.getInstance(application)
     private val tuningDataStore = TuningPreferencesDataStore.getInstance(application)
 
@@ -200,22 +204,9 @@ class RoutesViewModel @JvmOverloads constructor(
         }
     }
 
-    // State for navigation/editing
-    var editingRoute by mutableStateOf<RouteSummary?>(null)
-        private set
-
-    fun startEditing(route: RouteSummary) {
-        editingRoute = route
-    }
-
-    fun stopEditing() {
-        editingRoute = null
-    }
-
     fun updateRoute(summary: RouteSummary) {
         viewModelScope.launch {
             routesRepository.updateRouteSummary(summary)
-            stopEditing()
         }
     }
 

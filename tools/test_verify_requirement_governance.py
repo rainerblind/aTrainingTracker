@@ -10125,5 +10125,169 @@ class TestAtt10795WeeklyGovernanceAndSignoff(unittest.TestCase):
             self.assertFalse(ok_bad_eb)
 
 
+class TestMedTechProfileGovernance(unittest.TestCase):
+    """ATT-10844 / REQ-PRO-174: Verify MedTech engineering profile, crosswalk, allowlist, and opt-in skill hooks."""
+
+    REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    @tst("TST-PRO-174.1")
+    def test_iec62304_crosswalk_covers_required_clauses_and_tags(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        self.assertTrue(os.path.isfile(profile_path))
+        with open(profile_path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("**Document ID**: `DOC-PRO-MEDTECH`", text)
+        self.assertIn("## Change History", text)
+        for clause in ("4.3", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "§6", "§7", "§8", "§9"):
+            self.assertIn(clause, text, f"Missing IEC 62304 clause '{clause}' in iec62304_profile.md")
+        for tag in ("COVERED_BY_ASPICE", "EXTENDED_BY_MEDTECH_PROFILE", "OUT_OF_SCOPE_REGULATORY_QMS"):
+            self.assertIn(tag, text)
+
+    @tst("TST-PRO-174.2")
+    def test_safety_class_mapping_and_dsp_segregation_defined(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        with open(profile_path, encoding="utf-8") as fh:
+            text = fh.read()
+        for token in ("Class A", "Class B", "Class C", "tier-c", "tier-b", "tier-a", "Hazard", "SOUP", "Use-Error", "Verification Dossier"):
+            self.assertIn(token, text, f"Missing safety classification token '{token}'")
+        for pkg in ("banalservice.devices.hrv", "trainingtracker.physiology", "DfaCalculator.kt", "HrvRmssdCalculator.kt", "HrvReadinessCalculator.kt", "PolarPmdStreamCoordinator.kt"):
+            self.assertIn(pkg, text, f"Missing code-grounded DSP/BLE boundary token '{pkg}'")
+        self.assertIn("HrvRollingEngine.kt", text)
+        self.assertIn("Context?", text)
+
+    @tst("TST-PRO-174.3")
+    def test_non_medical_boundary_and_opt_in_skill_hooks(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        with open(profile_path, encoding="utf-8") as fh:
+            profile_text = fh.read()
+        self.assertIn("non-medical sports & wellness", profile_text.lower())
+        self.assertIn("🐞", profile_text)
+        self.assertIn("ATT-10352", profile_text)
+        for skill_rel in (
+            os.path.join(".agents", "skills", "stage1-analysis", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage2-req-test-spec", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage3-impl-plan", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage6-final-review", "SKILL.md"),
+        ):
+            with open(os.path.join(self.REPO_ROOT, skill_rel), encoding="utf-8") as fh:
+                skill_text = fh.read()
+            self.assertIn("medtech-profile", skill_text, f"Missing opt-in medtech-profile hook in {skill_rel}")
+            self.assertIn("iec62304_profile.md", skill_text, f"Missing profile link in {skill_rel}")
+
+    @tst("TST-PRO-174.4")
+    def test_medtech_directory_registered_in_engineering_allowlist(self):
+        self.assertIn("medtech", ALLOWED_ENGINEERING_ENTRIES)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            eng_dir = os.path.join(tmpdir, "docs", "engineering")
+            os.makedirs(os.path.join(eng_dir, "medtech"), exist_ok=True)
+            with open(os.path.join(eng_dir, "medtech", "iec62304_profile.md"), "w", encoding="utf-8") as fh:
+                fh.write("# placeholder\n")
+            ok, errs = verify_engineering_directory_structure(eng_dir=eng_dir)
+            self.assertTrue(ok, f"Expected medtech/ to pass engineering dir check: {errs}")
+
+
+class TestAtt10664WeeklyGovernanceAndRiskCompaction(unittest.TestCase):
+    """ATT-10664 / REQ-PRO-177.3 & .4 / TST-PRO-177.3 & .4."""
+
+    REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    @tst("TST-PRO-177.3")
+    def test_weekly_evidence_norm_weekly_audit_5pct_and_weekly_tag_prior_baseline(self):
+        import tools.verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1. verify_test_evidence hyphen->underscore normalization (weekly/2026-KW52 & weekly_2026-KW52 -> weekly_2026_KW52.json)
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "weekly_2026_KW52.json"), "w", encoding="utf-8") as fh:
+                json.dump({"unit_tests": {"total": 50, "passed": 50, "failures": 0, "errors": 0}}, fh)
+            for target in ("weekly/2026-KW52", "weekly_2026-KW52"):
+                ok_ev, diag_ev = vrg.verify_test_evidence(target_id=target, repo_root=tmpdir, require_ancestry=False)
+                self.assertTrue(ok_ev, f"Expected {target} to resolve weekly_2026_KW52.json: {diag_ev}")
+
+            # 2. verify_qa_audits accepts weekly_audit_*.md at >= 5% while rejecting < 5% and keeping weekly_qa_*.md separate
+            qa_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            os.makedirs(qa_dir, exist_ok=True)
+            wk_pass = os.path.join(qa_dir, "weekly_audit_2026_KW52.md")
+            with open(wk_pass, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Weekly QA Process-Compliance Audit: 2026-KW52\n"
+                    "**Auditor Role**: `qa`\n"
+                    "| **Sample Size** | 2 / 40 tickets (>= 5% stratified dynamic threshold enforced) |\n"
+                    "| **Overall Process Verdict** | **COMPLIANT** |\n"
+                    "| ATT-11001 | COMPLIANT |\n| ATT-11002 | COMPLIANT |\n"
+                )
+            ok_qa, diag_qa = vrg.verify_qa_audits(repo_root=tmpdir)
+            self.assertTrue(ok_qa, f"Expected 2/40 weekly_audit_ to pass >=5%: {diag_qa}")
+            ok_qa_t, diag_qa_t = vrg.verify_qa_audits(sprint_name="weekly/2026-KW52", repo_root=tmpdir)
+            self.assertTrue(ok_qa_t, f"Expected targeted weekly/2026-KW52 audit check to pass: {diag_qa_t}")
+
+            # 2 / 60 is below ceil(60 * 0.05) = 3 -> must fail
+            with open(wk_pass, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Weekly QA Process-Compliance Audit: 2026-KW52\n"
+                    "**Auditor Role**: `qa`\n"
+                    "| **Sample Size** | 2 / 60 tickets (>= 5% stratified dynamic threshold enforced) |\n"
+                    "| **Overall Process Verdict** | **COMPLIANT** |\n"
+                    "| ATT-11001 | COMPLIANT |\n| ATT-11002 | COMPLIANT |\n"
+                )
+            ok_qa_fail, diag_qa_fail = vrg.verify_qa_audits(repo_root=tmpdir)
+            self.assertFalse(ok_qa_fail, f"Expected 2/60 weekly_audit_ to fail <5%: {diag_qa_fail}")
+            self.assertTrue(any("5%" in d for d in diag_qa_fail))
+
+            # 3. _collect_develop_commits_since_prior_baseline scans both refs/tags/sprint/* and refs/tags/weekly/*
+            env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="t@e.com", GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="t@e.com")
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v1\n")
+            subprocess.check_call(["git", "add", "a.txt"], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-1: c1"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "sprint/2026-12-24_03_Nacht", "-m", "sprint tag"], cwd=tmpdir, env=env)
+
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v2\n")
+            subprocess.check_call(["git", "add", "a.txt"], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-2: c2"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            env_t2 = dict(env, GIT_COMMITTER_DATE="2026-12-26T00:00:00Z")
+            subprocess.check_call(["git", "tag", "-a", "weekly/2026-KW52", "-m", "weekly tag"], cwd=tmpdir, env=env_t2)
+
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v3\n")
+            subprocess.check_call(["git", "add", "a.txt"], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-3: c3"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            prior, revs = vrg._collect_develop_commits_since_prior_baseline(tmpdir, develop_ref="develop")
+            self.assertEqual(prior, "weekly/2026-KW52")
+            self.assertEqual(len(revs), 1)
+            prior_excl, revs_excl = vrg._collect_develop_commits_since_prior_baseline(
+                tmpdir, develop_ref="develop", exclude_baseline="weekly/2026-KW52"
+            )
+            self.assertEqual(prior_excl, "sprint/2026-12-24_03_Nacht")
+            self.assertEqual(len(revs_excl), 2)
+
+    @tst("TST-PRO-177.4")
+    def test_risk_register_compacted_and_archive_allowlisted_and_protected(self):
+        import tools.verify_requirement_governance as vrg
+
+        risk_path = os.path.join(self.REPO_ROOT, "docs", "management", "risk_register.md")
+        arch_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "risk_register_archive_2026.md")
+        self.assertTrue(os.path.isfile(risk_path))
+        self.assertTrue(os.path.isfile(arch_path))
+        self.assertLessEqual(os.path.getsize(risk_path), 30720, "docs/management/risk_register.md must be <= 30 KB")
+        self.assertGreater(os.path.getsize(arch_path), 100000, "Archive must preserve full 2026 history")
+
+        with open(risk_path, "r", encoding="utf-8") as fh:
+            rtxt = fh.read()
+        for i in range(1, 14):
+            self.assertIn(f"RISK-{i:03d}", rtxt)
+        for anchor in ("DOC-MGT-RISK", "2026-46.1", "2026-11-10", "2026-46.6", "SKIPPED", "Rule 3.4 / Rule 83", "risk_register_archive_2026.md"):
+            self.assertIn(anchor, rtxt)
+
+        self.assertIn("risk_register_archive_2026.md", ALLOWED_ENGINEERING_ENTRIES)
+        self.assertIn("docs/engineering/risk_register_archive_2026.md", vrg.RETRO_PROTECTED_EXACT)
+        ok_eng, errs_eng = verify_engineering_directory_structure(eng_dir=os.path.join(self.REPO_ROOT, "docs", "engineering"))
+        self.assertTrue(ok_eng, f"Canonical engineering directory check failed: {errs_eng}")
+
+
 if __name__ == "__main__":
     unittest.main()

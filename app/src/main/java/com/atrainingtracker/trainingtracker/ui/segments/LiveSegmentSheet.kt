@@ -19,9 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.segments
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,9 @@ fun LiveSegmentSheet(
     val externalScrubDistance = when (liveSegment.liveData.segmentStatus) {
         LiveSegmentStatus.ON_SEGMENT,
         LiveSegmentStatus.ON_SEGMENT_CLOSE_TO_FINISH -> liveSegment.liveData.distanceOnSegment_raw
-        LiveSegmentStatus.FINISHED -> liveSegment.staticData.summary.distance_raw.coerceAtLeast(liveSegment.liveData.distanceOnSegment_raw)
+        LiveSegmentStatus.FINISHED -> liveSegment.staticData.summary.distance_raw.coerceAtLeast(
+            liveSegment.liveData.distanceOnSegment_raw
+        )
         LiveSegmentStatus.APPROACHING,
         LiveSegmentStatus.FAR_FAR_AWAY -> null
     }

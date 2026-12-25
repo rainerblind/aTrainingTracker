@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,7 +45,9 @@ import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -434,6 +437,45 @@ class AutoPauseTabsScreenUiTest {
             assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
             assertTrue("Screenshot must be non-empty", outFile.length() > 0L)
         }
+    }
+
+    @Test
+    @Tst("TST-SET-157.3")
+    fun resetButton_showsConfirmationDialog_cancelPreservesAndConfirmResetsActiveSport_tstSet157_3() {
+        val configFlow = MutableStateFlow(TuningConfig(autoPauseBikeEnabled = true, autoPauseBikeSpeedThreshold = 5))
+        val mockDataStore = mockk<TuningPreferencesDataStore>(relaxed = true) {
+            every { tuningConfigStateFlow } returns configFlow
+        }
+        val viewModel = AutoPauseViewModel(app, mockDataStore)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                AutoPauseTabsScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val resetDesc = app.getString(R.string.reset_to_defaults)
+        val dialogTitle = app.getString(R.string.auto_pause_reset_defaults_dialog_title)
+
+        // Tap Reset -> confirmation dialog appears, zero resets executed
+        composeTestRule.onNodeWithContentDescription(resetDesc).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(dialogTitle).assertIsDisplayed()
+        coVerify(exactly = 0) { mockDataStore.resetAutoPausePreferences(any()) }
+
+        // Tap Cancel -> dialog closes with zero resets
+        composeTestRule.onNodeWithTag("factory_reset_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(dialogTitle).assertDoesNotExist()
+        coVerify(exactly = 0) { mockDataStore.resetAutoPausePreferences(any()) }
+
+        // Tap Reset -> Confirm -> active sport (BIKE) resets
+        composeTestRule.onNodeWithContentDescription(resetDesc).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("factory_reset_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { mockDataStore.resetAutoPausePreferences(com.atrainingtracker.banalservice.BSportType.BIKE) }
     }
 
     private data class ScreenshotScenario(

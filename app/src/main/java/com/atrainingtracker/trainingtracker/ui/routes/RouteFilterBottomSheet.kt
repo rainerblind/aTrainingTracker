@@ -85,10 +85,14 @@ fun RouteFilterBottomSheet(
         mutableStateOf(FilterFormattingUtils.formatDistanceInputValue(criteria.maxDistanceMeters, distanceMultiplier))
     }
     var minElevationText by remember(criteria.minElevationGainMeters, elevationMultiplier) {
-        mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.minElevationGainMeters, elevationMultiplier))
+        mutableStateOf(
+            FilterFormattingUtils.formatElevationInputValue(criteria.minElevationGainMeters, elevationMultiplier)
+        )
     }
     var maxElevationText by remember(criteria.maxElevationGainMeters, elevationMultiplier) {
-        mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.maxElevationGainMeters, elevationMultiplier))
+        mutableStateOf(
+            FilterFormattingUtils.formatElevationInputValue(criteria.maxElevationGainMeters, elevationMultiplier)
+        )
     }
 
     FilterBottomSheetScaffold(

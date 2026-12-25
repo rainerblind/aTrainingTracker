@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,6 +30,7 @@ import org.junit.Test
  */
 class KnownLocationZoomMathTest {
 
+    @Tst("TST-UI-178.1", "TST-UI-2785.1")
     @Test
     fun testDefaultZoom_isElevenPointTwo() {
         assertEquals(11.2f, KnownLocationZoomMath.DEFAULT_THUMBNAIL_ZOOM, 0.0001f)

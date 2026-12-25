@@ -18,31 +18,51 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.segments.LiveSegmentData
+import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
+import com.atrainingtracker.trainingtracker.segments.SegmentSummary
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit tests verifying [LiveSegmentSheet] composition, design tokens, and layout integration (REQ-UI-196, TST-UI-150, ATT-1644).
+ * Behavioral Compose UI tests verifying [SegmentLiveDetails] state-aware visibility branches
+ * and [BottomSheetDesign] tokens (REQ-UI-196, REQ-UI-379, TST-UI-150, ATT-1644).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class LiveSegmentSheetLayoutTest {
 
-    @Test
-    fun testLiveSegmentSheet_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.segments.LiveSegmentSheetKt")
-        assertNotNull("LiveSegmentSheetKt class must exist", clazz)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val methods = clazz.declaredMethods
-        val sheetMethod = methods.find { it.name.startsWith("LiveSegmentSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("LiveSegmentSheet composable function must exist and be public", sheetMethod)
-        assertTrue(Modifier.isPublic(sheetMethod!!.modifiers))
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-150", "TST-UI-342", "TST-UI-2815")
     @Test
     fun testLiveSegmentSheet_designTokensConformToRefinedSpecs() {
         assertEquals("DragHandleWidth must be 32.dp", 32.dp, BottomSheetDesign.DragHandleWidth)
@@ -50,95 +70,77 @@ class LiveSegmentSheetLayoutTest {
     }
 
     @Test
-    fun testMapDetailLayout_composableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
+    fun testSegmentLiveDetails_approachingState_rendersStartInAndRemainingWithoutOffset() {
+        val data = LiveSegmentData(
+            segmentStatus = LiveSegmentStatus.APPROACHING,
+            distanceToStart = "220 m",
+            remainingDistance = "1.2 km",
+            segmentOffset = "9 m"
+        )
 
-        val methods = clazz.declaredMethods
-        val layoutMethod = methods.find { it.name.startsWith("MapDetailLayout") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("MapDetailLayout composable function must exist and be public", layoutMethod)
-        assertTrue(Modifier.isPublic(layoutMethod!!.modifiers))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SegmentLiveDetails(liveSegmentData = data)
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_start_in, "220 m")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_remaining, "1.2 km")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_offset, "9 m")).assertDoesNotExist()
     }
 
     @Test
-    fun testLiveSegmentSheet_suppressesZoomControls() {
-        var dir = java.io.File(System.getProperty("user.dir") ?: ".")
-        while (!java.io.File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        val file = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/LiveSegmentSheet.kt")
-        assertTrue("LiveSegmentSheet.kt must exist", file.exists())
-        val content = file.readText()
-        assertTrue(
-            "LiveSegmentSheet must pass showZoomControls = false to MapDetailLayout (REQ-UI-197, ATT-1736)",
-            content.contains("showZoomControls = false")
+    fun testSegmentLiveDetails_finishedState_rendersPastFinishAndPrDeltaWithoutRemainingOrOffset() {
+        val data = LiveSegmentData(
+            segmentStatus = LiveSegmentStatus.FINISHED,
+            distanceOnSegment = "1.2 km",
+            distancePastFinish = "85 m",
+            remainingDistance = "0 m",
+            segmentOffset = "3 m",
+            timeOnSegment = "02:15",
+            prDeltaSeconds = -5L,
+            prDeltaFormatted = "-00:05"
         )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SegmentLiveDetails(liveSegmentData = data)
+            }
+        }
+
+        composeTestRule.onNodeWithText("1.2 km").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_past_finish, "85 m")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_pr_delta, "-00:05")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_remaining, "0 m")).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_offset, "3 m")).assertDoesNotExist()
     }
 
     @Test
-    fun testLiveSegmentSheet_unifiedSurfaceBackgroundContract() {
-        var dir = java.io.File(System.getProperty("user.dir") ?: ".")
-        while (!java.io.File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
+    fun testSegmentLiveDetails_onSegmentState_rendersDistanceRemainingAndOffset() {
+        val data = LiveSegmentData(
+            segmentStatus = LiveSegmentStatus.ON_SEGMENT,
+            distanceOnSegment = "450 m",
+            remainingDistance = "750 m",
+            segmentOffset = "5 m"
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SegmentLiveDetails(liveSegmentData = data)
+            }
         }
 
-        // 1. Verify SensorGridScreen.kt configures sheetContainerColor and mounts LiveTrackingSheetContainer
-        val sensorGridFile = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt")
-        assertTrue("SensorGridScreen.kt must exist", sensorGridFile.exists())
-        val sensorGridContent = sensorGridFile.readText()
-        assertTrue(
-            "SensorGridScreen must configure sheetContainerColor = MaterialTheme.colorScheme.surface (REQ-UI-196, ATT-1735)",
-            sensorGridContent.contains("sheetContainerColor = MaterialTheme.colorScheme.surface")
-        )
-        assertTrue(
-            "SensorGridScreen must mount live sheets inside LiveTrackingSheetContainer (REQ-UI-196, ATT-1735, REQ-UI-366)",
-            sensorGridContent.contains("LiveTrackingSheetContainer")
-        )
-
-        val containerFile = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingSheetContainer.kt")
-        assertTrue("LiveTrackingSheetContainer.kt must exist", containerFile.exists())
-        val containerContent = containerFile.readText()
-        assertTrue(
-            "LiveTrackingSheetContainer must apply background(MaterialTheme.colorScheme.surface, shape = BottomSheetDesign.SheetShape) (REQ-UI-196, ATT-1735, REQ-UI-366)",
-            containerContent.contains(".background(MaterialTheme.colorScheme.surface, shape = BottomSheetDesign.SheetShape)")
-        )
-
-        // 2. Verify MapDetailLayout.kt applies background(surface) in sheet mode (!useStatusBarsPadding)
-        val mapDetailFile = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapDetailLayout.kt")
-        assertTrue("MapDetailLayout.kt must exist", mapDetailFile.exists())
-        val mapDetailContent = mapDetailFile.readText()
-        assertTrue(
-            "MapDetailLayout must apply background(surface) when !useStatusBarsPadding (REQ-UI-196, ATT-1735)",
-            mapDetailContent.contains("if (!useStatusBarsPadding) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier")
-        )
-
-        // 3. Verify LiveSegmentSheet.kt delegates header to LiveTrackingEntitySheet with surface background (REQ-UI-196, REQ-UI-383, ATT-3576)
-        val liveSheetFile = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/LiveSegmentSheet.kt")
-        assertTrue("LiveSegmentSheet.kt must exist", liveSheetFile.exists())
-        val liveSheetContent = liveSheetFile.readText()
-        assertTrue(
-            "LiveSegmentSheet header must delegate to LiveTrackingEntitySheet (REQ-UI-196, REQ-UI-383, ATT-3576)",
-            liveSheetContent.contains("LiveTrackingEntitySheet(")
-        )
-        assertFalse(
-            "LiveSegmentSheet must not instantiate raw HorizontalDivider directly (REQ-UI-383, ATT-3576)",
-            liveSheetContent.contains("HorizontalDivider(")
-        )
-        val entitySheetFile = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/LiveTrackingEntitySheet.kt")
-        assertTrue("LiveTrackingEntitySheet.kt must exist", entitySheetFile.exists())
-        val entitySheetContent = entitySheetFile.readText()
-        assertTrue(
-            "LiveTrackingEntitySheet must apply background(MaterialTheme.colorScheme.surface) (REQ-UI-196, REQ-UI-383)",
-            entitySheetContent.contains(".background(MaterialTheme.colorScheme.surface)")
-        )
+        composeTestRule.onNodeWithText("450 m").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_remaining, "750 m")).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.segment_status_offset, "5 m")).assertIsDisplayed()
     }
 
     @Test
     fun testLiveSegmentSheet_evaluatesFinishedDistanceUsingDistanceRawWithoutCrashing() {
-        val summary = com.atrainingtracker.trainingtracker.segments.SegmentSummary(
+        val summary = SegmentSummary(
             stravaId = 12345L,
             name = "Test Segment",
-            bSportType = com.atrainingtracker.banalservice.BSportType.BIKE,
+            bSportType = BSportType.BIKE,
             climbCategory_raw = 0,
             climbCategory = "NC",
             prTime_raw = 120,
@@ -155,66 +157,13 @@ class LiveSegmentSheetLayoutTest {
             elevationMax = "250 m",
             map_polyline = "abcde"
         )
-        val liveData = com.atrainingtracker.trainingtracker.segments.LiveSegmentData(
-            segmentStatus = com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus.FINISHED,
+        val liveData = LiveSegmentData(
+            segmentStatus = LiveSegmentStatus.FINISHED,
             distanceOnSegment_raw = 766.0
         )
-        // Verify formula: summary.distance_raw.coerceAtLeast(liveData.distanceOnSegment_raw)
-        // With distance_raw = 766.0, evaluation does not throw NumberFormatException even though summary.distance is "766 m"
-        val evaluatedDistance = summary.distance_raw.coerceAtLeast(liveData.distanceOnSegment_raw)
-        assertEquals(766.0, evaluatedDistance, 0.001)
+        assertEquals(766.0, summary.distance_raw.coerceAtLeast(liveData.distanceOnSegment_raw), 0.001)
 
-        // Verify with comma-formatted decimal distance (e.g. "1,2 km")
         val localizedSummary = summary.copy(distance = "1,2 km", distance_raw = 1200.0)
-        val localizedEvaluatedDistance = localizedSummary.distance_raw.coerceAtLeast(liveData.distanceOnSegment_raw)
-        assertEquals(1200.0, localizedEvaluatedDistance, 0.001)
-    }
-
-    @Test
-    fun testSegmentLiveDetails_stateAwareVisibilityBranches() {
-        var dir = java.io.File(System.getProperty("user.dir") ?: ".")
-        while (!java.io.File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        val file = java.io.File(dir, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentLiveDetails.kt")
-        assertTrue("SegmentLiveDetails.kt must exist", file.exists())
-        val content = file.readText()
-
-        // 1. Verify state-aware branching on LiveSegmentStatus
-        assertTrue(
-            "SegmentLiveDetails must branch using when (liveSegmentData.segmentStatus)",
-            content.contains("when (liveSegmentData.segmentStatus)")
-        )
-
-        // 2. In APPROACHING, verify segment_status_start_in is used and offset is not rendered
-        assertTrue(
-            "APPROACHING state branch must exist",
-            content.contains("LiveSegmentStatus.APPROACHING ->")
-        )
-        val approachingSection = content.substringAfter("LiveSegmentStatus.APPROACHING ->").substringBefore("LiveSegmentStatus.FINISHED ->")
-        assertTrue("APPROACHING branch must show start_in", approachingSection.contains("R.string.segment_status_start_in"))
-        assertTrue("APPROACHING branch must show remaining", approachingSection.contains("R.string.segment_status_remaining"))
-        assertFalse("APPROACHING branch must not render offset", approachingSection.contains("R.string.segment_status_offset"))
-
-        // 3. In FINISHED, verify segment_status_past_finish is rendered while remaining and offset are omitted
-        val finishedSection = content.substringAfter("LiveSegmentStatus.FINISHED ->").substringBefore("else ->")
-        assertTrue("FINISHED branch must show distanceOnSegment", finishedSection.contains("liveSegmentData.distanceOnSegment"))
-        assertTrue("FINISHED branch must show past_finish", finishedSection.contains("R.string.segment_status_past_finish"))
-        assertFalse("FINISHED branch must not render remaining", finishedSection.contains("R.string.segment_status_remaining"))
-        assertFalse("FINISHED branch must not render offset", finishedSection.contains("R.string.segment_status_offset"))
-
-        // 4. In FINISHED with PR delta, verify PR delta format and TTColor.Zone2 styling
-        assertTrue(
-            "FINISHED PR delta check must verify prDeltaFormatted != null",
-            content.contains("liveSegmentData.segmentStatus == LiveSegmentStatus.FINISHED && liveSegmentData.prDeltaFormatted != null")
-        )
-        assertTrue(
-            "PR delta must use string resource segment_status_pr_delta",
-            content.contains("R.string.segment_status_pr_delta")
-        )
-        assertTrue(
-            "PR delta <= 0 must use TTColor.Zone2",
-            content.contains("TTColor.Zone2")
-        )
+        assertEquals(1200.0, localizedSummary.distance_raw.coerceAtLeast(liveData.distanceOnSegment_raw), 0.001)
     }
 }

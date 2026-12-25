@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.segments.segmentlist
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
@@ -116,6 +118,7 @@ class SegmentListViewModelTest {
         )
     }
 
+    @Tst("TST-MAP-063")
     @Test
     fun testInitializationWithoutCrash() {
         val viewModel = createViewModel()

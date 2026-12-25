@@ -24,47 +24,10 @@ import androidx.compose.ui.Modifier
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.components.core.EntityDetailSheetScaffold
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-
-/**
- * Computes tight LatLngBounds enclosing the route path, with zero-area expansion fallback.
- */
-fun calculateRouteBounds(route: RouteWithPath): LatLngBounds? {
-    val points = route.path.map { it.latLng }
-    if (points.isEmpty()) {
-        val summary = route.summary
-        if (summary.minLat != null && summary.maxLat != null && summary.minLng != null && summary.maxLng != null) {
-            return LatLngBounds(
-                LatLng(summary.minLat, summary.minLng),
-                LatLng(summary.maxLat, summary.maxLng)
-            )
-        }
-        return null
-    }
-    val builder = LatLngBounds.builder()
-    points.forEach { builder.include(it) }
-    val bounds = builder.build()
-    return if (bounds.northeast.latitude == bounds.southwest.latitude &&
-        bounds.northeast.longitude == bounds.southwest.longitude
-    ) {
-        LatLngBounds(
-            LatLng(bounds.southwest.latitude - 0.001, bounds.southwest.longitude - 0.001),
-            LatLng(bounds.northeast.latitude + 0.001, bounds.northeast.longitude + 0.001)
-        )
-    } else {
-        bounds
-    }
-}
 
 /**
  * Dedicated Route Detail Bottom Sheet (REQ-UI-315 / REQ-UI-316 / REQ-UI-333 / ATT-2860 / ATT-3053).
- *
- * Directly hosts [RouteOnMapScreen] inside [EntityDetailSheetScaffold] to ensure
- * 100% visual and functional identity with the map screen layout:
- * 1. Unified header featuring [RouteSummaryHeader].
- * 2. Interactive [com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout] with elevation profile scrubbing and collapsible map viewport.
- * 3. Shared [EntityDetailSheetScaffold] container with standardized floating close button.
+ * Passes nullable [onToggleSelection] directly to [RouteOnMapScreen] so no-op switches are never rendered (§1.2).
  */
 @Composable
 fun RouteDetailSheet(
@@ -81,7 +44,7 @@ fun RouteDetailSheet(
         RouteOnMapScreen(
             route = routeWithPath.toMapRoute(isActiveNavigation = isActiveNavigation),
             routeSummary = routeWithPath.summary,
-            onToggleSelection = onToggleSelection ?: {},
+            onToggleSelection = onToggleSelection,
             modifier = Modifier.fillMaxSize(),
             useStatusBarsPadding = false
         )

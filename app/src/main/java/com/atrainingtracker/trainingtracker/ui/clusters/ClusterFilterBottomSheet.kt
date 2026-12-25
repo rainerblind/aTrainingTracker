@@ -60,7 +60,8 @@ import com.atrainingtracker.trainingtracker.ui.common.filters.NumericIntervalFil
 import com.atrainingtracker.trainingtracker.ui.common.filters.StartLocationFilterSection
 
 /**
- * Material 3 modal bottom sheet for multi-dimensional Favorite Tracks / Workout Clusters filtering (REQ-UI-187, REQ-UI-417.2).
+ * Material 3 modal bottom sheet for multi-dimensional Favorite Tracks / Workout Clusters filtering
+ * (REQ-UI-187, REQ-UI-417.2).
  *
  * Employs [FilterBottomSheetScaffold] for strict consistency with workout, route, and segment filtering.
  * Allows users to search by keyword (track name), filter by favorite starting locations (Lieblingsorte),
@@ -74,6 +75,16 @@ import com.atrainingtracker.trainingtracker.ui.common.filters.StartLocationFilte
  * @param onDismissRequest Callback invoked when the sheet is closed.
  * @param knownLocations List of available favorite locations for spatial filtering.
  */
+private val CLUSTER_HIT_COUNT_THRESHOLDS = listOf(3, 5, 10, 25)
+private const val PREVIEW_MIN_HIT_COUNT = 5
+private const val PREVIEW_ALTITUDE_M = 500.0
+private const val PREVIEW_RADIUS_M = 100
+private const val PREVIEW_HOME_LAT = 48.0
+private const val PREVIEW_HOME_LNG = 11.5
+private const val PREVIEW_HOME_HITS = 12
+private const val PREVIEW_VACATION_LAT = 47.5
+private const val PREVIEW_VACATION_LNG = 12.0
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ClusterFilterBottomSheet(
@@ -99,10 +110,14 @@ fun ClusterFilterBottomSheet(
         mutableStateOf(FilterFormattingUtils.formatDistanceInputValue(criteria.maxDistanceMeters, distanceMultiplier))
     }
     var minElevationText by remember(criteria.minElevationGainMeters, elevationMultiplier) {
-        mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.minElevationGainMeters, elevationMultiplier))
+        mutableStateOf(
+            FilterFormattingUtils.formatElevationInputValue(criteria.minElevationGainMeters, elevationMultiplier)
+        )
     }
     var maxElevationText by remember(criteria.maxElevationGainMeters, elevationMultiplier) {
-        mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.maxElevationGainMeters, elevationMultiplier))
+        mutableStateOf(
+            FilterFormattingUtils.formatElevationInputValue(criteria.maxElevationGainMeters, elevationMultiplier)
+        )
     }
 
     FilterBottomSheetScaffold(
@@ -130,30 +145,13 @@ fun ClusterFilterBottomSheet(
 
         // 2. Equipment Selection
         if (availableEquipment.isNotEmpty()) {
-            Column {
-                Text(
-                    text = stringResource(R.string.filter_section_equipment),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    availableEquipment.forEach { equipName ->
-                        FilterChip(
-                            selected = (draft.equipmentName == equipName),
-                            onClick = {
-                                draft = draft.copy(
-                                    equipmentName = if (draft.equipmentName == equipName) null else equipName
-                                )
-                            },
-                            label = { Text(equipName) }
-                        )
-                    }
+            ClusterEquipmentFilterSection(
+                availableEquipment = availableEquipment,
+                selectedEquipment = draft.equipmentName,
+                onSelectEquipment = { equip ->
+                    draft = draft.copy(equipmentName = if (draft.equipmentName == equip) null else equip)
                 }
-            }
+            )
         }
 
         // 3. Distance Interval (REQ-UI-417.2, REQ-UI-508.3, REQ-UI-509.2)
@@ -194,33 +192,14 @@ fun ClusterFilterBottomSheet(
         )
 
         // 5. Minimum Recordings / Hit Count Thresholds
-        Column {
-            Text(
-                text = stringResource(R.string.filter_section_recordings),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Recordings Count Thresholds: 3, 5, 10, 25
-                listOf(3, 5, 10, 25).forEach { count ->
-                    FilterChip(
-                        selected = (draft.minHitCount == count),
-                        onClick = {
-                            draft = draft.copy(
-                                minHitCount = if (draft.minHitCount == count) null else count
-                            )
-                        },
-                        label = { Text(stringResource(R.string.filter_min_recordings_chip_format, count)) }
-                    )
-                }
+        ClusterRecordingsFilterSection(
+            selectedMinHitCount = draft.minHitCount,
+            onSelectMinHitCount = { count ->
+                draft = draft.copy(minHitCount = if (draft.minHitCount == count) null else count)
             }
-        }
+        )
 
-        // 6. Favorite Locations Selection (Start at / Lieblingsorte, REQ-UI-187, REQ-UI-194, REQ-UI-208, REQ-UI-467, REQ-UI-509.3)
+        // 6. Favorite Locations Selection (REQ-UI-187, REQ-UI-194, REQ-UI-208, REQ-UI-467, REQ-UI-509.3)
         StartLocationFilterSection(
             title = stringResource(R.string.filter_section_start_at),
             knownLocations = knownLocations,
@@ -238,19 +217,94 @@ fun ClusterFilterBottomSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClusterEquipmentFilterSection(
+    availableEquipment: List<String>,
+    selectedEquipment: String?,
+    onSelectEquipment: (String) -> Unit
+) {
+    Column {
+        Text(
+            text = stringResource(R.string.filter_section_equipment),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            availableEquipment.forEach { equipName ->
+                FilterChip(
+                    selected = (selectedEquipment == equipName),
+                    onClick = { onSelectEquipment(equipName) },
+                    label = { Text(equipName) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClusterRecordingsFilterSection(
+    selectedMinHitCount: Int?,
+    onSelectMinHitCount: (Int) -> Unit
+) {
+    Column {
+        Text(
+            text = stringResource(R.string.filter_section_recordings),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CLUSTER_HIT_COUNT_THRESHOLDS.forEach { count ->
+                FilterChip(
+                    selected = (selectedMinHitCount == count),
+                    onClick = { onSelectMinHitCount(count) },
+                    label = { Text(stringResource(R.string.filter_min_recordings_chip_format, count)) }
+                )
+            }
+        }
+    }
+}
+
 @Preview(name = "Cluster Filter Bottom Sheet - Light", showBackground = true)
 @Composable
 private fun ClusterFilterBottomSheetLightPreview() {
     ATrainingTrackerTheme(darkTheme = false) {
         ClusterFilterBottomSheet(
-            criteria = ClusterFilterCriteria(minHitCount = 5),
+            criteria = ClusterFilterCriteria(minHitCount = PREVIEW_MIN_HIT_COUNT),
             availableEquipment = listOf("Bike", "Running Shoes"),
             onApplyCriteria = {},
             onClearAll = {},
             onDismissRequest = {},
             knownLocations = listOf(
-                KnownLocationItem(1L, "Home Base", 500.0, 100, LatLng(48.0, 11.5), 12, false, ElevationSource.GPS_FALLBACK),
-                KnownLocationItem(2L, "Vacation Spot", 500.0, 100, LatLng(47.5, 12.0), 2, false, ElevationSource.GPS_FALLBACK)
+                KnownLocationItem(
+                    1L,
+                    "Home Base",
+                    PREVIEW_ALTITUDE_M,
+                    PREVIEW_RADIUS_M,
+                    LatLng(PREVIEW_HOME_LAT, PREVIEW_HOME_LNG),
+                    PREVIEW_HOME_HITS,
+                    false,
+                    ElevationSource.GPS_FALLBACK
+                ),
+                KnownLocationItem(
+                    2L,
+                    "Vacation Spot",
+                    PREVIEW_ALTITUDE_M,
+                    PREVIEW_RADIUS_M,
+                    LatLng(PREVIEW_VACATION_LAT, PREVIEW_VACATION_LNG),
+                    2,
+                    false,
+                    ElevationSource.GPS_FALLBACK
+                )
             )
         )
     }

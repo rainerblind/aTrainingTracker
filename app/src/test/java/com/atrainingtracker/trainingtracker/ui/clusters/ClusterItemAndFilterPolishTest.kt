@@ -18,200 +18,138 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
-import org.junit.Assert.assertEquals
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural, UI layout, and state healing contract tests for ClusterItem and Filter Bottom Sheet polish
- * (ATT-5846 / REQ-UI-493 / TST-UI-493).
+ * Behavioral Compose UI and 9-locale localization tests for [WorkoutClusterMetadataBlock]
+ * effective hit count healing and bidirectional location badges (ATT-5846 / REQ-UI-493 / TST-UI-493).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class ClusterItemAndFilterPolishTest {
 
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../app/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found: $relativePath across candidates $candidates")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-493", "TST-UI-2815")
     @Test
-    fun effectiveHitCount_resolvesMaxOfDbHitCountAndSummaryStats() {
-        // REQ-UI-493.1: Clusters with hitCount == 0 in SQLite but with recorded workouts in WorkoutSummaries
-        // must display the accurate non-zero count.
-        val clusterHitCountZero = 0
-        val summaryWorkoutCount = 5
-        val effective1 = maxOf(clusterHitCountZero, summaryWorkoutCount)
-        assertEquals(5, effective1)
-
-        val clusterHitCountThree = 3
-        val summaryWorkoutCountNull: Int? = null
-        val effective2 = maxOf(clusterHitCountThree, summaryWorkoutCountNull ?: 0)
-        assertEquals(3, effective2)
-
-        val clusterHitCountTwo = 2
-        val summaryWorkoutCountFour = 4
-        val effective3 = maxOf(clusterHitCountTwo, summaryWorkoutCountFour)
-        assertEquals(4, effective3)
-    }
-
-    @Test
-    fun repository_loadAllClustersLightweight_containsHitCountSelfHealingLogic() {
-        // TST-UI-493.1: Verify WorkoutClusterRepository.kt heals clusters where hitCount == 0
-        val repoFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterRepository.kt")
-        val content = repoFile.readText()
-
-        assertTrue(
-            "WorkoutClusterRepository should self-heal clusters with desynchronized hitCount",
-            content.contains("cluster.hitCount == 0 && statCount > 0")
+    fun workoutClusterMetadataBlock_displaysEffectiveHitCountAndBidirectionalLocationBadge() {
+        val cluster = WorkoutCluster(
+            id = 10L,
+            name = "Commute Loop",
+            probableSportId = 1L,
+            startLat = 48.10,
+            startLng = 11.50,
+            endLat = 48.15,
+            endLng = 11.60,
+            maxDispLat = 48.12,
+            maxDispLng = 11.55,
+            refDistance = 15000.0,
+            hitCount = 0
         )
-        assertTrue(
-            "WorkoutClusterRepository should update healed cluster in DB",
-            content.contains("clusterDb.updateCluster(updated)")
+        val stats = WorkoutClusterStats(
+            clusterId = 10L,
+            workoutCount = 5,
+            avgSpeedMps = 6.25,
+            avgDurationSec = 2400L,
+            bestDurationSec = 2100L,
+            totalDistanceMeters = 75000.0
         )
-    }
+        val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { getSportName(1L) } returns "Road Bike"
+            every { getBSportType(1L) } returns BSportType.BIKE
+            every { getLinkedEquipment(1L) } returns listOf("Canyon Endurace")
+            every { clusterStats } returns MutableStateFlow(mapOf(10L to stats))
+            every { getLocationName(48.10, 11.50) } returns "Home"
+            every { getLocationName(48.15, 11.60) } returns "Office"
+        }
 
-    @Test
-    fun bidirectionalLocationFormatting_resolvesEndpointsCorrectly() {
-        // REQ-UI-493.2: Formatting logic test
-        fun resolveLocationText(
-            startLocation: String?,
-            endLocation: String?,
-            startAndDestTemplate: (String) -> String,
-            startOnlyTemplate: (String) -> String,
-            destOnlyTemplate: (String) -> String
-        ): String? {
-            return when {
-                startLocation != null && endLocation != null -> {
-                    if (startLocation == endLocation) {
-                        startAndDestTemplate(startLocation)
-                    } else {
-                        "$startLocation → $endLocation"
-                    }
-                }
-                startLocation != null -> startOnlyTemplate(startLocation)
-                endLocation != null -> destOnlyTemplate(endLocation)
-                else -> null
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterMetadataBlock(cluster = cluster, viewModel = vm)
             }
         }
 
-        // Loop route (same start & destination)
-        val loop = resolveLocationText("Home", "Home", { "Start & Ziel: $it" }, { "Start: $it" }, { "Ziel: $it" })
-        assertEquals("Start & Ziel: Home", loop)
-
-        // Point-to-point route (different start & destination)
-        val p2p = resolveLocationText("Home", "Work", { "Start & Ziel: $it" }, { "Start: $it" }, { "Ziel: $it" })
-        assertEquals("Home → Work", p2p)
-
-        // Single start only
-        val startOnly = resolveLocationText("Home", null, { "Start & Ziel: $it" }, { "Start: $it" }, { "Ziel: $it" })
-        assertEquals("Start: Home", startOnly)
-
-        // Single destination only
-        val destOnly = resolveLocationText(null, "Work", { "Start & Ziel: $it" }, { "Start: $it" }, { "Ziel: $it" })
-        assertEquals("Ziel: Work", destOnly)
+        composeTestRule.onNodeWithText("Home → Office").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.resources.getQuantityString(R.plurals.cluster_recordings, 5, 5))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Canyon Endurace", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun viewModel_exposesGeneralLocationNameLookup() {
-        // TST-UI-493.2: Verify WorkoutClustersViewModel.kt exposes getLocationName
-        val vmFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersViewModel.kt")
-        val content = vmFile.readText()
+    fun workoutClusterMetadataBlock_formatsLoopStartAndDestinationBadge() {
+        val cluster = WorkoutCluster(
+            id = 11L,
+            name = "Home Loop",
+            probableSportId = 1L,
+            startLat = 48.10,
+            startLng = 11.50,
+            endLat = 48.10,
+            endLng = 11.50,
+            maxDispLat = 48.15,
+            maxDispLng = 11.55,
+            refDistance = 20000.0,
+            hitCount = 3
+        )
+        val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { getSportName(1L) } returns "Road Bike"
+            every { getBSportType(1L) } returns BSportType.BIKE
+            every { getLinkedEquipment(1L) } returns emptyList()
+            every { clusterStats } returns MutableStateFlow(emptyMap())
+            every { getLocationName(48.10, 11.50) } returns "Home"
+        }
 
-        assertTrue(
-            "WorkoutClustersViewModel should define getLocationName",
-            content.contains("fun getLocationName(lat: Double, lng: Double): String?")
-        )
-        assertTrue(
-            "WorkoutClustersViewModel getStartLocationName should delegate to getLocationName",
-            content.contains("fun getStartLocationName(lat: Double, lng: Double): String? = getLocationName(lat, lng)")
-        )
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterMetadataBlock(cluster = cluster, viewModel = vm)
+            }
+        }
 
-    @Test
-    fun clusterComponents_rendersLandscapeThumbnailAndConstrainedEquipment() {
-        // TST-UI-493.3: Verify 175x120dp landscape thumbnail constants and maxLines = 1 for equipment
-        val componentsFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterComponents.kt")
-        val content = componentsFile.readText()
-
-        assertTrue(
-            "ClusterItem and UnclusteredWorkoutItem should define 175.dp x 120.dp landscape map thumbnail constants",
-            content.contains("THUMBNAIL_WIDTH_DP = 175") && content.contains("THUMBNAIL_HEIGHT_DP = 120")
-        )
-        assertTrue(
-            "Thumbnail bounds padding should use named 16-20 px constant",
-            content.contains("THUMBNAIL_BOUNDS_PADDING_PX = 18")
-        )
-        assertTrue(
-            "WorkoutClusterMetadataBlock should constrain equipment with maxLines = 1",
-            content.contains("maxLines = 1")
-        )
-        assertTrue(
-            "WorkoutClusterMetadataBlock should truncate equipment with TextOverflow.Ellipsis",
-            content.contains("overflow = TextOverflow.Ellipsis")
-        )
-        assertTrue(
-            "WorkoutClusterMetadataBlock should derive effectiveHitCount with maxOf",
-            content.contains("val effectiveHitCount = maxOf(cluster.hitCount, stats?.workoutCount ?: 0)")
-        )
-        assertTrue(
-            "WorkoutClusterMetadataBlock should support bidirectional location arrow",
-            content.contains("\"\$startLocationName → \$endLocationName\"")
-        )
-    }
-
-    @Test
-    fun filterBottomSheetScaffold_bindsResetActionSingleLine() {
-        // TST-UI-493.4: Verify filter_reset and maxLines = 1 on reset action button
-        val scaffoldFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/FilterBottomSheetScaffold.kt")
-        val content = scaffoldFile.readText()
-
-        assertTrue(
-            "FilterBottomSheetScaffold should use R.string.filter_reset",
-            content.contains("stringResource(R.string.filter_reset)")
-        )
-        assertFalse(
-            "FilterBottomSheetScaffold should not use R.string.filter_clear_all in bottom action bar",
-            content.contains("stringResource(R.string.filter_clear_all)")
-        )
-        assertTrue(
-            "FilterBottomSheetScaffold reset button should enforce maxLines = 1",
-            content.contains("maxLines = 1")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_start_and_destination, "Home"))
+            .assertIsDisplayed()
     }
 
     @Test
     fun filterReset_existsInAllNineLocalesWithoutEmojis() {
-        // TST-UI-493.4: Verify filter_reset in all 9 values directories
-        val locales = listOf(
-            "values",
-            "values-de",
-            "values-es",
-            "values-fr",
-            "values-it",
-            "values-ja",
-            "values-nl",
-            "values-pl",
-            "values-pt"
-        )
-
         val emojiRegex = Regex("[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF]")
-
-        for (loc in locales) {
-            val file = findSourceFile("src/main/res/$loc/strings.xml")
-            val content = file.readText()
-            assertTrue("strings.xml in $loc must contain filter_reset", content.contains("name=\"filter_reset\""))
-
-            val match = Regex("<string name=\"filter_reset\">(.*?)</string>").find(content)
-            assertNotNull("filter_reset must have content in $loc", match)
-            val value = match!!.groupValues[1]
-            assertFalse("filter_reset in $loc must not contain emojis (ATT-5400): $value", emojiRegex.containsMatchIn(value))
+        for (loc in LocalizationTestCache.LOCALES) {
+            val value = LocalizationTestCache.getStrings(loc)["filter_reset"]
+            assertNotNull("filter_reset must exist in $loc", value)
+            assertFalse("filter_reset in $loc must not contain emojis (ATT-5400): $value", emojiRegex.containsMatchIn(value!!))
             assertTrue("filter_reset in $loc must not be blank", value.isNotBlank())
         }
     }

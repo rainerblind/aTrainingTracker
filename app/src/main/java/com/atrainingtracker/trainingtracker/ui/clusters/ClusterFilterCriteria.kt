@@ -33,7 +33,8 @@ import org.json.JSONObject
  * - [minDistanceMeters]: Minimum reference distance threshold in meters.
  * - [maxDistanceMeters]: Maximum reference distance threshold in meters (REQ-UI-417.1).
  * - [minHitCount]: Minimum number of recorded workouts associated with the cluster.
- * - [startLocationName], [startLocationLat], [startLocationLng], [startLocationRadiusM]: Spatial geofence filter around starting hub (REQ-UI-186).
+ * - [startLocationName], [startLocationLat], [startLocationLng], [startLocationRadiusM]:
+ *   Spatial geofence filter around starting hub (REQ-UI-186).
  *
  * Provides high-performance predicate evaluation via [matches] and lightweight JSON
  * serialization for asynchronous preference persistence via DataStore.
@@ -54,7 +55,8 @@ data class ClusterFilterCriteria(
 ) {
     /**
      * Total count of distinct active filter dimensions.
-     * Distance interval (min or max) and elevation interval (min or max) each count as a single active filter dimension (REQ-UI-417.1, REQ-UI-425).
+     * Distance interval (min or max) and elevation interval (min or max) each count as a single
+     * active filter dimension (REQ-UI-417.1, REQ-UI-425).
      */
     val activeFilterCount: Int
         get() {
@@ -167,7 +169,8 @@ data class ClusterFilterCriteria(
         /**
          * Reconstructs a [ClusterFilterCriteria] instance from its persisted JSON representation.
          * Returns an empty criteria instance if [jsonStr] is null, empty, or unparseable.
-         * Gracefully handles legacy JSON missing [maxDistanceMeters] or elevation bounds by falling back to null (REQ-UI-417.1, REQ-UI-425).
+         * Gracefully handles legacy JSON missing [maxDistanceMeters] or elevation bounds
+         * by falling back to null (REQ-UI-417.1, REQ-UI-425).
          */
         fun fromJson(jsonStr: String?): ClusterFilterCriteria {
             if (jsonStr.isNullOrBlank()) return ClusterFilterCriteria()
@@ -176,15 +179,23 @@ data class ClusterFilterCriteria(
                 ClusterFilterCriteria(
                     query = json.optString("query", ""),
                     equipmentName = if (json.has("equipmentName")) json.getString("equipmentName") else null,
-                    minDistanceMeters = if (json.has("minDistanceMeters")) json.getDouble("minDistanceMeters") else null,
-                    maxDistanceMeters = if (json.has("maxDistanceMeters")) json.getDouble("maxDistanceMeters") else null,
-                    minElevationGainMeters = if (json.has("minElevationGainMeters")) json.getDouble("minElevationGainMeters") else null,
-                    maxElevationGainMeters = if (json.has("maxElevationGainMeters")) json.getDouble("maxElevationGainMeters") else null,
+                    minDistanceMeters = json.optDouble("minDistanceMeters").takeIf { json.has("minDistanceMeters") },
+                    maxDistanceMeters = json.optDouble("maxDistanceMeters").takeIf { json.has("maxDistanceMeters") },
+                    minElevationGainMeters = if (json.has("minElevationGainMeters")) {
+                        json.getDouble("minElevationGainMeters")
+                    } else null,
+                    maxElevationGainMeters = if (json.has("maxElevationGainMeters")) {
+                        json.getDouble("maxElevationGainMeters")
+                    } else null,
                     minHitCount = if (json.has("minHitCount")) json.getInt("minHitCount") else null,
-                    startLocationName = if (json.has("startLocationName")) json.getString("startLocationName") else null,
+                    startLocationName = if (json.has("startLocationName")) {
+                        json.getString("startLocationName")
+                    } else null,
                     startLocationLat = if (json.has("startLocationLat")) json.getDouble("startLocationLat") else null,
                     startLocationLng = if (json.has("startLocationLng")) json.getDouble("startLocationLng") else null,
-                    startLocationRadiusM = if (json.has("startLocationRadiusM")) json.getDouble("startLocationRadiusM") else null
+                    startLocationRadiusM = if (json.has("startLocationRadiusM")) {
+                        json.getDouble("startLocationRadiusM")
+                    } else null
                 )
             } catch (_: Exception) {
                 ClusterFilterCriteria()

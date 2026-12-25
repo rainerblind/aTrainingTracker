@@ -18,103 +18,118 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Contract tests verifying structural integrity, token consumption, and component boundaries
- * of [RouteSelectorSheetKt] (REQ-MAP-024, REQ-UI-280 / TST-UI-240 / ATT-2459).
+ * Behavioral Compose UI tests for [RouteSelectorContent] and [RouteCard]
+ * (REQ-MAP-024, REQ-UI-280 / TST-UI-240 / TST-UI-271 / TST-UI-280 / TST-UI-285).
  */
-// Linked test specs: TST-UI-271, TST-UI-280, TST-UI-285
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteSelectorSheetTest {
 
-    private val sheetClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteSelectorSheetKt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    private fun sampleRoute(): RouteWithPath = RouteWithPath(
+        summary = RouteSummary(
+            id = 301L,
+            externalId = "r-301",
+            name = "Ammersee Express",
+            description = "",
+            isSelected = true,
+            distance = 62000.0,
+            elevationGain = 510.0,
+            bSportType = BSportType.BIKE,
+            source = RouteSource.LOCAL_GPX
+        ),
+        path = emptyList()
+    )
+
+    @Tst("TST-UI-240", "TST-UI-271", "TST-UI-280", "TST-UI-285", "TST-UI-2815")
     @Test
-    fun testRouteSelectorSheet_exposesModalBottomSheetAndContent() {
-        val methods = sheetClass.declaredMethods
+    fun testRouteCard_activeStateDisplaysActiveChipAndSupportsDirectClearAction() {
+        var cleared = false
+        var clicked = false
 
-        val modalSheetMethod = methods.find { it.name == "RouteSelectorModalBottomSheet" }
-        assertNotNull("RouteSelectorSheet must expose RouteSelectorModalBottomSheet", modalSheetMethod)
-
-        val contentMethod = methods.find { it.name == "RouteSelectorContent" }
-        assertNotNull("RouteSelectorSheet must expose RouteSelectorContent", contentMethod)
-
-        val bannerMethod = methods.find { it.name == "ActiveRouteBanner" }
-        assertNotNull("RouteSelectorSheet must expose ActiveRouteBanner", bannerMethod)
-
-        val autoDetectedMethod = methods.find { it.name.startsWith("AutoDetectedRouteBanner") }
-        assertTrue("RouteSelectorSheet must not expose AutoDetectedRouteBanner (REQ-UI-311)", autoDetectedMethod == null)
-
-        val routeCardMethod = methods.find { it.name == "RouteCard" }
-        assertNotNull("RouteSelectorSheet must expose RouteCard", routeCardMethod)
-    }
-
-    @Test
-    fun testRouteSelectorModalBottomSheet_consumesDesignTokens() {
-        val methods = sheetClass.declaredMethods
-        val modalSheetMethod = methods.find { it.name == "RouteSelectorModalBottomSheet" && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteSelectorModalBottomSheet must exist and be public", modalSheetMethod)
-    }
-
-    @Test
-    fun testRouteSelectorContent_doesNotRenderFilterTabsOrTabRow() {
-        val routeFilterTabResult = runCatching {
-            Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteFilterTab")
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteCard(
+                    route = sampleRoute(),
+                    isActive = true,
+                    onClick = { clicked = true },
+                    onClearRoute = { cleared = true }
+                )
+            }
         }
-        assertTrue(
-            "RouteFilterTab class must not exist (REQ-UI-280 / ATT-2459)",
-            routeFilterTabResult.isFailure
-        )
+
+        composeTestRule.onNodeWithText("Ammersee Express").assertIsDisplayed().performClick()
+        assertTrue(clicked)
+
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.route_action_clear))
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("Active RouteCard must invoke onClearRoute when cancel action is tapped", cleared)
     }
 
     @Test
-    fun testRouteSelectorContent_doesNotRenderTakeMeHomeCardUnconditionally() {
-        val methods = sheetClass.declaredMethods
-        val contentMethod = methods.find { it.name == "RouteSelectorContent" }
-        assertNotNull("RouteSelectorContent must exist", contentMethod)
-        assertTrue(
-            "RouteSelectorContent must accept isMidRide boolean parameter",
-            contentMethod!!.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        )
-    }
-
-    @Test
-    fun testRouteCard_displaysSportIconWithAppropriateTokens() {
-        val methods = sheetClass.declaredMethods
-        val cardMethod = methods.find { it.name == "RouteCard" }
-        assertNotNull("RouteCard must exist", cardMethod)
-    }
-
-    @Test
-    fun testRouteCard_preservesActiveRouteChipAndCardColors() {
-        val methods = sheetClass.declaredMethods
-        val cardMethod = methods.find { it.name == "RouteCard" }
-        assertNotNull("RouteCard must exist", cardMethod)
-    }
-
-    @Test
-    fun testRouteSelectorContent_doesNotRenderUpperActiveRouteBanner() {
-        val methods = sheetClass.declaredMethods
-        val bannerMethod = methods.find { it.name == "ActiveRouteBanner" }
-        assertNotNull("ActiveRouteBanner composable must exist", bannerMethod)
-    }
-
-    @Test
-    fun testRouteCard_supportsDirectCancellationAction() {
-        val methods = sheetClass.declaredMethods
-        val cardMethod = methods.find { it.name == "RouteCard" }
-        assertNotNull("RouteCard must exist", cardMethod)
-
-        val paramTypes = cardMethod!!.parameterTypes
-        val hasClearCallback = paramTypes.any {
-            Function0::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function0")
+    fun testRouteSelectorContent_rendersRoutesWithoutFilterTabsOrUpperActiveBanner() {
+        val route = sampleRoute()
+        val vm = mockk<RouteSelectorViewModel>(relaxed = true).apply {
+            every { uiState } returns MutableStateFlow(
+                RouteSelectorUiState(
+                    routes = listOf(route),
+                    totalRouteCount = 1,
+                    activeRoute = route
+                )
+            )
         }
-        assertTrue("RouteCard must accept onClearRoute callback parameter", hasClearCallback)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteSelectorContent(
+                    viewModel = vm,
+                    onRouteSelected = {},
+                    isMidRide = false
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Ammersee Express").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.route_action_clear)).assertIsDisplayed()
     }
 }

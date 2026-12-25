@@ -18,18 +18,52 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import org.junit.Assert.assertFalse
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 
 /**
- * Layout, boundary visibility, and modularity contract tests for Workout Cluster Trend Card (REQ-SET-078 / TST-SET-078).
+ * Behavioral Compose UI and boundary visibility tests for [WorkoutClusterTrendChartCard]
+ * and [WorkoutClusterDetailDashboard] (REQ-SET-078 / TST-SET-078).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class WorkoutClusterTrendLayoutAndVisibilityTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+    }
 
     private fun createWorkout(id: Long, activeTimeSec: Long, avgSpeedMps: Double): WorkoutData {
         return WorkoutData(
@@ -40,7 +74,7 @@ class WorkoutClusterTrendLayoutAndVisibilityTest {
             sportId = 1L,
             sportName = "Radfahren",
             bSportType = BSportType.BIKE,
-            startTimeS = 1000L * id,
+            startTimeS = 1_700_000_000L + (id * 86400L),
             formattedDate = "2026-10-19",
             formattedTime = "10:00",
             localDateTime = LocalDateTime.now(),
@@ -68,133 +102,77 @@ class WorkoutClusterTrendLayoutAndVisibilityTest {
         )
     }
 
-    private fun findSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../app/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Source file not found: $relativePath across candidates $candidates")
-    }
-
+    @Tst("TST-SET-078", "TST-UI-2815")
     @Test
     fun testTrendSeriesEmptyForLessThanTwoWorkouts() {
         val zeroWorkouts = emptyList<WorkoutData>()
         val oneWorkout = listOf(createWorkout(1L, 1800L, 7.5))
         val oneValidOneCorrupt = listOf(
             createWorkout(1L, 1800L, 7.5),
-            createWorkout(2L, 0L, 7.5) // non-positive duration
+            createWorkout(2L, 0L, 7.5)
         )
 
-        val series0 = WorkoutClusterTrendMath.buildTrendSeries(zeroWorkouts, BSportType.BIKE, ClusterTrendMetricMode.DURATION)
-        val series1 = WorkoutClusterTrendMath.buildTrendSeries(oneWorkout, BSportType.BIKE, ClusterTrendMetricMode.DURATION)
-        val seriesCorrupt = WorkoutClusterTrendMath.buildTrendSeries(oneValidOneCorrupt, BSportType.BIKE, ClusterTrendMetricMode.DURATION)
-
-        assertTrue("Empty list must produce empty series", series0.isEmpty)
-        assertTrue("Single workout list must produce empty series", series1.isEmpty)
-        assertTrue("Single valid workout with corrupt second must produce empty series", seriesCorrupt.isEmpty)
+        assertTrue(WorkoutClusterTrendMath.buildTrendSeries(zeroWorkouts, BSportType.BIKE, ClusterTrendMetricMode.DURATION).isEmpty)
+        assertTrue(WorkoutClusterTrendMath.buildTrendSeries(oneWorkout, BSportType.BIKE, ClusterTrendMetricMode.DURATION).isEmpty)
+        assertTrue(WorkoutClusterTrendMath.buildTrendSeries(oneValidOneCorrupt, BSportType.BIKE, ClusterTrendMetricMode.DURATION).isEmpty)
     }
 
     @Test
-    fun testWorkoutClusterTrendChartCardHiddenContract() {
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-        val content = file.readText()
+    fun testWorkoutClusterTrendChartCard_hidesCompletelyWhenFewerThanTwoWorkouts() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterTrendChartCard(
+                    workouts = listOf(createWorkout(1L, 1800L, 7.5)),
+                    sportType = BSportType.BIKE,
+                    onSelectWorkout = {}
+                )
+            }
+        }
 
-        // Must guard against N < 2 inside composable
-        assertTrue(
-            "WorkoutClusterTrendChartCard must return early when points.size < 2",
-            content.contains("if (trendSeries.points.size < 2)") && content.contains("return")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_trend_range_all)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_trend_duration)).assertDoesNotExist()
     }
 
     @Test
-    fun testWorkoutClusterDetailDashboardSplitPaneAndTabHostingContract() {
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapScreen.kt")
-        val content = file.readText()
-
-        // Must pass analyticsContent to MapDetailLayout
-        assertTrue(
-            "WorkoutClusterHeatmapScreen must pass analyticsContent to MapDetailLayout",
-            content.contains("analyticsContent = {") && content.contains("WorkoutClusterDetailDashboard(")
+    fun testWorkoutClusterDetailDashboard_showsTrendTabOnlyWhenAtLeastTwoValidWorkouts() {
+        val cluster = WorkoutCluster(
+            id = 5L,
+            name = "Valley Sprint",
+            probableSportId = 1L,
+            startLat = 48.0,
+            startLng = 11.0,
+            endLat = 48.05,
+            endLng = 11.05,
+            maxDispLat = 48.03,
+            maxDispLng = 11.03,
+            refDistance = 10000.0,
+            hitCount = 2
         )
+        val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { getBSportType(any()) } returns BSportType.BIKE
+            every { clusterStats } returns MutableStateFlow(mapOf(5L to WorkoutClusterStats.EMPTY))
+            every { clusterWorkouts } returns MutableStateFlow(
+                listOf(
+                    createWorkout(1L, 1800L, 7.5),
+                    createWorkout(2L, 1750L, 7.8)
+                )
+            )
+        }
 
-        // WorkoutClusterSummaryHeader must render 2-line header with WorkoutClusterMetadataRow when not editing
-        assertTrue(
-            "WorkoutClusterSummaryHeader must render compact WorkoutClusterMetadataRow",
-            content.contains("WorkoutClusterMetadataRow(")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WorkoutClusterDetailDashboard(
+                    cluster = cluster,
+                    viewModel = vm,
+                    onHitCountClick = {}
+                )
+            }
+        }
 
-        // Must contain validTrendWorkoutsCount check before composing tab switcher / card
-        assertTrue(
-            "WorkoutClusterDetailDashboard must guard trend tab switcher with valid count >= 2",
-            content.contains("validTrendWorkoutsCount >= 2")
-        )
-
-        // Must use SingleChoiceSegmentedButtonRow for Tab 1 / Tab 2 switching
-        assertTrue(
-            "WorkoutClusterDetailDashboard must render SingleChoiceSegmentedButtonRow for detail tabs",
-            content.contains("SingleChoiceSegmentedButtonRow(") &&
-            content.contains("R.string.cluster_tab_statistics") &&
-            content.contains("R.string.cluster_trend_title")
-        )
-    }
-
-    @Test
-    fun testModularityAndLineCount() {
-        val mathFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendMath.kt")
-        val chartFile = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-
-        val mathLines = mathFile.readLines().size
-        val chartLines = chartFile.readLines().size
-
-        assertTrue("WorkoutClusterTrendMath.kt ($mathLines lines) must be strictly < 500 lines", mathLines < 500)
-        assertTrue("WorkoutClusterTrendChartCard.kt ($chartLines lines) must be strictly < 500 lines", chartLines < 500)
-    }
-
-    @Test
-    fun testDensityAdaptivePointSizingAndOutlierVisualContract() {
-        val file = findSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterTrendChartCard.kt")
-        val content = file.readText()
-
-        // Verify adaptive point sizing condition for N > 20
-        assertTrue(
-            "WorkoutClusterTrendChartCard must adapt point radius when points.size > 20",
-            content.contains("points.size > 20") && content.contains("2.dp") && content.contains("4.dp")
-        )
-
-        // Verify PR gold point
-        assertTrue(
-            "WorkoutClusterTrendChartCard must retain gold PR point",
-            content.contains("TTColor.Gold") && content.contains("6.dp")
-        )
-
-        // Verify clamped outlier rendering
-        assertTrue(
-            "WorkoutClusterTrendChartCard must visually differentiate isClampedOutlier points",
-            content.contains("p.isClampedOutlier")
-        )
-
-        // Verify redundant callout card was removed from WorkoutClusterTrendChartCard (ATT-5485 / REQ-SET-078.4)
-        assertFalse(
-            "WorkoutClusterTrendChartCard must remove redundant bottom callout banner",
-            content.contains("Icons.AutoMirrored.Filled.ArrowForward")
-        )
-
-        // Verify direct tap-to-peek launch
-        assertTrue(
-            "WorkoutClusterTrendChartCard must directly dispatch onSelectWorkout on point tap",
-            content.contains("onSelectWorkout(hit.workoutId)")
-        )
-
-        // Verify X and Y axis scale label rendering
-        assertTrue(
-            "WorkoutClusterTrendChartCard must render yAxisTopLabel and yAxisBottomLabel",
-            content.contains("yAxisTopLabel") && content.contains("yAxisBottomLabel")
-        )
-        assertTrue(
-            "WorkoutClusterTrendChartCard must render xAxisStartLabel and xAxisEndLabel",
-            content.contains("xAxisStartLabel") && content.contains("xAxisEndLabel")
-        )
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_tab_statistics)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_trend_title))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_trend_range_all)).assertIsDisplayed()
     }
 }

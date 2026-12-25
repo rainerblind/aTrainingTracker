@@ -15,7 +15,16 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,8 +32,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.MyUnits
 import androidx.compose.ui.Alignment
@@ -55,7 +81,11 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMa
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.*
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.maps.android.compose.rememberMarkerState
 
 private enum class SelectionMode { NONE, START, END, APEX }
 
@@ -89,7 +119,9 @@ fun ManualClusterScreen(
             com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(s, e) >= 150f
         } else false
     }
-    val apexLabel = if (isPointToPoint) stringResource(R.string.route_apex) else stringResource(R.string.max_line_distance)
+    val apexLabel = stringResource(
+        if (isPointToPoint) R.string.route_apex else R.string.max_line_distance
+    )
 
     var selectionMode by remember { mutableStateOf(SelectionMode.NONE) }
     
@@ -120,7 +152,8 @@ fun ManualClusterScreen(
                     }
                 },
                 actions = {
-                    val isValid = name.isNotBlank() && startPos != null && endPos != null && apexPos != null && parsedDistance != null
+                    val hasCoords = startPos != null && endPos != null && apexPos != null
+                    val isValid = name.isNotBlank() && hasCoords && parsedDistance != null
                     Button(
                         onClick = {
                             val sportId = sportTypesList.find { it.name == selectedSportName }?.id ?: -1L
@@ -184,7 +217,9 @@ fun ManualClusterScreen(
                         onValueChange = { distanceStr = it },
                         label = {
                             val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
-                            val unitStr = stringResource(if (isImperial) R.string.units_distance_imperial else R.string.units_distance_metric)
+                            val unitStr = stringResource(
+                                if (isImperial) R.string.units_distance_imperial else R.string.units_distance_metric
+                            )
                             Text(stringResource(R.string.cluster_manual_distance_hint, unitStr))
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -210,7 +245,13 @@ fun ManualClusterScreen(
                         isSelected = selectionMode == SelectionMode.START,
                         hasValue = startPos != null,
                         color = TTColor.StartPoint,
-                        onClick = { selectionMode = if (selectionMode == SelectionMode.START) SelectionMode.NONE else SelectionMode.START },
+                        onClick = {
+                            selectionMode = if (selectionMode == SelectionMode.START) {
+                                SelectionMode.NONE
+                            } else {
+                                SelectionMode.START
+                            }
+                        },
                         onClear = { startPos = null },
                         modifier = Modifier.weight(1f)
                     )
@@ -219,7 +260,13 @@ fun ManualClusterScreen(
                         isSelected = selectionMode == SelectionMode.END,
                         hasValue = endPos != null,
                         color = TTColor.EndPoint,
-                        onClick = { selectionMode = if (selectionMode == SelectionMode.END) SelectionMode.NONE else SelectionMode.END },
+                        onClick = {
+                            selectionMode = if (selectionMode == SelectionMode.END) {
+                                SelectionMode.NONE
+                            } else {
+                                SelectionMode.END
+                            }
+                        },
                         onClear = { endPos = null },
                         modifier = Modifier.weight(1f)
                     )
@@ -228,7 +275,13 @@ fun ManualClusterScreen(
                         isSelected = selectionMode == SelectionMode.APEX,
                         hasValue = apexPos != null,
                         color = TTColor.ApexPoint,
-                        onClick = { selectionMode = if (selectionMode == SelectionMode.APEX) SelectionMode.NONE else SelectionMode.APEX },
+                        onClick = {
+                            selectionMode = if (selectionMode == SelectionMode.APEX) {
+                                SelectionMode.NONE
+                            } else {
+                                SelectionMode.APEX
+                            }
+                        },
                         onClear = { apexPos = null },
                         modifier = Modifier.weight(1f)
                     )
@@ -361,7 +414,11 @@ private fun PointToggleButton(
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = if (isSelected) color else if (hasValue) color.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface
+    val containerColor = when {
+        isSelected -> color
+        hasValue -> color.copy(alpha = 0.15f)
+        else -> MaterialTheme.colorScheme.surface
+    }
     val contentColor = if (isSelected) Color.White else color
 
     OutlinedButton(

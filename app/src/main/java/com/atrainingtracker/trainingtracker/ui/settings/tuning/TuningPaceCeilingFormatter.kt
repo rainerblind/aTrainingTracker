@@ -29,21 +29,25 @@ import kotlin.math.roundToInt
 object TuningPaceCeilingFormatter {
 
     /**
-     * Formats a pace ceiling given in min/km into human-readable text.
+     * Formats a pace ceiling given in min/km into human-readable text (`REQ-UI-243`, `REQ-SET-157.4`).
      * In Metric: e.g. "3:00 min/km"
      * In Imperial: converts to min/mi, e.g. "4:50 min/mi"
+     * Non-finite, negative, or overflowing values safely return `"-- min/km"` or `"-- min/mi"`.
      */
     fun formatPaceCeiling(paceMinKm: Float, isMetric: Boolean): String {
-        return if (isMetric) {
-            val totalSec = (paceMinKm * 60f).roundToInt()
-            val minutes = totalSec / 60
-            val seconds = totalSec % 60
-            String.format(Locale.getDefault(), "%d:%02d min/km", minutes, seconds)
+        val unitLabel = if (isMetric) "min/km" else "min/mi"
+        val totalSecDouble = if (!paceMinKm.isFinite() || paceMinKm < 0f) {
+            Double.NaN
+        } else if (isMetric) {
+            paceMinKm.toDouble() * 60.0
         } else {
-            val totalSecPerMi = (paceMinKm * 60.0 * (BANALService.METER_PER_MILE / 1000.0)).roundToInt()
-            val minutes = totalSecPerMi / 60
-            val seconds = totalSecPerMi % 60
-            String.format(Locale.getDefault(), "%d:%02d min/mi", minutes, seconds)
+            paceMinKm.toDouble() * 60.0 * (BANALService.METER_PER_MILE / 1000.0)
+        }
+        return if (!totalSecDouble.isFinite() || totalSecDouble < 0.0 || totalSecDouble > Int.MAX_VALUE.toDouble()) {
+            "-- $unitLabel"
+        } else {
+            val totalSec = totalSecDouble.roundToInt()
+            String.format(Locale.getDefault(), "%d:%02d %s", totalSec / 60, totalSec % 60, unitLabel)
         }
     }
 }

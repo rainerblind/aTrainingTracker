@@ -58,6 +58,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMorningCheckExporter
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -68,8 +69,10 @@ import android.graphics.Bitmap
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -117,6 +120,7 @@ class HealthConnectSettingsDialogTest {
         setStaticField(TrainingApplication::class.java, "cSharedPreferences", prefs)
         HealthConnectManager.sdkStatusOverride = null
         HealthConnectManager.clientProvider = null
+        HealthConnectHrvImporter.resetForTesting()
         HealthConnectMorningCheckExporter.resetForTesting()
         HealthConnectMorningCheckExporter.setEnabled(context, false)
         TrainingApplication.setHealthConnectHrvImportEnabled(false)
@@ -127,6 +131,7 @@ class HealthConnectSettingsDialogTest {
     fun tearDown() {
         HealthConnectManager.sdkStatusOverride = null
         HealthConnectManager.clientProvider = null
+        HealthConnectHrvImporter.resetForTesting()
         HealthConnectMorningCheckExporter.resetForTesting()
         HealthConnectMorningCheckExporter.setEnabled(context, false)
         Dispatchers.resetMain()
@@ -501,5 +506,140 @@ class HealthConnectSettingsDialogTest {
                 assertTrue(file.exists() && file.length() > 0L)
             }
         )
+    }
+
+    @Tst("TST-SET-156.3")
+    @Test
+    fun hrvToggleAndCancel_doesNotPersistOrBackfill_andSavePersistsBeforeLaunchingNonUiBackfill_tstSet156_3() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        val hrvReadPerm = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(hrvReadPerm)
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var backfillCalls = 0
+        var capturedDaysBack = -1
+        var prefWasTrueWhenBackfillStarted = false
+        var launchedJob: CompletableJob? = null
+        HealthConnectHrvImporter.backfillAsyncDelegate = { _, daysBack ->
+            backfillCalls++
+            capturedDaysBack = daysBack
+            prefWasTrueWhenBackfillStarted = TrainingApplication.isHealthConnectHrvImportEnabled()
+            Job().also { launchedJob = it }
+        }
+
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        var visible by mutableStateOf(true)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    if (visible) {
+                        HealthConnectSettingsDialog(
+                            onDismiss = { visible = false },
+                            onShowRationale = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Toggle HRV import ON -> MUST NOT write preference or launch backfill before Save
+        composeTestRule.onNodeWithTag("health_connect_hrv_switch").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(
+            "Toggling HRV switch must NOT mutate TrainingApplication before Save",
+            TrainingApplication.isHealthConnectHrvImportEnabled()
+        )
+        assertEquals("Toggling HRV switch must NOT trigger backfill before Save", 0, backfillCalls)
+
+        // 2. Tap Cancel -> preference stays false and zero backfills run
+        composeTestRule.onNodeWithText(context.getString(R.string.Cancel)).performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(TrainingApplication.isHealthConnectHrvImportEnabled())
+        assertEquals(0, backfillCalls)
+
+        // 3. Re-open dialog, toggle HRV ON, tap Save -> persists true BEFORE backfill, Job survives dismiss
+        visible = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("health_connect_hrv_switch").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+
+        assertFalse("Dialog must dismiss on Save", visible)
+        assertTrue(TrainingApplication.isHealthConnectHrvImportEnabled())
+        assertEquals("Backfill must trigger once on Save", 1, backfillCalls)
+        assertEquals(60, capturedDaysBack)
+        assertTrue(
+            "setHealthConnectHrvImportEnabled(true) MUST be persisted BEFORE launching backfill",
+            prefWasTrueWhenBackfillStarted
+        )
+        assertTrue(
+            "Non-UI backfill Job MUST remain active (not cancelled) after dialog dismissal",
+            launchedJob?.isActive == true
+        )
+        launchedJob?.cancel()
+    }
+
+    @Tst("TST-SET-156.3")
+    @Test
+    fun savePreferences_gatesOnPermissions_andIpcSecurityExceptionFailsClosedWithoutCrash_tstSet156_3() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } throws SecurityException("IPC denied")
+        HealthConnectManager.clientProvider = { mockClient }
+
+        // Pre-set toggles in prefs to simulate stale true values without granted permissions
+        TrainingApplication.setSyncToHealthConnect(true)
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        HealthConnectMorningCheckExporter.setEnabled(context, true)
+
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        var dismissed = false
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    HealthConnectSettingsDialog(
+                        onDismiss = { dismissed = true },
+                        onShowRationale = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // IPC SecurityException did not crash; Save is enabled and persists false for unpermitted flags
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(dismissed)
+        assertFalse("Workout sync must NOT persist true without granted permissions", TrainingApplication.syncToHealthConnect())
+        assertFalse("HRV import must NOT persist true without granted permissions", TrainingApplication.isHealthConnectHrvImportEnabled())
+        assertFalse("Morning Check export must NOT persist true without granted permissions", HealthConnectMorningCheckExporter.isEnabled(context))
     }
 }

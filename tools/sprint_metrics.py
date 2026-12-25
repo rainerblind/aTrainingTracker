@@ -39,6 +39,9 @@ except ImportError:  # pragma: no cover - defensive fallback
     collect_baseline_metrics = None
     format_static_analysis_lines = None
 
+ADVISORY_COMMIT_PROD_MIN_PERCENT = 65.0
+ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT = 35.0
+
 # Subtask stage markers mapping to Gate numbers
 STAGE_MAP = {
     1: {"prefix": "[analysis]", "aliases": ("[analysis]",), "name": "Analysis (Gate 1)"},
@@ -602,31 +605,439 @@ def parse_verdicts_from_comments(comments):
     return verdicts
 
 
+HUMAN_PO_ACCOUNT_ID = "712020:9d9c7abd-b9d3-4b45-b2e0-91c432c3ab78"
 PO_REVIEW_COMMENT_MARKER = "[po review comment]"
 PO_REVIEW_COMMENT_RE = re.compile(
-    r"\bPO\s+Review\s*\(\s*\d{4}-\d{2}-\d{2}[^)]*\)\s*:",
+    r"\bPO\s+Review\s*\(\s*(\d{4}-\d{2}-\d{2})[^)]*\)\s*:",
+    re.IGNORECASE,
+)
+_PO_REJECTION_COMMENT_RE = re.compile(
+    r"(?:\bn\.i\.o\.?\b|\babgelehnt\b|\brejected\b|\brevision needed\b|\bpo rejection\b)",
+    re.IGNORECASE,
+)
+_PO_REJECTION_NEGATED_RE = re.compile(
+    r"\b(?:not|never|no|nicht|kein(?:e[nr]?)?)\s+(?:rejected|abgelehnt)\b",
     re.IGNORECASE,
 )
 
 
-def has_po_review_comment(issue):
+def _extract_po_comment_date(body_txt, comment_obj):
+    """Extract YYYY-MM-DD date from 'PO Review (YYYY-MM-DD...):' or comment.created timestamp."""
+    if body_txt:
+        m = PO_REVIEW_COMMENT_RE.search(body_txt)
+        if m:
+            try:
+                return datetime.date.fromisoformat(m.group(1))
+            except ValueError:
+                pass
+    created_dt = _parse_iso_datetime((comment_obj or {}).get("created"))
+    return created_dt.date() if created_dt is not None else None
+
+
+def _comment_in_date_window(c_date, start_date=None, end_date=None):
+    """Return True if c_date is inside [start_date, end_date] or c_date is unavailable."""
+    if c_date is None:
+        return True
+    if start_date is not None and c_date < start_date:
+        return False
+    if end_date is not None and c_date > end_date:
+        return False
+    return True
+
+
+def has_po_review_comment(issue, start_date=None, end_date=None):
     """
     Returns True if the issue carries a persisted PO review comment — either the canonical
     'PO Review (<YYYY-MM-DD>[, FixVersion ...]): ...' format (Rule 3.1 / set-fixversion)
     or legacy '[PO Review Comment]' marker, extracted from plain text or Jira v3 ADF —
-    or a direct comment authored by the human PO.
+    or a direct comment authored by the human PO (optionally bounded to [start_date, end_date]).
     """
     fields = issue.get("fields") or {}
     comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
+    has_bounds = start_date is not None or end_date is not None
     for c in comments:
         body_txt = extract_text_from_comment_body(c.get("body", ""))
-        if PO_REVIEW_COMMENT_MARKER in body_txt.lower() or PO_REVIEW_COMMENT_RE.search(body_txt):
-            return True
         author = c.get("author") or {}
-        if author.get("accountId") == "712020:9d9c7abd-b9d3-4b45-b2e0-91c432c3ab78":
-            if body_txt.strip():
+        is_po_comment = (
+            PO_REVIEW_COMMENT_MARKER in body_txt.lower()
+            or bool(PO_REVIEW_COMMENT_RE.search(body_txt))
+            or (author.get("accountId") == HUMAN_PO_ACCOUNT_ID and bool(body_txt.strip()))
+        )
+        if not is_po_comment:
+            continue
+        if has_bounds:
+            c_date = _extract_po_comment_date(body_txt, c)
+            if not _comment_in_date_window(c_date, start_date=start_date, end_date=end_date):
+                continue
+        return True
+    return False
+
+
+def is_po_rejection_issue(issue, start_date=None, end_date=None):
+    """
+    Return True if a non-ceremony parent issue represents an outright PO rejection (n.i.O. /
+    Abgelehnt / Rejected / Revision needed bounce from PO review).
+    """
+    fields = (issue or {}).get("fields") or {}
+    itype = fields.get("issuetype") or {}
+    if itype.get("subtask") is True:
+        return False
+    itype_name = str(itype.get("name") or "").strip().lower()
+    if itype_name in ("sub-task", "subtask", "unteraufgabe", "epic"):
+        return False
+    if is_ceremony_retro_ticket(issue):
+        return False
+
+    status_name = str((fields.get("status") or {}).get("name") or "").strip().lower()
+    labels_norm = {str(lbl).strip().lower() for lbl in (fields.get("labels") or []) if lbl}
+    if status_name in ("abgelehnt", "rejected"):
+        is_non_po_bug_triage = bool(labels_norm & {"resolution-duplicate", "resolution-cannot-reproduce"})
+        if not is_non_po_bug_triage or has_po_review_comment(issue, start_date=start_date, end_date=end_date):
+            return True
+
+    if status_name in TERMINAL_CLOSED_STATUSES or status_name in ("final review (human)", "final review"):
+        return False
+
+    has_bounds = start_date is not None or end_date is not None
+    comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
+    for c in comments:
+        body_txt = extract_text_from_comment_body(c.get("body", ""))
+        body_lower = body_txt.lower()
+        author = c.get("author") or {}
+        is_po_or_rev_ctx = (
+            PO_REVIEW_COMMENT_MARKER in body_lower
+            or bool(PO_REVIEW_COMMENT_RE.search(body_txt))
+            or author.get("accountId") == HUMAN_PO_ACCOUNT_ID
+            or "revision needed:" in body_lower
+            or "po rejection" in body_lower
+        )
+        if not is_po_or_rev_ctx:
+            continue
+        if has_bounds:
+            c_date = _extract_po_comment_date(body_txt, c)
+            if not _comment_in_date_window(c_date, start_date=start_date, end_date=end_date):
+                continue
+        if _PO_REJECTION_COMMENT_RE.search(body_txt) and not _PO_REJECTION_NEGATED_RE.search(body_txt):
+            return True
+    return False
+
+
+def _normalize_issue_type_bucket(issuetype_name, issuetype_id=""):
+    """Normalize Jira issuetype into ('bug', 'verbesserung', 'feature', 'other')."""
+    tid = str(issuetype_id or "").strip()
+    tname = str(issuetype_name or "").strip().lower()
+    if tid == "10006" or tname in ("bug", "fehler"):
+        return "bug"
+    if tid == "10008" or tname in ("verbesserung", "improvement"):
+        return "verbesserung"
+    if tid == "10007" or tname in ("feature", "new feature", "story"):
+        return "feature"
+    return "other"
+
+
+def is_beifang_issue(issue):
+    """
+    Return True when issue is a Beifang sighting ticket ('review-beifang' label OR an
+    outward 'Beifang' link 10039 pointing to the reviewed ticket — distinct from the
+    reviewed parent ticket which holds inwardIssue).
+    """
+    fields = (issue or {}).get("fields") or {}
+    labels_norm = {str(lbl).strip().lower() for lbl in (fields.get("labels") or []) if lbl}
+    if "review-beifang" in labels_norm:
+        return True
+    for lk in (fields.get("issuelinks") or []):
+        if str((lk.get("type") or {}).get("name") or "").strip().lower() == "beifang":
+            if lk.get("outwardIssue"):
                 return True
     return False
+
+
+def _extract_beifang_stubs_from_parent_issues(parent_issues):
+    """
+    Extract Beifang target issue stubs from 'Beifang' (10039) or 'review-beifang'-only
+    issuelinks on parent issues for per-sprint reporting.
+    """
+    stubs = []
+    seen = set()
+    for issue in (parent_issues or []):
+        fields = (issue or {}).get("fields") or {}
+        for lk in (fields.get("issuelinks") or []):
+            link_type_name = str((lk.get("type") or {}).get("name") or "").strip().lower()
+            if link_type_name == "beifang":
+                target = lk.get("inwardIssue") or {}
+                tkey = str(target.get("key") or "").strip().upper()
+                if tkey and tkey not in seen:
+                    seen.add(tkey)
+                    stubs.append(target)
+            else:
+                target = lk.get("inwardIssue") or lk.get("outwardIssue") or {}
+                tkey = str(target.get("key") or "").strip().upper()
+                tfields = target.get("fields") or {}
+                tlabels = {str(lbl).strip().lower() for lbl in (tfields.get("labels") or []) if lbl}
+                if tkey and tkey not in seen and "review-beifang" in tlabels and "po-review-followup" not in tlabels:
+                    seen.add(tkey)
+                    stubs.append(target)
+    return stubs
+
+
+def classify_beifang_yield(beifang_issues, start_date=None, end_date=None, require_beifang_marker=True):
+    """
+    Classify Beifang ('review-beifang' / link 10039) tickets into Bug vs. Verbesserung/Feature
+    with deduplicated issue keys and counts, optionally filtered to [start_date, end_date].
+    Beifang tickets remain strictly excluded from single-ticket escape buckets and REQ/TST auto-revert.
+    """
+    all_keys = []
+    bug_keys = []
+    verbesserung_keys = []
+    feature_keys = []
+    refinement_keys = []
+    other_keys = []
+    seen_keys = set()
+    has_bounds = start_date is not None or end_date is not None
+
+    for iss in (beifang_issues or []):
+        if not isinstance(iss, dict):
+            continue
+        raw_key = str(iss.get("key") or "").strip()
+        if not raw_key:
+            continue
+        norm_key = raw_key.upper()
+        if norm_key in seen_keys:
+            continue
+
+        fields = iss.get("fields") or {}
+        itype = fields.get("issuetype") or {}
+        if itype.get("subtask") is True:
+            continue
+        itype_name = str(itype.get("name") or "").strip()
+        if itype_name.lower() in ("sub-task", "subtask", "unteraufgabe", "epic"):
+            continue
+        if is_ceremony_retro_ticket(iss):
+            continue
+        if require_beifang_marker and not iss.get("_from_beifang_inward_link") and not is_beifang_issue(iss):
+            continue
+
+        if has_bounds and fields.get("created"):
+            created_dt = _parse_iso_datetime(str(fields.get("created")))
+            if created_dt is None:
+                try:
+                    c_date = datetime.date.fromisoformat(str(fields.get("created"))[:10])
+                except ValueError:
+                    continue
+            else:
+                c_date = created_dt.date()
+            if start_date is not None and c_date < start_date:
+                continue
+            if end_date is not None and c_date > end_date:
+                continue
+
+        seen_keys.add(norm_key)
+        all_keys.append(raw_key)
+        bucket = _normalize_issue_type_bucket(itype_name, itype.get("id", ""))
+        if bucket == "bug":
+            bug_keys.append(raw_key)
+        elif bucket == "verbesserung":
+            verbesserung_keys.append(raw_key)
+            refinement_keys.append(raw_key)
+        elif bucket == "feature":
+            feature_keys.append(raw_key)
+            refinement_keys.append(raw_key)
+        else:
+            other_keys.append(raw_key)
+
+    return {
+        "total": len(all_keys),
+        "issue_keys": all_keys,
+        "bugs_count": len(bug_keys),
+        "bug_keys": bug_keys,
+        "refinements_count": len(refinement_keys),
+        "refinement_keys": refinement_keys,
+        "verbesserung_count": len(verbesserung_keys),
+        "verbesserung_keys": verbesserung_keys,
+        "feature_count": len(feature_keys),
+        "feature_keys": feature_keys,
+        "other_count": len(other_keys),
+        "other_keys": other_keys,
+        "excluded_from_single_ticket_escape_buckets": True,
+    }
+
+
+def collect_po_review_yield_and_continuous_stats(
+    reviewed_scope_issues,
+    accepted_issues,
+    po_acceptance_split,
+    followup_issue_types_by_key=None,
+    followup_issues=None,
+    beifang_issues=None,
+    include_beifang_from_parent_links=True,
+    start_date=None,
+    end_date=None,
+):
+    """
+    Compute unified PO review yield (direct po-review-followup tickets, Beifang review-beifang/10039
+    tickets, and outright rejections) alongside continuous per-ticket PO review counts without
+    polluting single-ticket po_acceptance_split buckets (Rule 3.1.4).
+    """
+    has_bounds = start_date is not None or end_date is not None
+    followup_types = followup_issue_types_by_key or {}
+
+    # 1. Direct po-review-followup tickets (linked from accepted issues + in-window created follow-ups)
+    fu_all_keys = []
+    fu_bug_keys = []
+    fu_verbesserung_keys = []
+    fu_feature_keys = []
+    fu_refinement_keys = []
+    fu_other_keys = []
+    seen_fu = set()
+
+    def _add_followup(raw_key, itype_name, itype_id=""):
+        k = str(raw_key or "").strip()
+        if not k:
+            return
+        uk = k.upper()
+        if uk in seen_fu:
+            return
+        seen_fu.add(uk)
+        fu_all_keys.append(k)
+        bucket = _normalize_issue_type_bucket(itype_name, itype_id)
+        if bucket == "bug":
+            fu_bug_keys.append(k)
+        elif bucket == "verbesserung":
+            fu_verbesserung_keys.append(k)
+            fu_refinement_keys.append(k)
+        elif bucket == "feature":
+            fu_feature_keys.append(k)
+            fu_refinement_keys.append(k)
+        else:
+            fu_other_keys.append(k)
+
+    for iss in (accepted_issues or []):
+        for other_key, other_type in _iter_issue_followup_targets(iss, followup_issue_types_by_key):
+            _add_followup(other_key, other_type)
+
+    for iss in (followup_issues or []):
+        if not isinstance(iss, dict):
+            continue
+        raw_key = str(iss.get("key") or "").strip()
+        if not raw_key:
+            continue
+        fields = iss.get("fields") or {}
+        if has_bounds:
+            raw_created = fields.get("created")
+            if not raw_created:
+                continue
+            created_dt = _parse_iso_datetime(str(raw_created))
+            if created_dt is None:
+                try:
+                    c_date = datetime.date.fromisoformat(str(raw_created)[:10])
+                except ValueError:
+                    continue
+            else:
+                c_date = created_dt.date()
+            if start_date is not None and c_date < start_date:
+                continue
+            if end_date is not None and c_date > end_date:
+                continue
+        itype = fields.get("issuetype") or {}
+        _add_followup(raw_key, itype.get("name") or followup_types.get(raw_key, ""), itype.get("id", ""))
+
+    # 2. Beifang yield (strictly excluded from single-ticket escape buckets)
+    merged_beifang = list(beifang_issues or [])
+    if include_beifang_from_parent_links:
+        for stub in _extract_beifang_stubs_from_parent_issues(reviewed_scope_issues):
+            tagged = dict(stub)
+            tagged["_from_beifang_inward_link"] = True
+            merged_beifang.append(tagged)
+    beifang_yield = classify_beifang_yield(
+        merged_beifang,
+        start_date=start_date,
+        end_date=end_date,
+        require_beifang_marker=True,
+    )
+
+    # 3. Outright rejections & continuous per-ticket PO review counts across deduplicated scope
+    accepted_keys_upper = {
+        str((iss or {}).get("key") or "").strip().upper()
+        for iss in (accepted_issues or [])
+        if (iss or {}).get("key")
+    }
+    rejection_keys = []
+    reviewed_keys = []
+    accepted_reviewed_keys = []
+    non_accepted_reviewed_keys = []
+    seen_scope = set()
+
+    for iss in (reviewed_scope_issues or []):
+        if not isinstance(iss, dict):
+            continue
+        raw_key = str(iss.get("key") or "").strip()
+        if not raw_key:
+            continue
+        uk = raw_key.upper()
+        if uk in seen_scope:
+            continue
+        seen_scope.add(uk)
+        fields = iss.get("fields") or {}
+        itype = fields.get("issuetype") or {}
+        if itype.get("subtask") is True:
+            continue
+        if str(itype.get("name") or "").strip().lower() in ("sub-task", "subtask", "unteraufgabe", "epic"):
+            continue
+        if is_ceremony_retro_ticket(iss):
+            continue
+
+        if is_po_rejection_issue(iss, start_date=start_date, end_date=end_date):
+            rejection_keys.append(raw_key)
+
+        if has_po_review_comment(iss, start_date=start_date, end_date=end_date):
+            reviewed_keys.append(raw_key)
+            if uk in accepted_keys_upper:
+                accepted_reviewed_keys.append(raw_key)
+            else:
+                non_accepted_reviewed_keys.append(raw_key)
+
+    yield_unique_keys = {
+        k.upper() for k in (fu_all_keys + beifang_yield["issue_keys"] + rejection_keys)
+    }
+    po_split = po_acceptance_split or {}
+    po_review_yield = {
+        "direct_followups": {
+            "total": len(fu_all_keys),
+            "issue_keys": fu_all_keys,
+            "bugs_count": len(fu_bug_keys),
+            "bug_keys": fu_bug_keys,
+            "refinements_count": len(fu_refinement_keys),
+            "refinement_keys": fu_refinement_keys,
+            "verbesserung_count": len(fu_verbesserung_keys),
+            "verbesserung_keys": fu_verbesserung_keys,
+            "feature_count": len(fu_feature_keys),
+            "feature_keys": fu_feature_keys,
+            "other_count": len(fu_other_keys),
+            "other_keys": fu_other_keys,
+            "with_refinement_parents_count": int(po_split.get("accepted_with_refinement", 0) or 0),
+            "with_po_bug_followup_parents_count": int(po_split.get("accepted_with_bug_escape", 0) or 0),
+        },
+        "beifang": beifang_yield,
+        "outright_rejections": {
+            "count": len(rejection_keys),
+            "issue_keys": rejection_keys,
+        },
+        "total_yield_tickets": len(yield_unique_keys),
+        "total_bugs_surfaced": len(fu_bug_keys) + beifang_yield["bugs_count"],
+        "total_refinements_surfaced": len(fu_refinement_keys) + beifang_yield["refinements_count"],
+    }
+    continuous_po_reviews = {
+        "individually_reviewed_tickets_count": len(reviewed_keys),
+        "individually_reviewed_ticket_keys": reviewed_keys,
+        "accepted_with_po_comment_count": len(accepted_reviewed_keys),
+        "non_accepted_with_po_comment_count": len(non_accepted_reviewed_keys),
+        "weekly_session_source": "po_sessions.jsonl",
+        "note": (
+            "Weekly PO Decision Session minutes (po_sessions.jsonl) measure only the weekly baseline "
+            "decision session and exclude continuous individual per-ticket PO reviews conducted across the week."
+        ),
+    }
+    return po_review_yield, continuous_po_reviews
 
 
 def _iter_issue_followup_targets(issue, followup_issue_types_by_key=None):
@@ -913,6 +1324,7 @@ def parse_sprint_gate_metrics(
     now=None,
     repo_root=None,
     followup_issue_types_by_key=None,
+    beifang_issues=None,
 ):
     """
     Calculates PA 4.1 Quantitative Process Metrics from a list of parent issues and their subtasks.
@@ -1128,6 +1540,14 @@ def parse_sprint_gate_metrics(
         human_accepted_issues,
         followup_issue_types_by_key=followup_issue_types_by_key,
     )
+    po_review_yield, continuous_po_reviews = collect_po_review_yield_and_continuous_stats(
+        reviewed_scope_issues=parent_issues,
+        accepted_issues=human_accepted_issues,
+        po_acceptance_split=po_acceptance_split,
+        followup_issue_types_by_key=followup_issue_types_by_key,
+        beifang_issues=beifang_issues,
+        include_beifang_from_parent_links=True,
+    )
 
     resolved_bug_count = closed_bugs + fixed_awaiting_human
     resolution_rate = (
@@ -1188,6 +1608,8 @@ def parse_sprint_gate_metrics(
             "human_acceptance_rate_percent": human_acceptance_rate,
             "human_accepted_tickets": human_accepted_tickets,
             "po_acceptance_split": po_acceptance_split,
+            "po_review_yield": po_review_yield,
+            "continuous_po_reviews": continuous_po_reviews,
         },
         "plausibility_warnings": plausibility_warnings,
     }
@@ -1209,6 +1631,8 @@ def parse_sprint_gate_metrics(
     schedule_timebox = evaluate_schicht_timebox(sprint_name, recorded_at=ref_now)
     if schedule_timebox is not None:
         metrics["schedule_timebox"] = schedule_timebox
+
+    metrics["advisory_health_signals"] = evaluate_advisory_efficiency_signals(metrics)
 
     return metrics
 
@@ -1518,6 +1942,7 @@ def refresh_human_acceptance_rates(
     now=None,
     followup_issue_types_by_key=None,
     record_filter=None,
+    beifang_issues=None,
 ):
     """
     ATT-9499 / Finding M15:
@@ -1584,12 +2009,22 @@ def refresh_human_acceptance_rates(
             accepted_issues,
             followup_issue_types_by_key=followup_issue_types_by_key,
         )
+        po_yield, cont_po = collect_po_review_yield_and_continuous_stats(
+            reviewed_scope_issues=parent_tickets,
+            accepted_issues=accepted_issues,
+            po_acceptance_split=po_split,
+            followup_issue_types_by_key=followup_issue_types_by_key,
+            beifang_issues=beifang_issues,
+            include_beifang_from_parent_links=True,
+        )
         qg = rec.setdefault("quality_gates", {})
         old_rate = qg.get("human_acceptance_rate_percent")
         qg["human_accepted_tickets"] = accepted
         qg["human_acceptance_rate_percent"] = new_rate
         qg["human_acceptance_sample_size"] = total
         qg["po_acceptance_split"] = po_split
+        qg["po_review_yield"] = po_yield
+        qg["continuous_po_reviews"] = cont_po
         qg["human_acceptance_refreshed_at"] = ref_iso
         updated_summary.append({
             "sprint_id": s_id,
@@ -1599,6 +2034,8 @@ def refresh_human_acceptance_rates(
             "accepted": accepted,
             "total": total,
             "po_acceptance_split": po_split,
+            "po_review_yield": po_yield,
+            "continuous_po_reviews": cont_po,
         })
 
     if updated_summary:
@@ -1609,8 +2046,59 @@ def refresh_human_acceptance_rates(
     return updated_summary
 
 
+def evaluate_advisory_efficiency_signals(metrics):
+    """
+    Evaluate non-blocking advisory efficiency health signals (ATT-10666):
+      - CommitProd% >= 65.0% (if commit_prod_percent / commits stats present)
+      - Tier-A Gate 3 first-pass revision rate < 35.0%
+    """
+    qg = (metrics or {}).get("quality_gates") or {}
+    gates = qg.get("gates") or {}
+    g3 = gates.get("gate_3") or {}
+    g3_total = int(g3.get("total_subtasks", 0) or 0)
+    g3_rev = int(g3.get("revisions", 0) or 0)
+    if g3_total > 0:
+        gate3_rev_pct = round((g3_rev / g3_total) * 100.0, 1)
+    else:
+        g3_ftpr = qg.get("gate_3_ftpr_percent")
+        gate3_rev_pct = round(100.0 - float(g3_ftpr), 1) if g3_ftpr is not None else None
+
+    raw_commit_prod = (metrics or {}).get("commit_prod_percent")
+    if raw_commit_prod is None:
+        raw_commit_prod = ((metrics or {}).get("commits") or {}).get("commits_touching_production_code_percent")
+    commit_prod_pct = float(raw_commit_prod) if raw_commit_prod is not None else None
+
+    commit_prod_below = commit_prod_pct is not None and commit_prod_pct < ADVISORY_COMMIT_PROD_MIN_PERCENT
+    gate3_above = gate3_rev_pct is not None and gate3_rev_pct >= ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT
+    warnings = []
+    if commit_prod_below:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): `CommitProd%` is {commit_prod_pct}% "
+            f"(< {ADVISORY_COMMIT_PROD_MIN_PERCENT}% target)."
+        )
+    if gate3_above:
+        warnings.append(
+            f"Advisory Efficiency Warning (Non-Blocking): Tier-A Gate 3 first-pass revision rate is "
+            f"{gate3_rev_pct}% (>= {ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT}% target; {g3_rev}/{g3_total} revisions)."
+        )
+    return {
+        "non_blocking": True,
+        "commit_prod_percent": commit_prod_pct,
+        "commit_prod_target_min_percent": ADVISORY_COMMIT_PROD_MIN_PERCENT,
+        "commit_prod_below_target": commit_prod_below,
+        "gate3_revision_rate_percent": gate3_rev_pct,
+        "gate3_revision_rate_target_max_percent": ADVISORY_GATE3_MAX_REVISION_RATE_PERCENT,
+        "gate3_revision_rate_above_target": gate3_above,
+        "warnings": warnings,
+    }
+
+
 def _fmt_pct(val):
     return "N/A" if val is None else f"{val}%"
+
+
+def _fmt_issue_keys(keys):
+    return ", ".join(keys) if keys else "none"
 
 
 def format_metrics_markdown(metrics, spc=None, history=None):
@@ -1661,6 +2149,41 @@ def format_metrics_markdown(metrics, spc=None, history=None):
                 f"({_fmt_pct(qg['po_acceptance_split'].get('po_comment_coverage_percent'))})"
             ]
             if isinstance(qg.get("po_acceptance_split"), dict) and qg["po_acceptance_split"].get("total_accepted", 0) > 0
+            else []
+        ),
+        *(
+            [
+                f"* *PO Review Yield (Follow-Ups, Beifang & Rejections)*: "
+                f"Follow-Ups (`po-review-followup`)={qg['po_review_yield']['direct_followups'].get('total', 0)} "
+                f"[Bug={qg['po_review_yield']['direct_followups'].get('bugs_count', 0)} ({_fmt_issue_keys(qg['po_review_yield']['direct_followups'].get('bug_keys'))}), "
+                f"Verbesserung/Feature={qg['po_review_yield']['direct_followups'].get('refinements_count', 0)} ({_fmt_issue_keys(qg['po_review_yield']['direct_followups'].get('refinement_keys'))}); "
+                f"parents: with_refinement={qg['po_review_yield']['direct_followups'].get('with_refinement_parents_count', 0)}, "
+                f"with_po_bug_followup={qg['po_review_yield']['direct_followups'].get('with_po_bug_followup_parents_count', 0)}] | "
+                f"Beifang (`review-beifang`, excluded from single-ticket escape buckets)={qg['po_review_yield']['beifang'].get('total', 0)} "
+                f"[Bug={qg['po_review_yield']['beifang'].get('bugs_count', 0)} ({_fmt_issue_keys(qg['po_review_yield']['beifang'].get('bug_keys'))}), "
+                f"Verbesserung/Feature={qg['po_review_yield']['beifang'].get('refinements_count', 0)} ({_fmt_issue_keys(qg['po_review_yield']['beifang'].get('refinement_keys'))})] | "
+                f"Outright Rejections={qg['po_review_yield']['outright_rejections'].get('count', 0)} ({_fmt_issue_keys(qg['po_review_yield']['outright_rejections'].get('issue_keys'))})"
+            ]
+            if isinstance(qg.get("po_review_yield"), dict)
+            and (
+                qg["po_review_yield"].get("total_yield_tickets", 0) > 0
+                or (isinstance(qg.get("po_acceptance_split"), dict) and qg["po_acceptance_split"].get("total_accepted", 0) > 0)
+            )
+            else []
+        ),
+        *(
+            [
+                f"* *Continuous Per-Ticket PO Reviews*: {qg['continuous_po_reviews'].get('individually_reviewed_tickets_count', 0)} "
+                f"individually PO-reviewed/commented ticket(s) "
+                f"({qg['continuous_po_reviews'].get('accepted_with_po_comment_count', 0)} accepted, "
+                f"{qg['continuous_po_reviews'].get('non_accepted_with_po_comment_count', 0)} deferred/rejected/in-flight) "
+                f"— distinct from Weekly PO Decision Session minutes (`po_sessions.jsonl`)."
+            ]
+            if isinstance(qg.get("continuous_po_reviews"), dict)
+            and (
+                qg["continuous_po_reviews"].get("individually_reviewed_tickets_count", 0) > 0
+                or (isinstance(qg.get("po_acceptance_split"), dict) and qg["po_acceptance_split"].get("total_accepted", 0) > 0)
+            )
             else []
         ),
         "",
@@ -1781,6 +2304,14 @@ def format_metrics_markdown(metrics, spc=None, history=None):
         lines.append("")
         for w in plausibility_warnings:
             lines.append(f"*⚠️ {w}*")
+
+    advisory_signals = metrics.get("advisory_health_signals") or evaluate_advisory_efficiency_signals(metrics)
+    adv_warnings = advisory_signals.get("warnings") or []
+    if adv_warnings:
+        lines.append("")
+        lines.append("h3. Advisory Efficiency Health Signals (Non-Blocking — ATT-10666)")
+        for w in adv_warnings:
+            lines.append(f"* ⚠️ *{w}*")
 
     open_po_devs = metrics.get("open_po_deviations") or []
     if open_po_devs:

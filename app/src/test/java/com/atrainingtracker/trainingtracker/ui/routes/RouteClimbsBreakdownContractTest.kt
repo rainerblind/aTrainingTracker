@@ -18,46 +18,74 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test for RouteClimbsBreakdownSection click wiring and RouteOnMapScreen climb detail sheet integration (REQ-UI-300, TST-UI-260, ATT-2511).
+ * Behavioral Compose UI tests for [RouteClimbsBreakdownSection] click wiring (REQ-UI-300, TST-UI-260, ATT-2511).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteClimbsBreakdownContractTest {
 
-    @Test
-    fun testRouteClimbsBreakdownSection_hasOnClimbClickParameter() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        assertNotNull("RouteOnMapScreenKt class must exist", clazz)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val methods = clazz.declaredMethods
-        val breakdownMethod = methods.find { it.name == "RouteClimbsBreakdownSection" && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteClimbsBreakdownSection composable must exist and be public", breakdownMethod)
-
-        val paramTypes = breakdownMethod!!.parameterTypes
-        val hasClimbCallback = paramTypes.any {
-            Function1::class.java.isAssignableFrom(it) || it.name.startsWith("kotlin.jvm.functions.Function1")
-        }
-        assertTrue("RouteClimbsBreakdownSection must declare onClimbClick callback parameter", hasClimbCallback)
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-260", "TST-UI-2815")
     @Test
-    fun testRouteOnMapScreen_integratesClimbDetailSheetAndClickCallback() {
-        val screenClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        assertNotNull("RouteOnMapScreenKt class must exist", screenClazz)
+    fun testRouteClimbsBreakdownSection_rendersClimbCardAndInvokesOnClimbClick() {
+        val climb = Climb(
+            id = 11L,
+            name = "Kesselberg Climb",
+            startLat = 47.64,
+            startLng = 11.35,
+            endLat = 47.62,
+            endLng = 11.34,
+            distanceMeters = 4500.0,
+            elevationGainMeters = 260.0,
+            avgGradePercent = 5.8,
+            maxGradePercent = 9.2,
+            category = ClimbCategory.CAT_2,
+            pathPoints = listOf(
+                PathPoint(1000.0, LatLng(47.64, 11.35), 600.0),
+                PathPoint(5500.0, LatLng(47.62, 11.34), 860.0)
+            )
+        )
+        var clickedClimb: Climb? = null
 
-        val methods = screenClazz.declaredMethods
-        val screenMethod = methods.find { it.name == "RouteOnMapScreen" && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteOnMapScreen composable must exist and be public", screenMethod)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RouteClimbsBreakdownSection(
+                    climbs = listOf(climb),
+                    onClimbClick = { clickedClimb = it }
+                )
+            }
+        }
 
-        val climbDetailSheetClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.climbs.ClimbDetailSheetKt")
-        assertNotNull("ClimbDetailSheetKt class must exist", climbDetailSheetClazz)
-
-        val climbDetailMethods = climbDetailSheetClazz.declaredMethods
-        val sheetMethod = climbDetailMethods.find { it.name == "ClimbDetailSheet" && Modifier.isPublic(it.modifiers) }
-        assertNotNull("ClimbDetailSheet composable must exist and be public", sheetMethod)
+        composeTestRule.onNodeWithText("Kesselberg Climb").assertIsDisplayed().performClick()
+        assertEquals(11L, clickedClimb?.id)
     }
 }

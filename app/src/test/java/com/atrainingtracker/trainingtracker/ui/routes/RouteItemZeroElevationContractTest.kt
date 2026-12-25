@@ -10,83 +10,104 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and contract tests verifying zero-altitude elevation profile suppression in [RouteItem]
- * (REQ-UI-494.3, TST-UI-494.3).
+ * Behavioral Compose UI and unit tests verifying zero-altitude elevation profile suppression
+ * in [RouteItem] (REQ-UI-494.3, TST-UI-494.3).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xhdpi")
 class RouteItemZeroElevationContractTest {
 
-    @Test
-    fun testHasValidElevationData_returnsFalseForEmptyPointsAndZeroGain() {
-        assertFalse(
-            "Empty pathPoints and 0.0 gain must have no valid elevation data",
-            hasValidElevationData(emptyList(), 0.0)
-        )
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
     }
 
+    @Tst("TST-UI-494.3", "TST-UI-2815")
     @Test
-    fun testHasValidElevationData_returnsFalseForNullAltitudesAndZeroGain() {
-        val points = listOf(
+    fun testHasValidElevationData_handlesZeroNullAndAuthenticAltitudes() {
+        assertFalse(hasValidElevationData(emptyList(), 0.0))
+
+        val nullPoints = listOf(
             PathPoint(distance = 0.0, latLng = LatLng(48.0, 9.0), altitude = null, timeSec = 0L),
             PathPoint(distance = 1000.0, latLng = LatLng(48.1, 9.1), altitude = null, timeSec = 100L)
         )
-        assertFalse(
-            "Null altitudes and 0.0 gain must have no valid elevation data",
-            hasValidElevationData(points, 0.0)
-        )
-    }
+        assertFalse(hasValidElevationData(nullPoints, 0.0))
+        assertTrue(hasValidElevationData(nullPoints, 125.0))
 
-    @Test
-    fun testHasValidElevationData_returnsFalseForZeroAltitudesAndZeroGain() {
-        val points = listOf(
+        val zeroPoints = listOf(
             PathPoint(distance = 0.0, latLng = LatLng(48.0, 9.0), altitude = 0.0, timeSec = 0L),
             PathPoint(distance = 1000.0, latLng = LatLng(48.1, 9.1), altitude = 0.00001, timeSec = 100L)
         )
-        assertFalse(
-            "Flat zero-altitude track (bike2work) with 0.0 gain must have no valid elevation data",
-            hasValidElevationData(points, 0.0)
-        )
-    }
+        assertFalse(hasValidElevationData(zeroPoints, 0.0))
 
-    @Test
-    fun testHasValidElevationData_returnsTrueForAuthenticAltitudePoints() {
-        val points = listOf(
+        val validPoints = listOf(
             PathPoint(distance = 0.0, latLng = LatLng(48.0, 9.0), altitude = 350.0, timeSec = 0L),
             PathPoint(distance = 1000.0, latLng = LatLng(48.1, 9.1), altitude = 380.0, timeSec = 100L)
         )
-        assertTrue(
-            "Points with authentic elevation must return true even if gain summary is 0.0",
-            hasValidElevationData(points, 0.0)
-        )
+        assertTrue(hasValidElevationData(validPoints, 0.0))
     }
 
     @Test
-    fun testHasValidElevationData_returnsTrueForPositiveElevationGain() {
-        val points = listOf(
-            PathPoint(distance = 0.0, latLng = LatLng(48.0, 9.0), altitude = null, timeSec = 0L),
-            PathPoint(distance = 1000.0, latLng = LatLng(48.1, 9.1), altitude = null, timeSec = 100L)
+    fun testRouteItem_rendersCleanlyForZeroElevationFlatTrack() {
+        val summary = RouteSummary(
+            id = 55L,
+            externalId = "bike2work",
+            name = "Flat Commute",
+            description = "",
+            isSelected = false,
+            distance = 8000.0,
+            elevationGain = 0.0,
+            bSportType = BSportType.BIKE,
+            source = RouteSource.LOCAL_GPX
         )
-        assertTrue(
-            "Positive elevation gain must return true even if individual point altitudes are absent",
-            hasValidElevationData(points, 125.0)
+        val flatPoints = listOf(
+            PathPoint(0.0, LatLng(48.0, 11.0), 0.0),
+            PathPoint(8000.0, LatLng(48.05, 11.05), 0.0)
         )
-    }
 
-    @Test
-    fun testRouteItem_contractInspection_guardsElevationProfile() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteItemKt")
-        assertNotNull("RouteItemKt class must exist", clazz)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ATrainingTrackerTheme {
+                    RouteItem(
+                        summary = summary,
+                        pathPoints = flatPoints,
+                        onMapClick = {},
+                        onHeaderClick = {},
+                        onToggleSelection = { _, _ -> },
+                        onDeleteConfirmed = {}
+                    )
+                }
+            }
+        }
 
-        val methods = clazz.declaredMethods
-        val routeItemMethod = methods.find { it.name.startsWith("RouteItem") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("RouteItem composable must exist and be public", routeItemMethod)
+        composeTestRule.onNodeWithText("Flat Commute").assertIsDisplayed()
     }
 }

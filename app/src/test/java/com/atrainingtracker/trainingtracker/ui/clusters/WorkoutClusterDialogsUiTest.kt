@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
@@ -100,6 +102,7 @@ class WorkoutClusterDialogsUiTest {
         hasCounter = true
     )
 
+    @Tst("TST-SET-008", "TST-SET-009", "TST-SET-010", "TST-SET-012", "TST-SET-044")
     @Test
     fun editWorkoutClusterIdentityDialog_renamesChangesSportAndTogglesCounter_TST_SET_008() {
         // TST-SET-008

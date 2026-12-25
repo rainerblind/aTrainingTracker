@@ -812,6 +812,11 @@
     <string name="strava_disconnect_dialog_title">Odłączyć od Strava?</string>
     <string name="strava_disconnect_dialog_message">Odłączenie spowoduje usunięcie wszystkich zsynchronizowanych danych Strava z tego urządzenia:\n\n• Gwiazdkowane segmenty i czasy\n• Trasy Strava\n• Powiązania sprzętu ze Strava\n• Status przesyłania do Strava dla wcześniejszych treningów\n\nTwoje zarejestrowane treningi (podsumowania, ślady GPS, dane czujników) nie zostaną usunięte.</string>
     <string name="strava_disconnect_dialog_confirm">Odłącz</string>
+    <string name="cloud_disconnect_dialog_confirm">Odłącz</string>
+    <string name="dropbox_disconnect_dialog_title">Odłączyć od Dropbox?</string>
+    <string name="dropbox_disconnect_dialog_message">Odłączenie cofnie dostęp do Dropbox na tym urządzeniu i zatrzyma automatyczne przesyłanie oraz kopie zapasowe w Dropbox. Istniejące pliki w Dropbox i lokalne treningi nie zostaną usunięte.</string>
+    <string name="google_drive_disconnect_dialog_title">Odłączyć od Google Drive?</string>
+    <string name="google_drive_disconnect_dialog_message">Odłączenie wyloguje Google Drive na tym urządzeniu i zatrzyma automatyczne przesyłanie oraz kopie zapasowe w Google Drive. Istniejące pliki w Google Drive i lokalne treningi nie zostaną usunięte.</string>
     <string name="strava_overall_rank_description">Ranking ogólny #%1$d</string>
     <string name="no_upload">- Brak przesyłania -</string>
     <string name="source_device">Źródło</string>
@@ -1593,6 +1598,13 @@
     <string name="tuning_default_format">Domyślnie: %1$s</string>
     <string name="reset_to_defaults">Przywróć domyślne</string>
     <string name="reset_to_defaults_success">Przywrócono domyślne ustawienia dostrajania.</string>
+    <string name="tuning_reset_defaults_dialog_title">Przywrócić ustawienia zaawansowane?</string>
+    <string name="tuning_reset_defaults_dialog_message">Wszystkie ustawienia zaawansowane, karty treningów, zakładki szczegółów, radar i ustawienia wyszukiwania czujników zostaną przywrócone do wartości domyślnych. Twoje treningi i sparowane czujniki nie zostaną usunięte.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Przywrócić ustawienia autopauzy?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Ustawienia autopauzy dla %1$s zostaną przywrócone do wartości domyślnych.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Przywrócić progi HRV?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Twoje niestandardowe progi HRV DFA α1 (T1 i T2) zostaną przywrócone do wartości domyślnych (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Resetuj</string>
     <string name="tuning_cat_sensor_search">Wyszukiwanie czujników i wyzwalacze</string>
     <string name="tuning_sensor_search_subtitle">%1$d rund wyszukiwania, %2$s automatyczne wyszukiwanie</string>
     <string name="tuning_sensor_search_active">Aktywna</string>

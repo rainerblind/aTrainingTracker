@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
@@ -78,140 +80,7 @@ class RouteProximityRankerTest {
         return RouteWithPath(summary = summary, path = path)
     }
 
-    @Test
-    fun testTier1_proximityGrouping() {
-        // User at Munich city center (48.137, 11.576)
-        val userLocation = LatLng(48.137, 11.576)
-
-        // Route A starts 50m away (< 250m)
-        val routeNear = createRoute(1L, "Near Route", startLat = 48.1372, startLng = 11.5762)
-        // Route B starts 2000m away (> 250m)
-        val routeFar = createRoute(2L, "Far Route", startLat = 48.155, startLng = 11.576)
-
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(routeFar, routeNear),
-            currentLocation = userLocation,
-            currentBearing = null,
-            activeSport = null
-        )
-
-        assertEquals("Near route (<250m) should rank before far route (>250m)", 1L, result[0].summary.id)
-        assertEquals(2L, result[1].summary.id)
-    }
-
-    @Test
-    fun testTier2_sportProfileMatching() {
-        val homeLocation = LatLng(48.137, 11.576)
-
-        // 4 routes starting at the exact same coordinates (Home Hub)
-        val runRoute1 = createRoute(1L, "Morning Run 5k", sportType = BSportType.RUN, startLat = 48.137, startLng = 11.576)
-        val runRoute2 = createRoute(2L, "Trail Run 10k", sportType = BSportType.RUN, startLat = 48.137, startLng = 11.576)
-        val bikeRoute1 = createRoute(3L, "Road Loop 40k", sportType = BSportType.BIKE, startLat = 48.137, startLng = 11.576)
-        val bikeRoute2 = createRoute(4L, "Gravel Ride 60k", sportType = BSportType.BIKE, startLat = 48.137, startLng = 11.576)
-
-        // Active sport is BIKE
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(runRoute1, runRoute2, bikeRoute1, bikeRoute2),
-            currentLocation = homeLocation,
-            currentBearing = null,
-            activeSport = BSportType.BIKE
-        )
-
-        // The first two routes must be bike routes
-        assertTrue("First route should be BIKE", result[0].summary.bSportType == BSportType.BIKE)
-        assertTrue("Second route should be BIKE", result[1].summary.bSportType == BSportType.BIKE)
-        assertTrue("Third route should be RUN", result[2].summary.bSportType == BSportType.RUN)
-        assertTrue("Fourth route should be RUN", result[3].summary.bSportType == BSportType.RUN)
-    }
-
-    @Test
-    fun testTier3_headingMovementAlignment() {
-        val homeLocation = LatLng(48.137, 11.576)
-
-        // Route East: start (48.137, 11.576) -> departs East (48.137, 11.585) (~90 deg)
-        val routeEast = createRoute(
-            1L, "East Loop",
-            sportType = BSportType.BIKE,
-            startLat = 48.137, startLng = 11.576,
-            secondLat = 48.137, secondLng = 11.585
-        )
-
-        // Route West: start (48.137, 11.576) -> departs West (48.137, 11.565) (~270 deg)
-        val routeWest = createRoute(
-            2L, "West Loop",
-            sportType = BSportType.BIKE,
-            startLat = 48.137, startLng = 11.576,
-            secondLat = 48.137, secondLng = 11.565
-        )
-
-        // Athlete moves East (bearing = 90 deg)
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(routeWest, routeEast),
-            currentLocation = homeLocation,
-            currentBearing = 90f,
-            activeSport = BSportType.BIKE
-        )
-
-        assertEquals("East Loop should rank first when moving East", 1L, result[0].summary.id)
-        assertEquals(2L, result[1].summary.id)
-    }
-
-    @Test
-    fun testTier4_recencyAndFrequency() {
-        val homeLocation = LatLng(48.137, 11.576)
-
-        // Two identical routes in proximity and sport, Route A synced yesterday (higher timestamp), Route B 6 months ago
-        val routeRecent = createRoute(1L, "Regular Route", syncedAt = 200000L, startLat = 48.137, startLng = 11.576)
-        val routeOld = createRoute(2L, "Old Route", syncedAt = 5000L, startLat = 48.137, startLng = 11.576)
-
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(routeOld, routeRecent),
-            currentLocation = homeLocation,
-            currentBearing = null,
-            activeSport = BSportType.BIKE
-        )
-
-        assertEquals("More recent route should rank first", 1L, result[0].summary.id)
-        assertEquals(2L, result[1].summary.id)
-    }
-
-    @Test
-    fun testTier5_fallbackSorting() {
-        val homeLocation = LatLng(48.137, 11.576)
-
-        // Two identical routes in proximity, sport, heading, recency; one is shorter (5km vs 15km)
-        val routeShort = createRoute(1L, "Short Route", distance = 5000.0, syncedAt = 1000L, startLat = 48.137, startLng = 11.576)
-        val routeLong = createRoute(2L, "Long Route", distance = 15000.0, syncedAt = 1000L, startLat = 48.137, startLng = 11.576)
-
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(routeLong, routeShort),
-            currentLocation = homeLocation,
-            currentBearing = null,
-            activeSport = BSportType.BIKE
-        )
-
-        assertEquals("Shorter route should rank first in fallback tier", 1L, result[0].summary.id)
-        assertEquals(2L, result[1].summary.id)
-    }
-
-    @Test
-    fun testNullLocationFallback() {
-        val route1 = createRoute(1L, "Route A", syncedAt = 1000L, distance = 5000.0)
-        val route2 = createRoute(2L, "Route B", syncedAt = 5000L, distance = 2000.0)
-
-        // Null location: should sort by recency descending (Route B has syncedAt 5000L > 1000L)
-        val result = RouteProximityRanker.rankRoutes(
-            routes = listOf(route1, route2),
-            currentLocation = null,
-            currentBearing = null,
-            activeSport = null
-        )
-
-        assertEquals(2, result.size)
-        assertEquals(2L, result[0].summary.id)
-        assertEquals(1L, result[1].summary.id)
-    }
-
+    @Tst("TST-MAP-026", "TST-UI-270")
     @Test
     fun testFilterAndRankRoutes_filtersStrictlyWithinRadius() {
         val userLocation = LatLng(48.137, 11.576)

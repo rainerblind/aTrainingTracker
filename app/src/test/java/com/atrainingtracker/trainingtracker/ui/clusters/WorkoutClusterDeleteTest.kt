@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.ContentValues
 import android.content.Context
@@ -95,6 +97,7 @@ class WorkoutClusterDeleteTest {
         context.deleteDatabase(RoutesDatabaseManager.RoutesDbHelper.DB_NAME)
     }
 
+    @Tst("TST-SET-024")
     @Test
     fun summaryHeader_longClickOpensDeleteMenuAndInvokesCallback_TST_SET_024() {
         // TST-SET-024
@@ -130,7 +133,6 @@ class WorkoutClusterDeleteTest {
                     onEditFingerprint = {},
                     onSaveFingerprint = {},
                     onDeleteRequest = { deleteRequested = true },
-                    onHitCountClick = {},
                     hasChanges = false
                 )
             }
