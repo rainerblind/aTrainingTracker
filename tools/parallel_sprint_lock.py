@@ -32,6 +32,7 @@ import time
 
 DEFAULT_LOCK_FILE = "/tmp/att_build_merge.lock"
 DEFAULT_TIMEOUT_SEC = 600.0
+DEFAULT_MERGE_TIMEOUT_SEC = 1800.0
 POLL_INTERVAL_SEC = 0.25
 CMD_TIMEOUT_EXIT_CODE = 124
 DEFAULT_WARM_VERIFY_WORKTREE = os.path.expanduser("~/.cache/att_wt_verify_warm")
@@ -815,6 +816,106 @@ def validate_commit_trailers(commit_message, *, require_explicit_models=False):
 
 GOVERNED_INDEX_FILES = ("docs/requirements.md", "docs/tests.md")
 POST_HOC_REREVIEW_QUEUE_REL_PATH = "docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md"
+TIER_CHANGES_REL_PATH = "docs/engineering/metrics/tier_changes.jsonl"
+
+
+def _get_pruned_worktrees(cwd):
+    """Defensively prunes stale worktree metadata before listing active worktrees."""
+    git_cmd(["worktree", "prune"], cwd=cwd, check=False)
+    return get_worktrees(cwd=cwd)
+
+
+def _extract_clean_append_only_tier_changes(wt_path):
+    """
+    Verifies that HEAD..working+staged changes to TIER_CHANGES_REL_PATH consist
+    strictly of clean, tracked, append-only JSONL lines (zero deletions, zero edits to
+    existing lines, every non-empty added line parses as a JSON object).
+    Returns the list of appended lines (each ending with '\\n') if valid, else None.
+    """
+    t_abs = os.path.join(wt_path, TIER_CHANGES_REL_PATH)
+    if not os.path.isfile(t_abs):
+        return None
+    tracked_res = git_cmd(["ls-files", "--error-unmatch", "--", TIER_CHANGES_REL_PATH], cwd=wt_path, check=False)
+    if tracked_res.returncode != 0:
+        return None
+    status_res = git_cmd(["status", "--porcelain", "--", TIER_CHANGES_REL_PATH], cwd=wt_path, check=False)
+    if status_res.returncode != 0 or not status_res.stdout.strip():
+        return None
+    for st_line in status_res.stdout.splitlines():
+        if len(st_line) < 2 or st_line[:2] not in (" M", "M ", "MM"):
+            return None
+
+    def _parse_append_only_diff(diff_args):
+        diff_res = git_cmd(diff_args, cwd=wt_path, check=False)
+        if diff_res.returncode != 0:
+            return None
+        added = []
+        for raw_ln in (diff_res.stdout or "").splitlines():
+            if raw_ln.startswith(("diff ", "index ", "--- ", "+++ ", "@@ ")):
+                continue
+            if raw_ln.startswith("\\") or raw_ln.startswith("-"):
+                return None
+            if raw_ln.startswith("+"):
+                payload = raw_ln[1:]
+                if not payload.strip():
+                    return None
+                try:
+                    parsed = json.loads(payload)
+                except (ValueError, TypeError):
+                    return None
+                if not isinstance(parsed, dict):
+                    return None
+                added.append(payload if payload.endswith("\n") else f"{payload}\n")
+                continue
+            return None
+        return added
+
+    if _parse_append_only_diff(["diff", "-U0", "--cached", "--", TIER_CHANGES_REL_PATH]) is None:
+        return None
+    added_lines = _parse_append_only_diff(["diff", "-U0", "HEAD", "--", TIER_CHANGES_REL_PATH])
+    if not added_lines:
+        return None
+    return added_lines
+
+
+def _stash_and_reset_tier_changes(wt_path, preserved_map):
+    """
+    Extracts clean append-only TIER_CHANGES_REL_PATH additions from wt_path into
+    preserved_map and resets the index/working tree copy back to HEAD so git
+    rebase/checkout/merge and git add -A never clobber or commit them.
+    """
+    added_lines = _extract_clean_append_only_tier_changes(wt_path)
+    if not added_lines:
+        return None
+    git_cmd(["reset", "HEAD", "--", TIER_CHANGES_REL_PATH], cwd=wt_path, check=False)
+    git_cmd(["checkout", "--", TIER_CHANGES_REL_PATH], cwd=wt_path, check=True)
+    preserved_map[wt_path] = added_lines
+    return added_lines
+
+
+def _restore_append_only_tier_changes(wt_path, appended_lines):
+    """
+    Re-applies preserved append-only TIER_CHANGES_REL_PATH lines to wt_path without
+    duplicating entries already committed on the target branch.
+    """
+    if not appended_lines or not wt_path or not os.path.isdir(wt_path):
+        return
+    t_abs = os.path.join(wt_path, TIER_CHANGES_REL_PATH)
+    existing_raw = ""
+    if os.path.isfile(t_abs):
+        with open(t_abs, "r", encoding="utf-8") as fh:
+            existing_raw = fh.read()
+    existing_set = {ln.rstrip("\r\n") for ln in existing_raw.splitlines() if ln.strip()}
+    to_append = [ln for ln in appended_lines if ln.rstrip("\r\n") not in existing_set]
+    if not to_append:
+        return
+    os.makedirs(os.path.dirname(t_abs), exist_ok=True)
+    needs_newline = bool(existing_raw) and not existing_raw.endswith("\n")
+    with open(t_abs, "a", encoding="utf-8") as fh:
+        if needs_newline:
+            fh.write("\n")
+        for ln in to_append:
+            fh.write(ln if ln.endswith("\n") else f"{ln}\n")
 
 
 def _get_dirty_paths(wt_path):
@@ -1628,7 +1729,7 @@ def _merge_ticket_impl(
         cwd = os.getcwd()
 
     current_wt = os.path.abspath(git_cmd(["rev-parse", "--show-toplevel"], cwd=cwd).stdout.strip())
-    worktrees = get_worktrees(cwd=current_wt)
+    worktrees = _get_pruned_worktrees(current_wt)
     if not worktrees:
         raise RuntimeError("No git worktrees found.")
 
@@ -1752,236 +1853,283 @@ def _merge_ticket_impl(
 
     detached_feat_wt = None
     carried_queue_row = None
-    if existing_fb and not in_feature_wt:
-        # Cross-worktree invocation: fail fast on dirty unrelated worktree (never blind git add -A)
-        cur_dirty = _get_dirty_paths(current_wt)
-        if cur_dirty == {POST_HOC_REREVIEW_QUEUE_REL_PATH}:
-            carried_queue_row = _extract_sole_ticket_rereview_queue_row_or_none(current_wt, clean_key)
-            if carried_queue_row is not None:
+    preserved_tier_changes = {}
+    try:
+        if existing_fb and not in_feature_wt:
+            # Cross-worktree invocation: fail fast on dirty unrelated worktree (never blind git add -A)
+            cur_dirty = _get_dirty_paths(current_wt)
+            allowed_dirty = {POST_HOC_REREVIEW_QUEUE_REL_PATH, TIER_CHANGES_REL_PATH}
+            if cur_dirty - allowed_dirty:
+                raise RuntimeError(
+                    f"Current worktree '{current_wt}' has uncommitted changes; refusing cross-worktree --merge-ticket for '{clean_key}'."
+                )
+            if POST_HOC_REREVIEW_QUEUE_REL_PATH in cur_dirty:
+                carried_queue_row = _extract_sole_ticket_rereview_queue_row_or_none(current_wt, clean_key)
+                if carried_queue_row is None:
+                    raise RuntimeError(
+                        f"Current worktree '{current_wt}' has uncommitted changes in '{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; "
+                        f"refusing cross-worktree --merge-ticket for '{clean_key}'."
+                    )
+            cur_tier_lines = None
+            if TIER_CHANGES_REL_PATH in cur_dirty:
+                cur_tier_lines = _extract_clean_append_only_tier_changes(current_wt)
+                if cur_tier_lines is None:
+                    raise RuntimeError(
+                        f"Current worktree '{current_wt}' has uncommitted non-append-only changes in '{TIER_CHANGES_REL_PATH}'; "
+                        f"refusing cross-worktree --merge-ticket for '{clean_key}'."
+                    )
+
+            # Refresh worktree list after defensive prune right before inspecting sibling feature worktrees
+            worktrees = _get_pruned_worktrees(current_wt)
+            feature_full_ref = f"refs/heads/{existing_fb}"
+            feat_wt_actions = []
+            for wt in worktrees:
+                if wt.get("branch") == feature_full_ref:
+                    feat_wt = wt["path"]
+                    if not os.path.isdir(feat_wt):
+                        print(f"[merge-ticket] Skipping missing worktree path '{feat_wt}' after prune.", file=sys.stderr)
+                        continue
+                    guard_submodules(feat_wt)
+                    feat_dirty = _get_dirty_paths(feat_wt)
+                    if feat_dirty - allowed_dirty:
+                        raise RuntimeError(
+                            f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes; commit before post-Stage-6 merge."
+                        )
+                    feat_row = None
+                    if POST_HOC_REREVIEW_QUEUE_REL_PATH in feat_dirty:
+                        feat_row = _extract_sole_ticket_rereview_queue_row_or_none(feat_wt, clean_key)
+                        if feat_row is None or (carried_queue_row is not None and carried_queue_row != feat_row):
+                            raise RuntimeError(
+                                f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes in "
+                                f"'{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; commit before post-Stage-6 merge."
+                            )
+                    feat_tier_lines = None
+                    if TIER_CHANGES_REL_PATH in feat_dirty:
+                        feat_tier_lines = _extract_clean_append_only_tier_changes(feat_wt)
+                        if feat_tier_lines is None:
+                            raise RuntimeError(
+                                f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted non-append-only changes in "
+                                f"'{TIER_CHANGES_REL_PATH}'; commit before post-Stage-6 merge."
+                            )
+                    feat_wt_actions.append((feat_wt, feat_row, feat_tier_lines))
+
+            if carried_queue_row is not None and POST_HOC_REREVIEW_QUEUE_REL_PATH in cur_dirty:
                 git_cmd(["reset", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
                 git_cmd(["checkout", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
-            else:
-                raise RuntimeError(
-                    f"Current worktree '{current_wt}' has uncommitted changes in '{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; "
-                    f"refusing cross-worktree --merge-ticket for '{clean_key}'."
-                )
-        elif cur_dirty:
-            raise RuntimeError(
-                f"Current worktree '{current_wt}' has uncommitted changes; refusing cross-worktree --merge-ticket for '{clean_key}'."
-            )
-        feature_full_ref = f"refs/heads/{existing_fb}"
-        for wt in worktrees:
-            if wt.get("branch") == feature_full_ref:
-                feat_wt = wt["path"]
-                guard_submodules(feat_wt)
-                feat_dirty = _get_dirty_paths(feat_wt)
-                if feat_dirty == {POST_HOC_REREVIEW_QUEUE_REL_PATH}:
-                    feat_row = _extract_sole_ticket_rereview_queue_row_or_none(feat_wt, clean_key)
-                    if feat_row is not None and (carried_queue_row is None or carried_queue_row == feat_row):
-                        carried_queue_row = feat_row
-                        git_cmd(["-C", feat_wt, "reset", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
-                        git_cmd(["-C", feat_wt, "checkout", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
-                    else:
-                        raise RuntimeError(
-                            f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes in "
-                            f"'{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; commit before post-Stage-6 merge."
-                        )
-                elif feat_dirty:
-                    raise RuntimeError(
-                        f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes; commit before post-Stage-6 merge."
-                    )
+            if cur_tier_lines is not None:
+                _stash_and_reset_tier_changes(current_wt, preserved_tier_changes)
+
+            for feat_wt, feat_row, feat_tier_lines in feat_wt_actions:
+                if feat_row is not None:
+                    carried_queue_row = feat_row
+                    git_cmd(["-C", feat_wt, "reset", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+                    git_cmd(["-C", feat_wt, "checkout", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+                if feat_tier_lines is not None:
+                    _stash_and_reset_tier_changes(feat_wt, preserved_tier_changes)
                 git_cmd(["-C", feat_wt, "checkout", "--detach", feature_full_ref], cwd=current_wt)
                 detached_feat_wt = feat_wt
-        git_cmd(["checkout", "--detach", feature_full_ref], cwd=current_wt)
-    else:
-        # 2. Detach HEAD first so uncommitted wip commit does not advance sprint_ref if already on it
-        git_cmd(["checkout", "--detach", "HEAD"], cwd=current_wt)
-
-        # 3. Stage and commit uncommitted changes in ticket's own worktree
-        git_cmd(["add", "-A"], cwd=current_wt)
-        guard_submodules_staged(current_wt)
-        diff_cached = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
-        if diff_cached.returncode != 0:
-            git_cmd(["commit", "-m", f"wip({clean_key})"], cwd=current_wt)
-
-    # 4. Rebase onto local sprint branch (auto-recovering conflicts strictly on governed index files)
-    pre_squash_commit = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
-    _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref)
-
-    # Soft-reset onto sprint_ref to collapse all ticket changes onto a single commit
-    git_cmd(["reset", "--soft", sprint_ref], cwd=current_wt)
-
-    # 5. Recalculate living documentation master indexes if verify tool exists
-    gov_tool = os.path.join(current_wt, "tools", "verify_requirement_governance.py")
-    if not os.path.exists(gov_tool):
-        gov_tool = os.path.join(main_wt, "tools", "verify_requirement_governance.py")
-
-    if os.path.exists(gov_tool):
-        print("[merge-ticket] Recalculating living documentation master indexes...", file=sys.stderr)
-        subprocess.run([sys.executable, gov_tool, "--sync-indexes"], cwd=current_wt, check=False)
-
-    # Explicitly stage updated living-doc indexes/shards only (no blind git add -A)
-    guard_submodules(current_wt)
-    _stage_living_doc_updates(current_wt)
-    _fold_carried_rereview_queue_row(current_wt, clean_key, carried_queue_row)
-    guard_submodules_staged(current_wt)
-
-    # Create the single atomic commit if there are changes
-    diff_final = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
-    sprint_sha = git_cmd(["rev-parse", f"refs/heads/{sprint_ref}"], cwd=current_wt).stdout.strip()
-    if diff_final.returncode != 0:
-        # ATT-10512: Reconcile staged per-ticket & weekly evidence bundles with integrated_commit & SHA-256 manifests
-        _reconcile_evidence_bundles_at_merge(
-            current_wt=current_wt,
-            sprint_ref=sprint_ref,
-            sprint_sha=sprint_sha,
-            pre_squash_commit=pre_squash_commit,
-            clean_key=clean_key,
-        )
-        # ATT-9898: Verify squashed Kotlin/Java changes compile before finalizing squash commit
-        smoke_ok, smoke_msg = _run_post_squash_compile_smoke_check(
-            current_wt, main_wt, compile_smoke_check=compile_smoke_check
-        )
-        if not smoke_ok:
-            _rollback_merge_ticket_state(
-                current_wt=current_wt,
-                sprint_sha=sprint_sha,
-                orig_branch=current_branch,
-                existing_fb=existing_fb,
-                in_feature_wt=in_feature_wt,
-                detached_feat_wt=detached_feat_wt,
-            )
-            raise RuntimeError(smoke_msg)
-        print(f"[merge-ticket] {smoke_msg}", file=sys.stderr)
-
-        # ATT-10510 / Q50-12: Default Agent-Model and Reviewed-by from evidence bundle, branch trailers, and actor agentapi metadata
-        if not resolved_agent_model:
-            resolved_agent_model = _resolve_evidence_author_provenance(clean_key, current_wt)
-        if not resolved_agent_model:
-            resolved_agent_model = _extract_feature_branch_author_model(current_wt, sprint_ref, pre_squash_commit)
-        if not resolved_agent_model or (
-            resolved_role.lower() == "agent2" and (not resolved_rev_model or not resolved_rev_vendor)
-        ):
-            actor_meta = _resolve_actor_agentapi_metadata_for_merge()
-            if actor_meta:
-                if resolved_role.lower() == "agent2":
-                    if not resolved_rev_model and actor_meta.get("model"):
-                        resolved_rev_model = actor_meta["model"]
-                    if not resolved_rev_vendor and actor_meta.get("vendor"):
-                        resolved_rev_vendor = actor_meta["vendor"]
-                elif not resolved_agent_model and actor_meta.get("model"):
-                    resolved_agent_model = actor_meta["model"]
-        if resolved_rev_model and not resolved_rev_vendor:
-            resolved_rev_vendor = _infer_vendor_for_model(resolved_rev_model)
-
-        full_commit_msg = format_commit_with_trailers(
-            summary,
-            agent_role=agent_role,
-            agent_model=resolved_agent_model,
-            reviewed_by=reviewed_by,
-            reviewer_model=resolved_rev_model,
-            reviewer_vendor=resolved_rev_vendor,
-            human_approved=human_approved,
-        )
-        hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
-            _get_staged_files(current_wt), full_commit_msg, clean_key
-        )
-        if hyg_ok and _is_tier_a_ticket_for_merge(
-            clean_key, current_wt, main_wt, jira_prov=jira_prov, verify_stage6_verdict=verify_stage6_verdict
-        ):
-            tr_ok, tr_issues = validate_commit_trailers(full_commit_msg, require_explicit_models=True)
-            if not tr_ok:
-                hyg_ok = False
-                hyg_msg = (
-                    f"Tier-A commit trailer check failed for {clean_key} (ATT-10510 / Q50-12): "
-                    + "; ".join(tr_issues)
-                )
-        if not hyg_ok:
-            _rollback_merge_ticket_state(
-                current_wt=current_wt,
-                sprint_sha=sprint_sha,
-                orig_branch=current_branch,
-                existing_fb=existing_fb,
-                in_feature_wt=in_feature_wt,
-                detached_feat_wt=detached_feat_wt,
-            )
-            raise RuntimeError(hyg_msg)
-        git_cmd(["commit", "-m", full_commit_msg], cwd=current_wt)
-        new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
-    else:
-        new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
-        print(f"[merge-ticket] Note: No staged diff detected against {sprint_ref}.", file=sys.stderr)
-
-    # 5. Fast-forward sprint_ref without branch checkout collision
-    if new_sha != sprint_sha:
-        worktrees = get_worktrees(cwd=current_wt)
-        sprint_full_ref = f"refs/heads/{sprint_ref}"
-        sprint_worktree = None
-        for wt in worktrees:
-            if wt.get("branch") == sprint_full_ref:
-                sprint_worktree = wt["path"]
-                break
-
-        if sprint_worktree:
-            print(
-                f"[merge-ticket] Fast-forwarding {sprint_ref} at worktree '{sprint_worktree}' to {new_sha[:8]}...",
-                file=sys.stderr,
-            )
-            git_cmd(["-C", sprint_worktree, "merge", "--ff-only", new_sha], cwd=current_wt)
+            git_cmd(["checkout", "--detach", feature_full_ref], cwd=current_wt)
         else:
-            print(
-                f"[merge-ticket] Updating branch ref {sprint_ref} directly to {new_sha[:8]}...",
-                file=sys.stderr,
+            # Isolate clean append-only tier_changes.jsonl before git add -A so concurrent PO set-tier entries never leak into ticket commits
+            if TIER_CHANGES_REL_PATH in _get_dirty_paths(current_wt):
+                _stash_and_reset_tier_changes(current_wt, preserved_tier_changes)
+
+            # 2. Detach HEAD first so uncommitted wip commit does not advance sprint_ref if already on it
+            git_cmd(["checkout", "--detach", "HEAD"], cwd=current_wt)
+
+            # 3. Stage and commit uncommitted changes in ticket's own worktree
+            git_cmd(["add", "-A"], cwd=current_wt)
+            guard_submodules_staged(current_wt)
+            diff_cached = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
+            if diff_cached.returncode != 0:
+                git_cmd(["commit", "-m", f"wip({clean_key})"], cwd=current_wt)
+
+        # 4. Rebase onto local sprint branch (auto-recovering conflicts strictly on governed index files)
+        pre_squash_commit = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
+        _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref)
+
+        # Soft-reset onto sprint_ref to collapse all ticket changes onto a single commit
+        git_cmd(["reset", "--soft", sprint_ref], cwd=current_wt)
+
+        # 5. Recalculate living documentation master indexes if verify tool exists
+        gov_tool = os.path.join(current_wt, "tools", "verify_requirement_governance.py")
+        if not os.path.exists(gov_tool):
+            gov_tool = os.path.join(main_wt, "tools", "verify_requirement_governance.py")
+
+        if os.path.exists(gov_tool):
+            print("[merge-ticket] Recalculating living documentation master indexes...", file=sys.stderr)
+            subprocess.run([sys.executable, gov_tool, "--sync-indexes"], cwd=current_wt, check=False)
+
+        # Explicitly stage updated living-doc indexes/shards only (no blind git add -A)
+        guard_submodules(current_wt)
+        _stage_living_doc_updates(current_wt)
+        _fold_carried_rereview_queue_row(current_wt, clean_key, carried_queue_row)
+        guard_submodules_staged(current_wt)
+
+        # Create the single atomic commit if there are changes
+        diff_final = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
+        sprint_sha = git_cmd(["rev-parse", f"refs/heads/{sprint_ref}"], cwd=current_wt).stdout.strip()
+        if diff_final.returncode != 0:
+            # ATT-10512: Reconcile staged per-ticket & weekly evidence bundles with integrated_commit & SHA-256 manifests
+            _reconcile_evidence_bundles_at_merge(
+                current_wt=current_wt,
+                sprint_ref=sprint_ref,
+                sprint_sha=sprint_sha,
+                pre_squash_commit=pre_squash_commit,
+                clean_key=clean_key,
             )
-            git_cmd(["branch", "-f", sprint_ref, new_sha], cwd=current_wt)
+            # ATT-9898: Verify squashed Kotlin/Java changes compile before finalizing squash commit
+            smoke_ok, smoke_msg = _run_post_squash_compile_smoke_check(
+                current_wt, main_wt, compile_smoke_check=compile_smoke_check
+            )
+            if not smoke_ok:
+                _rollback_merge_ticket_state(
+                    current_wt=current_wt,
+                    sprint_sha=sprint_sha,
+                    orig_branch=current_branch,
+                    existing_fb=existing_fb,
+                    in_feature_wt=in_feature_wt,
+                    detached_feat_wt=detached_feat_wt,
+                )
+                raise RuntimeError(smoke_msg)
+            print(f"[merge-ticket] {smoke_msg}", file=sys.stderr)
 
-    # 6. Detach any sibling worktree from feature_branches & ticket helper/review branches and delete them (ATT-10298)
-    worktrees = get_worktrees(cwd=current_wt)
-    extra_ticket_branches = _collect_ticket_helper_branches(clean_key, cwd=current_wt)
-    branches_to_delete = list(dict.fromkeys(list(feature_branches) + extra_ticket_branches))
-    for fb in branches_to_delete:
-        feature_full_ref = f"refs/heads/{fb}"
-        skip_dirty = False
-        for wt in worktrees:
-            if wt.get("branch") == feature_full_ref:
-                wt_path = wt["path"]
-                if fb not in feature_branches:
-                    st = git_cmd(["-C", wt_path, "status", "--porcelain"], cwd=current_wt, check=False)
-                    if st.returncode == 0 and st.stdout.strip():
-                        print(f"[merge-ticket] Preserving dirty helper worktree '{wt_path}' on {fb}.", file=sys.stderr)
-                        skip_dirty = True
-                        break
-                print(f"[merge-ticket] Detaching worktree '{wt_path}' from {fb}...", file=sys.stderr)
-                git_cmd(["-C", wt_path, "checkout", "--detach", sprint_ref], cwd=current_wt)
-        if skip_dirty:
-            continue
+            # ATT-10510 / Q50-12: Default Agent-Model and Reviewed-by from evidence bundle, branch trailers, and actor agentapi metadata
+            if not resolved_agent_model:
+                resolved_agent_model = _resolve_evidence_author_provenance(clean_key, current_wt)
+            if not resolved_agent_model:
+                resolved_agent_model = _extract_feature_branch_author_model(current_wt, sprint_ref, pre_squash_commit)
+            if not resolved_agent_model or (
+                resolved_role.lower() == "agent2" and (not resolved_rev_model or not resolved_rev_vendor)
+            ):
+                actor_meta = _resolve_actor_agentapi_metadata_for_merge()
+                if actor_meta:
+                    if resolved_role.lower() == "agent2":
+                        if not resolved_rev_model and actor_meta.get("model"):
+                            resolved_rev_model = actor_meta["model"]
+                        if not resolved_rev_vendor and actor_meta.get("vendor"):
+                            resolved_rev_vendor = actor_meta["vendor"]
+                    elif not resolved_agent_model and actor_meta.get("model"):
+                        resolved_agent_model = actor_meta["model"]
+            if resolved_rev_model and not resolved_rev_vendor:
+                resolved_rev_vendor = _infer_vendor_for_model(resolved_rev_model)
 
-        # Delete local branch if it exists
-        res_feat = git_cmd(["show-ref", "--verify", feature_full_ref], cwd=current_wt, check=False)
-        if res_feat.returncode == 0:
-            print(f"[merge-ticket] Deleting branch {fb}...", file=sys.stderr)
-            git_cmd(["branch", "-D", fb], cwd=current_wt, check=False)
+            full_commit_msg = format_commit_with_trailers(
+                summary,
+                agent_role=agent_role,
+                agent_model=resolved_agent_model,
+                reviewed_by=reviewed_by,
+                reviewer_model=resolved_rev_model,
+                reviewer_vendor=resolved_rev_vendor,
+                human_approved=human_approved,
+            )
+            hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
+                _get_staged_files(current_wt), full_commit_msg, clean_key
+            )
+            if hyg_ok and _is_tier_a_ticket_for_merge(
+                clean_key, current_wt, main_wt, jira_prov=jira_prov, verify_stage6_verdict=verify_stage6_verdict
+            ):
+                tr_ok, tr_issues = validate_commit_trailers(full_commit_msg, require_explicit_models=True)
+                if not tr_ok:
+                    hyg_ok = False
+                    hyg_msg = (
+                        f"Tier-A commit trailer check failed for {clean_key} (ATT-10510 / Q50-12): "
+                        + "; ".join(tr_issues)
+                    )
+            if not hyg_ok:
+                _rollback_merge_ticket_state(
+                    current_wt=current_wt,
+                    sprint_sha=sprint_sha,
+                    orig_branch=current_branch,
+                    existing_fb=existing_fb,
+                    in_feature_wt=in_feature_wt,
+                    detached_feat_wt=detached_feat_wt,
+                )
+                raise RuntimeError(hyg_msg)
+            git_cmd(["commit", "-m", full_commit_msg], cwd=current_wt)
+            new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
+        else:
+            new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
+            print(f"[merge-ticket] Note: No staged diff detected against {sprint_ref}.", file=sys.stderr)
 
-        # Best-effort prune matching remote branch if tracked under refs/remotes/origin/ (ATT-10298)
-        remote_ref = f"refs/remotes/origin/{fb}"
-        if git_cmd(["show-ref", "--verify", remote_ref], cwd=current_wt, check=False).returncode == 0:
-            print(f"[merge-ticket] Pruning remote branch origin/{fb}...", file=sys.stderr)
-            git_cmd(["push", "origin", "--delete", fb], cwd=current_wt, check=False)
+        # 5. Fast-forward sprint_ref without branch checkout collision
+        if new_sha != sprint_sha:
+            worktrees = _get_pruned_worktrees(current_wt)
+            sprint_full_ref = f"refs/heads/{sprint_ref}"
+            sprint_worktree = None
+            for wt in worktrees:
+                if wt.get("branch") == sprint_full_ref:
+                    sprint_worktree = wt["path"]
+                    break
 
-    # Clean up any temporary branches
-    for temp_name in [f"temp_{clean_key}", f"temp_sprint_{clean_key}"]:
-        temp_full = f"refs/heads/{temp_name}"
-        if git_cmd(["show-ref", "--verify", temp_full], cwd=current_wt, check=False).returncode == 0:
-            git_cmd(["branch", "-D", temp_name], cwd=current_wt, check=False)
+            if sprint_worktree and os.path.isdir(sprint_worktree):
+                if os.path.realpath(sprint_worktree) != os.path.realpath(current_wt):
+                    if TIER_CHANGES_REL_PATH in _get_dirty_paths(sprint_worktree):
+                        _stash_and_reset_tier_changes(sprint_worktree, preserved_tier_changes)
+                print(
+                    f"[merge-ticket] Fast-forwarding {sprint_ref} at worktree '{sprint_worktree}' to {new_sha[:8]}...",
+                    file=sys.stderr,
+                )
+                git_cmd(["-C", sprint_worktree, "merge", "--ff-only", new_sha], cwd=current_wt)
+            else:
+                print(
+                    f"[merge-ticket] Updating branch ref {sprint_ref} directly to {new_sha[:8]}...",
+                    file=sys.stderr,
+                )
+                git_cmd(["branch", "-f", sprint_ref, new_sha], cwd=current_wt)
 
-    # Leave current worktree cleanly aligned at sprint_ref
-    if current_wt == main_wt:
-        git_cmd(["checkout", sprint_ref], cwd=current_wt, check=False)
-    else:
-        git_cmd(["checkout", "--detach", sprint_ref], cwd=current_wt, check=False)
+        # 6. Detach any sibling worktree from feature_branches & ticket helper/review branches and delete them (ATT-10298)
+        worktrees = _get_pruned_worktrees(current_wt)
+        extra_ticket_branches = _collect_ticket_helper_branches(clean_key, cwd=current_wt)
+        branches_to_delete = list(dict.fromkeys(list(feature_branches) + extra_ticket_branches))
+        for fb in branches_to_delete:
+            feature_full_ref = f"refs/heads/{fb}"
+            skip_dirty = False
+            for wt in worktrees:
+                if wt.get("branch") == feature_full_ref:
+                    wt_path = wt["path"]
+                    if not os.path.isdir(wt_path):
+                        continue
+                    if fb not in feature_branches:
+                        st = git_cmd(["-C", wt_path, "status", "--porcelain"], cwd=current_wt, check=False)
+                        if st.returncode == 0 and st.stdout.strip():
+                            print(f"[merge-ticket] Preserving dirty helper worktree '{wt_path}' on {fb}.", file=sys.stderr)
+                            skip_dirty = True
+                            break
+                    print(f"[merge-ticket] Detaching worktree '{wt_path}' from {fb}...", file=sys.stderr)
+                    git_cmd(["-C", wt_path, "checkout", "--detach", sprint_ref], cwd=current_wt)
+            if skip_dirty:
+                continue
 
-    print(f"[merge-ticket] Successfully merged {clean_key} onto {sprint_ref} ({new_sha[:8]}).", file=sys.stderr)
-    return 0
+            # Delete local branch if it exists
+            res_feat = git_cmd(["show-ref", "--verify", feature_full_ref], cwd=current_wt, check=False)
+            if res_feat.returncode == 0:
+                print(f"[merge-ticket] Deleting branch {fb}...", file=sys.stderr)
+                git_cmd(["branch", "-D", fb], cwd=current_wt, check=False)
+
+            # Best-effort prune matching remote branch if tracked under refs/remotes/origin/ (ATT-10298)
+            remote_ref = f"refs/remotes/origin/{fb}"
+            if git_cmd(["show-ref", "--verify", remote_ref], cwd=current_wt, check=False).returncode == 0:
+                print(f"[merge-ticket] Pruning remote branch origin/{fb}...", file=sys.stderr)
+                git_cmd(["push", "origin", "--delete", fb], cwd=current_wt, check=False)
+
+        # Clean up any temporary branches
+        for temp_name in [f"temp_{clean_key}", f"temp_sprint_{clean_key}"]:
+            temp_full = f"refs/heads/{temp_name}"
+            if git_cmd(["show-ref", "--verify", temp_full], cwd=current_wt, check=False).returncode == 0:
+                git_cmd(["branch", "-D", temp_name], cwd=current_wt, check=False)
+
+        # Leave current worktree cleanly aligned at sprint_ref
+        if current_wt == main_wt:
+            git_cmd(["checkout", sprint_ref], cwd=current_wt, check=False)
+        else:
+            git_cmd(["checkout", "--detach", sprint_ref], cwd=current_wt, check=False)
+
+        print(f"[merge-ticket] Successfully merged {clean_key} onto {sprint_ref} ({new_sha[:8]}).", file=sys.stderr)
+        return 0
+    finally:
+        for wt_path, tier_lines in preserved_tier_changes.items():
+            _restore_append_only_tier_changes(wt_path, tier_lines)
 
 
 _MANAGED_TICKET_BRANCH_RE = re.compile(
@@ -2163,7 +2311,7 @@ def run_merge_ticket(
     summary=None,
     cwd=None,
     lock_path=DEFAULT_LOCK_FILE,
-    timeout_sec=DEFAULT_TIMEOUT_SEC,
+    timeout_sec=DEFAULT_MERGE_TIMEOUT_SEC,
     agent_role=None,
     agent_model=None,
     reviewed_by=None,
@@ -3160,6 +3308,16 @@ def cleanup_orphaned_gradle(
     }
 
 
+def _resolve_cli_lock_timeout(explicit_timeout, default_timeout=DEFAULT_TIMEOUT_SEC):
+    """Resolves effective CLI lock timeout: explicit --timeout > $ATT_LOCK_TIMEOUT > default_timeout."""
+    if explicit_timeout is not None:
+        return float(explicit_timeout)
+    env_val = (os.environ.get("ATT_LOCK_TIMEOUT") or "").strip()
+    if env_val:
+        return float(env_val)
+    return float(default_timeout)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="POSIX flock serialization wrapper for parallel sprint execution (REQ-PRO-041.2).",
@@ -3173,8 +3331,11 @@ def main():
     parser.add_argument(
         "--timeout",
         type=float,
-        default=float(os.environ.get("ATT_LOCK_TIMEOUT", DEFAULT_TIMEOUT_SEC)),
-        help=f"Timeout in seconds waiting for lock (default: {DEFAULT_TIMEOUT_SEC}s or $ATT_LOCK_TIMEOUT).",
+        default=None,
+        help=(
+            f"Timeout in seconds waiting for lock (default: {DEFAULT_TIMEOUT_SEC}s, "
+            f"or {DEFAULT_MERGE_TIMEOUT_SEC}s for --merge-ticket, or $ATT_LOCK_TIMEOUT)."
+        ),
     )
     parser.add_argument(
         "--cmd-timeout",
@@ -3300,7 +3461,7 @@ def main():
         try:
             summary = cleanup_orphaned_gradle(
                 lock_path=args.lock_file,
-                timeout_sec=args.timeout,
+                timeout_sec=_resolve_cli_lock_timeout(args.timeout, DEFAULT_TIMEOUT_SEC),
                 dry_run=args.dry_run,
             )
             print(json.dumps(summary, indent=2))
@@ -3322,7 +3483,7 @@ def main():
                 dry_run=args.dry_run,
                 include_remote=args.delete_remote,
                 lock_path=(None if args.dry_run else args.lock_file),
-                timeout_sec=args.timeout,
+                timeout_sec=_resolve_cli_lock_timeout(args.timeout, DEFAULT_TIMEOUT_SEC),
             )
             print(json.dumps(summary, indent=2))
             sys.exit(0)
@@ -3340,7 +3501,7 @@ def main():
                 sprint=args.sprint,
                 summary=args.summary,
                 lock_path=args.lock_file,
-                timeout_sec=args.timeout,
+                timeout_sec=_resolve_cli_lock_timeout(args.timeout, DEFAULT_MERGE_TIMEOUT_SEC),
                 agent_role=args.agent_role,
                 agent_model=args.agent_model,
                 reviewed_by=args.reviewed_by,
@@ -3368,7 +3529,7 @@ def main():
                 ref=args.ref,
                 warm_dir=args.warm_dir,
                 lock_path=args.lock_file,
-                timeout_sec=args.timeout,
+                timeout_sec=_resolve_cli_lock_timeout(args.timeout, DEFAULT_TIMEOUT_SEC),
                 cmd_timeout_sec=args.cmd_timeout,
             )
             sys.exit(ret)
@@ -3389,7 +3550,7 @@ def main():
         ret = run_locked(
             cmd,
             lock_path=args.lock_file,
-            timeout_sec=args.timeout,
+            timeout_sec=_resolve_cli_lock_timeout(args.timeout, DEFAULT_TIMEOUT_SEC),
             cmd_timeout_sec=args.cmd_timeout,
         )
         sys.exit(ret)

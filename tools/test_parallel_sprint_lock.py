@@ -1513,5 +1513,385 @@ class TestATT10510CommitTrailerProvenance(unittest.TestCase):
         self.assertIn("Reviewed-by: Agent 2 (Reviewer, google/gemini-4-flash)", body3)
 
 
+class TestATT10296MergeTicketHardening(unittest.TestCase):
+    """ATT-10296: 1800s --merge-ticket default timeout, pre-merge worktree prune, and tier_changes.jsonl isolation."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_att10296.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _init_repo(self, name="repo", sprint_name="sprint/2026-12-25_01_Früh", gradlew_exit_code=0):
+        import json
+
+        main_repo = os.path.join(self.temp_dir.name, name)
+        os.makedirs(os.path.join(main_repo, "docs", "engineering", "metrics"), exist_ok=True)
+        subprocess.run(["git", "init", "-b", sprint_name], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Rainer Blind"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.email", "rainer.blind@gmail.com"], cwd=main_repo, check=True)
+
+        tier_rel = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
+        with open(os.path.join(main_repo, tier_rel), "w", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "action": "assign",
+                        "actor_role": "coordinator",
+                        "issue_key": "ATT-1000",
+                        "issue_summary": "Baseline ticket",
+                        "new_tier": "tier-b",
+                        "po_override": False,
+                        "previous_tier": None,
+                        "reason": None,
+                        "timestamp_utc": "2026-12-25T05:00:00+00:00",
+                    },
+                    sort_keys=True,
+                )
+                + "\n"
+            )
+        gradlew_path = os.path.join(main_repo, "gradlew")
+        with open(gradlew_path, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/usr/bin/env bash\nexit {int(gradlew_exit_code)}\n")
+        os.chmod(gradlew_path, os.stat(gradlew_path).st_mode | stat.S_IXUSR | stat.S_IRUSR)
+
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-1000: sprint baseline"], cwd=main_repo, check=True, capture_output=True)
+        return main_repo, sprint_name, tier_rel
+
+    def test_att_10296_merge_ticket_default_timeout_1800_and_explicit_override(self):
+        """ATT-10296 AC 1: --merge-ticket defaults lock wait timeout to 1800s while preserving explicit --timeout overrides."""
+        import inspect
+        from unittest.mock import patch
+
+        self.assertEqual(_psl_mod.DEFAULT_TIMEOUT_SEC, 600.0)
+        self.assertEqual(_psl_mod.DEFAULT_MERGE_TIMEOUT_SEC, 1800.0)
+        self.assertEqual(
+            inspect.signature(_psl_mod.run_merge_ticket).parameters["timeout_sec"].default,
+            1800.0,
+        )
+
+        clean_env = {k: v for k, v in os.environ.items() if k != "ATT_LOCK_TIMEOUT"}
+
+        # 1. CLI --merge-ticket without --timeout defaults to 1800.0s
+        with patch.dict(os.environ, clean_env, clear=True), \
+             patch.object(sys, "argv", ["parallel_sprint_lock.py", "--merge-ticket", "ATT-10296"]), \
+             patch.object(_psl_mod, "run_merge_ticket", return_value=0) as mock_merge:
+            with self.assertRaises(SystemExit) as cm:
+                _psl_mod.main()
+            self.assertEqual(cm.exception.code, 0)
+            self.assertEqual(mock_merge.call_args.kwargs["timeout_sec"], 1800.0)
+
+        # 2. Explicit --timeout 600 and --timeout 42 override the 1800s default
+        for explicit_val in ("600", "42"):
+            with patch.dict(os.environ, {**clean_env, "ATT_LOCK_TIMEOUT": "900"}, clear=True), \
+                 patch.object(
+                     sys, "argv",
+                     ["parallel_sprint_lock.py", "--timeout", explicit_val, "--merge-ticket", "ATT-10296"],
+                 ), \
+                 patch.object(_psl_mod, "run_merge_ticket", return_value=0) as mock_merge:
+                with self.assertRaises(SystemExit) as cm:
+                    _psl_mod.main()
+                self.assertEqual(cm.exception.code, 0)
+                self.assertEqual(mock_merge.call_args.kwargs["timeout_sec"], float(explicit_val))
+
+        # 3. $ATT_LOCK_TIMEOUT is honored when --timeout is omitted
+        with patch.dict(os.environ, {**clean_env, "ATT_LOCK_TIMEOUT": "900"}, clear=True), \
+             patch.object(sys, "argv", ["parallel_sprint_lock.py", "--merge-ticket", "ATT-10296"]), \
+             patch.object(_psl_mod, "run_merge_ticket", return_value=0) as mock_merge:
+            with self.assertRaises(SystemExit) as cm:
+                _psl_mod.main()
+            self.assertEqual(cm.exception.code, 0)
+            self.assertEqual(mock_merge.call_args.kwargs["timeout_sec"], 900.0)
+
+        # 4. Non-merge commands keep 600.0s default
+        with patch.dict(os.environ, clean_env, clear=True), \
+             patch.object(sys, "argv", ["parallel_sprint_lock.py", "--", "echo", "hi"]), \
+             patch.object(_psl_mod, "run_locked", return_value=0) as mock_locked:
+            with self.assertRaises(SystemExit) as cm:
+                _psl_mod.main()
+            self.assertEqual(cm.exception.code, 0)
+            self.assertEqual(mock_locked.call_args.kwargs["timeout_sec"], 600.0)
+
+        # 5. End-to-end CLI contention with explicit --timeout 0.25 exits 124 instead of waiting 1800s
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        with _psl_mod.sprint_lock(lock_path=self.lock_file):
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    cli_path,
+                    "--lock-file",
+                    self.lock_file,
+                    "--timeout",
+                    "0.25",
+                    "--skip-verdict-check",
+                    "--merge-ticket",
+                    "ATT-10296",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        self.assertEqual(res.returncode, 124)
+
+    def test_att_10296_merge_ticket_prunes_stale_deleted_subagent_worktree(self):
+        """ATT-10296 AC 2: Defensive git worktree prune runs before worktree inspection so killed subagent dirs never fail with Errno 2."""
+        import shutil
+        from unittest.mock import patch
+
+        main_repo, sprint_name, _ = self._init_repo("repo_prune")
+        wt_dead = os.path.join(self.temp_dir.name, "wt_killed_subagent")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10296-PRUNE", wt_dead, sprint_name],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_dead, "feature_prune.txt"), "w", encoding="utf-8") as fh:
+            fh.write("done before kill\n")
+        subprocess.run(["git", "add", "feature_prune.txt"], cwd=wt_dead, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10296-PRUNE: work"], cwd=wt_dead, check=True, capture_output=True)
+
+        # Simulate subagent worktree directory deleted on disk right before --merge-ticket (stale .git/worktrees entry)
+        shutil.rmtree(wt_dead)
+        porcelain_before = subprocess.check_output(["git", "worktree", "list", "--porcelain"], cwd=main_repo, text=True)
+        self.assertIn("wt_killed_subagent", porcelain_before)
+
+        prune_calls = []
+        orig_git_cmd = _psl_mod.git_cmd
+
+        def _spy_git_cmd(args, cwd=None, check=True):
+            if list(args[:2]) == ["worktree", "prune"]:
+                prune_calls.append(cwd)
+            elif list(args[:2]) == ["worktree", "list"] and not prune_calls:
+                raise AssertionError("git worktree prune must run before git worktree list")
+            return orig_git_cmd(args, cwd=cwd, check=check)
+
+        with patch.object(_psl_mod, "git_cmd", side_effect=_spy_git_cmd):
+            rc = run_merge_ticket(
+                ticket_key="ATT-10296-PRUNE",
+                sprint=sprint_name,
+                summary="ATT-10296-PRUNE: Prune stale subagent worktree",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+                compile_smoke_check=False,
+            )
+
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(len(prune_calls), 1)
+        self.assertTrue(os.path.isfile(os.path.join(main_repo, "feature_prune.txt")))
+        porcelain_after = subprocess.check_output(["git", "worktree", "list", "--porcelain"], cwd=main_repo, text=True)
+        self.assertNotIn("wt_killed_subagent", porcelain_after)
+        ref_check = subprocess.run(
+            ["git", "show-ref", "--verify", "refs/heads/feature/ATT-10296-PRUNE"],
+            cwd=main_repo,
+            capture_output=True,
+        )
+        self.assertNotEqual(ref_check.returncode, 0)
+
+    def test_att_10296_concurrent_tier_changes_jsonl_isolated_and_preserved(self):
+        """ATT-10296 AC 3: Concurrent clean append-only tier_changes.jsonl neither blocks --merge-ticket nor gets clobbered or squashed into ticket commits."""
+        import json
+
+        # 1. Cross-worktree merge from main_repo while main_repo has concurrent PO set-tier append
+        main_repo, sprint_name, tier_rel = self._init_repo("repo_tier_cross")
+        tier_main = os.path.join(main_repo, tier_rel)
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_tier_cross")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10296-T1", wt_feat, sprint_name],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_feat, "feat_t1.txt"), "w", encoding="utf-8") as fh:
+            fh.write("feature T1\n")
+        subprocess.run(["git", "add", "feat_t1.txt"], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10296-T1: feature"], cwd=wt_feat, check=True, capture_output=True)
+
+        po_line_1 = json.dumps(
+            {
+                "action": "escalate",
+                "actor_role": "coordinator",
+                "issue_key": "ATT-9991",
+                "issue_summary": "Concurrent PO ticket",
+                "new_tier": "tier-a",
+                "po_override": False,
+                "previous_tier": "tier-b",
+                "reason": "PO review",
+                "timestamp_utc": "2026-12-25T06:05:00+00:00",
+            },
+            sort_keys=True,
+        ) + "\n"
+        with open(tier_main, "a", encoding="utf-8") as fh:
+            fh.write(po_line_1)
+
+        rc1 = run_merge_ticket(
+            ticket_key="ATT-10296-T1",
+            sprint=sprint_name,
+            summary="ATT-10296-T1: Cross-worktree with concurrent PO tier_changes",
+            cwd=main_repo,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+            compile_smoke_check=False,
+        )
+        self.assertEqual(rc1, 0)
+
+        committed_files_1 = subprocess.check_output(
+            ["git", "show", "--pretty=", "--name-only", "HEAD"],
+            cwd=main_repo,
+            text=True,
+        ).splitlines()
+        self.assertEqual(committed_files_1, ["feat_t1.txt"])
+        self.assertNotIn("docs/engineering/metrics/tier_changes.jsonl", committed_files_1)
+        with open(tier_main, "r", encoding="utf-8") as fh:
+            main_content_1 = fh.read()
+        self.assertIn("ATT-1000", main_content_1)
+        self.assertIn("ATT-9991", main_content_1)
+
+        # 2. In-worktree merge from wt_feat2 (with dirty tier_changes.jsonl in BOTH wt_feat2 and main_repo)
+        #    while feature branch also committed its own distinct tier_changes record -> zero conflict, zero leak
+        wt_feat2 = os.path.join(self.temp_dir.name, "wt_tier_infeat")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10296-T2", wt_feat2, sprint_name],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        tier_feat2 = os.path.join(wt_feat2, tier_rel)
+        feat_committed_line = json.dumps(
+            {
+                "action": "escalate",
+                "actor_role": "agent1",
+                "issue_key": "ATT-10296",
+                "issue_summary": "Ticket committed tier",
+                "new_tier": "tier-b",
+                "po_override": False,
+                "previous_tier": "tier-c",
+                "reason": "Ticket own change",
+                "timestamp_utc": "2026-12-25T06:10:00+00:00",
+            },
+            sort_keys=True,
+        ) + "\n"
+        with open(tier_feat2, "a", encoding="utf-8") as fh:
+            fh.write(feat_committed_line)
+        with open(os.path.join(wt_feat2, "feat_t2.txt"), "w", encoding="utf-8") as fh:
+            fh.write("feature T2\n")
+        subprocess.run(["git", "add", "."], cwd=wt_feat2, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10296-T2: committed work"], cwd=wt_feat2, check=True, capture_output=True)
+
+        # Now dirty wt_feat2 with an uncommitted concurrent set-tier line (and also a staged-style modification)
+        wt_uncommitted_line = json.dumps(
+            {
+                "action": "assign",
+                "actor_role": "coordinator",
+                "issue_key": "ATT-9992",
+                "issue_summary": "Concurrent in wt",
+                "new_tier": "tier-c",
+                "po_override": False,
+                "previous_tier": None,
+                "reason": None,
+                "timestamp_utc": "2026-12-25T06:12:00+00:00",
+            },
+            sort_keys=True,
+        ) + "\n"
+        with open(tier_feat2, "a", encoding="utf-8") as fh:
+            fh.write(wt_uncommitted_line)
+
+        rc2 = run_merge_ticket(
+            ticket_key="ATT-10296-T2",
+            sprint=sprint_name,
+            summary="ATT-10296-T2: In-worktree isolation",
+            cwd=wt_feat2,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+            compile_smoke_check=False,
+        )
+        self.assertEqual(rc2, 0)
+
+        committed_tier_at_sprint = subprocess.check_output(
+            ["git", "show", f"{sprint_name}:docs/engineering/metrics/tier_changes.jsonl"],
+            cwd=main_repo,
+            text=True,
+        )
+        self.assertIn("ATT-10296", committed_tier_at_sprint)
+        self.assertNotIn("ATT-9991", committed_tier_at_sprint)
+        self.assertNotIn("ATT-9992", committed_tier_at_sprint)
+
+        with open(tier_main, "r", encoding="utf-8") as fh:
+            main_content_2 = fh.read()
+        self.assertIn("ATT-10296", main_content_2)
+        self.assertIn("ATT-9991", main_content_2)
+        with open(tier_feat2, "r", encoding="utf-8") as fh:
+            wt2_content = fh.read()
+        self.assertIn("ATT-9992", wt2_content)
+
+        # 3. Rollback on compile failure still preserves main_repo's concurrent PO tier_changes.jsonl
+        fail_repo, fail_sprint, fail_tier_rel = self._init_repo("repo_tier_rollback", gradlew_exit_code=1)
+        fail_tier_main = os.path.join(fail_repo, fail_tier_rel)
+        wt_fail = os.path.join(self.temp_dir.name, "wt_tier_fail")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10296-FAIL", wt_fail, fail_sprint],
+            cwd=fail_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "FailTest.kt")
+        os.makedirs(os.path.join(wt_fail, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_fail, kt_rel), "w", encoding="utf-8") as fh:
+            fh.write("class FailTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_fail, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10296-FAIL: kt"], cwd=wt_fail, check=True, capture_output=True)
+
+        with open(fail_tier_main, "a", encoding="utf-8") as fh:
+            fh.write(po_line_1)
+
+        with self.assertRaises(RuntimeError):
+            run_merge_ticket(
+                ticket_key="ATT-10296-FAIL",
+                sprint=fail_sprint,
+                summary="ATT-10296-FAIL: Compile rollback",
+                cwd=fail_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+                compile_smoke_check=True,
+            )
+        with open(fail_tier_main, "r", encoding="utf-8") as fh:
+            self.assertIn("ATT-9991", fh.read())
+
+        # 4. Non-append-only (corrupt or line-deleting) edit in tier_changes.jsonl is still refused and preserved
+        bad_repo, bad_sprint, bad_tier_rel = self._init_repo("repo_tier_bad")
+        bad_tier_main = os.path.join(bad_repo, bad_tier_rel)
+        wt_bad = os.path.join(self.temp_dir.name, "wt_tier_bad")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10296-BAD", wt_bad, bad_sprint],
+            cwd=bad_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_bad, "bad_ok.txt"), "w", encoding="utf-8") as fh:
+            fh.write("ok\n")
+        subprocess.run(["git", "add", "bad_ok.txt"], cwd=wt_bad, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10296-BAD: ok"], cwd=wt_bad, check=True, capture_output=True)
+
+        with open(bad_tier_main, "w", encoding="utf-8") as fh:
+            fh.write("not valid jsonl and deleted original line\n")
+        with self.assertRaises(RuntimeError) as bad_ctx:
+            run_merge_ticket(
+                ticket_key="ATT-10296-BAD",
+                sprint=bad_sprint,
+                summary="ATT-10296-BAD: Refuse non-append-only",
+                cwd=bad_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+                compile_smoke_check=False,
+            )
+        self.assertIn("non-append-only", str(bad_ctx.exception))
+        with open(bad_tier_main, "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "not valid jsonl and deleted original line\n")
+
+
 if __name__ == "__main__":
     unittest.main()
