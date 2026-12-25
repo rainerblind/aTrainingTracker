@@ -975,8 +975,86 @@ def collect_jira_metrics(
         i["key"]: ((i.get("fields") or {}).get("issuetype") or {}).get("name", "")
         for i in followups
     }
+
+    beifang_fields = ["summary", "issuetype", "labels", "status", "issuelinks", "created"]
+    beifang_jql_primary = (
+        f"project = ATT AND (labels = review-beifang OR issueLinkType = Beifang) "
+        f"AND created >= '{start_s}' AND created < '{end_plus_one}'"
+    )
+    beifang_jql_fallback = (
+        f"project = ATT AND labels = review-beifang "
+        f"AND created >= '{start_s}' AND created < '{end_plus_one}'"
+    )
+    try:
+        beifang_issues = jira_util.paged_jql_search(
+            beifang_jql_primary,
+            beifang_fields,
+            role=role,
+            config=config,
+        )
+    except StopIteration:
+        beifang_issues = []
+    except Exception:
+        try:
+            beifang_issues = jira_util.paged_jql_search(
+                beifang_jql_fallback,
+                beifang_fields,
+                role=role,
+                config=config,
+            )
+        except StopIteration:
+            beifang_issues = []
+
+    non_accepted_po_fields = ["summary", "issuetype", "labels", "status", "issuelinks", "comment", "updated"]
+    non_accepted_po_jql_primary = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() "
+        f"AND status != 'Erledigt' "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one}' "
+        f"AND (status = Abgelehnt OR comment ~ '\"PO Review\"' OR comment ~ '\"Revision needed\"' OR labels = resolution-rejected)"
+    )
+    non_accepted_po_jql_fallback = (
+        f"project = ATT AND issuetype not in subTaskIssueTypes() "
+        f"AND status != 'Erledigt' "
+        f"AND updated >= '{start_s}' AND updated < '{end_plus_one}' "
+        f"AND (comment ~ '\"PO Review\"' OR labels = resolution-rejected)"
+    )
+    try:
+        non_accepted_po_raw = jira_util.paged_jql_search(
+            non_accepted_po_jql_primary,
+            non_accepted_po_fields,
+            role=role,
+            config=config,
+        )
+    except StopIteration:
+        non_accepted_po_raw = []
+    except Exception:
+        try:
+            non_accepted_po_raw = jira_util.paged_jql_search(
+                non_accepted_po_jql_fallback,
+                non_accepted_po_fields,
+                role=role,
+                config=config,
+            )
+        except (StopIteration, Exception):
+            non_accepted_po_raw = []
+    non_accepted_po_issues = [
+        iss for iss in (non_accepted_po_raw or []) if not _is_excluded_scorecard_issue(iss)
+    ]
+
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
     po_bug_details = sprint_metrics.collect_po_review_bug_followup_details(accepted_issues, followup_types)
+    reviewed_scope_issues = list(parent_issues) + list(non_accepted_po_issues)
+    po_review_yield, continuous_po_reviews = sprint_metrics.collect_po_review_yield_and_continuous_stats(
+        reviewed_scope_issues=reviewed_scope_issues,
+        accepted_issues=accepted_issues,
+        po_acceptance_split=po_acceptance_split,
+        followup_issue_types_by_key=followup_types,
+        followup_issues=followups,
+        beifang_issues=beifang_issues,
+        include_beifang_from_parent_links=False,
+        start_date=start_date,
+        end_date=end_date,
+    )
     escaped_regressions = collect_escaped_regressions(
         in_window_bugs,
         followups=followups,
@@ -1012,6 +1090,8 @@ def collect_jira_metrics(
         "tier_cohort_breakdown": tier_cohort_breakdown,
         "tier_status_breakdown": tier_status_breakdown,
         "po_acceptance_split": po_acceptance_split,
+        "po_review_yield": po_review_yield,
+        "continuous_po_reviews": continuous_po_reviews,
         "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
         "stage_6_provenance": stage6_provenance,
     }
@@ -1370,6 +1450,19 @@ def compute_scorecard(
             "tier_status_breakdown": None,
             "independent_stage6_rate": None,
             "stage_6_provenance": None,
+            "po_acceptance_split": None,
+            "po_review_yield": None,
+            "continuous_po_reviews": {
+                "individually_reviewed_tickets_count": None,
+                "individually_reviewed_ticket_keys": [],
+                "accepted_with_po_comment_count": None,
+                "non_accepted_with_po_comment_count": None,
+                "weekly_session_source": "po_sessions.jsonl",
+                "note": (
+                    "Weekly PO Decision Session minutes (po_sessions.jsonl) measure only the weekly baseline "
+                    "decision session and exclude continuous individual per-ticket PO reviews conducted across the week."
+                ),
+            },
         }
 
     baseline = {}
@@ -1454,6 +1547,10 @@ def compute_scorecard(
         stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
 
     po_split = jira_stats.get("po_acceptance_split")
+    po_review_yield = jira_stats.get("po_review_yield")
+    continuous_po_reviews = dict(jira_stats.get("continuous_po_reviews") or {})
+    continuous_po_reviews["weekly_session_minutes"] = po_minutes
+    continuous_po_reviews.setdefault("weekly_session_source", "po_sessions.jsonl")
     tiers = jira_stats["tiers"]
     tier_total_tickets = sum(int((v or {}).get("tickets", 0) or 0) for v in tiers.values())
     tier_total_sp = round(sum(float((v or {}).get("story_points", 0.0) or 0.0) for v in tiers.values()), 1)
@@ -1519,6 +1616,8 @@ def compute_scorecard(
         "tiers": tiers,
         "tier_population_reconciliation": tier_population_reconciliation,
         "po_acceptance_split": po_split,
+        "po_review_yield": po_review_yield,
+        "continuous_po_reviews": continuous_po_reviews,
         "human_po_minutes": po_minutes,
         "po_session_status": po_session_status,
         "open_po_deviations": open_po_deviations,
@@ -1542,6 +1641,10 @@ def _fmt_delta(val, suffix=""):
         return "n/a"
     sign = "+" if val > 0 else ""
     return f"{sign}{val}{suffix}"
+
+
+def _fmt_keys(keys):
+    return ", ".join(f"`{k}`" for k in keys) if keys else "none"
 
 
 def render_scorecard_markdown(card):
@@ -1587,7 +1690,7 @@ def render_scorecard_markdown(card):
     lines.extend([
         f"| Completed tickets / SP | {_fmt(c['completed_tickets']['baseline'])} / {_fmt(c['completed_story_points']['baseline'])} | {_fmt(c['completed_tickets']['current'])} / {_fmt(c['completed_story_points']['current'])} | {_fmt_delta(c['completed_tickets']['delta'])} / {_fmt_delta(c['completed_story_points']['delta'])} |",
         f"| Mean wall min / ticket | {_fmt(c['mean_wall_minutes_per_ticket']['baseline'], ' min')} | {_fmt(c['mean_wall_minutes_per_ticket']['current'], ' min')} | {_fmt_delta(c['mean_wall_minutes_per_ticket']['delta'], ' min')} |",
-        f"| Measured human PO minutes | {_fmt(c['po_minutes_weekly']['baseline'], ' min')} | {_fmt(c['po_minutes_weekly']['current'], ' min')} | {_fmt_delta(c['po_minutes_weekly']['delta'], ' min')} |",
+        f"| Weekly PO Decision Session minutes (`po_sessions.jsonl`) | {_fmt(c['po_minutes_weekly']['baseline'], ' min')} | {_fmt(c['po_minutes_weekly']['current'], ' min')} | {_fmt_delta(c['po_minutes_weekly']['delta'], ' min')} |",
         "",
         "**Risk-Tier Mix**: " + ", ".join(
             f"`{t}`: {v['tickets']} tickets ({v['story_points']} SP)"
@@ -1641,6 +1744,40 @@ def render_scorecard_markdown(card):
             f"`with_po_bug_followup` (`accepted_with_bug_escape`, pre-release PO Abnahme): {po_split['accepted_with_bug_escape']} "
             f"(total accepted: {po_split['total_accepted']}{cov_str})"
         )
+    po_yield = card.get("po_review_yield")
+    if isinstance(po_yield, dict):
+        fu = po_yield.get("direct_followups") or {}
+        bf = po_yield.get("beifang") or {}
+        rej = po_yield.get("outright_rejections") or {}
+        lines.append(
+            f"**PO Review Yield (Follow-Ups, Beifang & Rejections)**: "
+            f"Direct `po-review-followup`={fu.get('total', 0)} "
+            f"[`Bug`: {fu.get('bugs_count', 0)} ({_fmt_keys(fu.get('bug_keys'))}), "
+            f"`Verbesserung`/`Feature`: {fu.get('refinements_count', 0)} ({_fmt_keys(fu.get('refinement_keys'))}); "
+            f"parents: `with_refinement`={fu.get('with_refinement_parents_count', 0)}, "
+            f"`with_po_bug_followup`={fu.get('with_po_bug_followup_parents_count', 0)}] | "
+            f"`Beifang` (`review-beifang` / link `10039`, excluded from single-ticket escape buckets & REQ/TST auto-revert)={bf.get('total', 0)} "
+            f"[`Bug`: {bf.get('bugs_count', 0)} ({_fmt_keys(bf.get('bug_keys'))}), "
+            f"`Verbesserung`/`Feature`: {bf.get('refinements_count', 0)} ({_fmt_keys(bf.get('refinement_keys'))})] | "
+            f"Outright Rejections={rej.get('count', 0)} ({_fmt_keys(rej.get('issue_keys'))})"
+        )
+    cont_po = card.get("continuous_po_reviews") or {}
+    sess_min_str = _fmt(card.get("human_po_minutes"), " min")
+    rev_cnt = cont_po.get("individually_reviewed_tickets_count")
+    if rev_cnt is not None:
+        cont_detail = (
+            f"{rev_cnt} individually PO-reviewed/commented ticket(s) in-window "
+            f"({cont_po.get('accepted_with_po_comment_count', 0)} accepted, "
+            f"{cont_po.get('non_accepted_with_po_comment_count', 0)} deferred/rejected/in-flight)"
+        )
+    else:
+        cont_detail = "n/a (Jira query skipped)"
+    lines.append(
+        f"**PO Effort & Continuous Review Cadence Note**: "
+        f"`Weekly PO Decision Session minutes` (`po_sessions.jsonl`: {sess_min_str}) measures only the weekly "
+        f"baseline decision session; it excludes continuous individual per-ticket PO reviews conducted across the week "
+        f"({cont_detail})."
+    )
     esc = card.get("escapes") or {}
     if esc and (esc.get("field_escape_bugs_count") is not None or esc.get("escaped_regressions_count") is not None):
         reg_part = ""
