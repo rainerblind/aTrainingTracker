@@ -3322,6 +3322,7 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 MAX_STAGE6_BOUNCES = 5
 STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
+STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS = STAGE6_OUTAGE_PROBE_STALL_MINUTES * 60
 STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
@@ -3645,10 +3646,10 @@ def get_actor_provenance(ticket_key, actor_role="agent1", role="agent2", config=
 def resolve_agentapi_conversation_provenance(conv_id, timeout=5, brain_dir=None):
     """
     Safely query `agentapi get-conversation-metadata <conv_id>` and local `transcript.jsonl`
-    to extract verified `plan_model`, `requested_model`, and `planner_steps` offline-safely.
+    to extract verified `plan_model`, `requested_model`, `planner_steps`, and `created_at` offline-safely.
     """
     clean_conv_id = _sanitize_provenance_token(conv_id, max_len=128)
-    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None, "planner_steps": None}
+    result = {"conv_id": clean_conv_id, "plan_model": None, "requested_model": None, "planner_steps": None, "created_at": None}
     if not clean_conv_id:
         return result
     try:
@@ -3658,7 +3659,16 @@ def resolve_agentapi_conversation_provenance(conv_id, timeout=5, brain_dir=None)
         )
         if proc.returncode == 0 and proc.stdout.strip():
             payload = json.loads(proc.stdout)
-            meta = payload.get("response", {}).get("conversationMetadata", {}).get("metadata", {})
+            conv_meta = payload.get("response", {}).get("conversationMetadata", {})
+            meta = conv_meta.get("metadata", {}) if isinstance(conv_meta, dict) else {}
+            if not isinstance(meta, dict):
+                meta = {}
+            raw_created = (
+                meta.get("createdAt") or meta.get("createdTime") or meta.get("created_at")
+                or (conv_meta.get("createdAt") or conv_meta.get("createdTime") if isinstance(conv_meta, dict) else None)
+            )
+            if raw_created:
+                result["created_at"] = _sanitize_provenance_token(raw_created, max_len=64)
             planner_cfg = (
                 meta.get("staticConfig", {}).get("cascadeConfig", {}).get("plannerConfig", {})
                 or meta.get("agentScript", {}).get("config", {}).get("cascadeConfig", {}).get("plannerConfig", {})
@@ -3674,20 +3684,36 @@ def resolve_agentapi_conversation_provenance(conv_id, timeout=5, brain_dir=None)
     except Exception:
         pass
     try:
-        if result["planner_steps"] is None and "/" not in clean_conv_id and "\\" not in clean_conv_id and ".." not in clean_conv_id:
+        if (result["planner_steps"] is None or result["created_at"] is None) and "/" not in clean_conv_id and "\\" not in clean_conv_id and ".." not in clean_conv_id:
             bdir = brain_dir or os.environ.get("ANTIGRAVITY_BRAIN_DIR") or os.path.expanduser("~/.gemini/antigravity/brain")
             t_path = os.path.join(bdir, clean_conv_id, ".system_generated", "logs", "transcript.jsonl")
             if os.path.isfile(t_path):
+                need_steps = result["planner_steps"] is None
                 steps = 0
+                checked_first = False
                 with open(t_path, "r", encoding="utf-8", errors="replace") as fh:
                     for ln in fh:
-                        if '"PLANNER_RESPONSE"' in ln:
+                        if not checked_first and ln.strip():
+                            checked_first = True
+                            if result["created_at"] is None:
+                                try:
+                                    first_obj = json.loads(ln)
+                                    if isinstance(first_obj, dict):
+                                        c_raw = first_obj.get("created_at") or first_obj.get("createdAt") or first_obj.get("createdTime")
+                                        if c_raw:
+                                            result["created_at"] = _sanitize_provenance_token(c_raw, max_len=64)
+                                except Exception:
+                                    pass
+                            if not need_steps:
+                                break
+                        if need_steps and '"PLANNER_RESPONSE"' in ln:
                             try:
                                 if json.loads(ln).get("type") == "PLANNER_RESPONSE":
                                     steps += 1
                             except Exception:
                                 pass
-                result["planner_steps"] = steps
+                if need_steps:
+                    result["planner_steps"] = steps
     except Exception:
         pass
     return result
@@ -4031,6 +4057,7 @@ def final_review_verdict(
                 if not norm_vendor and actor_vendor:
                     norm_vendor = actor_vendor
 
+    resolved_conv_created_at = None
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
         resolved_meta = resolver_fn(norm_conv_id) or {}
@@ -4038,6 +4065,7 @@ def final_review_verdict(
             norm_plan_model = _sanitize_provenance_token(resolved_meta["plan_model"], max_len=128)
         if resolved_meta.get("requested_model"):
             norm_req_model = _sanitize_provenance_token(resolved_meta["requested_model"], max_len=128)
+        resolved_conv_created_at = resolved_meta.get("created_at") or resolved_meta.get("createdAt") or resolved_meta.get("createdTime")
 
     if not norm_vendor and norm_model:
         inferred_v = infer_vendor_for_model(norm_model)
@@ -4105,6 +4133,7 @@ def final_review_verdict(
                 if _normalize_probe_id(norm_sonnet_probe) == _normalize_probe_id(norm_opus_probe):
                     _die_stage6(f"Sonnet and Opus probe IDs on '{parent_key}' must be distinct conversations (ATT-10789).")
                 probe_res_fn = metadata_resolver or resolve_agentapi_conversation_provenance
+                rev_dt = _parse_jira_timestamp_utc(str(resolved_conv_created_at)) if resolved_conv_created_at else None
                 for p_lbl, p_id, exp_pm in (("Sonnet", norm_sonnet_probe, "MODEL_PLACEHOLDER_M405"), ("Opus", norm_opus_probe, "MODEL_PLACEHOLDER_M402")):
                     p_meta = probe_res_fn(p_id) or {}
                     p_pm = _sanitize_provenance_token(p_meta.get("plan_model"), max_len=128) if p_meta.get("plan_model") else None
@@ -4112,6 +4141,21 @@ def final_review_verdict(
                         _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' resolved to planModel '{p_pm}', expected '{exp_pm}' (ATT-10789).")
                     if p_meta.get("planner_steps") is not None and int(p_meta["planner_steps"]) != 0:
                         _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' has {p_meta['planner_steps']} planner steps (expected 0) (ATT-10789).")
+                    p_created = p_meta.get("created_at") or p_meta.get("createdAt") or p_meta.get("createdTime")
+                    p_dt = _parse_jira_timestamp_utc(str(p_created)) if p_created else None
+                    if rev_dt is not None and p_dt is not None:
+                        delta_sec = (rev_dt - p_dt).total_seconds()
+                        if delta_sec < 0:
+                            _die_stage6(
+                                f"{p_lbl} probe '{p_id}' on '{parent_key}' was created AFTER reviewer '{norm_conv_id}' "
+                                f"(probe.created_at={p_created}, reviewer.created_at={resolved_conv_created_at}, delta={delta_sec:.1f}s < 0s) (ATT-10790 / Q51-03)."
+                            )
+                        if delta_sec < STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS:
+                            _die_stage6(
+                                f"Reviewer '{norm_conv_id}' on '{parent_key}' was created before {STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s "
+                                f"{p_lbl} probe stall threshold (probe '{p_id}' created_at={p_created}, reviewer.created_at={resolved_conv_created_at}, "
+                                f"delta={delta_sec:.1f}s < {STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s) (ATT-10790 / Q51-03)."
+                            )
             for p_id in (norm_sonnet_probe, norm_opus_probe, norm_probe_conv_id):
                 if p_id and norm_conv_id and _normalize_probe_id(p_id) == _normalize_probe_id(norm_conv_id):
                     _die_stage6(f"Tier A same-vendor fallback on '{parent_key}' has probe ID equal to --reviewer-conv-id ('{p_id}'). Supply distinct Anthropic probe conversation IDs (ATT-10105 / ATT-10789).")

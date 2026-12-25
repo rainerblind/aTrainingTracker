@@ -5522,5 +5522,141 @@ class TestATT10789DualProbeHygieneAndModelEnum(unittest.TestCase):
             )
 
 
+class TestATT10790ProbeBeforeReviewerChronology(unittest.TestCase):
+    """ATT-10790 (Q51-03): Enforce probe-before-reviewer chronology and 180s stall threshold on anthropic_upstream_outage."""
+
+    VALID_REPORT = TestATT10789DualProbeHygieneAndModelEnum.VALID_REPORT
+
+    def test_resolve_agentapi_conversation_provenance_extracts_created_at(self):
+        from unittest import mock
+
+        cid = "aaaaaaaa-0000-0000-0000-000000000790"
+        payload_created_at = {
+            "response": {
+                "conversationMetadata": {
+                    "metadata": {
+                        "createdAt": "2026-12-25T10:08:31.679436963Z",
+                        "staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M405"}}},
+                    }
+                }
+            }
+        }
+        with mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_created_at))):
+            res = jira_util.resolve_agentapi_conversation_provenance(cid)
+            self.assertEqual(res["created_at"], "2026-12-25T10:08:31.679436963Z")
+            self.assertEqual(res["plan_model"], "MODEL_PLACEHOLDER_M405")
+
+        payload_created_time = {
+            "response": {
+                "conversationMetadata": {
+                    "metadata": {
+                        "createdTime": "2026-12-25T10:00:00Z",
+                        "staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M402", "plannerSteps": 0}}},
+                    }
+                }
+            }
+        }
+        with mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_created_time))):
+            res = jira_util.resolve_agentapi_conversation_provenance(cid)
+            self.assertEqual(res["created_at"], "2026-12-25T10:00:00Z")
+            self.assertEqual(res["planner_steps"], 0)
+
+        with tempfile.TemporaryDirectory() as tmpbrain:
+            log_dir = os.path.join(tmpbrain, cid, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "transcript.jsonl"), "w", encoding="utf-8") as tf:
+                tf.write(json.dumps({"type": "SYSTEM_MESSAGE", "created_at": "2026-12-25T09:55:00Z"}) + "\n")
+            payload_no_ts = {
+                "response": {
+                    "conversationMetadata": {
+                        "metadata": {"staticConfig": {"cascadeConfig": {"plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M405", "plannerSteps": 0}}}}
+                    }
+                }
+            }
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                 mock.patch("jira_util.subprocess.run", return_value=mock.Mock(returncode=0, stdout=json.dumps(payload_no_ts))):
+                res = jira_util.resolve_agentapi_conversation_provenance(cid)
+                self.assertEqual(res["created_at"], "2026-12-25T09:55:00Z")
+                self.assertEqual(res["planner_steps"], 0)
+
+            with mock.patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": tmpbrain}), \
+                 mock.patch("jira_util.subprocess.run", side_effect=FileNotFoundError("offline")):
+                res = jira_util.resolve_agentapi_conversation_provenance(cid)
+                self.assertEqual(res["created_at"], "2026-12-25T09:55:00Z")
+                self.assertEqual(res["planner_steps"], 0)
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_probe_before_reviewer_chronology_and_stall_threshold(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A probe chronology",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        sonnet_id = "1111aaaa-0000-0000-0000-000000000405"
+        opus_id = "2222bbbb-0000-0000-0000-000000000402"
+        rev_id = "3333cccc-0000-0000-0000-000000000532"
+
+        def _make_resolver(rev_ts, sonnet_ts, opus_ts):
+            mapping = {
+                rev_id: {"plan_model": "MODEL_PLACEHOLDER_M532", "created_at": rev_ts},
+                sonnet_id: {"plan_model": "MODEL_PLACEHOLDER_M405", "planner_steps": 0, "created_at": sonnet_ts},
+                opus_id: {"plan_model": "MODEL_PLACEHOLDER_M402", "planner_steps": 0, "created_at": opus_ts},
+            }
+            return lambda cid: mapping.get(cid, {})
+
+        def _call(resolver, cb=False, probe_ts="2026-12-25T09:00:00Z", now_utc="2026-12-25T09:03:30Z", fb_reason="anthropic_upstream_outage"):
+            return jira_util.final_review_verdict(
+                "ATT-10790", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason=fb_reason,
+                quota_probe="sonnet=0steps;opus=0steps", reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id if fb_reason == "anthropic_upstream_outage" else None,
+                opus_probe_conv_id=opus_id if fb_reason == "anthropic_upstream_outage" else None,
+                probe_ts=probe_ts if fb_reason == "anthropic_upstream_outage" else None,
+                circuit_breaker=cb, now_utc=now_utc,
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=resolver,
+            )
+
+        # 1. Reject probe created AFTER reviewer conversation
+        with self.assertRaises(SystemExit) as cm_after:
+            _call(_make_resolver("2026-12-25T09:00:00Z", "2026-12-25T09:20:00Z", "2026-12-25T09:20:00Z"))
+        self.assertEqual(cm_after.exception.code, 1)
+
+        # 2. Reject premature reviewer (< 180s after probe, e.g. +60s)
+        with self.assertRaises(SystemExit) as cm_early:
+            _call(_make_resolver("2026-12-25T09:01:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z"))
+        self.assertEqual(cm_early.exception.code, 1)
+
+        # 3. Accept reviewer >= probe + 180s (fresh probe at exact 180s and circuit-breaker at +25m)
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:03:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z")), "PASS")
+        self.assertEqual(
+            _call(_make_resolver("2026-12-25T09:25:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z"), cb=True, now_utc="2026-12-25T09:26:00Z"),
+            "PASS",
+        )
+
+        # 4. Check both Sonnet and Opus probes (if Opus created after reviewer while Sonnet is >= 180s before, still rejects)
+        with self.assertRaises(SystemExit) as cm_opus_after:
+            _call(_make_resolver("2026-12-25T09:05:00Z", "2026-12-25T09:00:00Z", "2026-12-25T09:10:00Z"))
+        self.assertEqual(cm_opus_after.exception.code, 1)
+
+        # 5. Offline fail-open when created_at is unavailable
+        self.assertEqual(_call(_make_resolver(None, "2026-12-25T09:20:00Z", "2026-12-25T09:20:00Z")), "PASS")
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:00:00Z", None, None)), "PASS")
+
+        # 6. claude_quota_exhausted does not demand probe timestamps
+        self.assertEqual(_call(_make_resolver("2026-12-25T09:00:00Z", None, None), fb_reason="claude_quota_exhausted"), "PASS")
+
+
 if __name__ == "__main__":
     unittest.main()
