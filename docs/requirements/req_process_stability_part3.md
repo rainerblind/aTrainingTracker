@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.129  
+**Version**: 1.0.131  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 61
+**Total Requirements**: 62
 **Total Requirements**: 52
 
 ---
@@ -1680,6 +1680,32 @@
 
 ---
 
+### REQ-PRO-183: Non-Vacuous `androidTest/` Verification, Clean Device Hygiene & `@Tst` Traceability (`ATT-10283`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-183`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration, On-Device Manual
+- **Implementation**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AndroidTestHarness.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/testing/Tst.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/GoldenWorkoutE2eAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/MultiLocaleUiSweepAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ActivityLifecycleResilienceAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AppSmokeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ComposeLayoutAuditHelper.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DialogsMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDevicePolarBackupAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/PolarRetrySyncBannerAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/SwimWorkoutAdjustCardAndroidTest.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: KW50 dual-vendor code review (`ATT-10173`, Findings `G-01` & `G-02`) identified vacuous pass-through fallbacks in `GoldenWorkoutE2eAndroidTest`, `DeepSubscreensMultiLocaleComposeAndroidTest`, `MultiLocaleUiSweepAndroidTest`, and `ActivityLifecycleResilienceAndroidTest`, alongside `/sdcard/Pictures/` host pollution, unrecycled `takeScreenshot()` bitmaps, `32` fixed `SystemClock.sleep` sites, missing post-processing drain and DB/prefs teardown, duplicated `GrantPermissionRule` boilerplate, and `0/11` `@Tst(...)` annotations across `app/src/androidTest/`.
+- **Description**: Eliminate vacuous fallbacks, device pollution, bitmap leaks, fixed sleeps, and missing method-level `@Tst` traceability across all `app/src/androidTest/` instrumentation suites.
+  1. *Fail-Closed E2E Live Sample Persistence (`REQ-PRO-183.1`, `GoldenWorkoutE2eAndroidTest.kt`)*: `GoldenWorkoutE2eAndroidTest` SHALL fail explicitly when live 1-Hz `TrackerService` recording does not persist samples within a bounded wait window, without creating synthetic SQLite sample tables or rows.
+  2. *Fail-Closed Multi-Locale Sweep, Tab, Tuning Category & Locale Assertions (`REQ-PRO-183.2`, `DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `MultiLocaleUiSweepAndroidTest.kt`, `ActivityLifecycleResilienceAndroidTest.kt`)*: Multi-locale instrumented UI tests SHALL assert that the Map & Graphs tab, all four Advanced Tuning categories, `ComposeLayoutAuditHelper.assertComposeScreenHealthy(...)` across drawer/Offline Maps destinations, `TrackingMode.PAUSED` after `REQUEST_PAUSE_TRACKING`, and `configuration.locales[0].language == "de"` after locale switch are genuinely present and satisfied.
+  3. *Instrumented Harness Hygiene, Bitmap Lifecycle, Teardown & `@Tst` Traceability (`REQ-PRO-183.3`, all `androidTest/` files)*: All `app/src/androidTest/` suites SHALL avoid `/sdcard/Pictures/` writes and empty `catch` blocks, safely recycle `takeScreenshot()` bitmaps inside `try/finally`, replace fixed UI/lifecycle sleeps with bounded `waitUntil`/Compose idling waits, assert Compose semantics and interactive state on component card tests, drain `WorkoutPostProcessingCoordinator.hasActiveWork()` and clean up elevation cache / `auth_credentials_prefs.xml` artifacts on teardown, centralize `GrantPermissionRule` in a shared helper, and annotate every `@Test` method with `@Tst(...)`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-183` (`.1`–`.3`) strengthening `REQ-TST-005`, `REQ-PRO-135.5`, `REQ-PRO-140.1`, `REQ-PRO-051.2`, `REQ-SET-108.1`, `REQ-SET-109.3`, and `REQ-SET-111.3`.
+  2. *Historical Origin & Commit Trace*: `ATT-6737` (`AppSmokeAndroidTest`), `ATT-7923`/`ATT-7924`/`ATT-8001` (Compose card screenshot tests), `ATT-8222` (`MultiLocaleUiSweepAndroidTest`), `ATT-9520` (`SystemInterfaceIntegrationAndroidTest`), `ATT-9922` (`GoldenWorkoutE2eAndroidTest`, `DeepSubscreensMultiLocaleComposeAndroidTest`, `DialogsMultiLocaleComposeAndroidTest`, `ActivityLifecycleResilienceAndroidTest`), and `ATT-10173` (KW50 `test/` review).
+  3. *Root Reason for Existing Formulation*: Early instrumented harnesses used a `2.5s` timeout with synthetic SQLite fallback, permissive `isNotBlank()` checks, `/sdcard/Pictures/` PNG dumps, and duplicated `GrantPermissionRule` setup before `Tst.kt` existed.
+  4. *Preservation of Core Invariants*: Preserves all `SYS-INT-001`..`006` / `SYSREQ-*` traceability tags (`test_doc_and_system_contracts.py`), non-destructive test-only workout cleanup, and genuine multi-locale (`de`, `pl`) + portrait/landscape layout audit coverage.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `GoldenWorkoutE2eAndroidTest` running on `emulator-5554`, *When* live 1-Hz `TrackerService` sample recording fails or succeeds, *Then* zero synthetic SQLite tables/rows are inserted and sample failure fails the test explicitly.
+  • *Given* `DeepSubscreensMultiLocaleComposeAndroidTest`, `MultiLocaleUiSweepAndroidTest`, and `ActivityLifecycleResilienceAndroidTest`, *When* executed on `emulator-5554`, *Then* missing tabs/categories, unhealthy Compose layout trees, missing `TrackingMode.PAUSED`, or unswitched locale `de` fail explicitly.
+  • *Given* all `app/src/androidTest/` files, *When* compiled and executed, *Then* zero files write to `/sdcard/Pictures/`, all Bitmaps are null-checked and recycled in `try/finally`, component card tests assert Compose semantics, elevation cache & `auth_credentials_prefs.xml` & post-processing state are cleaned up, `GrantPermissionRule` is shared, and `100%` of `@Test` methods carry `@Tst(...)`.
+- **Invariants**: Zero `app/src/main/` or `app/build.gradle` modifications; zero `ANT-Android-SDKs` edits; `0` UI string edits.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1690,6 +1716,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.131` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `REQ-PRO-183` (`REQ-PRO-183.1`–`.3`) to `[Verified]` after `:app:compilePlayDebugAndroidTestKotlin` & `:app:compileOpensourceDebugAndroidTestKotlin` PASS (`0` androidTest warnings), `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` failures/errors/skips, `GoldenWorkoutE2eAndroidTest` live 1-Hz recording `3.79s`, `0` `/sdcard/Pictures/ATT-*.png` files, `18/18` `@Test` methods `@Tst`-annotated), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
+| `1.0.130` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `REQ-PRO-183` (`REQ-PRO-183.1`–`.3`, single-`SHALL` Q2 atomic, KW50 `test/` review `G-01`/`G-02`) enforcing fail-closed live 1-Hz E2E sample recording, strict UI/tab/category/pause/locale checks, zero `/sdcard/Pictures/` pollution, `try/finally` Bitmap recycling, bounded `waitUntil` waits, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` method annotations in `app/src/androidTest/`. |
 | `1.0.129` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `REQ-STB-056` (`REQ-STB-056.1`–`.5`, `@Tst`-linked across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`) to `[Verified]` after `75/75` Tier-1 targeted tests PASS across 10 suites (incl. `TranslationParityTest` & `ArchitectureConformanceContractTest`), `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, 2 PNGs verified), and `auto_gate.py --write-bundle` PASS. |
 | `1.0.128` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Added `[Planned]` `REQ-STB-056` (`REQ-STB-056.1`–`.5`, `ATT-10178` Findings `G-04`/`G-05`/`G-06`) hardening `LauncherIconManager` exception boundaries & concurrency, `ATrainingTrackerApp` Jubilee parent-scope `NonCancellable` persistence & guarded `webIntent`, `NavRoutes` UTF-8 query encoding & `SPORTING_JOURNEY`/`HRV_TEST` drawer mapping, `PlayInAppReviewLauncher` Activity lifecycle guard, `SensorDiagnosticShareSheet` `try/catch/finally` + 9-language error Toasts, and off-Main `Dispatchers.IO` `WorkoutHeader`/`SportTypesComposeHelpers` loading with caller selection hydration. |
 | `1.0.127` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `REQ-PRO-182` (`REQ-PRO-182.1`–`.3`) to `[Verified]` after `96/96` normal targeted/contract tests and `94/94` `-PenableKover=true` tests (`MeasuredNfrBenchmarkTest` `12/12`, `RrArtifactFilterPerformanceEquivalenceTest` `3/3`, `ExtendedRtsOdometrySmootherTest` `36/36`, `WorkoutPostProcessingCoordinatorTest` `14/14` + adjacent suites) passed with `0` failures and `0` compiler warnings on modified files. |

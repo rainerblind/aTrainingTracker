@@ -18,11 +18,8 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.app.UiAutomation
 import android.content.res.Configuration
-import android.os.Build
-import android.os.SystemClock
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,7 +31,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,23 +51,13 @@ import org.junit.runner.RunWith
 class DeepSubscreensMultiLocaleComposeAndroidTest {
 
     @get:Rule(order = 0)
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivityWithNavigation>()
 
     @Test
+    @Tst("TST-TST-005.3", "TST-PRO-183.2")
     fun auditDeepSubscreensAndLandscapeLayoutsInGermanAndPolish_TST_TST_005_3() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -96,8 +83,14 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
                 instrumentation.runOnMainSync {
                     AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(localeTag))
                 }
+                composeRule.waitUntil(timeoutMillis = 5_000L) {
+                    var matchedLocale = false
+                    composeRule.activityRule.scenario.onActivity { activity ->
+                        matchedLocale = activity.resources.configuration.locales[0].language == localeTag
+                    }
+                    matchedLocale
+                }
                 composeRule.waitForIdle()
-                SystemClock.sleep(500L)
 
                 // Verify active locale actually switched
                 composeRule.activityRule.scenario.onActivity { activity ->
@@ -187,7 +180,7 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
             }
             instrumentation.waitForIdleSync()
             if (seededWorkoutId > 0L) {
-                WorkoutDeletionHelper(appContext).deleteWorkout(seededWorkoutId)
+                AndroidTestHarness.deleteWorkoutAfterPostProcessing(appContext, seededWorkoutId)
             }
         }
     }
@@ -197,14 +190,21 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
         composeRule.activityRule.scenario.onActivity { activity ->
             tabLabel = activity.getString(R.string.workout_detail_tab_map_graphs)
         }
+        assertTrue("Map & Charts tab label must resolve in $localeTag", tabLabel.isNotBlank())
+        composeRule.waitUntil(timeoutMillis = 6_000L) {
+            composeRule.onAllNodesWithText(tabLabel, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
         val matches = composeRule.onAllNodesWithText(tabLabel, useUnmergedTree = true)
-        if (matches.fetchSemanticsNodes().isNotEmpty()) {
-            matches[0].performClick()
-            composeRule.waitForIdle()
-            SystemClock.sleep(500L)
-        } else {
-            // Confirm at least the localized tab string is non-blank if screen defaulted straight to map/charts
-            assertTrue("Map & Charts tab label must resolve in $localeTag", tabLabel.isNotBlank())
+        assertTrue(
+            "Map & Charts tab '$tabLabel' must be rendered on Workout Detail in $localeTag",
+            matches.fetchSemanticsNodes().isNotEmpty()
+        )
+        matches[0].performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
         }
     }
 
@@ -220,15 +220,22 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
             composeRule.activityRule.scenario.onActivity { activity ->
                 title = activity.getString(titleResId)
             }
-            val matches = composeRule.onAllNodesWithText(title, useUnmergedTree = true)
-            if (matches.fetchSemanticsNodes().isNotEmpty()) {
-                val target = matches[0]
-                runCatching { target.performScrollTo() }
-                target.performClick()
-                composeRule.waitForIdle()
-                SystemClock.sleep(250L)
-                auditCurrentActivityScreen("AdvancedTuningExpanded($title)[$localeTag]")
+            assertTrue("Tuning category string resource $titleResId must resolve in $localeTag", title.isNotBlank())
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithText(title, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
+            val matches = composeRule.onAllNodesWithText(title, useUnmergedTree = true)
+            assertTrue(
+                "Advanced Tuning category '$title' must exist in semantics tree for $localeTag",
+                matches.fetchSemanticsNodes().isNotEmpty()
+            )
+            val target = matches[0]
+            target.performScrollTo()
+            target.performClick()
+            composeRule.waitForIdle()
+            auditCurrentActivityScreen("AdvancedTuningExpanded($title)[$localeTag]")
         }
     }
 
@@ -238,7 +245,9 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
             activity.navigateToDrawerItem(drawerItemId)
         }
         composeRule.waitForIdle()
-        SystemClock.sleep(350L)
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        }
     }
 
     private fun navigateRoute(route: String) {
@@ -247,7 +256,9 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
             activity.navController?.navigate(route)
         }
         composeRule.waitForIdle()
-        SystemClock.sleep(450L)
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        }
     }
 
     private fun setDisplayRotation(
@@ -256,18 +267,17 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
         expectedOrientation: Int
     ) {
         instrumentation.uiAutomation.setRotation(rotationConstant)
-        val deadline = SystemClock.uptimeMillis() + 6_000L
-        var matched = false
-        while (SystemClock.uptimeMillis() < deadline && !matched) {
+        val matched = AndroidTestHarness.waitUntil(timeoutMs = 6_000L, pollMs = 150L) {
+            var orientationMatches = false
             composeRule.activityRule.scenario.onActivity { activity ->
-                matched = activity.resources.configuration.orientation == expectedOrientation
+                orientationMatches = activity.resources.configuration.orientation == expectedOrientation
             }
-            if (!matched) {
-                SystemClock.sleep(150L)
-            }
+            orientationMatches
         }
         composeRule.waitForIdle()
-        SystemClock.sleep(350L)
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        }
         assertTrue(
             "Display must transition to orientation=$expectedOrientation (rotation=$rotationConstant)",
             matched

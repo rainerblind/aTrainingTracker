@@ -18,17 +18,15 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.content.Intent
-import android.os.Build
-import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -50,22 +48,11 @@ import org.junit.runner.RunWith
 class AppSmokeAndroidTest {
 
     @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     @Test
+    @Tst("TST-PRO-051.3", "TST-PRO-183.3")
     fun useAppContext() {
-        // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         assertNotNull("Target context must not be null", appContext)
 
@@ -77,6 +64,7 @@ class AppSmokeAndroidTest {
     }
 
     @Test
+    @Tst("TST-PRO-051.3", "TST-PRO-183.3")
     fun testInstrumentationBootstrap() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assertNotNull("Instrumentation registry must provide valid instrumentation", instrumentation)
@@ -84,6 +72,7 @@ class AppSmokeAndroidTest {
     }
 
     @Test
+    @Tst("TST-PRO-051.3", "TST-PRO-183.3")
     fun testMainActivityLaunchAndTrackingLifecycle() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -100,50 +89,37 @@ class AppSmokeAndroidTest {
 
             var syntheticWorkoutId = -1L
             try {
-                // Exercise synthetic tracking start
+                val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(appContext)
                 val startIntent = Intent(TrainingApplication.REQUEST_START_TRACKING)
                     .setPackage(appContext.packageName)
                 appContext.sendBroadcast(startIntent)
 
-                // Bounded wait for tracking state transition (up to 3 seconds)
-                val startDeadline = SystemClock.uptimeMillis() + 3000L
-                while (SystemClock.uptimeMillis() < startDeadline &&
-                    !TrainingApplication.isTracking() && !TrackerService.isRunning()
-                ) {
-                    SystemClock.sleep(100L)
+                val isTrackingOrStarted = AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
+                    TrainingApplication.isTracking() &&
+                        TrackerService.isRunning() &&
+                        TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
                 }
-
                 syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
-                val isTrackingOrStarted = TrainingApplication.isTracking() || TrackerService.isRunning()
                 assertTrue(
-                    "Application must enter tracking state after start broadcast",
-                    isTrackingOrStarted
+                    "Application must enter tracking state with new workout ID after start broadcast",
+                    isTrackingOrStarted && syntheticWorkoutId > maxExistingWorkoutId
                 )
 
-                // Exercise synthetic tracking stop / discard
                 val stopIntent = Intent(TrainingApplication.REQUEST_STOP_TRACKING)
                     .setPackage(appContext.packageName)
                 appContext.sendBroadcast(stopIntent)
 
-                // Bounded wait for tracking stop transition (up to 3 seconds)
-                val stopDeadline = SystemClock.uptimeMillis() + 3000L
-                while (SystemClock.uptimeMillis() < stopDeadline &&
-                    (TrainingApplication.isTracking() || TrackerService.isRunning())
-                ) {
-                    SystemClock.sleep(100L)
+                val isStoppedAndDrained = AndroidTestHarness.waitUntil(timeoutMs = 8_000L) {
+                    !TrainingApplication.isTracking() &&
+                        !TrackerService.isRunning() &&
+                        !WorkoutPostProcessingCoordinator.hasActiveWork()
                 }
-
-                val isStopped = !TrainingApplication.isTracking()
                 assertTrue(
-                    "Application must return to idle / ready state after stop broadcast",
-                    isStopped
+                    "Application must return to idle / ready state and drain post-processing after stop",
+                    isStoppedAndDrained && !TrainingApplication.isTracking()
                 )
             } finally {
-                // Non-destructive cleanup: strictly delete only the synthetic test session (Core Rule 61)
-                if (syntheticWorkoutId > 0) {
-                    val deletionHelper = WorkoutDeletionHelper(appContext)
-                    deletionHelper.deleteWorkout(syntheticWorkoutId)
-                }
+                AndroidTestHarness.stopTrackingAndDeleteWorkout(appContext, syntheticWorkoutId)
             }
         }
     }

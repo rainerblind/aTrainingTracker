@@ -18,12 +18,9 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.app.UiAutomation
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
-import android.os.SystemClock
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
@@ -33,9 +30,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
-import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,20 +50,10 @@ import org.junit.runner.RunWith
 class ActivityLifecycleResilienceAndroidTest {
 
     @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     @Test
+    @Tst("TST-TST-005.2", "TST-PRO-183.2")
     fun activeTrackingSurvivesRecreationRotationAndLocaleSwitch_TST_TST_005_2() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -82,15 +68,16 @@ class ActivityLifecycleResilienceAndroidTest {
         ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
             try {
                 // Start active tracking
+                val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(appContext)
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_START_TRACKING).setPackage(appContext.packageName)
                 )
                 assertTrue(
                     "Tracking must start before lifecycle stress",
-                    waitUntil(timeoutMs = 6_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
                         TrainingApplication.isTracking() &&
                             TrackerService.isRunning() &&
-                            TrainingApplication.getActiveWorkoutID() > 0L
+                            TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
                     }
                 )
                 workoutId = TrainingApplication.getActiveWorkoutID()
@@ -98,7 +85,14 @@ class ActivityLifecycleResilienceAndroidTest {
                 // 1. Explicit Activity recreation (simulates config change / process UI rebuild)
                 scenario.recreate()
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(350L)
+                assertTrue(
+                    "Recreated Activity must settle in RESUMED state",
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
+                        var alive = false
+                        scenario.onActivity { activity -> alive = !activity.isFinishing && !activity.isDestroyed }
+                        alive
+                    }
+                )
 
                 assertActiveSessionIntact(scenario, workoutId, "after scenario.recreate()")
 
@@ -106,7 +100,7 @@ class ActivityLifecycleResilienceAndroidTest {
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
                 assertTrue(
                     "Activity must actually enter ORIENTATION_LANDSCAPE",
-                    waitUntil(timeoutMs = 5_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
                         var isLand = false
                         scenario.onActivity { activity ->
                             isLand = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -119,7 +113,7 @@ class ActivityLifecycleResilienceAndroidTest {
                 instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
                 assertTrue(
                     "Activity must return to ORIENTATION_PORTRAIT",
-                    waitUntil(timeoutMs = 5_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
                         var isPort = false
                         scenario.onActivity { activity ->
                             isPort = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -134,10 +128,24 @@ class ActivityLifecycleResilienceAndroidTest {
                     AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("de"))
                 }
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(600L)
+                assertTrue(
+                    "Activity resources configuration must switch to locale 'de'",
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
+                        var switched = false
+                        scenario.onActivity { activity ->
+                            switched = activity.resources.configuration.locales[0].language == "de"
+                        }
+                        switched
+                    }
+                )
 
                 assertActiveSessionIntact(scenario, workoutId, "after runtime locale switch to de")
                 scenario.onActivity { activity ->
+                    assertEquals(
+                        "Active configuration primary locale language must be 'de'",
+                        "de",
+                        activity.resources.configuration.locales[0].language
+                    )
                     val startLabel = activity.getString(R.string.Start)
                     assertTrue("Localized label must be non-blank after locale switch", startLabel.isNotBlank())
                 }
@@ -149,12 +157,13 @@ class ActivityLifecycleResilienceAndroidTest {
                     AppCompatDelegate.setApplicationLocales(previousLocales)
                 }
                 instrumentation.waitForIdleSync()
-                stopTrackingAndDeleteSyntheticWorkout(appContext, workoutId)
+                AndroidTestHarness.stopTrackingAndDeleteWorkout(appContext, workoutId)
             }
         }
     }
 
     @Test
+    @Tst("TST-TST-005.2", "TST-PRO-183.3")
     fun activeTrackingAndDestinationSurviveBackgroundToForegroundTransition_TST_TST_005_2() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -167,17 +176,27 @@ class ActivityLifecycleResilienceAndroidTest {
                     activity.navigateToDrawerItem(R.id.drawer_workouts)
                 }
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(250L)
+                assertTrue(
+                    "Selected drawer destination must become drawer_workouts",
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
+                        var selected = false
+                        scenario.onActivity { activity ->
+                            selected = activity.selectedFragmentIdForTesting == R.id.drawer_workouts
+                        }
+                        selected
+                    }
+                )
 
+                val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(appContext)
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_START_TRACKING).setPackage(appContext.packageName)
                 )
                 assertTrue(
                     "Tracking must start before background transition",
-                    waitUntil(timeoutMs = 6_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
                         TrainingApplication.isTracking() &&
                             TrackerService.isRunning() &&
-                            TrainingApplication.getActiveWorkoutID() > 0L
+                            TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
                     }
                 )
                 workoutId = TrainingApplication.getActiveWorkoutID()
@@ -185,7 +204,12 @@ class ActivityLifecycleResilienceAndroidTest {
                 // Simulate backgrounding (Home button -> onPause + onStop -> Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.CREATED)
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(500L)
+                assertTrue(
+                    "Scenario must settle in CREATED state while backgrounded",
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
+                        scenario.state == Lifecycle.State.CREATED
+                    }
+                )
 
                 assertTrue(
                     "TrackerService must stay running while Activity is in background",
@@ -204,7 +228,12 @@ class ActivityLifecycleResilienceAndroidTest {
                 // Simulate returning to foreground (onStart + onResume -> Lifecycle.State.RESUMED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(350L)
+                assertTrue(
+                    "Scenario must return to RESUMED state in foreground",
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
+                        scenario.state == Lifecycle.State.RESUMED
+                    }
+                )
 
                 assertActiveSessionIntact(scenario, workoutId, "after background -> foreground transition")
                 scenario.onActivity { activity ->
@@ -215,7 +244,7 @@ class ActivityLifecycleResilienceAndroidTest {
                     )
                 }
             } finally {
-                stopTrackingAndDeleteSyntheticWorkout(appContext, workoutId)
+                AndroidTestHarness.stopTrackingAndDeleteWorkout(appContext, workoutId)
             }
         }
     }
@@ -244,30 +273,5 @@ class ActivityLifecycleResilienceAndroidTest {
             current = AppCompatDelegate.getApplicationLocales()
         }
         return current
-    }
-
-    private fun stopTrackingAndDeleteSyntheticWorkout(context: android.content.Context, workoutId: Long) {
-        if (TrainingApplication.isTracking() || TrackerService.isRunning()) {
-            context.sendBroadcast(
-                Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(context.packageName)
-            )
-            waitUntil(timeoutMs = 8_000L) {
-                !TrainingApplication.isTracking() &&
-                    !TrackerService.isRunning() &&
-                    !WorkoutPostProcessingCoordinator.hasActiveWork()
-            }
-        }
-        if (workoutId > 0L) {
-            WorkoutDeletionHelper(context).deleteWorkout(workoutId)
-        }
-    }
-
-    private fun waitUntil(timeoutMs: Long, pollMs: Long = 100L, predicate: () -> Boolean): Boolean {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (predicate()) return true
-            SystemClock.sleep(pollMs)
-        }
-        return predicate()
     }
 }

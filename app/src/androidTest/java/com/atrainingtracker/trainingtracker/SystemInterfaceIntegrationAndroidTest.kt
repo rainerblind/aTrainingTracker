@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothGattCharacteristic
 import android.content.ContentValues
@@ -26,8 +25,6 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.media.AudioAttributes
-import android.os.Build
-import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,6 +50,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioSynthesizer
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDbHelper
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
@@ -73,7 +71,9 @@ import com.atrainingtracker.trainingtracker.migration.BackupManager
 import com.atrainingtracker.trainingtracker.migration.SecureZipExtractor
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.garmin.fit.Decode
 import com.garmin.fit.FileIdMesg
@@ -120,18 +120,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class SystemInterfaceIntegrationAndroidTest {
 
     @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     private fun appContext(): Context = InstrumentationRegistry.getInstrumentation().targetContext
 
@@ -193,6 +182,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYSREQ-TRK-011, SYSREQ-TRK-012, SYSREQ-DEX-007 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1")
     fun sysInt001_bleGattTelemetryAndRadarWatchdog() {
         val context = appContext()
         val sensorManager = MySensorManager(context)
@@ -294,6 +284,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYS-INT-002 | SYS-IF-02 | SYSREQ-TRK-001, SYSREQ-TRK-007 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1")
     fun sysInt002_antPlusRadarIpcAndLightControl() {
         val context = appContext()
         val sensorManager = MySensorManager(context)
@@ -388,6 +379,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYSREQ-TRK-008, SYSREQ-TRK-009 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1")
     fun sysInt003_gnssLocationProviderAndNullIslandRejection() {
         val context = appContext()
         val sensorManager = MySensorManager(context)
@@ -465,6 +457,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYSREQ-TRK-008, SYSREQ-TRK-009, SYSREQ-TRK-010, SYSREQ-TRK-012, SYSREQ-TRK-013 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1", "TST-PRO-183.3")
     fun sysInt004_platformFgsBarometerAndAudioLifecycle() {
         val context = appContext()
         val sensorManager = MySensorManager(context)
@@ -493,27 +486,25 @@ class SystemInterfaceIntegrationAndroidTest {
             scenario.use {
                 var syntheticWorkoutId = -1L
                 try {
+                    val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(context)
                     val startIntent = Intent(TrainingApplication.REQUEST_START_TRACKING)
                         .setPackage(context.packageName)
                     context.sendBroadcast(startIntent)
 
-                    val startDeadline = SystemClock.uptimeMillis() + 5_000L
-                    while (SystemClock.uptimeMillis() < startDeadline &&
-                        !(TrainingApplication.isTracking() && TrackerService.isRunning())
-                    ) {
-                        SystemClock.sleep(100L)
+                    val started = AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
+                        TrainingApplication.isTracking() &&
+                            TrackerService.isRunning() &&
+                            TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
                     }
-
                     syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
                     assertTrue(
-                        "TrackerService must enter active FGS tracking state",
-                        TrainingApplication.isTracking() || TrackerService.isRunning()
+                        "TrackerService must enter active FGS tracking state with new workout ID",
+                        started && syntheticWorkoutId > maxExistingWorkoutId
                     )
 
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    val notifDeadline = SystemClock.uptimeMillis() + 3_000L
-                    while (SystemClock.uptimeMillis() < notifDeadline && nm.activeNotifications.isEmpty()) {
-                        SystemClock.sleep(100L)
+                    AndroidTestHarness.waitUntil(timeoutMs = 3_000L) {
+                        nm.activeNotifications.isNotEmpty()
                     }
                     assertTrue(
                         "TrackerService FGS must post an active OS notification",
@@ -524,17 +515,14 @@ class SystemInterfaceIntegrationAndroidTest {
                         .setPackage(context.packageName)
                     context.sendBroadcast(stopIntent)
 
-                    val stopDeadline = SystemClock.uptimeMillis() + 5_000L
-                    while (SystemClock.uptimeMillis() < stopDeadline &&
-                        (TrainingApplication.isTracking() || TrackerService.isRunning())
-                    ) {
-                        SystemClock.sleep(100L)
+                    val stoppedAndDrained = AndroidTestHarness.waitUntil(timeoutMs = 8_000L) {
+                        !TrainingApplication.isTracking() &&
+                            !TrackerService.isRunning() &&
+                            !WorkoutPostProcessingCoordinator.hasActiveWork()
                     }
-                    assertFalse("App must return to non-tracking state after stop", TrainingApplication.isTracking())
+                    assertTrue("App must return to non-tracking state after stop", stoppedAndDrained && !TrainingApplication.isTracking())
                 } finally {
-                    if (syntheticWorkoutId > 0) {
-                        WorkoutDeletionHelper(context).deleteWorkout(syntheticWorkoutId)
-                    }
+                    AndroidTestHarness.stopTrackingAndDeleteWorkout(context, syntheticWorkoutId)
                 }
             }
         } finally {
@@ -550,6 +538,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYSREQ-DEX-006, SYSREQ-DEX-008 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1", "TST-PRO-183.3")
     fun sysInt005_cloudRestStravaAndDemMockEndpoint() {
         val context = appContext()
         val fileBaseName = "sys4_cloud_2026_11_27"
@@ -662,11 +651,19 @@ class SystemInterfaceIntegrationAndroidTest {
             assertNotNull("Cached DEM elevation must be readable from SQLite", cached)
             assertEquals(519.4, cached!!, 0.1)
         } finally {
+            ElevationCacheDatabaseManager.getInstance(context).database.delete(
+                ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                "${ElevationCacheDbHelper.COLUMN_LAT_E5} = ? AND ${ElevationCacheDbHelper.COLUMN_LON_E5} = ?",
+                arrayOf(
+                    ElevationCacheDatabaseManager.toE5(48.1370).toString(),
+                    ElevationCacheDatabaseManager.toE5(11.5750).toString()
+                )
+            )
             TrainingApplication.setStravaAccessToken(prevToken)
             TrainingApplication.setStravaTokenExpiresAt(prevExpiry)
             if (fitFile.exists()) fitFile.delete()
             if (seededId > 0) {
-                WorkoutDeletionHelper(context).deleteWorkout(seededId)
+                AndroidTestHarness.deleteWorkoutAfterPostProcessing(context, seededId)
             }
         }
     }
@@ -677,6 +674,7 @@ class SystemInterfaceIntegrationAndroidTest {
      * SYSREQ-DEX-005, SYSREQ-DEX-006, SYSREQ-DEX-007, SYSREQ-DEX-008 | TST-PRO-140.1
      */
     @Test
+    @Tst("TST-PRO-140.1", "TST-PRO-183.3")
     fun sysInt006_sqlitePersistenceExportAndBackupSecurity() {
         val context = appContext()
         val fileBaseName = "sys4_storage_2026_11_27"
@@ -687,6 +685,11 @@ class SystemInterfaceIntegrationAndroidTest {
         val zipSlipZip = File(context.cacheDir, "sys4_zipslip_probe.zip")
         val zipSlipDest = File(context.cacheDir, "sys4_zipslip_dest")
         var backupFile: File? = null
+        val credPrefsFile = File(
+            context.applicationInfo.dataDir,
+            "shared_prefs/${AuthCredentialsStore.PREFS_FILE_NAME}"
+        )
+        val hadCredPrefsFileBefore = credPrefsFile.exists()
 
         try {
             // 1. Seed real workout in Android SQLite on emulator VFS
@@ -787,10 +790,6 @@ class SystemInterfaceIntegrationAndroidTest {
                 "Auth credentials probe write must commit",
                 credPrefs.edit().putString("sys4_probe_secret", "do-not-export").commit()
             )
-            val credPrefsFile = File(
-                context.applicationInfo.dataDir,
-                "shared_prefs/${AuthCredentialsStore.PREFS_FILE_NAME}"
-            )
             assertTrue(
                 "auth_credentials_prefs.xml must exist on disk before backup (non-vacuous check)",
                 credPrefsFile.exists()
@@ -831,16 +830,20 @@ class SystemInterfaceIntegrationAndroidTest {
             assertTrue("Zip Slip traversal must throw SecurityException or ZipException", zipSlipRejected)
             assertFalse("Zip Slip escape file must not exist on disk", escapedFile.exists())
         } finally {
-            context.getSharedPreferences(AuthCredentialsStore.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
+            val credPrefs = context.getSharedPreferences(AuthCredentialsStore.PREFS_NAME, Context.MODE_PRIVATE)
+            credPrefs.edit()
                 .remove("sys4_probe_secret")
                 .commit()
+            if (!hadCredPrefsFileBefore && credPrefs.all.isEmpty()) {
+                context.deleteSharedPreferences(AuthCredentialsStore.PREFS_NAME)
+                if (credPrefsFile.exists()) credPrefsFile.delete()
+            }
             generatedFiles.forEach { if (it.exists()) it.delete() }
             if (zipSlipZip.exists()) zipSlipZip.delete()
             if (zipSlipDest.exists()) zipSlipDest.deleteRecursively()
             backupFile?.let { if (it.exists()) it.delete() }
             if (seededId > 0) {
-                WorkoutDeletionHelper(context).deleteWorkout(seededId)
+                AndroidTestHarness.deleteWorkoutAfterPostProcessing(context, seededId)
             }
         }
     }

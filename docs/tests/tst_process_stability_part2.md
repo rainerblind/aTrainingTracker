@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.253  
+**Version**: 1.0.255  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 178
+**Total Tests**: 179
 **Total Tests**: 169
 
 ---
@@ -3288,10 +3288,30 @@
 
 ---
 
+### TST-PRO-183: **Non-Vacuous `androidTest/` Verification, Clean Device Hygiene & `@Tst` Traceability Suite (`ATT-10283`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration, On-Device Manual
+- **Requirement(s)**: `REQ-PRO-183` (`REQ-PRO-183.1`, `REQ-PRO-183.2`, `REQ-PRO-183.3`)
+- **Component**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AndroidTestHarness.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/testing/Tst.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/GoldenWorkoutE2eAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/MultiLocaleUiSweepAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ActivityLifecycleResilienceAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AppSmokeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ComposeLayoutAuditHelper.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DialogsMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDevicePolarBackupAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/PolarRetrySyncBannerAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/SwimWorkoutAdjustCardAndroidTest.kt`
+- **Jira**: `ATT-10283`
+- **Test Description**:
+  1. *Fail-Closed E2E Live Sample Persistence (`TST-PRO-183.1`, `GoldenWorkoutE2eAndroidTest.kt`)*:
+     • Run `GoldenWorkoutE2eAndroidTest` on `emulator-5554` and verify `TrackerService` live 1-Hz sampling creates and populates real workout sample rows before pause and after resume within bounded `waitUntil` polling without any synthetic SQLite table/row fallback. Tag `@Tst("TST-PRO-183.1")`.
+  2. *Fail-Closed Multi-Locale Sweep, Tab, Tuning Category & Locale Checks (`TST-PRO-183.2`, `DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `MultiLocaleUiSweepAndroidTest.kt`, `ActivityLifecycleResilienceAndroidTest.kt`)*:
+     • Verify `DeepSubscreensMultiLocaleComposeAndroidTest` explicitly fails if the Map & Graphs tab or any of the 4 Advanced Tuning categories is missing; verify `MultiLocaleUiSweepAndroidTest` invokes `ComposeLayoutAuditHelper.assertComposeScreenHealthy(...)` across drawer/Offline Maps destinations and asserts `TrackingMode.PAUSED` after `REQUEST_PAUSE_TRACKING`; verify `ActivityLifecycleResilienceAndroidTest` asserts `configuration.locales[0].language == "de"`. Tag `@Tst("TST-PRO-183.2")`.
+  3. *Instrumented Harness Hygiene, Bitmap Lifecycle, Teardown & `@Tst` Traceability (`TST-PRO-183.3`, all `androidTest/` files)*:
+     • Verify zero `/sdcard/Pictures/` writes and zero empty `catch` blocks across `androidTest/`, `try/finally` null-checked `Bitmap.recycle()`, bounded `waitUntil`/idling waits replacing fixed sleeps, real Compose semantics & callback checks on `EditDevicePolarBackupAndroidTest`, `PolarRetrySyncBannerAndroidTest`, and `SwimWorkoutAdjustCardAndroidTest`, `WorkoutPostProcessingCoordinator.hasActiveWork()` drain before workout deletion, elevation cache & `auth_credentials_prefs.xml` cleanup in `SystemInterfaceIntegrationAndroidTest`, shared `GrantPermissionRule` helper, and `@Tst(...)` on 100% of `@Test` methods across Play and Opensource debug `androidTest` builds. Tag `@Tst("TST-PRO-183.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.255` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `TST-PRO-183` (`TST-PRO-183.1`–`.3`, `@Tst`-linked across all 10 `app/src/androidTest/` test classes / `18/18` `@Test` methods) to `[Verified]` after dual-flavor `androidTest` Kotlin compilation PASS, `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` `/sdcard/Pictures/ATT-*.png` pollution), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
+| `1.0.254` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `TST-PRO-183` (`TST-PRO-183.1`–`.3`) covering fail-closed E2E live 1-Hz sampling, strict UI sweep / tuning categories / pause / locale checks, `/sdcard/Pictures/` & Bitmap leak remediation, bounded waits, Compose semantics assertions, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` coverage across `app/src/androidTest/`. |
 | `1.0.253` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-linked across 6 unit/Compose suites + `TranslationParityTest` + `ArchitectureConformanceContractTest`) to `[Verified]` after `75/75` Tier-1 tests PASS, `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10259/`). |
 | `1.0.252` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Added `[Planned]` `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-targeted across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`, `TranslationParityTest`) covering `G-04`/`G-05`/`G-06` fixes. |
 | `1.0.251` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `TST-PRO-182` (`TST-PRO-182.1`–`.3`, `@Tst`-linked in `MeasuredNfrBenchmarkTest`, `RrArtifactFilterPerformanceEquivalenceTest`, `ExtendedRtsOdometrySmootherTest`, `WorkoutPostProcessingCoordinatorTest`) to `[Verified]` after `96/96` normal and `94/94` `-PenableKover=true` (`testPlayDebugUnitTest.ic`) targeted unit/contract test runs passed with `0` failures. |
