@@ -3,7 +3,7 @@
 **Document ID**: `DOC-MGT-RISK`  
 **Document Identifier**: `RISK-REG-ATT`  
 **Standard**: ASPICE 4.0 `MAN.5` (Risk Management — `MAN.5.BP1–BP6`, incorporating legacy ASPICE 3.1 `MAN.3.BP5` Define, monitor and adjust project risks)  
-**Target Release**: `V5.0.0` | **Version**: 1.4.0  
+**Target Release**: `V5.0.0` | **Version**: 1.4.1  
 **Status**: Reviewed | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-25  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
 **Working-Tip-State**: Reviewed (delta since d05af810)  
@@ -67,6 +67,7 @@ The risk register is formally reviewed weekly in `Wochen Review & Retro` and pri
 | **2026-11-14** | **2026-46.6** *(Close)* | Sprint Coordinator / Human Reviewer (`ATT-7749`) | Ceremony 2 review across 46 tickets (all tickets moved direct-to-Retro per PO instruction; review recorded as SKIPPED per finding K2 audit correction in `sprint_2026-46.6.md`). Enacted governance corrections for evidence integrity. |
 | **2026-11-10 – 2026-12-25** | **2026-46.1 – 2026-12-25_01_Früh** *(Archive)* | Sprint Coordinators (`246` historical rows) | Verbatim historical per-`Schicht` Ceremony 1 & 2 risk reviews archived to [`docs/engineering/risk_register_archive_2026.md`](../engineering/risk_register_archive_2026.md) under `ATT-10664`. |
 | **2026-12-25** | **2026-KW52** *(Weekly Cadence Cutover)* | Lane 2 Author (`ATT-10664`) | Compacted risk register (`726 KB` -> `<= 30 KB`) while retaining all 13 active risks (`RISK-001`..`RISK-013`, `0` High-exposure risks) and transitioning monitoring from 21×/wk per-`Schicht` edits to weekly `Wochen Review & Retro` + per-release reviews (`No Change / Risks Monitored & Stable`). |
+| **2026-12-25** | **2026-12-25_01_Früh** *(Close)* | Sprint Coordinator (`ATT-10936`) | Ceremony 2 review across 17 merged sprint tickets (`36.0 SP`) + `ATT-10810` KW52 Beta Cut (`versionCode=276`, `453`), `2/2 COMPLIANT` QA audit (`0` CAs), Detekt `-378` (`7790/7790`), Option A Helium `M562` pilot live (`ATT-10767`), `ATT-10664` weekly cutover landed (`No Change / Risks Monitored & Stable`; `0` High-exposure risks). |
 
 ---
 
@@ -109,3 +110,4 @@ The risk register is formally reviewed weekly in `Wochen Review & Retro` and pri
 | `1.2.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Standardized `DOC-MGT-RISK` header, reset self-declared `Approved` to `Reviewed` (`Pending PO Sign-Off`), corrected `Rule 5` -> `Rule 3.4 / Rule 83`, and added Change History. |
 | `1.2.1` – `1.3.155` | 2026-11-17 – 2026-12-25 | Sprint Coordinators | `ATT-8655` – `ATT-10936` | Historical per-`Schicht` Ceremony 1 & 2 risk review updates archived verbatim to [`docs/engineering/risk_register_archive_2026.md`](../engineering/risk_register_archive_2026.md). |
 | `1.4.0` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Compacted `docs/management/risk_register.md` (`726 KB` -> `<= 30 KB`), archived all `246` historical 2026 Sprint Review Log rows and `209` Change History rows verbatim to `docs/engineering/risk_register_archive_2026.md`, and transitioned risk review cadence from 21×/wk per-`Schicht` to weekly `Wochen Review & Retro` + per-release (`REQ-PRO-177.4`). |
+| `1.4.1` | 2026-12-25 | Sprint Coordinator (`ATT-10936`) | `ATT-10936` | Recorded final legacy per-`Schicht` Ceremony 2 review for `2026-12-25_01_Früh` (`No Change / Risks Monitored & Stable`, `0` High-exposure risks) ahead of `ATT-10664` weekly cadence cutover. |
