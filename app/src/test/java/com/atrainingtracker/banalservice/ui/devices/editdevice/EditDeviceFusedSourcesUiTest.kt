@@ -72,6 +72,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicedata.raw2UiDeviceData
 import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceItem
 import com.atrainingtracker.testing.GoldenScreenshotOutput
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -382,6 +383,7 @@ class EditDeviceFusedSourcesUiTest {
 
     // TST-FIL-066.4: Rule 8.5 PNG capture — Light, Dark, AMOLED side-by-side
     @Test
+    @Tst("TST-FIL-066.4")
     @Config(sdk = [34], qualifiers = "w1280dp-h1800dp-xxhdpi")
     fun testCaptureAttFusedVisualEvidencePng_lightDarkAmoled_tstFil066_4() {
         val sampleDevice = raw2UiDeviceData(sampleAttFusedRaw(id = 1L), app)
@@ -429,11 +431,16 @@ class EditDeviceFusedSourcesUiTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("Att9861ThemeMatrixRoot").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Light (Both Active)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Dark (Baro Missing)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("AMOLED (Pos Master OFF)").assertIsDisplayed()
         savePng("Att9861ThemeMatrixRoot", "docs/engineering/walkthroughs/img/ATT-9861_light_dark_amoled.png")
     }
 
     // TST-FIL-066.4: Rule 8.5 PNG capture — Stress locales DE & PL at 360dp / 130% font scale
     @Test
+    @Tst("TST-FIL-066.4")
     @Config(sdk = [34], qualifiers = "w820dp-h1800dp-xxhdpi")
     fun testCaptureAttFusedVisualEvidencePng_stressLocalesDeAndPl_tstFil066_4() {
         val availability = defaultAvailability(
@@ -471,6 +478,9 @@ class EditDeviceFusedSourcesUiTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("Att9861StressLocalesRoot").assertIsDisplayed()
+        composeTestRule.onNodeWithText("DE — 360dp @ 130%").assertIsDisplayed()
+        composeTestRule.onNodeWithText("PL — 360dp @ 130%").assertIsDisplayed()
         savePng("Att9861StressLocalesRoot", "docs/engineering/walkthroughs/img/ATT-9861_stress_de_pl_130.png")
     }
 

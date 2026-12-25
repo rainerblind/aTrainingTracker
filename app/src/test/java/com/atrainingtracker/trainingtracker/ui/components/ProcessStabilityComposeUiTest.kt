@@ -47,6 +47,7 @@ import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.strava.PoweredByStrava
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScopeImpl
 import com.atrainingtracker.trainingtracker.ui.map.MapStyle
@@ -128,6 +129,7 @@ class ProcessStabilityComposeUiTest {
      * registration and resolveMapProperties light/dark theme contracts.
      */
     @Test
+    @Tst("TST-STR-005")
     fun mapDsl_scopeRegistrationAndThemeProperties_TST_STR_005() {
         val darkStyle = MapStyleOptions("""[{"featureType":"all","stylers":[{"saturation":-100}]}]""")
         val darkProps = resolveMapProperties(isDark = true, darkMapStyleOptions = darkStyle)
@@ -154,11 +156,12 @@ class ProcessStabilityComposeUiTest {
                 PathPoint(distance = 100.0, latLng = LatLng(48.2, 11.6))
             )
         )
-        scope.collect {
+        val revision = scope.collect {
             path(path, alpha = 1.0f)
         }
-        // Executing collect with DSL block verifies MapContentScopeImpl composition without errors
-        assertTrue("MapContentScope DSL collect executed cleanly", true)
+        assertEquals("collect() must increment content revision", 1L, revision)
+        assertEquals("MapContentScope DSL must register the path track", 1, scope.tracks.size)
+        assertEquals(path, scope.tracks.single())
     }
 
     /**

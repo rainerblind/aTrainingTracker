@@ -95,7 +95,8 @@ class WorkoutSamplesColumnCacheTest {
     fun tearDown() {
         try {
             unmockkStatic(SqliteSchemaUtils::class)
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored teardown unmockkStatic error: ${e.message}")
         }
         WorkoutRepository.resetForTesting(null)
         WorkoutSensorMergeRepository.resetForTesting(null)

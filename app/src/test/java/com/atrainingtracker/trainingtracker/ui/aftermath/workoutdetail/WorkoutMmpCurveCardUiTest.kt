@@ -80,7 +80,7 @@ import java.io.FileOutputStream
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w800dp-h600dp-xhdpi")
+@Config(qualifiers = "w800dp-h600dp-xhdpi")
 class WorkoutMmpCurveCardUiTest {
 
     @get:Rule

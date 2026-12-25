@@ -35,6 +35,7 @@ import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,7 +103,8 @@ class DeviceManagerTeardownTest {
     fun tearDown() {
         try {
             unmockkAll()
-        } catch (_: Throwable) {
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored MockK teardown exception: ${e.message}")
         }
     }
 
@@ -111,10 +113,17 @@ class DeviceManagerTeardownTest {
      * without throwing NullPointerException when device is not in mMyRemoteDevices.
      */
     @Test
+    @Tst("TST-UI-309")
     fun testRemoveAndStopRemoteDevice_safeWhenDeviceNotRegistered() {
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+        var teardownCompleted = false
+
         // Act: invoking removeAndStopRemoteDevice for an unmapped device ID must execute gracefully without NPE
         deviceManager.removeAndStopRemoteDevice(99999L)
+        deviceManager.removeAndStopRemoteDevice(99999L) { teardownCompleted = true }
+
+        assertTrue("Teardown callback must run immediately when device is not registered", teardownCompleted)
+        assertTrue("Remote device map must remain empty", deviceManager.getMyRemoteDevicesForTesting().isEmpty())
     }
 
     /**

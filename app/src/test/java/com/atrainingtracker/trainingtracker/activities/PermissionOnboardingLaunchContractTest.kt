@@ -29,6 +29,7 @@ import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.navigation.checkAreAllPermissionsGranted
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningScreen
@@ -38,7 +39,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -87,6 +87,7 @@ class PermissionOnboardingLaunchContractTest {
     }
 
     @Test
+    @Tst("TST-PRI-006")
     fun cleanInstall_coldStartDoesNotReferenceOrAutoLaunchPermissionOnboardingSheetInAppRoot() = runBlocking {
         dataStore.setHasCompletedPermissionOnboarding(false)
         assertFalse(dataStore.hasCompletedPermissionOnboardingFlow.first())
@@ -103,6 +104,7 @@ class PermissionOnboardingLaunchContractTest {
     }
 
     @Test
+    @Tst("TST-PRI-006")
     fun settingsOnDemand_tappingPermissionsCardInAdvancedTuningOpensPermissionOnboardingSheet() {
         val context: Context = application
         val cardTitle = context.getString(R.string.settings_permissions_reliability_title)
@@ -136,9 +138,7 @@ class PermissionOnboardingLaunchContractTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText(skipSetupLabel).assertDoesNotExist()
-        assertTrue(
-            "AdvancedTuningScreen remains mounted and reachable after closing on-demand PermissionOnboardingSheet",
-            true
-        )
+        composeTestRule.onNodeWithTag("settings_permissions_reliability_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText(cardTitle).assertIsDisplayed()
     }
 }

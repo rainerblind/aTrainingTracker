@@ -18,7 +18,16 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -124,20 +133,29 @@ class UiTrackingSafetyContractTest {
         val segmentsFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.segments.LiveSegment>>(emptyList())
         composeTestRule.setContent {
             ATrainingTrackerTheme {
-                SensorGridScreen(
-                    state = TrackingScreenState(),
-                    screenMode = ScreenMode.TRACKING,
-                    gridActions = object : GridActions {
-                        override fun onEditField(fieldState: SensorFieldState) {}
-                        override fun onDeleteField(fieldState: SensorFieldState) {}
-                        override fun onAddRow(beforeRow: Int) {}
-                        override fun onAddCol(atRow: Int, beforeCol: Int) {}
-                    },
-                    currentLocationFlow = locationFlow,
-                    liveSegments = segmentsFlow
-                )
+                Box(modifier = Modifier.testTag("sensor_grid_empty_host")) {
+                    SensorGridScreen(
+                        state = TrackingScreenState(),
+                        screenMode = ScreenMode.TRACKING,
+                        gridActions = object : GridActions {
+                            override fun onEditField(fieldState: SensorFieldState) {}
+                            override fun onDeleteField(fieldState: SensorFieldState) {}
+                            override fun onAddRow(beforeRow: Int) {}
+                            override fun onAddCol(atRow: Int, beforeCol: Int) {}
+                        },
+                        currentLocationFlow = locationFlow,
+                        liveSegments = segmentsFlow
+                    )
+                }
             }
         }
         composeTestRule.waitForIdle()
+        val hostBounds = composeTestRule.onNodeWithTag("sensor_grid_empty_host")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue("SensorGridScreen host must measure non-zero width", hostBounds.width > 0.dp)
+        assertTrue("SensorGridScreen host must measure non-zero height", hostBounds.height > 0.dp)
+        assertTrue("Empty segments flow must remain empty", segmentsFlow.value.isEmpty())
+        assertTrue("Null location flow must remain null", locationFlow.value == null)
     }
 }

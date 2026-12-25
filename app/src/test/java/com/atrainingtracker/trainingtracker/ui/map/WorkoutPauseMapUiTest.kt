@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +53,7 @@ import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseSource
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseType
 import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
 import com.atrainingtracker.trainingtracker.repositories.WorkoutPauseStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapContent
 import com.atrainingtracker.trainingtracker.ui.aftermath.FullScreenWorkoutMapTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackLayersMenuButton
@@ -243,6 +245,7 @@ class WorkoutPauseMapUiTest {
     }
 
     @Test
+    @Tst("TST-WKO-042.4")
     fun testCapturePauseCalloutThemesScreenshot_lightDarkAmoled_TST_WKO_042_4() {
         composeRule.setContent {
             Row(
@@ -276,6 +279,15 @@ class WorkoutPauseMapUiTest {
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pause_themes_gallery").assertIsDisplayed()
+        composeRule.onNodeWithText("Light").assertIsDisplayed()
+        composeRule.onNodeWithText("Dark").assertIsDisplayed()
+        composeRule.onNodeWithText("AMOLED").assertIsDisplayed()
+        assertEquals(
+            "All 3 theme columns must display the manual pause 3:12 callout card",
+            3,
+            composeRule.onAllNodesWithText("3:12").fetchSemanticsNodes().size
+        )
         saveNodeScreenshot("pause_themes_gallery", "ATT-9895_pause_callout_themes.png")
     }
 
@@ -453,6 +465,8 @@ class WorkoutPauseMapUiTest {
         outDir.mkdirs()
         val outFile = File(outDir, fileName)
         val bitmap = composeRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        assertTrue("Screenshot bitmap width must be > 100px", bitmap.width > 100)
+        assertTrue("Screenshot bitmap height must be > 100px", bitmap.height > 100)
         FileOutputStream(outFile).use { stream ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         }

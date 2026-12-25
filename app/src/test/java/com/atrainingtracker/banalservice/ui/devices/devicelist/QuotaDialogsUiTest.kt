@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +53,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
@@ -176,17 +178,20 @@ class QuotaDialogsUiTest {
     }
 
     @Test
+    @Tst("TST-SET-084.13")
     fun captureQuotaDialogsComparisonScreenshot_en_TST_SET_084_13() {
         captureQuotaDialogsComparison("docs/engineering/test_evidence/tickets/ATT-9931/screenshots/ATT-9931_quota_dialogs_en_360dp.png")
     }
 
     @Test
+    @Tst("TST-SET-084.13")
     @Config(sdk = [34], qualifiers = "de-w820dp-h1600dp-xhdpi")
     fun captureQuotaDialogsComparisonScreenshot_de_TST_SET_084_13() {
         captureQuotaDialogsComparison("docs/engineering/test_evidence/tickets/ATT-9931/screenshots/ATT-9931_quota_dialogs_de_360dp.png")
     }
 
     @Test
+    @Tst("TST-SET-084.13")
     @Config(sdk = [34], qualifiers = "pl-w820dp-h1600dp-xhdpi")
     fun captureQuotaDialogsComparisonScreenshot_pl_TST_SET_084_13() {
         captureQuotaDialogsComparison("docs/engineering/test_evidence/tickets/ATT-9931/screenshots/ATT-9931_quota_dialogs_pl_360dp.png")
@@ -218,9 +223,20 @@ class QuotaDialogsUiTest {
             }
         }
 
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quota_dialogs_comparison").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Light (360dp)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Dark (360dp)").assertIsDisplayed()
+        assertTrue(
+            "Both Light and Dark quota dialogs must render Polar H10 sensor row",
+            composeTestRule.onAllNodesWithText("Polar H10").fetchSemanticsNodes().size >= 2
+        )
+
         val bmp = composeTestRule.onNodeWithTag("quota_dialogs_comparison")
             .captureToImage()
             .asAndroidBitmap()
+        assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
+        assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
 
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         val outFile = File(repoRoot, relativeOutputPath)

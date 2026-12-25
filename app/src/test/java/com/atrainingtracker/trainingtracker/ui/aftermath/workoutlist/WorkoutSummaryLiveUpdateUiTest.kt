@@ -70,7 +70,7 @@ import java.time.LocalDateTime
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [33], qualifiers = "w900dp-h1400dp-xhdpi")
+@Config(qualifiers = "w900dp-h1400dp-xhdpi")
 class WorkoutSummaryLiveUpdateUiTest {
 
     @get:Rule

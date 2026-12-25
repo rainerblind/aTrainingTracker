@@ -230,8 +230,10 @@ class WorkoutImportAtomicityTest {
         } catch (_: SQLiteException) {
             // Expected
         } finally {
-            try { mockScopedDb.execSQL("DETACH DATABASE lapsDb") } catch (_: Throwable) {}
-            try { mockScopedDb.execSQL("DETACH DATABASE samplesDb") } catch (_: Throwable) {}
+            runCatching { mockScopedDb.execSQL("DETACH DATABASE lapsDb") }
+                .onFailure { err -> System.err.println("Ignored test DETACH lapsDb error: ${err.message}") }
+            runCatching { mockScopedDb.execSQL("DETACH DATABASE samplesDb") }
+                .onFailure { err -> System.err.println("Ignored test DETACH samplesDb error: ${err.message}") }
             mockScopedDb.close()
         }
 
@@ -342,8 +344,10 @@ class WorkoutImportAtomicityTest {
         } catch (_: SQLiteDatabaseCorruptException) {
             // Expected
         } finally {
-            try { mockScopedDb.execSQL("DETACH DATABASE lapsDb") } catch (_: Throwable) {}
-            try { mockScopedDb.execSQL("DETACH DATABASE samplesDb") } catch (_: Throwable) {}
+            runCatching { mockScopedDb.execSQL("DETACH DATABASE lapsDb") }
+                .onFailure { err -> System.err.println("Ignored test DETACH lapsDb error: ${err.message}") }
+            runCatching { mockScopedDb.execSQL("DETACH DATABASE samplesDb") }
+                .onFailure { err -> System.err.println("Ignored test DETACH samplesDb error: ${err.message}") }
             mockScopedDb.close()
         }
 
@@ -371,21 +375,21 @@ class WorkoutImportAtomicityTest {
 
         try {
             try {
-                mockScopedDb.execSQL("ATTACH DATABASE 'forbidden.db' AS lapsDb")
-            } finally {
                 try {
-                    try {
-                        mockScopedDb.execSQL("DETACH DATABASE lapsDb")
-                    } catch (_: Throwable) {
-                    } finally {
-                        try {
-                            mockScopedDb.execSQL("DETACH DATABASE samplesDb")
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    mockScopedDb.execSQL("ATTACH DATABASE 'forbidden.db' AS lapsDb")
                 } finally {
-                    mockScopedDb.close()
+                    try {
+                        runCatching {
+                            mockScopedDb.execSQL("DETACH DATABASE lapsDb")
+                        }.onFailure { err -> System.err.println("Ignored test DETACH lapsDb error: ${err.message}") }
+                    } finally {
+                        runCatching {
+                            mockScopedDb.execSQL("DETACH DATABASE samplesDb")
+                        }.onFailure { err -> System.err.println("Ignored test DETACH samplesDb error: ${err.message}") }
+                    }
                 }
+            } finally {
+                mockScopedDb.close()
             }
             fail("Expected SQLiteException on ATTACH failure")
         } catch (e: SQLiteException) {

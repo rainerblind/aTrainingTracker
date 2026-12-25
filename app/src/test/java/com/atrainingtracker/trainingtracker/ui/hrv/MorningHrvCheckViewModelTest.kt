@@ -206,7 +206,7 @@ class MorningHrvCheckViewModelTest {
             db.close()
             assertEquals("No workouts may be created during morning resting check", 0, count)
         } else {
-            assertTrue("WorkoutSummaries.db should not even exist", true)
+            assertFalse("WorkoutSummaries.db must not exist when no workout was created", workoutDbFile.exists())
         }
     }
 

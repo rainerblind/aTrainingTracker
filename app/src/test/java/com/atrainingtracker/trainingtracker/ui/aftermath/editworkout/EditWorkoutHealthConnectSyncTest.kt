@@ -102,7 +102,9 @@ class EditWorkoutHealthConnectSyncTest {
     fun tearDown() {
         try {
             unmockkConstructor(ExportManager::class)
-        } catch (ignored: Exception) {}
+        } catch (e: RuntimeException) {
+            System.err.println("Ignored teardown unmockkConstructor error: ${e.message}")
+        }
         HealthConnectManager.syncWorkoutAsyncDelegate = null
         ArchTaskExecutor.getInstance().setDelegate(null)
         WorkoutRepository.resetForTesting(null)

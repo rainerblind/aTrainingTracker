@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.113  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 52
+**Total Requirements**: 53
 
 ---
 
@@ -1442,6 +1442,28 @@
 
 ---
 
+### REQ-PRO-175: Behavioral Unit Test Assertions, `@Tst` Annotation Ratchet & Test Suite Hygiene (`ATT-10287`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-175`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `StaticTestHygieneContractTest.kt`, `app/tst-annotation-baseline.txt`, `DarkMapStyleTest.kt`, `ProcessStabilityComposeUiTest.kt`, `MorningHrvCheckViewModelTest.kt`, `WorkoutSummaryMapMemoizationTest.kt`, `UiTrackingSafetyContractTest.kt`, `ANTBikeRadarDeviceTest.kt`, `DeviceManagerTeardownTest.kt`, `AftermathDesignGuidelineComplianceUiTest.kt`, `SupporterCardsScreenshotTest.kt`, `QuotaDialogsUiTest.kt`, `WorkoutPauseMapUiTest.kt`, `EditDeviceFusedSourcesUiTest.kt`, `RadarLightQuickSwitchSheetTest.kt`, `TimeFormatterTest.kt`
+- **Localization Parity**: `N/A - test suite & build contract only`
+- **Rationale**: The KW50 Dual-Vendor Code & Architecture Review of `test/` (`ATT-10173`, `G-08`..`G-10`) found assertionless/tautological unit tests (`DarkMapStyleTest`, `assertTrue(..., true)` sites, and assertionless smoke/screenshot tests), low method-level `@Tst` adoption without a downward ratchet, legacy `@Config(sdk = [33])` Robolectric outliers, the final `.java` unit test (`TimeFormatterTest.java`), empty teardown `catch` blocks, and `>= 1,200` LoC test monoliths.
+- **Description**: Enforce behavioral test assertions, deterministic static tautology & `@Tst` traceability ratchets, and test suite maintainability hygiene.
+  1. *Behavioral Assertions in Remediated Unit & Compose Tests (`REQ-PRO-175.1`, G-08 test suites)*: `DarkMapStyleTest`, `ProcessStabilityComposeUiTest`, `MorningHrvCheckViewModelTest`, `WorkoutSummaryMapMemoizationTest`, `UiTrackingSafetyContractTest`, `ANTBikeRadarDeviceTest`, `DeviceManagerTeardownTest`, and the screenshot-capture `@Test` methods in `AftermathDesignGuidelineComplianceUiTest`, `SupporterCardsScreenshotTest`, `QuotaDialogsUiTest`, `WorkoutPauseMapUiTest`, `EditDeviceFusedSourcesUiTest`, and `RadarLightQuickSwitchSheetTest` SHALL assert observable behavioral outcomes (null returns, DSL state, database absence/counts, Compose semantics, radar info/battery or teardown invariants) rather than tautological `assertTrue(..., true)` checks or assertionless execution.
+  2. *Zero New Tautological Assertions Contract (`REQ-PRO-175.2`, `StaticTestHygieneContractTest.kt`)*: `StaticTestHygieneContractTest` SHALL scan `app/src/test/` (excluding comments and test fixtures) and fail deterministically whenever any tautological `assertTrue(..., true)`, `assertTrue(true)`, `assertFalse(..., false)`, or `assertFalse(false)` assertion is present.
+  3. *Downward-Ratcheting `@Tst` Annotation Baseline (`REQ-PRO-175.3`, `StaticTestHygieneContractTest.kt`, `app/tst-annotation-baseline.txt`)*: `StaticTestHygieneContractTest` SHALL enforce a one-directional downward-ratcheting baseline (`AuditBaselineRatchet`) over `@Test`-bearing files in `app/src/test/` lacking `@Tst(...)` annotations so every net-new untagged test file fails deterministically while burn-down below baseline passes with an `INFO` ratchet hint.
+  4. *Test Suite Maintainability Alignment (`REQ-PRO-175.4`, `TimeFormatterTest.kt`, Robolectric `@Config(sdk)` outliers, empty catches & monolith split plan)*: `app/src/test/` SHALL align non-version-specific Robolectric `@Config(sdk = [33])` outliers onto `robolectric.properties` (`sdk=34`) while preserving intentional `< TIRAMISU` API-31 checks (`SensorSourceDialogContractTest`), migrate `TimeFormatterTest.java` to Kotlin (`TimeFormatterTest.kt`), clean up top safe empty `catch` blocks in touched/teardown suites, and document a `>= 1,200` LoC monolith split plan in `docs/engineering/tickets/ATT-10287.md`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `DarkMapStyleTest` and the remediated G-08 tests, *When* executed under `:app:testDebugUnitTest`, *Then* behavioral assertions validate non-tautological outcomes and zero `assertTrue(..., true)` sites remain.
+  • *Given* `StaticTestHygieneContractTest`, *When* evaluated against `app/src/test/` and synthetic violations, *Then* zero tautologies exist on HEAD and synthetic untagged test files or `assertTrue(..., true)` assertions fail deterministically.
+  • *Given* `TimeFormatterTest.kt` and the `12` aligned Robolectric suites, *When* executed under `:app:testDebugUnitTest`, *Then* `TimeFormatterTest.java` is deleted and all targeted suites pass 100%.
+- **Invariants**: Preserves `SensorSourceDialogContractTest` `@Config(sdk = [31])`; zero unintended diffs to tracked PNGs in `docs/`; zero `app/src/main/` or `strings*.xml` edits.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1454,6 +1476,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.112` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Added `[Planned]` `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`) for configurable 1-of-3 process-lane capacity cap + product-empty fallback in `pack-sprint`, CL1/CL2 pragmatism filter on weekly QA/ASPICE audit ticket filing, and non-blocking advisory `CommitProd%` / `Gate 3` revision rate warnings. |
 | `1.0.113` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after `350/350` Python unit tests (`93 + 38 + 38 + 34 + 147`) PASS, `verify_skills.py` (`12/12`) PASS, `check_secrets_hygiene.py` PASS, and governance verification PASS. |
+| `1.0.113` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Promoted `REQ-PRO-175` (`REQ-PRO-175.1`–`.4`) to `[Verified]` after targeted unit/Compose/contract verification (`StaticTestHygieneContractTest`, G-08, G-10 suites) and governance validation. |
+| `1.0.112` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Added `[Planned]` `REQ-PRO-175` (`REQ-PRO-175.1`–`.4`) for G-08 behavioral test assertions, G-09 zero-tautology & downward-ratcheting `@Tst` contract test (`StaticTestHygieneContractTest`), and G-10 `sdk=34` alignment, `TimeFormatterTest.kt` migration, empty-catch cleanup, and monolith split plan. |
 | `1.0.110` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS, `verify_skills.py` (`12/12`) PASS, and governance verification PASS. |
 | `1.0.109` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`) for `Q51-01`: `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, real platform state-machine testing standard for `AudioTrack`/`BluetoothGatt`/`Sensor` validators, and `tools/method_scorecard.py` escaped-regression counter. |
 | `1.0.108` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `REQ-PRO-171` (`REQ-PRO-171.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) for `--first-parent` sign-off lineage, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition (`G51-01`/`C51-04`/`C51-05`). |
