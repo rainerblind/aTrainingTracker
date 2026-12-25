@@ -25,6 +25,7 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
+from verify_requirement_governance import tst
 from run_sys4_apk_integration import (
     SYS_INT_CATALOG,
     TARGET_TEST_CLASS,
@@ -32,6 +33,7 @@ from run_sys4_apk_integration import (
     check_logcat_clean,
     evaluate_logcat_result,
     parse_connected_junit_xml,
+    validate_emulator_serial,
 )
 
 
@@ -173,11 +175,20 @@ class TestSys4ApkIntegrationRunner(unittest.TestCase):
     def test_cli_from_xml_exports_bound_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             xml_path = os.path.join(tmpdir, "TEST-sys4.xml")
+            logcat_path = os.path.join(tmpdir, "clean_logcat.txt")
             out_path = os.path.join(tmpdir, "sys4_out.json")
             with open(xml_path, "w", encoding="utf-8") as fh:
                 fh.write(_make_sample_junit_xml())
+            with open(logcat_path, "w", encoding="utf-8") as fh:
+                fh.write("12-25 14:00:00.000 I/ActivityManager(500): Displayed com.atrainingtracker.debug\n")
             proc = subprocess.run(
-                [sys.executable, os.path.join(TOOLS_DIR, "run_sys4_apk_integration.py"), "--from-xml", xml_path, "--output", out_path],
+                [
+                    sys.executable, os.path.join(TOOLS_DIR, "run_sys4_apk_integration.py"),
+                    "--from-xml", xml_path,
+                    "--commit-sha", "abc1234def5678",
+                    "--logcat-file", logcat_path,
+                    "--output", out_path,
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -187,6 +198,8 @@ class TestSys4ApkIntegrationRunner(unittest.TestCase):
                 data = json.load(fh)
             self.assertIs(True, data["executes_android_app"])
             self.assertEqual("PASS", data["overall_status"])
+            self.assertEqual("abc1234def5678", data["git_commit"])
+            self.assertIs(True, data["logcat_clean"])
             self.assertEqual(6, data["passed_test_cases"])
 
     def test_standard_library_compliance(self):
@@ -203,6 +216,65 @@ class TestSys4ApkIntegrationRunner(unittest.TestCase):
                     self.assertIn(alias.name.split(".")[0], allowed)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 self.assertIn(node.module.split(".")[0], allowed)
+
+
+class TestAtt10278Sys4ApkIntegration(unittest.TestCase):
+    """ATT-10278 (G-03 / TST-PRO-180.3): Emulator-only serial guard and --from-xml SHA/logcat binding."""
+
+    @tst("TST-PRO-180.3")
+    def test_from_xml_guards_and_emulator_only_serial_enforcement(self):
+        """TST-PRO-180.3 / ATT-10278 (G-03): Reject physical serials, missing --commit-sha, and missing/dirty --logcat-file."""
+        script = os.path.join(TOOLS_DIR, "run_sys4_apk_integration.py")
+        with self.assertRaises(ValueError):
+            validate_emulator_serial("66020DLCR002FL")
+        self.assertEqual("emulator-5554", validate_emulator_serial("emulator-5554"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            xml_path = os.path.join(tmpdir, "TEST-sys4.xml")
+            out_path = os.path.join(tmpdir, "sys4_out.json")
+            dirty_logcat = os.path.join(tmpdir, "dirty_logcat.txt")
+            with open(xml_path, "w", encoding="utf-8") as fh:
+                fh.write(_make_sample_junit_xml())
+            with open(dirty_logcat, "w", encoding="utf-8") as fh:
+                fh.write("12-25 14:00:01.000 E/AndroidRuntime(1234): FATAL EXCEPTION: main\n")
+
+            # 1. Physical serial rejected
+            p_phys = subprocess.run(
+                [sys.executable, script, "--serial", "66020DLCR002FL", "--from-xml", xml_path, "--commit-sha", "abc1234", "--output", out_path],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(0, p_phys.returncode)
+            self.assertIn("emulator-*", p_phys.stderr)
+
+            # 2. Missing --commit-sha rejected
+            p_nosha = subprocess.run(
+                [sys.executable, script, "--from-xml", xml_path, "--output", out_path],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(0, p_nosha.returncode)
+            self.assertIn("--commit-sha", p_nosha.stderr)
+
+            # 3. Missing --logcat-file fails closed (logcat_clean=False, overall_status=FAIL, exit 1)
+            p_nolog = subprocess.run(
+                [sys.executable, script, "--from-xml", xml_path, "--commit-sha", "abc1234", "--output", out_path],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(1, p_nolog.returncode)
+            with open(out_path, "r", encoding="utf-8") as fh:
+                d_nolog = json.load(fh)
+            self.assertIs(False, d_nolog["logcat_clean"])
+            self.assertEqual("FAIL", d_nolog["overall_status"])
+
+            # 4. Dirty --logcat-file fails closed (exit 1)
+            p_dirty = subprocess.run(
+                [sys.executable, script, "--from-xml", xml_path, "--commit-sha", "abc1234", "--logcat-file", dirty_logcat, "--output", out_path],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(1, p_dirty.returncode)
+            with open(out_path, "r", encoding="utf-8") as fh:
+                d_dirty = json.load(fh)
+            self.assertIs(False, d_dirty["logcat_clean"])
+            self.assertEqual("FAIL", d_dirty["overall_status"])
 
 
 if __name__ == "__main__":

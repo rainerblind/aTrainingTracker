@@ -28,6 +28,7 @@ sys.path.insert(0, TOOLS_DIR)
 
 import jira_util
 import review_agent
+from verify_requirement_governance import tst
 
 
 def _load_sibling_parallel_sprint_lock():
@@ -1807,7 +1808,11 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertIn("ATT-9546", audit_desc)
             self.assertIn("docs/engineering/test_evidence/weekly_", audit_desc)
             self.assertIn("REQ-PRO-136", audit_desc)
-            self.assertIn("--check-retro-allowlist --base-ref <week_start>", audit_desc)
+            self.assertIn("python3 tools/verify_requirement_governance.py --weekly", audit_desc)
+            self.assertIn("<YYYY-MM-DD>_dual_vendor_aspice_audit.md", audit_desc)
+            self.assertIn("REQ-PRO-146", audit_desc)
+            self.assertIn("po_sessions.jsonl", audit_desc)
+            self.assertEqual(mock_create.call_args[1].get("tier"), "tier-c")
             self.assertIn("PENDING / EXTERNAL HANDOFF REQUIRED", audit_desc)
             self.assertIn('swarm(action="models", all=true)', audit_desc)
             self.assertIn("0%", audit_desc)
@@ -2368,9 +2373,13 @@ class TestSeparatedAuthorshipAndGateEvidence(unittest.TestCase):
         st_key = jira_util.submit_stage("ATT-9000", "2", "Stage 2 spec", role="agent2", author="agent1")
         self.assertEqual(st_key, "ATT-9999")
 
-        # 4. Bypass flag (--bypass-authorship) -> succeeds even if author matches
+        # 4. Bypass flag (--bypass-authorship): blocked for agent1/agent2/qa, allowed for coordinator (ATT-10278)
         mock_transition.reset_mock()
-        st_key = jira_util.submit_stage("ATT-9000", "2", "Stage 2 spec", role="agent2", bypass_authorship=True)
+        for bad_role in ("agent1", "agent2", "qa"):
+            with self.assertRaises(SystemExit) as cm_bp:
+                jira_util.submit_stage("ATT-9000", "2", "Stage 2 spec", role=bad_role, bypass_authorship=True)
+            self.assertNotEqual(cm_bp.exception.code, 0)
+        st_key = jira_util.submit_stage("ATT-9000", "2", "Stage 2 spec", role="coordinator", bypass_authorship=True)
         self.assertEqual(st_key, "ATT-9999")
 
         # 5. Stage 1 submission (no preceding stage) -> succeeds
@@ -4710,8 +4719,9 @@ class TestMultiHopParentStageTransitions(unittest.TestCase):
         with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
              patch("jira_util.jira_request", side_effect=fake_req), \
              patch("jira_util.assign_issue"):
-            jira_util.transition_issue("ATT-9997", "final review (human)", role="coordinator", inject_context=False)
-
+            with self.assertRaises(SystemExit) as cm:
+                jira_util.transition_issue("ATT-9997", "final review (human)", role="coordinator", inject_context=False)
+        self.assertEqual(cm.exception.code, 1)
         self.assertEqual(state["transitions_posted"], [])
         self.assertEqual(state["status"], "Analysis")
 
@@ -6843,6 +6853,123 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             self.assertIn("route-po-action", kw["description"])
             self.assertIn("453", kw["description"])
             self.assertNotIn("gh workflow run android-weekly-beta.yml", kw["description"])
+
+
+class TestAtt10278GovernanceGateHardening(unittest.TestCase):
+    """ATT-10278 (G-01, G-02, ATT-10435): Role separation, fail-closed transitions, get_config(role), worktree fallback, LoC cap."""
+
+    @tst("TST-PRO-180.1")
+    def test_gate_and_final_review_verdict_strictly_require_agent2_role(self):
+        for bad_role in ("agent1", "coordinator", "qa", ""):
+            with self.assertRaises(SystemExit) as cm1:
+                jira_util.gate_verdict("ATT-9001", "PASS", "[x] tools/jira_util.py:1", role=bad_role)
+            self.assertNotEqual(cm1.exception.code, 0)
+            with self.assertRaises(SystemExit) as cm2:
+                jira_util.final_review_verdict("ATT-9000", "PASS", "Pros/Cons", role=bad_role)
+            self.assertNotEqual(cm2.exception.code, 0)
+
+        # CLI dispatch rejects --as agent1 and --as coordinator for gate-verdict and final-review-verdict
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        for subcmd in (["gate-verdict", "ATT-9001", "PASS", "[x] tools/jira_util.py:1"], ["final-review-verdict", "ATT-9000", "PASS", "ok"]):
+            for cli_role in ("agent1", "coordinator"):
+                env = dict(os.environ)
+                env.pop("JIRA_ACTOR", None)
+                proc = subprocess.run([sys.executable, script, "--as", cli_role] + subcmd, capture_output=True, text=True, env=env, check=False)
+                self.assertNotEqual(proc.returncode, 0, f"{cli_role} {subcmd} must fail")
+                self.assertIn("--as agent2", proc.stderr)
+
+    @tst("TST-PRO-180.1")
+    def test_transition_issue_fail_closed_force_param_and_stage6_guard_all_types(self):
+        # 1. Unavailable transition exits 1 (not silent return)
+        def fake_unavail(url, method="GET", payload=None, role="agent1"):
+            if "/transitions" in url:
+                return {"transitions": []}
+            return {"fields": {"issuetype": {"name": "Feature", "subtask": False}, "status": {"name": "Analysis"}, "summary": "F", "labels": []}}
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.jira_request", side_effect=fake_unavail):
+            with self.assertRaises(SystemExit) as cm:
+                jira_util.transition_issue("ATT-9010", "nonexistent", role="agent1")
+        self.assertEqual(cm.exception.code, 1)
+
+        # 2. >8 SP guardrail obeys explicit force=False even if --force is in sys.argv
+        def fake_13sp(url, method="GET", payload=None, role="agent1"):
+            if "/transitions" in url:
+                return {"transitions": [{"id": "1", "name": "Analysis", "to": {"name": "Analysis"}}]}
+            return {"fields": {"issuetype": {"name": "Feature", "subtask": False}, "status": {"name": "Zu erledigen"}, "summary": "Big", jira_util.STORY_POINTS_FIELD: 13.0}}
+
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.jira_request", side_effect=fake_13sp), \
+             patch("sys.argv", ["jira_util.py", "move", "ATT-9011", "analysis", "--force"]):
+            with self.assertRaises(SystemExit) as cm2:
+                jira_util.transition_issue("ATT-9011", "analysis", role="agent1", force=False)
+        self.assertEqual(cm2.exception.code, 1)
+
+        # 3. Feature/Verbesserung moving to Final Review (Human) without Stage 6 PASS/ESCALATED fails closed
+        for itype in ("Feature", "Verbesserung"):
+            def fake_no_s6(url, method="GET", payload=None, role="coordinator", _it=itype):
+                if "/transitions" in url:
+                    return {"transitions": [{"id": "9", "name": "I.O.", "to": {"name": "Final Review (Human)"}}]}
+                return {"fields": {"issuetype": {"name": _it, "subtask": False}, "status": {"name": "Final Review (Agent)"}, "summary": "Item", "labels": [], "comment": {"comments": []}}}
+
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.jira_request", side_effect=fake_no_s6):
+                with self.assertRaises(SystemExit) as cm3:
+                    jira_util.transition_issue("ATT-9012", "final review (human)", role="coordinator")
+            self.assertEqual(cm3.exception.code, 1)
+
+    @tst("TST-PRO-180.1")
+    def test_ast_zero_bare_get_config_in_role_functions_and_zero_base_exception(self):
+        import ast
+        src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(src_path, "r", encoding="utf-8") as fh:
+            src = fh.read()
+        tree = ast.parse(src)
+        bare = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name != "get_config":
+                args = [a.arg for a in node.args.args + node.args.kwonlyargs]
+                if "role" in args:
+                    for sub in ast.walk(node):
+                        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "get_config":
+                            if not sub.args and not any(k.arg == "role" for k in sub.keywords):
+                                bare.append((node.name, sub.lineno))
+        self.assertEqual(bare, [], f"Role-accepting functions calling bare get_config(): {bare}")
+        self.assertNotIn("except BaseException", src)
+
+    @tst("TST-PRO-180.2")
+    def test_resolve_jira_env_paths_uses_git_common_dir_in_linked_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = os.path.join(tmp, "primary")
+            wt = os.path.join(tmp, "linked_wt")
+            os.makedirs(primary)
+            subprocess.run(["git", "init", "-b", "main"], cwd=primary, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=primary, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=primary, check=True)
+            with open(os.path.join(primary, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            subprocess.run(["git", "add", "."], cwd=primary, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=primary, check=True, capture_output=True)
+            with open(os.path.join(primary, ".env.jira"), "w", encoding="utf-8") as fh:
+                fh.write("JIRA_URL=https://worktree.atlassian.net\nJIRA_AGENT1_USER=a1\nJIRA_AGENT1_TOKEN=t1\nJIRA_AGENT2_USER=a2\nJIRA_AGENT2_TOKEN=t2\n")
+            subprocess.run(["git", "worktree", "add", "-b", "wt-branch", wt], cwd=primary, check=True, capture_output=True)
+            try:
+                base_env, role_env = jira_util.resolve_jira_env_paths(repo_root=wt, role="agent1")
+                self.assertEqual(os.path.realpath(base_env), os.path.realpath(os.path.join(primary, ".env.jira")))
+                self.assertEqual(os.path.realpath(role_env), os.path.realpath(os.path.join(primary, ".env.jira.agent1")))
+                cfg = jira_util.get_config(role="agent1", repo_root=wt)
+                self.assertEqual(cfg.get("JIRA_URL"), "https://worktree.atlassian.net")
+                self.assertEqual(cfg.get("JIRA_AGENT1_TOKEN"), "t1")
+                self.assertNotIn("JIRA_AGENT2_TOKEN", cfg)
+            finally:
+                subprocess.run(["git", "worktree", "remove", "--force", wt], cwd=primary, check=False, capture_output=True)
+
+    @tst("TST-PRO-180.4")
+    def test_jira_util_loc_ceiling_preserved(self):
+        src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(src_path, "r", encoding="utf-8") as fh:
+            loc = sum(1 for _ in fh)
+        self.assertLessEqual(loc, 13540, f"tools/jira_util.py exceeded 13,540 LoC ceiling ({loc} LoC)")
 
 
 if __name__ == "__main__":

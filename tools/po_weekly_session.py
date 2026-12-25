@@ -375,6 +375,33 @@ def stamp_work_product_baseline_header(text, iso_week, baseline_sha, approver):
     return updated
 
 
+GENERIC_PLACEHOLDER_APPROVERS = frozenset({"human po", "po", "product owner", "human", "user"})
+DISALLOWED_PO_APPROVAL_ROLES = frozenset({"agent1", "agent2", "qa"})
+
+
+def _validate_human_po_authority(role, approver, require_explicit_confirm=False, confirm_human_po=False):
+    """Enforce REQ-PRO-120 human-only PO approval guard against autonomous agents & generic placeholders (ATT-10278)."""
+    norm_role = str(role or "").strip().lower()
+    if norm_role in DISALLOWED_PO_APPROVAL_ROLES:
+        raise ValueError(
+            f"Role '{norm_role}' is strictly prohibited from recording or stamping Human PO baseline approvals (REQ-PRO-120 / ATT-10278)."
+        )
+    env_actor = str(os.environ.get("JIRA_ACTOR") or "").strip().lower()
+    if env_actor in DISALLOWED_PO_APPROVAL_ROLES:
+        raise ValueError(
+            f"Autonomous subagent environment (JIRA_ACTOR='{env_actor}') is strictly prohibited from recording or stamping Human PO approvals (REQ-PRO-120 / ATT-10278)."
+        )
+    clean_approver = " ".join(str(approver or "").strip().split())
+    if not clean_approver or clean_approver.lower() in GENERIC_PLACEHOLDER_APPROVERS or not verify_requirement_governance._is_human_approver(clean_approver):
+        raise ValueError(
+            f"Approver '{approver}' must be an authentic named human approver (generic placeholders like 'Human PO' or 'PO' are rejected; REQ-PRO-120 / ATT-10278)."
+        )
+    if require_explicit_confirm and not (confirm_human_po or os.environ.get("ATT_HUMAN_PO_SESSION") == "1"):
+        raise ValueError(
+            "CLI Human PO approval requires explicit --confirm-human-po (or ATT_HUMAN_PO_SESSION=1) to prevent unguarded autonomous agent execution (REQ-PRO-120 / ATT-10278)."
+        )
+
+
 def stamp_approved_baseline_in_docs(
     iso_week,
     baseline_sha,
@@ -384,6 +411,9 @@ def stamp_approved_baseline_in_docs(
     po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
     require_session_record=True,
     require_trailer_commit=True,
+    role="human",
+    confirm_human_po=False,
+    require_explicit_confirm=False,
 ):
     """
     Stamps Last-Approved-Baseline and resets Working-Tip-State: Clean across target governed
@@ -393,8 +423,12 @@ def stamp_approved_baseline_in_docs(
     sha_clean = str(baseline_sha or "").strip()
     if not HEX_SHA_RE.match(sha_clean):
         raise ValueError(f"Invalid baseline_sha '{baseline_sha}' (expected 7-40 hex chars).")
-    if not verify_requirement_governance._is_human_approver(approver):
-        raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
+    _validate_human_po_authority(
+        role=role,
+        approver=approver,
+        require_explicit_confirm=require_explicit_confirm,
+        confirm_human_po=confirm_human_po,
+    )
 
     if require_session_record:
         sessions = verify_requirement_governance.load_authentic_po_sessions(
@@ -443,6 +477,8 @@ def record_po_session(
     role="coordinator",
     stamp_docs=None,
     stamp_all=False,
+    confirm_human_po=False,
+    require_explicit_confirm=False,
 ):
     """
     Record an authentic PO weekly decision session (Human-Approved) OR an explicit
@@ -461,8 +497,12 @@ def record_po_session(
         resolved_commit = _git_output(["rev-parse", "--verify", "--quiet", f"{sha_clean}^{{commit}}"], repo_root=repo_root).strip()
         if not resolved_commit or not verify_requirement_governance._sha_prefix_match(sha_clean, resolved_commit):
             raise ValueError(f"baseline_sha '{sha_clean}' does not resolve to a real git commit in {repo_root}.")
-        if not verify_requirement_governance._is_human_approver(approver):
-            raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
+        _validate_human_po_authority(
+            role=role,
+            approver=approver,
+            require_explicit_confirm=require_explicit_confirm,
+            confirm_human_po=confirm_human_po,
+        )
         try:
             mins_val = float(minutes) if minutes is not None else float("nan")
         except (TypeError, ValueError):
@@ -493,6 +533,9 @@ def record_po_session(
                 po_sessions_path=po_sessions_path,
                 require_session_record=True,
                 require_trailer_commit=False,
+                role=role,
+                confirm_human_po=confirm_human_po,
+                require_explicit_confirm=require_explicit_confirm,
             )
         if tag_git:
             tag_name = f"po-approved/{week_label}"
@@ -668,21 +711,24 @@ def main(argv=None):
     p_rec.add_argument("--week", default=method_scorecard.current_iso_week())
     p_rec.add_argument("--baseline-sha", default=None)
     p_rec.add_argument("--minutes", type=float, default=None)
-    p_rec.add_argument("--approver", default="Human PO")
+    p_rec.add_argument("--approver", default="")
     p_rec.add_argument("--notes", default="")
     p_rec.add_argument("--not-performed", action="store_true")
     p_rec.add_argument("--tag", action="store_true")
     p_rec.add_argument("--post-jira", action="store_true")
     p_rec.add_argument("--stamp-doc", action="append", default=None, help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean onto specific governed doc(s)")
     p_rec.add_argument("--stamp-all", action="store_true", help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean onto all governed docs")
+    p_rec.add_argument("--confirm-human-po", action="store_true", help="Explicit confirmation that this approval was authorized live by the human PO (REQ-PRO-120)")
     p_rec.add_argument("--as", dest="role", default="coordinator")
 
     p_stamp = sub.add_parser("stamp-baseline", help="Stamp Last-Approved-Baseline & Working-Tip-State: Clean against an existing Human-Approved session")
     p_stamp.add_argument("--week", required=True)
     p_stamp.add_argument("--baseline-sha", required=True)
-    p_stamp.add_argument("--approver", default="Human PO")
+    p_stamp.add_argument("--approver", default="")
     p_stamp.add_argument("--doc", action="append", default=None, help="Specific governed doc path(s) to stamp")
     p_stamp.add_argument("--all", action="store_true", help="Stamp all governed DOC-* work products")
+    p_stamp.add_argument("--confirm-human-po", action="store_true", help="Explicit confirmation that this baseline stamp was authorized live by the human PO (REQ-PRO-120)")
+    p_stamp.add_argument("--as", dest="role", default="human")
 
     p_dev = sub.add_parser("check-deviations", help="Surface NOT_PERFORMED / missing weekly PO review sessions as open deviations")
     p_dev.add_argument("--json", action="store_true", help="Print JSON output")
@@ -704,67 +750,76 @@ def main(argv=None):
     p_poc.add_argument("--json", action="store_true", help="Print JSON output")
 
     args = parser.parse_args(argv)
-    if args.cmd == "generate-digest":
-        path, sha = generate_weekly_digest(
-            iso_week=args.week, target_ref=args.ref, base_sha=args.base_sha,
-            query_jira=args.with_jira, seed=args.seed,
-        )
-        print(f"Generated weekly PO digest: {path} (candidate baseline: {sha})")
-    elif args.cmd == "record-session":
-        rec = record_po_session(
-            iso_week=args.week,
-            performed=not args.not_performed,
-            baseline_sha=args.baseline_sha,
-            minutes=args.minutes,
-            approver=args.approver,
-            notes=args.notes,
-            tag_git=args.tag,
-            post_jira=args.post_jira,
-            role=args.role,
-            stamp_docs=args.stamp_doc,
-            stamp_all=args.stamp_all,
-        )
-        print(json.dumps(rec, indent=2, sort_keys=True))
-    elif args.cmd == "stamp-baseline":
-        if not args.all and not args.doc:
-            parser.error("stamp-baseline requires --all or at least one --doc")
-        updated = stamp_approved_baseline_in_docs(
-            iso_week=args.week,
-            baseline_sha=args.baseline_sha,
-            approver=args.approver,
-            doc_paths=None if args.all else args.doc,
-        )
-        print(json.dumps({"stamped_docs": updated}, indent=2))
-    elif args.cmd == "check-deviations":
-        devs = collect_open_review_deviations()
-        if args.json:
-            print(json.dumps({"open_deviations": devs, "count": len(devs)}, indent=2, sort_keys=True))
-        elif devs:
-            print(f"OPEN DEVIATIONS ({len(devs)}):")
-            for d in devs:
-                print(f"  - {d['iso_week']}: [{d['status']}] {d['deviation']} — {d['notes']}")
-        else:
-            print("PASS: Zero open weekly PO review deviations.")
-        return 1 if (args.strict and devs) else 0
-    elif args.cmd == "ensure-truthfulness":
-        rec = ensure_weekly_session_truthfulness(args.week)
-        print(json.dumps(rec, indent=2, sort_keys=True))
-    elif args.cmd == "po-commit":
-        res = run_interactive_po_commit(
-            args.ticket,
-            args.message,
-            body=args.body,
-            po_name=args.po_name,
-            agent_model=args.model,
-            verification=args.verification,
-            no_ticket_override=args.no_ticket,
-            dry_run=args.dry_run,
-            repo_root=args.repo_root,
-        )
-        if args.json:
-            print(json.dumps(res, indent=2, sort_keys=True))
-        else:
-            print(res["message"])
+    try:
+        if args.cmd == "generate-digest":
+            path, sha = generate_weekly_digest(
+                iso_week=args.week, target_ref=args.ref, base_sha=args.base_sha,
+                query_jira=args.with_jira, seed=args.seed,
+            )
+            print(f"Generated weekly PO digest: {path} (candidate baseline: {sha})")
+        elif args.cmd == "record-session":
+            rec = record_po_session(
+                iso_week=args.week,
+                performed=not args.not_performed,
+                baseline_sha=args.baseline_sha,
+                minutes=args.minutes,
+                approver=args.approver,
+                notes=args.notes,
+                tag_git=args.tag,
+                post_jira=args.post_jira,
+                role=args.role,
+                stamp_docs=args.stamp_doc,
+                stamp_all=args.stamp_all,
+                confirm_human_po=args.confirm_human_po,
+                require_explicit_confirm=(not args.not_performed),
+            )
+            print(json.dumps(rec, indent=2, sort_keys=True))
+        elif args.cmd == "stamp-baseline":
+            if not args.all and not args.doc:
+                parser.error("stamp-baseline requires --all or at least one --doc")
+            updated = stamp_approved_baseline_in_docs(
+                iso_week=args.week,
+                baseline_sha=args.baseline_sha,
+                approver=args.approver,
+                doc_paths=None if args.all else args.doc,
+                role=args.role,
+                confirm_human_po=args.confirm_human_po,
+                require_explicit_confirm=True,
+            )
+            print(json.dumps({"stamped_docs": updated}, indent=2))
+        elif args.cmd == "check-deviations":
+            devs = collect_open_review_deviations()
+            if args.json:
+                print(json.dumps({"open_deviations": devs, "count": len(devs)}, indent=2, sort_keys=True))
+            elif devs:
+                print(f"OPEN DEVIATIONS ({len(devs)}):")
+                for d in devs:
+                    print(f"  - {d['iso_week']}: [{d['status']}] {d['deviation']} — {d['notes']}")
+            else:
+                print("PASS: Zero open weekly PO review deviations.")
+            return 1 if (args.strict and devs) else 0
+        elif args.cmd == "ensure-truthfulness":
+            rec = ensure_weekly_session_truthfulness(args.week)
+            print(json.dumps(rec, indent=2, sort_keys=True))
+        elif args.cmd == "po-commit":
+            res = run_interactive_po_commit(
+                args.ticket,
+                args.message,
+                body=args.body,
+                po_name=args.po_name,
+                agent_model=args.model,
+                verification=args.verification,
+                no_ticket_override=args.no_ticket,
+                dry_run=args.dry_run,
+                repo_root=args.repo_root,
+            )
+            if args.json:
+                print(json.dumps(res, indent=2, sort_keys=True))
+            else:
+                print(res["message"])
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
     return 0
 
 

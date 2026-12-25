@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.245  
+**Version**: 1.0.247  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 174
+**Total Tests**: 175
 **Total Tests**: 169
 
 ---
@@ -3203,10 +3203,32 @@
 
 ---
 
+### TST-PRO-180: **ASPICE Governance Gate Hardening — Role Separation, Worktree `.env.jira`/`auto_gate` & Hardware/PO Evidence Integrity Suite (`ATT-10278`, Findings `G-01`/`G-02`/`G-03`, Folded `ATT-10435`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-180` (`REQ-PRO-180.1`, `REQ-PRO-180.2`, `REQ-PRO-180.3`, `REQ-PRO-180.4`)
+- **Component**: `tools/jira_util.py`, `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/extract_pixel_field_evidence.py`, `tools/po_weekly_session.py`, `tools/run_sys4_apk_integration.py`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`, `tools/test_retro_rollup.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_extract_pixel_field_evidence.py`, `tools/test_po_weekly_session.py`, `tools/test_sys4_apk_integration.py`
+- **Jira**: `ATT-10278`
+- **Test Description**:
+  1. *G-01 Role Separation, Fail-Closed Transitions & Credential Isolation (`TST-PRO-180.1`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`, `tools/test_retro_rollup.py`)*:
+     • Verify `gate_verdict()`, `final_review_verdict()`, and their CLI entrypoints reject `agent1`, `coordinator`, and `qa` with non-zero `SystemExit`; verify `transition_issue()` exits `1` on unavailable transitions, uses explicit `force=False` (not `sys.argv`), and blocks `Feature`/`Verbesserung` moving to `Final Review (Human)` without Stage 6 PASS/ESCALATED; verify `submit_stage()` blocks `agent1` `--bypass-authorship`; AST-verify zero role-accepting functions in `tools/jira_util.py` call bare `get_config()` and zero `except BaseException:` handlers remain. Tag `@tst("TST-PRO-180.1")`.
+  2. *G-02 Worktree `.env.jira*`, `auto_gate` Bundle Enforcement, Scoped `--skip-tripwires` & Baseline Base (`TST-PRO-180.2`, `tools/test_jira_accounts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`)*:
+     • Verify `resolve_jira_env_paths()` and `auto_gate.resolve_jira_risk_tier()` discover primary-repo `.env.jira*` via `--git-common-dir` from a linked worktree (while still skipping cleanly offline when absent); verify `auto_gate` runs `check_tier_against_jira()` on `--write-bundle` and fails closed on `--write-bundle`/`--advance-jira` + `--skip-detekt` with modified `.kt` files; AST-verify `repo_root` propagation across all `verify_governance()` checks and verify `skip_tripwires=True` still runs the 11 non-tripwire gates; verify `baseline_manager._resolve_governance_status` omits `--base-ref HEAD` by default. Tag `@tst("TST-PRO-180.2")`.
+  3. *G-03 Hardware, PO Approval & SYS.4 Evidence Integrity (`TST-PRO-180.3`, `tools/test_extract_pixel_field_evidence.py`, `tools/test_po_weekly_session.py`, `tools/test_sys4_apk_integration.py`)*:
+     • Verify `extract_pixel_field_evidence.py` exits `1` on 0 ADB sessions, rejects `--mock` without `--dry-run`, omits hardcoded `< 0.2%`/`zero NaN`/`HTTP 201`/`BP2A.250305.002` claims, and closes `sqlite3.Connection` on exception; verify `po_weekly_session.py` rejects `agent1`/`agent2`/`qa`, `JIRA_ACTOR`, generic `"Human PO"`, and unconfirmed CLI `record-session`/`stamp-baseline` without `--confirm-human-po`; verify `run_sys4_apk_integration.py` rejects physical serials and requires `--commit-sha` + `--logcat-file` in `--from-xml` mode. Tag `@tst("TST-PRO-180.3")`.
+  4. *Folded `ATT-10435` Weekly ASPICE Audit Template & `jira_util.py` LoC Ceiling (`TST-PRO-180.4`, `tools/test_jira_accounts.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `ensure_weekly_aspice_audit_ticket()` emits `--weekly`, `<YYYY-MM-DD>_dual_vendor_aspice_audit.md`, `REQ-PRO-146` Monday PO cadence note, and `tier="tier-c"`, and assert `wc -l tools/jira_util.py <= 13,540` with `0` new non-test `tools/*.py` scripts and `verify_requirement_governance.py` exit `0`. Tag `@tst("TST-PRO-180.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.247` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `TST-PRO-180` (`TST-PRO-180.1`–`.4`, `@tst`-linked across 7 Python test suites) to `[Verified]` after `616/616` targeted Python unit tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `verify_requirement_governance.py` PASS. |
+| `1.0.246` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Added `[Planned]` `TST-PRO-180` (`TST-PRO-180.1`–`.4`, Findings `G-01`/`G-02`/`G-03` + folded `ATT-10435`) covering role separation, fail-closed transitions & `get_config(role=role)`, worktree `--git-common-dir` `.env.jira*` & `auto_gate`/`--skip-tripwires`/`baseline_manager`, hardware/PO/SYS.4 evidence integrity, and weekly ASPICE audit template parity + `jira_util.py <= 13,540` LoC ceiling. |
 | `1.0.245` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` after `test_retro_rollup.py` (`7/7`), `test_jira_util.py`, `test_jira_accounts.py`, and `ATT-10536` backfill + idempotency checks passed. |
 | `1.0.244` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `Q51-04`) covering `post-weekly-rollup` role/4-section extraction & stub supersession, `close-retro` Coordinator authorship & section-body enforcement, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill + LoC ceiling verification. |
 | `1.0.243` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `TST-PRO-178` (`TST-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python unit tests PASS across all 4 suites (`0` fail, `0` err, `0` skip) and governance checks PASS. |

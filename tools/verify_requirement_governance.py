@@ -12493,47 +12493,47 @@ def verify_governance(
         )
         _record(specs_ok, specs_diag, prefix_error=True)
 
-        sys_ok, sys_diag, _ = verify_system_software_traceability(repo_root=repo_root)
-        _record(sys_ok, sys_diag)
+    sys_ok, sys_diag, _ = verify_system_software_traceability(repo_root=repo_root)
+    _record(sys_ok, sys_diag)
 
-        retro_ok, retro_diag = verify_retro_write_allowlist(base_ref=base_ref, repo_root=repo_root)
-        _record(retro_ok, retro_diag)
+    retro_ok, retro_diag = verify_retro_write_allowlist(base_ref=base_ref, repo_root=repo_root)
+    _record(retro_ok, retro_diag)
 
-        hdr_ok, hdr_diag = verify_work_product_headers(
-            repo_root=repo_root,
-            base_ref=base_ref,
-            check_diff=(diff_text is None),
-            require_signed=require_signed,
-        )
-        _record(hdr_ok, hdr_diag)
+    hdr_ok, hdr_diag = verify_work_product_headers(
+        repo_root=repo_root,
+        base_ref=base_ref,
+        check_diff=(diff_text is None),
+        require_signed=require_signed,
+    )
+    _record(hdr_ok, hdr_diag)
 
-        cm_ok, cm_diag = verify_conflict_markers(repo_root=repo_root)
-        _record(cm_ok, cm_diag)
+    cm_ok, cm_diag = verify_conflict_markers(repo_root=repo_root)
+    _record(cm_ok, cm_diag)
 
-        ch_ok, ch_diag = verify_commit_hygiene(repo_root=repo_root, base_ref=base_ref)
-        _record(ch_ok, ch_diag)
+    ch_ok, ch_diag = verify_commit_hygiene(repo_root=repo_root, base_ref=base_ref)
+    _record(ch_ok, ch_diag)
 
-        dev_ok, dev_diag = verify_develop_direct_commits_since_baseline(repo_root=repo_root)
-        _record(dev_ok, dev_diag)
+    dev_ok, dev_diag = verify_develop_direct_commits_since_baseline(repo_root=repo_root)
+    _record(dev_ok, dev_diag)
 
-        eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
-        _record(eb_ok, eb_diag)
+    eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
+    _record(eb_ok, eb_diag)
 
-        png_ok, png_diag = verify_engineering_png_caps(repo_root=repo_root, base_ref=base_ref)
-        _record(png_ok, png_diag)
+    png_ok, png_diag = verify_engineering_png_caps(repo_root=repo_root, base_ref=base_ref)
+    _record(png_ok, png_diag)
 
-        st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
-        _record(st_ok, st_diag)
+    st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
+    _record(st_ok, st_diag)
 
-        rq_ok, rq_diag = verify_post_hoc_rereview_queue_completeness(repo_root=repo_root)
-        _record(rq_ok, rq_diag)
+    rq_ok, rq_diag = verify_post_hoc_rereview_queue_completeness(repo_root=repo_root)
+    _record(rq_ok, rq_diag)
 
-        sys5_sync_ok, sys5_sync_diag = verify_sys_verification_record_sync(
-            repo_root=repo_root,
-            issue_fetcher=issue_fetcher,
-            offline=offline,
-        )
-        _record(sys5_sync_ok, sys5_sync_diag)
+    sys5_sync_ok, sys5_sync_diag = verify_sys_verification_record_sync(
+        repo_root=repo_root,
+        issue_fetcher=issue_fetcher,
+        offline=offline,
+    )
+    _record(sys5_sync_ok, sys5_sync_diag)
 
     if diff_text is None:
         diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)

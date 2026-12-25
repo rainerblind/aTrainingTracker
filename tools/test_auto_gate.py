@@ -1201,16 +1201,17 @@ class TestAutoGate(unittest.TestCase):
             now = time.time()
             os.utime(test_file, (now - 30, now - 30))
             os.utime(xml_path, (now, now))
-            res_reuse = auto_gate.run_automated_gates(
-                ticket_key="ATT-9896",
-                tier="tier-c",
-                repo_root=tmp,
-                changed_files=["app/src/test/java/com/example/FreshReuseTest.kt"],
-                run_tests=False,
-                reuse_junit_xmls=True,
-                run_detekt=False,
-                write_bundle=True,
-            )
+            with patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
+                res_reuse = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9896",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/FreshReuseTest.kt"],
+                    run_tests=False,
+                    reuse_junit_xmls=True,
+                    run_detekt=True,
+                    write_bundle=True,
+                )
             self.assertEqual(res_reuse["verdict"], "PASS", res_reuse)
             b_ok_reuse, bundle_rel, _ = auto_gate.build_evidence_bundle(res_reuse, repo_root=tmp)
             self.assertTrue(b_ok_reuse)
@@ -1256,16 +1257,17 @@ class TestAutoGate(unittest.TestCase):
             os.makedirs(os.path.join(tmp, "app", "src", "main", "java", "com", "example"), exist_ok=True)
             with open(os.path.join(tmp, "app", "src", "main", "java", "com", "example", "BrandNew.kt"), "w", encoding="utf-8") as f:
                 f.write("class BrandNew\n")
-            res_zero = auto_gate.run_automated_gates(
-                ticket_key="ATT-9896",
-                tier="tier-c",
-                repo_root=tmp,
-                changed_files=["app/src/main/java/com/example/BrandNew.kt"],
-                run_tests=False,
-                reuse_junit_xmls=True,
-                run_detekt=False,
-                write_bundle=True,
-            )
+            with patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
+                res_zero = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9896",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/example/BrandNew.kt"],
+                    run_tests=False,
+                    reuse_junit_xmls=True,
+                    run_detekt=True,
+                    write_bundle=True,
+                )
             self.assertEqual(res_zero["verdict"], "FAIL")
             self.assertTrue(res_zero["skip_tests_blocked"])
             self.assertTrue(any("reused 0 Android JUnit XMLs" in m for m in res_zero["failing_tests"]))
@@ -2961,14 +2963,14 @@ class TestAutoGate(unittest.TestCase):
                         )
                 return 0, "", ""
 
-            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="abc123def456"):
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="abc123def456"), patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
                 res = auto_gate.run_automated_gates(
                     ticket_key="ATT-10319",
                     tier="tier-c",
                     repo_root=tmp,
                     changed_files=["app/src/main/java/com/example/hub/HubRepo.kt"],
                     max_android_suites=4,
-                    run_detekt=False,
+                    run_detekt=True,
                     write_bundle=True,
                 )
             self.assertEqual(res["verdict"], "PASS", res)
@@ -3189,14 +3191,14 @@ class TestAutoGate(unittest.TestCase):
                         )
                 return 0, "", ""
 
-            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="beefcafe1234"):
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="beefcafe1234"), patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
                 res = auto_gate.run_automated_gates(
                     ticket_key="ATT-10334",
                     tier="tier-b",
                     repo_root=tmp,
                     changed_files=["app/src/main/java/com/example/hub/SportHub.kt"],
                     max_android_suites=4,
-                    run_detekt=False,
+                    run_detekt=True,
                     write_bundle=True,
                 )
             self.assertEqual(res["verdict"], "PASS", res)
@@ -3586,18 +3588,19 @@ class TestAutoGate(unittest.TestCase):
             # 4. Ticket B wipes app/build/test-results/ again; Ticket A runs --skip-tests --reuse-junit-xmls --write-bundle
             shutil.rmtree(xml_dir)
             os.makedirs(xml_dir, exist_ok=True)
-            gate_bundle = auto_gate.run_automated_gates(
-                ticket_key="ATT-A",
-                tier="tier-c",
-                repo_root=tmp,
-                base_ref=base_sha,
-                changed_files=["app/src/main/java/com/example/SharedService.kt"],
-                run_tests=False,
-                reuse_junit_xmls=True,
-                run_detekt=False,
-                write_bundle=True,
-                junit_cache_dir=cache_dir,
-            )
+            with patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
+                gate_bundle = auto_gate.run_automated_gates(
+                    ticket_key="ATT-A",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    base_ref=base_sha,
+                    changed_files=["app/src/main/java/com/example/SharedService.kt"],
+                    run_tests=False,
+                    reuse_junit_xmls=True,
+                    run_detekt=True,
+                    write_bundle=True,
+                    junit_cache_dir=cache_dir,
+                )
             self.assertEqual(gate_bundle["verdict"], "PASS", gate_bundle)
             self.assertEqual(gate_bundle["android_test_summary"]["cache_reused_xml_count"], 3)
             self.assertEqual(gate_bundle["android_test_summary"]["ran"], 5)
@@ -4338,13 +4341,13 @@ class TestAutoGate(unittest.TestCase):
                         )
                 return 0, "", ""
 
-            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="cafe1234beef"):
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="cafe1234beef"), patch("auto_gate.run_detekt_check", return_value={"passed": True, "skipped": False, "modified_kt_files": [], "findings": [], "ignored_unmodified_findings": 0, "details": "Detekt clean."}):
                 res = auto_gate.run_automated_gates(
                     ticket_key="ATT-10404",
                     tier="tier-b",
                     repo_root=tmp,
                     changed_files=["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
-                    run_detekt=False,
+                    run_detekt=True,
                     write_bundle=True,
                 )
             self.assertEqual(res["verdict"], "PASS", res)
@@ -5368,6 +5371,74 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
             batches,
             [["com.example.AlphaTest", "com.example.BetaTest"], [slow_fqcn]],
         )
+
+
+class TestAtt10278AutoGateHardening(unittest.TestCase):
+    """ATT-10278 (G-02 / TST-PRO-180.2): Worktree .env.jira* fallback, --write-bundle tier check, and --skip-detekt .kt block."""
+
+    @tst("TST-PRO-180.2")
+    def test_resolve_jira_risk_tier_finds_primary_repo_env_from_linked_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            primary = os.path.join(tmp, "primary")
+            wt = os.path.join(tmp, "wt")
+            os.makedirs(primary)
+            subprocess.run(["git", "init", "-b", "main"], cwd=primary, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=primary, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=primary, check=True)
+            with open(os.path.join(primary, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            subprocess.run(["git", "add", "."], cwd=primary, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=primary, check=True, capture_output=True)
+            with open(os.path.join(primary, ".env.jira"), "w", encoding="utf-8") as fh:
+                fh.write("JIRA_URL=https://worktree.atlassian.net\nJIRA_AGENT1_USER=a1\nJIRA_AGENT1_TOKEN=t1\n")
+            subprocess.run(["git", "worktree", "add", "-b", "wt-br", wt], cwd=primary, check=True, capture_output=True)
+            try:
+                fake_issue = {"fields": {"labels": ["tier-a"], "customfield_10206": {"value": "Tier A (High Risk)"}}}
+                with patch("jira_util.jira_request", return_value=fake_issue) as mock_req:
+                    tier, src, note = auto_gate.resolve_jira_risk_tier("ATT-10278", repo_root=wt, role="agent1")
+                self.assertEqual(tier, "tier-a")
+                self.assertEqual(src, "customfield_10206")
+                self.assertIsNone(note)
+                self.assertTrue(mock_req.called)
+            finally:
+                subprocess.run(["git", "worktree", "remove", "--force", wt], cwd=primary, check=False, capture_output=True)
+
+    @tst("TST-PRO-180.2")
+    def test_write_bundle_enforces_jira_tier_check_and_blocks_skip_detekt_on_kt_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. --write-bundle without --advance-jira still runs check_tier_against_jira and blocks downgrade
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)):
+                res_tier = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10278",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["docs/engineering/plans/ATT-10278_plan.md"],
+                    run_tests=False,
+                    run_detekt=False,
+                    write_bundle=True,
+                    advance_jira=False,
+                )
+            self.assertEqual(res_tier["verdict"], "FAIL")
+            self.assertTrue(res_tier["tier_mismatch_blocked"])
+            self.assertTrue(any(c["name"] == "jira_tier_crosscheck" and not c["passed"] for c in res_tier["checks"]))
+
+            # 2. --write-bundle + --skip-detekt fails closed when .kt files changed
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=(None, None, "offline")):
+                res_det = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10278",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/example/Foo.kt"],
+                    run_tests=False,
+                    reuse_junit_xmls=False,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(res_det["verdict"], "FAIL")
+            det_chk = next(c for c in res_det["checks"] if c["name"] == "detekt_diff")
+            self.assertFalse(det_chk["passed"])
+            self.assertEqual(det_chk.get("failure_kind"), "skip_detekt_blocked")
+            self.assertIn("--skip-detekt is prohibited", det_chk["details"])
 
 
 if __name__ == "__main__":

@@ -2942,5 +2942,22 @@ class TestAtt10664Tier2StateAndWeeklyBaseline(unittest.TestCase):
                 self.assertIn(tok, txt, f"{rel} missing expected ATT-10664 token: {tok}")
 
 
+    @tst("TST-PRO-180.2")
+    def test_resolve_governance_status_omits_vacuous_head_base_ref_by_default(self):
+        """TST-PRO-180.2 / ATT-10278 (G-02): Default base_ref=None must not pass vacuous --base-ref HEAD."""
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            gov = os.path.join(tmp, "tools", "verify_requirement_governance.py")
+            with open(gov, "w", encoding="utf-8") as fh:
+                fh.write("import sys; print('OK')\n")
+            with patch("tools.baseline_manager.subprocess.run") as mock_run:
+                mock_run.return_value = subprocess.CompletedProcess(args=[], returncode=0, stdout="PASS\n", stderr="")
+                st = _resolve_governance_status(tmp)
+            self.assertEqual(st, "PASS (exit 0)")
+            cmd = mock_run.call_args.args[0]
+            self.assertNotIn("--base-ref", cmd)
+            self.assertNotIn("HEAD", cmd)
+
+
 if __name__ == "__main__":
     unittest.main()

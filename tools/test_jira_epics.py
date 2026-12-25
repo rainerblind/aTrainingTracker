@@ -358,7 +358,14 @@ class TestStage6FinalReview(unittest.TestCase):
         # 2. Transition to Final Review (Human) -> assigns to human
         mock_assign.reset_mock()
         mock_req.side_effect = [
-            {"key": "ATT-7101", "fields": {"issuetype": {"name": "Verbesserung", "subtask": False}, "status": {"name": "Final Review (Agent)"}}},
+            {
+                "key": "ATT-7101",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Final Review (Agent)"},
+                    "comment": {"comments": [{"body": "[FINAL REVIEW (AGENT) — PASS]\nClean."}]},
+                },
+            },
             {
                 "transitions": [
                     {"id": "6", "name": "Test abgeschlossen", "to": {"name": "Final Review (Agent)"}},

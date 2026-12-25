@@ -798,7 +798,7 @@ def _extract_governance_failure_summary(
 def _resolve_governance_details(
     repo_root: str,
     override: Optional[str] = None,
-    base_ref: Optional[str] = "HEAD",
+    base_ref: Optional[str] = None,
     exclude_baseline: Optional[str] = None,
 ) -> Tuple[str, List[str]]:
     """Run verify_requirement_governance.py and return (status_str, failure_diagnostics)."""
@@ -831,7 +831,7 @@ def _resolve_governance_details(
 def _resolve_governance_status(
     repo_root: str,
     override: Optional[str] = None,
-    base_ref: Optional[str] = "HEAD",
+    base_ref: Optional[str] = None,
 ) -> str:
     status_str, _ = _resolve_governance_details(repo_root, override=override, base_ref=base_ref)
     return status_str

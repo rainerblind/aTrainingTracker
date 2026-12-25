@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import tools.verify_requirement_governance as vrg
 from tools.verify_requirement_governance import (
+    tst,
     ALLOWED_ENGINEERING_ENTRIES,
     LEGACY_DUPLICATE_IDS,
     LEGACY_DANGLING_TST_REFS,
@@ -8482,11 +8483,16 @@ class TestWeeklyGovernanceNoiseElimination(unittest.TestCase):
             env2 = self._git_env(t_post)
             _write_docs("1.0.1", "The verifier SHALL enforce governance deterministically.")
             subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["git", "commit", "-m", "ATT-10513: refine REQ-PRO-001"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "ATT-10513: refine REQ-PRO-001\n\nInteractive-PO: Rainer Blind (PO)\nAgent-Model: human-only"],
+                cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL,
+            )
 
+            from unittest.mock import patch
             out_buf = io.StringIO()
             err_buf = io.StringIO()
-            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            with patch("tools.verify_requirement_governance.verify_system_software_traceability", return_value=(True, ["PASS"], {})), \
+                 contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
                 with self.assertRaises(SystemExit) as cm:
                     governance_cli_main(["--repo-root", tmpdir, "--weekly", "--skip-tripwires"])
             self.assertEqual(cm.exception.code, 0, f"stderr:\n{err_buf.getvalue()}\nstdout:\n{out_buf.getvalue()}")
@@ -8500,11 +8506,15 @@ class TestWeeklyGovernanceNoiseElimination(unittest.TestCase):
             env3 = self._git_env(t_post)
             _write_docs("1.0.2", "The verifier SHALL enforce governance AND SHALL report errors.")
             subprocess.run(["git", "add", "."], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["git", "commit", "-m", "ATT-10514: introduce Q2 error"], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "ATT-10514: introduce Q2 error\n\nInteractive-PO: Rainer Blind (PO)\nAgent-Model: human-only"],
+                cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL,
+            )
 
             out_err_buf = io.StringIO()
             err_err_buf = io.StringIO()
-            with contextlib.redirect_stdout(out_err_buf), contextlib.redirect_stderr(err_err_buf):
+            with patch("tools.verify_requirement_governance.verify_system_software_traceability", return_value=(True, ["PASS"], {})), \
+                 contextlib.redirect_stdout(out_err_buf), contextlib.redirect_stderr(err_err_buf):
                 with self.assertRaises(SystemExit) as cm_err:
                     governance_cli_main(["--repo-root", tmpdir, "--weekly", "--skip-tripwires"])
             self.assertEqual(cm_err.exception.code, 1)
@@ -10287,6 +10297,46 @@ class TestAtt10664WeeklyGovernanceAndRiskCompaction(unittest.TestCase):
         self.assertIn("docs/engineering/risk_register_archive_2026.md", vrg.RETRO_PROTECTED_EXACT)
         ok_eng, errs_eng = verify_engineering_directory_structure(eng_dir=os.path.join(self.REPO_ROOT, "docs", "engineering"))
         self.assertTrue(ok_eng, f"Canonical engineering directory check failed: {errs_eng}")
+
+
+    @tst("TST-PRO-180.2")
+    def test_verify_governance_propagates_repo_root_and_scopes_skip_tripwires_strictly(self):
+        """TST-PRO-180.2 / ATT-10278 (G-02): All verify_governance sub-checks pass repo_root and --skip-tripwires skips ONLY the 3 Rule 81 tripwires."""
+        import ast
+        import tools.verify_requirement_governance as vrg
+
+        src_path = os.path.join(self.REPO_ROOT, "tools", "verify_requirement_governance.py")
+        with open(src_path, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "verify_governance")
+        # 1. Every verify_* call (except verify_coverage_thresholds which consumes cov_report) passes repo_root or eng_dir
+        missing_root = []
+        for sub in ast.walk(fn):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id.startswith("verify_"):
+                if sub.func.id == "verify_coverage_thresholds":
+                    continue
+                kws = {k.arg for k in sub.keywords}
+                if "repo_root" not in kws and "eng_dir" not in kws:
+                    missing_root.append((sub.func.id, sub.lineno))
+        self.assertEqual(missing_root, [], f"verify_governance() sub-checks missing repo_root: {missing_root}")
+
+        # 2. `if not skip_tripwires:` block contains strictly the 3 Rule 81 tripwires
+        skip_if = next(
+            n for n in fn.body
+            if isinstance(n, ast.If)
+            and isinstance(n.test, ast.UnaryOp)
+            and isinstance(n.test.operand, ast.Name)
+            and n.test.operand.id == "skip_tripwires"
+        )
+        skipped_calls = [
+            sub.func.id for sub in ast.walk(skip_if)
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id.startswith("verify_")
+        ]
+        self.assertEqual(
+            skipped_calls,
+            ["verify_composable_islands", "verify_repository_encapsulation", "verify_architecture_and_system_specs"],
+        )
 
 
 if __name__ == "__main__":

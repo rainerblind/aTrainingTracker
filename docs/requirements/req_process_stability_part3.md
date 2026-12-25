@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.121  
+**Version**: 1.0.123  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 57
+**Total Requirements**: 58
 **Total Requirements**: 52
 
 ---
@@ -1567,6 +1567,34 @@
 
 ---
 
+### REQ-PRO-180: ASPICE Governance Gate Hardening — Role Separation, Worktree `.env.jira`/`auto_gate` & Hardware/PO Evidence Integrity (`ATT-10278`, Findings `G-01`/`G-02`/`G-03`, Folded `ATT-10435`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-180`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/extract_pixel_field_evidence.py`, `tools/po_weekly_session.py`, `tools/run_sys4_apk_integration.py`
+- **Localization Parity**: `N/A - Python governance tooling only`
+- **Rationale**: KW50 Dual-Vendor Code Review (`ATT-10174` @ `e4c7ce2b`, Findings `G-01`/`G-02`/`G-03`) and folded `ATT-10435` identified role-separation bypasses (`agent1`/`coordinator` silently rewritten to `agent2` in Gate 1–6 verdict commands; unguarded `--bypass-authorship`/`--force`; 76 bare `get_config()` calls disabling `ATT-6147` credential isolation; silent `return` on unavailable transitions), worktree `.env.jira*` discovery blind spots in `auto_gate.py`, over-broad `--skip-tripwires` skipping 11 non-tripwire gates, vacuous `base_ref="HEAD"` defaults in `baseline_manager.py`, silent mock hardware fabrication in `extract_pixel_field_evidence.py`, unguarded agent calls to `po_weekly_session.py record-session`, and unverified `--from-xml` / physical-serial acceptance in `run_sys4_apk_integration.py`.
+- **Description**: Close remaining `G-01`, `G-02`, `G-03`, and folded `ATT-10435` governance loopholes across `tools/` without introducing new non-test scripts or exceeding the `tools/jira_util.py <= 13,540` LoC ceiling.
+  1. *Strict `agent2` Role Separation, Fail-Closed Transitions & Credential Isolation (`REQ-PRO-180.1`, `tools/jira_util.py`)*: `tools/jira_util.py` SHALL enforce `role == "agent2"` in `gate_verdict()`, `final_review_verdict()`, and their CLI handlers (exiting non-zero for `agent1`/`coordinator`/`qa`), fail non-zero (`sys.exit(1)`) on unavailable transitions in `transition_issue()`, replace raw `sys.argv` `--force` sniffing with an explicit `force=False` parameter, enforce Stage 6 completion (`[FINAL REVIEW (AGENT) — PASS]` or `[FINAL REVIEW (AGENT) — ESCALATED ...]`) for all non-ceremony product issue types moving to `Final Review (Human)` unless `allow_direct_human_review=True`, reject `submit_stage` `--bypass-authorship` for `agent1`/`agent2`/`qa` (removing `--force` alias), pass `role=role` to `get_config()` in all role-accepting functions, and narrow all `except BaseException:` handlers to `except Exception:`.
+  2. *Worktree `.env.jira*` Fallback, `auto_gate` Bundle Enforcement, Scoped `--skip-tripwires` & Baseline Diff Base (`REQ-PRO-180.2`, `tools/jira_util.py`, `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`)*: Governance tooling SHALL resolve `.env.jira*` via shared `git rev-parse --git-common-dir` parent fallback across `jira_util.get_config()` and `auto_gate.resolve_jira_risk_tier()`, execute `check_tier_against_jira()` on `--write-bundle` and fail closed on `--write-bundle`/`--advance-jira` with `--skip-detekt` when `.kt` files changed, preserve `repo_root` propagation across all `verify_governance()` checks while scoping `--skip-tripwires` strictly to the 3 Rule 81 tripwires (`verify_composable_islands`, `verify_repository_encapsulation`, `verify_architecture_and_system_specs`), and default `_resolve_governance_details()`/`_resolve_governance_status()` `base_ref` to `None` instead of vacuous `"HEAD"`.
+  3. *Hardware, PO Approval & SYS.4 Evidence Integrity (`REQ-PRO-180.3`, `tools/extract_pixel_field_evidence.py`, `tools/po_weekly_session.py`, `tools/run_sys4_apk_integration.py`)*: Evidence scripts SHALL fail closed (exit `1`) when `extract_pixel_field_evidence.py` pulls 0 ADB sessions or receives `--mock` without `--dry-run`, omit hardcoded unmeasured drift (`< 0.2%`), `zero NaN`, `HTTP 201`, and `Build: BP2A.250305.002` claims while closing `sqlite3.Connection` in `try/finally`, block autonomous agent roles (`agent1`/`agent2`/`qa`, `JIRA_ACTOR`), generic `"Human PO"` approvers, and unconfirmed CLI calls without `--confirm-human-po`/`ATT_HUMAN_PO_SESSION=1` in `po_weekly_session.py` (`record-session` when `performed=True` and `stamp-baseline`), and enforce `emulator-*` serials plus explicit `--commit-sha` and `--logcat-file` verification in `run_sys4_apk_integration.py --from-xml`.
+  4. *Weekly ASPICE Audit Template Parity & `jira_util.py` LoC Ceiling (`REQ-PRO-180.4`, `tools/jira_util.py`)*: `ensure_weekly_aspice_audit_ticket()` SHALL emit `python3 tools/verify_requirement_governance.py --weekly`, use `<YYYY-MM-DD>_dual_vendor_aspice_audit.md`, include the `REQ-PRO-146` Monday PO Decision Session cadence note, and create the ticket with `tier="tier-c"` while keeping `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-179.4`) and `0` new non-test `tools/*.py` scripts (`Rule 8.10`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-180` (`.1`–`.4`) hardening invariants under `REQ-PRO-108`, `REQ-PRO-107`, `REQ-PRO-098`, `REQ-PRO-120`, `REQ-PRO-140`, `REQ-PRO-096`, and `REQ-PRO-179.4`.
+  2. *Historical Origin & Commit Trace*: `ATT-6147`, `ATT-8151`, `ATT-9520`, `ATT-9545`, `ATT-10125`, `ATT-10506`, and `ATT-10791`.
+  3. *Root Reason for Existing Formulation*: Earlier convenience fallbacks (hardcoded `agent2`, silent mock telemetry, generic `"Human PO"`, broad `skip_tripwires`, `base_ref="HEAD"`) predated `ATT-10174` security/governance review.
+  4. *Preservation of Core Invariants*: Preserves `Rule 3.1` Human Decision Gate, `ATT-10791` `close-retro` / `cmd_move`, `ATT-10506` append-only atomic `po_sessions.jsonl`, `ATT-10125` offline CI skip when no `.env.jira*` exists in repo or common-dir, and `tools/jira_util.py <= 13,540` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `gate-verdict` or `final-review-verdict` invoked as `agent1`/`coordinator`/`qa`, or `transition_issue()` given an unavailable transition or non-ceremony product ticket lacking Stage 6 PASS/ESCALATED, *When* executed, *Then* `tools/jira_util.py` exits non-zero; *Given* any role-aware function in `jira_util.py`, *When* called with `role`, *Then* `get_config(role=role)` enforces `strip_other_roles`.
+  • *Given* a linked git worktree where `.env.jira` exists only in the primary repo root, *When* `auto_gate.py --write-bundle` executes, *Then* it resolves `.env.jira` via `--git-common-dir`, enforces `check_tier_against_jira()`, and fails closed if `--skip-detekt` is passed with modified `.kt` files; *Given* `verify_requirement_governance.py --skip-tripwires`, *Then* all 11 non-tripwire gates still execute.
+  • *Given* 0 ADB sessions in `extract_pixel_field_evidence.py`, an agent calling `po_weekly_session.py record-session --approver "Human PO"`, or `run_sys4_apk_integration.py` given a physical serial or `--from-xml` without `--commit-sha`/`--logcat-file`, *When* executed, *Then* each tool fails closed non-zero.
+  • *Given* `ensure_weekly_aspice_audit_ticket()` invoked when overdue, *When* executed, *Then* the created ticket contains `--weekly`, `<YYYY-MM-DD>_dual_vendor_aspice_audit.md`, the `REQ-PRO-146` Monday PO note, and `tier="tier-c"`, while `wc -l tools/jira_util.py <= 13,540`.
+- **Invariants**: Zero `app/` edits; zero UI string changes; zero new non-test `tools/*.py` scripts (`Rule 8.10`); `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-179.4`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1577,6 +1605,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.123` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `REQ-PRO-180` (`REQ-PRO-180.1`–`.4`, `@tst`-linked across `test_jira_accounts.py`, `test_auto_gate.py`, `test_baseline_manager.py`, `test_verify_requirement_governance.py`, `test_extract_pixel_field_evidence.py`, `test_po_weekly_session.py`, `test_sys4_apk_integration.py`) to `[Verified]` after `616/616` targeted Python tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `auto_gate.py --write-bundle` PASS. |
+| `1.0.122` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Added `[Planned]` `REQ-PRO-180` (`REQ-PRO-180.1`–`.4`, Findings `G-01`/`G-02`/`G-03` + folded `ATT-10435`) hardening role separation, fail-closed transitions & `get_config(role=role)`, worktree `--git-common-dir` `.env.jira*` & `auto_gate` / `--skip-tripwires` / `baseline_manager` defaults, hardware/PO/SYS.4 evidence integrity, and weekly ASPICE audit template parity within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.121` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `REQ-PRO-179` (`REQ-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` and ensured single-`SHALL` Q2 atomicity on `REQ-PRO-179.4` within `tools/jira_util.py` (`13,502 <= 13,540` LoC). |
 | `1.0.120` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `REQ-PRO-179` (`REQ-PRO-179.1`–`.4`, `Q51-04`) for Coordinator-only `post-weekly-rollup` with full 4-section extraction/validation (Delivery Summary, Proposals, QA Findings, Risk Review; unified with `ATT-10507`), `close-retro` Coordinator authorship + section-body validation, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.119` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `REQ-PRO-178` (`REQ-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python tests PASS (`test_jira_util.py`, `test_jira_story_points.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`), `tools/jira_util.py` at `13,378` LoC (`< 13,540` LoC), and `verify_requirement_governance.py` PASS. |

@@ -312,7 +312,7 @@ def set_risk_tier(
     docs/engineering/metrics/tier_changes.jsonl (ATT-9896 AC 3).
     Upward escalation is permitted and logged in Jira; silent downgrade is prohibited unless --po-override.
     """
-    config = get_config()
+    config = get_config(role=role)
     norm_target = normalize_risk_tier(target_tier)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=labels,summary,{RISK_TIER_FIELD_ID}"
     issue = jira_request(url, role=role)
@@ -385,7 +385,7 @@ def backfill_risk_tier_field(
     if not dry_run:
         _reject_qa_role_for_non_audit(role, "backfilling customfield_10206")
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     if is_datacenter(config):
         print("Skipping backfill-tier-field: customfield_10206 is a Jira Cloud field.", file=sys.stderr)
         return {"scanned": 0, "updated": [], "already_populated": 0, "unclassified": [], "dry_run": dry_run}
@@ -640,7 +640,7 @@ def get_account_id_for_role(role_or_account_id, config=None, h_config=None):
     return role_or_account_id
 
 def assign_issue(issue_key, target_role_or_account_id, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     if is_datacenter(config):
         username = resolve_assignee_identifier(target_role_or_account_id, config=config)
         if not username:
@@ -663,41 +663,52 @@ def assign_issue(issue_key, target_role_or_account_id, role="agent1"):
     except Exception as e:
         print(f"Warning: Failed to assign {issue_key} to {target_role_or_account_id}: {e}", file=sys.stderr)
 
-def get_config(role=None, strip_other_roles=True):
-    """
-    Loads configuration for Jira tooling.
-    Under ASPICE SUP.1 / SUP.8 per-role credential isolation (ATT-6147):
-    - When role is provided (or JIRA_ACTOR is set), checks for role-specific file (.env.jira.<role>).
-    - If .env.jira.<role> exists, it loads shared non-secret config from .env.jira (if present)
-      and overlays .env.jira.<role>.
-    - If .env.jira.<role> does not exist, falls back to .env.jira.
-    - When role is specified and strip_other_roles is True, credentials for other roles are excluded to enforce isolation.
-    """
-    if role is None:
-        role = os.environ.get("JIRA_ACTOR")
+def resolve_jira_env_paths(repo_root=None, role=None):
+    """Resolve (.env.jira, .env.jira.<role>) in repo_root or primary worktree via --git-common-dir (ATT-10278)."""
     if role:
         role = role.strip().lower()
-
-    repo_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    base_env = os.path.join(repo_dir, ".env.jira")
-    role_env = os.path.join(repo_dir, f".env.jira.{role}") if role else None
-
-    if not os.path.exists(base_env) and not (role_env and os.path.exists(role_env)):
-        git_dot = os.path.join(repo_dir, ".git")
+    base_dir = os.path.abspath(repo_root) if repo_root else os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    base_env = os.path.join(base_dir, ".env.jira")
+    role_env = os.path.join(base_dir, f".env.jira.{role}") if role else None
+    if os.path.exists(base_env) or (role_env and os.path.exists(role_env)):
+        return base_env, role_env
+    primary_root = None
+    try:
+        res = subprocess.run(["git", "-C", base_dir, "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=5, check=False)
+        common = (res.stdout or "").strip() if res.returncode == 0 else ""
+        if common:
+            common_abs = os.path.realpath(common if os.path.isabs(common) else os.path.join(base_dir, common))
+            cand = os.path.dirname(common_abs)
+            if os.path.isdir(cand) and os.path.realpath(cand) != os.path.realpath(base_dir):
+                primary_root = cand
+    except Exception:
+        pass
+    if not primary_root:
+        git_dot = os.path.join(base_dir, ".git")
         if os.path.isfile(git_dot):
             try:
                 with open(git_dot, "r", encoding="utf-8") as gf:
                     first_line = gf.readline().strip()
                 if first_line.lower().startswith("gitdir:"):
-                    gitdir_raw = first_line.split(":", 1)[1].strip()
-                    gitdir = gitdir_raw if os.path.isabs(gitdir_raw) else os.path.abspath(os.path.join(repo_dir, gitdir_raw))
-                    if os.path.basename(os.path.dirname(gitdir)) == "worktrees":
-                        primary_root = os.path.dirname(os.path.dirname(os.path.dirname(gitdir)))
-                        if os.path.isdir(primary_root):
-                            base_env = os.path.join(primary_root, ".env.jira")
-                            role_env = os.path.join(primary_root, f".env.jira.{role}") if role else None
+                    gd_raw = first_line.split(":", 1)[1].strip()
+                    gd = os.path.realpath(gd_raw if os.path.isabs(gd_raw) else os.path.join(base_dir, gd_raw))
+                    if os.path.basename(os.path.dirname(gd)) == "worktrees":
+                        cand = os.path.dirname(os.path.dirname(os.path.dirname(gd)))
+                        if os.path.isdir(cand):
+                            primary_root = cand
             except OSError:
                 pass
+    if primary_root:
+        return os.path.join(primary_root, ".env.jira"), (os.path.join(primary_root, f".env.jira.{role}") if role else None)
+    return base_env, role_env
+
+def get_config(role=None, strip_other_roles=True, repo_root=None):
+    """Loads Jira configuration with per-role credential isolation (ATT-6147) and worktree fallback (ATT-10278)."""
+    if role is None:
+        role = os.environ.get("JIRA_ACTOR")
+    if role:
+        role = role.strip().lower()
+    base_env, role_env = resolve_jira_env_paths(repo_root=repo_root, role=role)
 
     config = {}
     # 1. Load base .env.jira if present (provides shared JIRA_URL, JIRA_PROJECT, etc.)
@@ -892,6 +903,17 @@ def _reject_qa_role_for_non_audit(role, action_name, author=None):
         )
         sys.exit(1)
 
+def _require_agent2_role(role, action_name):
+    """Enforce strict agent2-only role separation for Gate 1-6 verdicts (REQ-PRO-108.1 / ATT-10278)."""
+    _reject_qa_role_for_non_audit(role, action_name)
+    norm = (role or "").strip().lower()
+    if norm != "agent2":
+        print(
+            f"Error: Role '{norm or 'unset'}' is prohibited from {action_name}; strictly restricted to '--as agent2' (REQ-PRO-108.1 / ATT-10278).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
 def parse_role_from_args(args=None):
     """
     Parses active role from CLI arguments (--as <role>), environment variable JIRA_ACTOR,
@@ -978,7 +1000,7 @@ def jira_request(url, method="GET", payload=None, is_binary=False, role="agent1"
         raise e
 
 def resolve_active_sprint(board_id, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     sprints = jira_request(f"{config['JIRA_URL']}/rest/agile/1.0/board/{board_id}/sprint?state=active", role=role)["values"]
     if not sprints:
         return None
@@ -993,7 +1015,7 @@ def resolve_active_sprint(board_id, role="agent1"):
     return sprints[0]
 
 def list_sprint_issues(role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     # 1. Find the board
     boards = jira_request(f"{config['JIRA_URL']}/rest/agile/1.0/board", role=role)["values"]
     board_id = boards[0]["id"]
@@ -1032,7 +1054,7 @@ def list_sprint_issues(role="agent1"):
     print(f"\nSprint Total: {len(issues)} issues, {total_disp} Story Points ({unestimated} unestimated)")
 
 def set_story_points(issue_key, points, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     val, target_disp = validate_story_points(points)
 
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
@@ -1041,7 +1063,7 @@ def set_story_points(issue_key, points, role="agent1"):
     print(f"Updated story points for {issue_key} to {target_disp}.")
 
 def show_issue(issue_key, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=summary,description,comment,attachment,parent,issuetype,status,subtasks,fixVersions,assignee,priority,labels,{STORY_POINTS_FIELD},{RISK_TIER_FIELD_ID}"
     issue = jira_request(url, role=role)
 
@@ -1156,7 +1178,7 @@ def show_issue(issue_key, role="agent1"):
         print(f"--- {c['author']['displayName']} ({c['created']}) ---\n{c['body']}\n")
 
 def list_versions(role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/project/ATT/versions"
     versions = jira_request(url, role=role)
     print("Project ATT Versions (Lösungsversionen):")
@@ -1165,7 +1187,7 @@ def list_versions(role="agent1"):
         print(f"- {v.get('name')} (id: {v.get('id')}) [{status}]")
 
 def set_fix_version(issue_key, version_name, role="agent1", comment=None, require_comment=False):
-    config = get_config()
+    config = get_config(role=role)
     if version_name.lower() in ("none", "clear", "remove", "null", ""):
         url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
         payload = {
@@ -1232,7 +1254,7 @@ def set_fix_version(issue_key, version_name, role="agent1", comment=None, requir
 
 
 def print_status(issue_key, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=status"
     issue = jira_request(url, role=role)
     status = issue['fields'].get('status', {}).get('name', 'Unknown')
@@ -1245,7 +1267,7 @@ def check_gate(issue_key, role="agent1"):
     Verifies that issue_key is an authentic [Impl-Plan] subtask (Gate 3) in status 'Erledigt'.
     Rejects non-subtasks or subtasks of different stages to prevent gate bypass.
     """
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=status,summary,issuetype,parent"
     issue = jira_request(url, role=role)
     fields = issue.get("fields", {})
@@ -1285,7 +1307,7 @@ def download_attachment(url, filename, role="agent1"):
     print(f"Saved to {path}")
 
 def download_all_attachments(issue_key, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=attachment"
     issue = jira_request(url, role=role)
     attachments = issue['fields'].get('attachment', [])
@@ -1300,7 +1322,7 @@ def download_all_attachments(issue_key, role="agent1"):
 def replace_attachment(issue_key, file_path, role="coordinator"):
     """Replace any existing attachment on issue_key with the same basename before uploading."""
     filename = os.path.basename(file_path)
-    config = get_config()
+    config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     try:
         issue = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=attachment", role=role)
@@ -1322,7 +1344,7 @@ def upload_attachment(issue_key, file_path, role="agent1", exit_on_error=True):
         if exit_on_error:
             sys.exit(1)
         raise FileNotFoundError(msg)
-    config = get_config()
+    config = get_config(role=role)
     user, token = resolve_account(role, config)
     filename = os.path.basename(file_path)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/attachments"
@@ -1492,7 +1514,7 @@ def sync_parent_stage_on_subtask_done(parent_key, subtask_summary, role="agent1"
     if not desired_stage or not parent_key:
         return
     try:
-        config = get_config()
+        config = get_config(role=role)
         parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=status"
         parent_info = jira_request(parent_url, role=role)
         current_parent_status = parent_info.get("fields", {}).get("status", {}).get("name", "").strip().lower()
@@ -1526,7 +1548,7 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     if isinstance(comment_obj, dict) and "comments" in comment_obj:
         comments = comment_obj.get("comments") or []
     else:
-        config = get_config()
+        config = get_config(role=role)
         c_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/comment"
         c_data = jira_request(c_url, role=role) or {}
         comments = c_data.get("comments", []) if isinstance(c_data, dict) else []
@@ -1547,13 +1569,13 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
     sys.exit(1)
 
 
-def cmd_move(issue_key, target_status, role="agent1"):
+def cmd_move(issue_key, target_status, role="agent1", force=False):
     """CLI entrypoint for `move` (delegates to transition_issue with role-scoped Final Review (Human) guard)."""
-    return transition_issue(issue_key, target_status, role=role)
+    return transition_issue(issue_key, target_status, role=role, force=force)
 
 
-def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None, allow_direct_human_review=None):
-    config = get_config()
+def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None, allow_direct_human_review=None, force=False):
+    config = get_config(role=role)
     # Check if issue is a subtask, its current status, summary, labels, and parent
     issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{RISK_TIER_FIELD_ID},{STORY_POINTS_FIELD}"
     issue_info = jira_request(issue_info_url, role=role)
@@ -1635,7 +1657,7 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
             try:
                 sp_float = float(sp)
                 sp_disp = int(sp_float) if sp_float.is_integer() else sp_float
-                if sp_float > float(PO_DECISION_ANALYSIS_SP) and "--force" not in sys.argv:
+                if sp_float > float(PO_DECISION_ANALYSIS_SP) and not force:
                     print(
                         f"ERROR: Ticket '{issue_key}' is estimated at {sp_disp} Story Points (> {PO_DECISION_ANALYSIS_SP} SP).\n"
                         f"In the Agile Agentic ASPICE (AAA) workflow, Story Points follow the Fibonacci scale (0, 1, 2, 3, 5, 8, 13, 21): "
@@ -1702,6 +1724,8 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
                         role=role,
                         inject_context=(inject_context and step_stage == normalized_target),
                         allow_epic_close=allow_epic_close,
+                        repo_root=repo_root,
+                        force=force,
                     )
                 return
 
@@ -1726,7 +1750,7 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
     if not chosen_trans:
         avail_str = ", ".join([f"'{t['name']}' -> '{t.get('to', {}).get('name')}' (id {t['id']})" for t in available_transitions])
         print(f"Error: Cannot transition '{issue_key}' to '{status_name}'. Available transitions: {avail_str}", file=sys.stderr)
-        return
+        sys.exit(1)
 
     target_name = chosen_trans.get("to", {}).get("name", "").lower()
     trans_name = chosen_trans.get("name", "").lower()
@@ -1751,6 +1775,12 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
             exit_on_fail=True,
         )
 
+    if not is_subtask and target_name == "final review (human)" and not allow_direct_human_review:
+        if not (is_epic or is_per_schicht_retro_ceremony_ticket(issue_info) or is_weekly_retro_ticket(issue_info) or _has_non_fix_bug_resolution(fields_data)):
+            s6_comments = issue_info.get("comments") or fields_data.get("comment", {}).get("comments", []) or []
+            if not any(FINAL_REVIEW_PASS_RE.search(t) or FINAL_REVIEW_ESCALATED_RE.search(t) for t in (extract_text_from_comment_body(c.get("body", "")) for c in s6_comments)):
+                print(f"ERROR: Parent ticket '{issue_key}' cannot move to 'Final Review (Human)' without a Stage 6 PASS or ESCALATED verdict (REQ-PRO-180.1).", file=sys.stderr)
+                sys.exit(1)
     if not is_subtask and target_name == "final review (human)" and _is_bug_issue(fields_data):
         _verify_bug_ready_for_human_review(issue_key, role=role)
 
@@ -2181,7 +2211,7 @@ def submit_tier_c(parent_key, text_or_file, role="agent1", repo_root=None):
     else:
         summary_text = text_or_file
 
-    config = get_config()
+    config = get_config(role=role)
     parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,labels,comment,{RISK_TIER_FIELD_ID}"
     parent_info = jira_request(parent_url, role=role)
     parent_fields = parent_info.get("fields") or {}
@@ -2245,6 +2275,9 @@ def submit_stage(parent_key, stage_arg, text_or_file, summary_override=None, rol
     6. Transitions the sub-task to 'In Überprüfung' (in_review) and outputs SUBTASK_KEY.
     """
     _reject_qa_role_for_non_audit(role, "authoring via submit-stage", author=author)
+    if bypass_authorship and (role or "").strip().lower() in ("agent1", "agent2", "qa"):
+        print(f"Error: Role '{role}' is prohibited from using --bypass-authorship on submit-stage (REQ-PRO-107.1 / ATT-10278).", file=sys.stderr)
+        sys.exit(1)
     stage_id = STAGE_ALIASES.get((stage_arg or "").strip().lower())
     if not stage_id or stage_id not in STAGE_SPECS:
         print(f"Error: Invalid stage '{stage_arg}'. Use 1|analysis, 2|test-spec, 3|impl-plan, 4|impl, or 5|test.", file=sys.stderr)
@@ -2266,7 +2299,7 @@ def submit_stage(parent_key, stage_arg, text_or_file, summary_override=None, rol
             print(f"  - {err}", file=sys.stderr)
         sys.exit(1)
 
-    config = get_config()
+    config = get_config(role=role)
     parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,subtasks,comment"
     parent_info = jira_request(parent_url, role=role)
     parent_fields = parent_info.get("fields", {})
@@ -2418,7 +2451,7 @@ def submit_stage(parent_key, stage_arg, text_or_file, summary_override=None, rol
 def get_subtask_summary_and_desc(subtask_key, role="agent2"):
     """Fetches summary, description, and parent key for a subtask."""
     try:
-        config = get_config()
+        config = get_config(role=role)
         url = f"{config['JIRA_URL']}/rest/api/2/issue/{subtask_key}?fields=summary,description,parent"
         data = jira_request(url, role=role)
         fields = data.get("fields", {})
@@ -2433,7 +2466,7 @@ def get_subtask_start_time(subtask_key, role="agent2"):
     Returns timezone-aware datetime in UTC or None.
     """
     try:
-        config = get_config()
+        config = get_config(role=role)
         url = f"{config['JIRA_URL']}/rest/api/2/issue/{subtask_key}?fields=created"
         data = jira_request(url, role=role)
         created_str = (data.get("fields") or {}).get("created")
@@ -2443,7 +2476,7 @@ def get_subtask_start_time(subtask_key, role="agent2"):
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             return dt
-    except BaseException:
+    except (Exception, SystemExit):
         pass
     return None
 
@@ -3046,7 +3079,7 @@ def get_stage6_provenance(ticket_key, role="agent2", config=None):
     Returns a dict (empty dict if unavailable or untagged).
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     issue_info = jira_request(
         f"{base}/rest/api/2/issue/{ticket_key}?fields=comment",
@@ -3072,7 +3105,7 @@ def verify_stage6_pass_verdict(ticket_key, role="agent2", config=None, repo_root
     Returns (has_pass: bool, message: str).
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     issue_info = jira_request(
         f"{base}/rest/api/2/issue/{ticket_key}?fields=comment,status,labels,{RISK_TIER_FIELD_ID}",
@@ -3156,8 +3189,8 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
     6. If PASS: transitions subtask_key via 'freigabe' (closes sub-task to Erledigt, advances parent, and injects next stage SKILL.md).
     7. If REVISION: transitions subtask_key back to 'in_progress' and assigns to agent1.
     """
-    _reject_qa_role_for_non_audit(role, "issuing Gate 1-5 verdicts via gate-verdict")
-    auditor_role = role or "agent2"
+    _require_agent2_role(role, "issuing Gate 1-5 verdicts via gate-verdict")
+    auditor_role = "agent2"
     verdict_norm = (verdict_arg or "").strip().upper()
     if verdict_norm in ("PASS", "RECOMMEND PASS", "FREIGABE", "APPROVED"):
         is_pass = True
@@ -3178,7 +3211,7 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
                     f"[AUDIT WARNING] Rapid Gate Review (< 5s): Subtask {subtask_key} reviewed after {elapsed_sec:.1f}s. ASPICE SUP.1 requires rigorous verification.",
                     file=sys.stderr,
                 )
-    except BaseException:
+    except (Exception, SystemExit):
         pass
 
     try:
@@ -3594,7 +3627,7 @@ def parse_actor_provenance_from_comments(comments):
 def get_actor_provenance(ticket_key, actor_role="agent1", role="agent2", config=None):
     """Fetch the latest [ACTOR-PROVENANCE ...] metadata for ticket_key matching actor_role."""
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     issue_info = jira_request(
         f"{base}/rest/api/2/issue/{ticket_key}?fields=comment",
@@ -3910,7 +3943,7 @@ def final_review_verdict(
       * If bounce_count > 5: Posts [FINAL REVIEW (AGENT) — ESCALATED AFTER 5 BOUNCES], transitions
         parent ticket to 'Final Review (Human)', and assigns to 'human'.
     """
-    _reject_qa_role_for_non_audit(role, "issuing Stage 6 verdicts via final-review-verdict")
+    _require_agent2_role(role, "issuing Stage 6 verdicts via final-review-verdict")
     auditor_role = "agent2"
     verdict_norm = (verdict_arg or "").strip().upper()
     if verdict_norm in ("PASS", "I.O.", "IO", "APPROVED", "FREIGABE"):
@@ -3935,7 +3968,7 @@ def final_review_verdict(
         sys.exit(1)
 
     if config is None:
-        config = get_config()
+        config = get_config(role=auditor_role)
 
     issue_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=issuetype,status,summary,comment,subtasks,labels,{RISK_TIER_FIELD_ID}"
     issue_info = jira_request(issue_url, role=auditor_role)
@@ -4343,7 +4376,7 @@ def add_comment(issue_key, text, role="agent1"):
             print(f"  - {err}", file=sys.stderr)
         sys.exit(1)
 
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/comment"
 
     identity_prefix = get_comment_prefix(role)
@@ -4371,7 +4404,7 @@ def update_comment(issue_key, comment_id, text, role="agent1"):
             print(f"  - {err}", file=sys.stderr)
         sys.exit(1)
 
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}/comment/{comment_id}"
 
     identity_prefix = get_comment_prefix(role)
@@ -4384,7 +4417,7 @@ def update_comment(issue_key, comment_id, text, role="agent1"):
     print(f"Comment {comment_id} updated on {issue_key}.")
 
 def search_issues(jql, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = get_search_endpoint(config)
     payload = {
         "jql": jql,
@@ -4401,7 +4434,7 @@ def paged_jql_search(jql, fields, role="agent1", config=None, max_total=5000):
     and Jira Data Center (startAt). Returns a list of issue dictionaries.
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     url = get_search_endpoint(config)
     is_dc = is_datacenter(config)
     results = []
@@ -4449,7 +4482,7 @@ def list_epics(role="agent1", config=None):
     Supports both Jira Cloud and Jira Data Center deployments.
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
 
     jql = "issuetype = Epic ORDER BY key ASC"
     fields = ["summary", "status", "issuetype"]
@@ -4529,7 +4562,7 @@ def close_epic(epic_key, role="coordinator", config=None):
     3. Completeness Guard: Verifies 0 open child tickets (aborts with list of unfinished tickets).
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
 
     # Guard 1: Role check
     if role != "coordinator":
@@ -4588,7 +4621,7 @@ def update_issue_description(issue_key, description, role="agent1"):
         with open(description[1:], "r", encoding="utf-8") as f:
             description = f.read()
 
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
     payload = {
         "fields": {
@@ -4599,7 +4632,7 @@ def update_issue_description(issue_key, description, role="agent1"):
     print(f"Description updated for {issue_key}.")
 
 def update_issue_summary(issue_key, summary, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
     payload = {
         "fields": {
@@ -4610,7 +4643,7 @@ def update_issue_summary(issue_key, summary, role="agent1"):
     print(f"Summary updated for {issue_key}.")
 
 def set_parent(issue_key, parent_key, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}"
     if is_datacenter(config):
         payload = {
@@ -4656,7 +4689,7 @@ def create_subtask(parent_key, summary, description, role="coordinator", add_to_
                 detected_prefix = prefix
             break
 
-    config = get_config()
+    config = get_config(role=role)
 
     # Mandate: Sub-tasks must have the name of the main ticket in the summary.
     try:
@@ -4714,7 +4747,7 @@ def create_subtask(parent_key, summary, description, role="coordinator", add_to_
 
 def rank_at_top_of_backlog(issue_key, role="agent1"):
     """Ranks the given issue at the very top of the Jira Agile backlog."""
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     try:
         boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
@@ -4798,7 +4831,7 @@ def resolve_valid_epic_key(parent_key, role="agent1"):
     if not parent_key:
         return None
     try:
-        config = get_config()
+        config = get_config(role=role)
         url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=issuetype,parent"
         info = jira_request(url, role=role)
         fields_data = info.get("fields", {})
@@ -4860,7 +4893,7 @@ def _extract_comment_body_text(body):
 def _verify_bug_stage5_fix_evidence(parent_key, comment_content, subtask_desc, role="agent2"):
     """REQ-PRO-121.2: Requires fix-verification evidence on Stage 5 [Test] PASS for Bug parents."""
     try:
-        config = get_config()
+        config = get_config(role=role)
         base = config["JIRA_URL"].rstrip("/")
         p_info = jira_request(f"{base}/rest/api/2/issue/{parent_key}?fields=issuetype,labels", role=role)
     except Exception:
@@ -4885,7 +4918,7 @@ def _verify_bug_stage5_fix_evidence(parent_key, comment_content, subtask_desc, r
 
 def _verify_bug_ready_for_human_review(issue_key, role="agent1"):
     """REQ-PRO-121.2: Ensures Bug tickets have a non-fix resolution or fix-verification evidence before Final Review (Human)."""
-    config = get_config()
+    config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     info = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=labels,comment,subtasks", role=role)
     if not isinstance(info, dict):
@@ -4930,7 +4963,7 @@ def resolve_bug(issue_key, resolution_arg, duplicate_of=None, reason=None, role=
         print("Error: --duplicate-of=<KEY> is required when resolving a bug as 'duplicate'.", file=sys.stderr)
         sys.exit(1)
 
-    config = get_config()
+    config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     issue = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=issuetype,status,labels,comment,subtasks", role=role)
     fields_data = issue.get("fields") or {}
@@ -5032,7 +5065,7 @@ def create_process_escape_bug(summary, description, severity="major", source="ti
     # Use non-bracketed prefix so create_issue() -> sanitize_issue_summary() (Rule 13) preserves it verbatim.
     clean_summary = f"{priority_prefix} Process-Escape: {core_summary}".strip() if priority_prefix else f"Process-Escape: {core_summary}"
 
-    config = get_config()
+    config = get_config(role=role)
     escaped_phrase = core_summary.replace('"', '\\"')
     jql = f'project = ATT AND issuetype = Bug AND status != "Erledigt" AND labels = "process-escape" AND summary ~ "\\"{escaped_phrase}\\""'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config, max_total=10)
@@ -5065,7 +5098,7 @@ def create_process_escape_bug(summary, description, severity="major", source="ti
 
 def link_issues(from_key, to_key, link_type="Relates", role="coordinator"):
     """Create a native Jira issueLink where from_key <type.outward> to_key (in Jira REST API, inwardIssue gets type.outward pointing to outwardIssue)."""
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issueLink"
     payload = {
         "type": {"name": link_type},
@@ -5142,7 +5175,7 @@ def _maybe_auto_revert_on_followup_bug(
     if not orig_key or str(severity or "").strip().lower() not in ("major", "critical"):
         return None
     if orig_issue is None:
-        config = get_config()
+        config = get_config(role=role)
         url = f"{config['JIRA_URL']}/rest/api/2/issue/{orig_key}?fields=status,resolutiondate,updated,summary"
         try:
             orig_issue = jira_request(url, role=role)
@@ -5314,7 +5347,7 @@ def check_release_acceptance(
             if isinstance(iss, dict) and iss.get("key"):
                 issues_by_key[iss["key"]] = iss
     else:
-        config = get_config()
+        config = get_config(role=role)
         for idx in range(0, len(ticket_keys), 50):
             chunk = ticket_keys[idx : idx + 50]
             jql = f"key in ({', '.join(chunk)})"
@@ -5475,7 +5508,7 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
 
     labels = labels_list if labels_list else None
 
-    config = get_config()
+    config = get_config(role=role)
     url = f"{config['JIRA_URL']}/rest/api/2/issue"
     fields = {
         "project": {"key": "ATT"},
@@ -5570,7 +5603,7 @@ def create_issue(summary, description, issuetype_id="10007", parent_key=None, ro
     return new_key
 
 def add_to_active_sprint(issue_key, role="agent1"):
-    config = get_config()
+    config = get_config(role=role)
     boards = jira_request(f"{config['JIRA_URL']}/rest/agile/1.0/board", role=role)["values"]
     board_id = boards[0]["id"]
     active_sprint = resolve_active_sprint(board_id, role=role)
@@ -5635,7 +5668,7 @@ def ensure_retro_ticket(role="agent1"):
     If Jira's automation failed to create one, creates 'Review & Retro - Schicht <SPRINT_NAME>'
     (Verbesserung, Epic ATT-232) and adds it to the active sprint.
     """
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role)["values"]
     if not boards:
@@ -5738,7 +5771,7 @@ def add_label(issue_key, labels_to_add, role="coordinator"):
     if not parsed:
         print("Error: At least one non-empty label is required.", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     issue = jira_request(f"{base}/rest/api/2/issue/{issue_key}?fields=labels", role=role)
     existing = list(issue.get("fields", {}).get("labels") or [])
@@ -5823,7 +5856,7 @@ def move_issues_to_sprint_guarded(target_sprint_id, issue_keys, role="coordinato
                 file=sys.stderr,
             )
             sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     keys_list = list(issue_keys)
     for idx in range(0, len(keys_list), 50):
@@ -6514,7 +6547,7 @@ def pack_sprint_from_po_queue(
     if int(target_sprint_id) in PROTECTED_PSEUDO_SPRINT_IDS:
         print(f"Error: Target sprint cannot be a protected pseudo-sprint (ID {target_sprint_id}).", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     active_epics = set()
     occupied_lanes = 0
     sprint_state = {}
@@ -6661,7 +6694,7 @@ def return_unstarted_to_po_queue(sprint_arg=None, role="coordinator"):
     if role != "coordinator":
         print("Error: return-unstarted is restricted to '--as coordinator'.", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -6731,7 +6764,7 @@ def swap_future_sprint_keep_po_queue_last(new_future_sprint_id, role="coordinato
     if new_id_int in PROTECTED_PSEUDO_SPRINT_IDS:
         print(f"Error: Cannot swap protected pseudo-sprint (ID {new_id_int}).", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     jira_request(
         f"{base}/rest/agile/1.0/sprint/{new_id_int}/swap",
@@ -6786,7 +6819,7 @@ def carryover_wip_to_sprint(from_sprint_arg, to_sprint_arg, role="coordinator"):
     if role != "coordinator":
         print("Error: carryover-wip is restricted to '--as coordinator'.", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -6834,7 +6867,7 @@ def archive_po_acceptance(sprint_arg=None, role="coordinator"):
     if role != "coordinator":
         print("Error: archive-po-acceptance is restricted to '--as coordinator'.", file=sys.stderr)
         sys.exit(1)
-    config = get_config()
+    config = get_config(role=role)
     base = config['JIRA_URL'].rstrip('/')
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -6921,7 +6954,7 @@ def _find_open_weekly_retro_issue(target_week, role="coordinator", config=None, 
     whose summary strictly matches `target_week` ('YYYY-KWww').
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Wochen Review" ORDER BY created DESC'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
     for issue in existing or []:
@@ -6968,7 +7001,7 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
     (falling back to date.today().isocalendar()), auto-creating it in Product Backlog
     (without human-execution) with the unified Weekly PO Decision Session runbook embedded.
     """
-    config = get_config()
+    config = get_config(role=role)
     week_label = resolve_target_iso_week(sprint_name=sprint_name, target_week=target_week)
     existing_issue = _find_open_weekly_retro_issue(
         week_label, role=role, config=config, require_wochen_prefix=True
@@ -7012,7 +7045,7 @@ def resolve_weekly_retro_ticket_for_post(target_week, role="coordinator"):
     and calls ensure_weekly_retro_ticket(..., target_week=...) only if none exists.
     """
     week_label = resolve_target_iso_week(target_week=target_week)
-    config = get_config()
+    config = get_config(role=role)
     open_issue = _find_open_weekly_retro_issue(
         week_label, role=role, config=config, require_wochen_prefix=True
     )
@@ -7030,7 +7063,7 @@ def resolve_weekly_retro_ticket_for_post(target_week, role="coordinator"):
 def _fetch_all_issue_comments(issue_key, role="coordinator", config=None, api_ver=2):
     """Paginates Jira issue comments (REST v2 or v3) across >100-comment tickets."""
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     all_c, start_at = [], 0
     while True:
@@ -7171,7 +7204,7 @@ def _validate_retro_rollup_comment(comment, sprint_name=None, retro_key=None, re
 def _weekly_rollup_already_posted(weekly_key, marker, role="coordinator", require_valid_retro_rollup=False, sprint_name=None):
     """Checks whether a rollup comment containing `marker` (optionally validated) is already present."""
     try:
-        config = get_config()
+        config = get_config(role=role)
         for c in _fetch_all_issue_comments(weekly_key, role=role, config=config, api_ver=3):
             if marker not in extract_text_from_comment_body(c.get("body", "")):
                 continue
@@ -7448,7 +7481,7 @@ def post_weekly_retro_rollup(
         )
         sys.exit(1)
 
-    config = get_config()
+    config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -7628,7 +7661,7 @@ def close_retro_ticket(
         sys.exit(1)
 
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
@@ -8084,7 +8117,7 @@ def ensure_weekly_review_ticket(
         print("Weekly Dual-Vendor Code Review is not overdue (< 3 days).")
         return None
 
-    config = get_config()
+    config = get_config(role=role)
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND (summary ~ "Weekly Dual-Vendor" OR summary ~ "Dual-Vendor Code Review") ORDER BY created DESC'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
     for issue in existing:
@@ -8181,7 +8214,7 @@ def ensure_claude_completion_review_tickets(
         wanted = {str(d).strip().lower() for d in domains if str(d).strip()}
         candidates = [c for c in candidates if c.get("domain", "").strip().lower() in wanted]
 
-    config = get_config()
+    config = get_config(role=role)
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Code Review" ORDER BY created DESC'
     open_issues = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
 
@@ -8721,7 +8754,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         print("Weekly Dual-Vendor ASPICE Audit is not overdue (< 5 days).")
         return None
 
-    config = get_config()
+    config = get_config(role=role)
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND (summary ~ "Weekly Dual-Vendor" OR summary ~ "ASPICE 4.0 Audit") ORDER BY created DESC'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
     for issue in existing:
@@ -8746,10 +8779,10 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         "1. *Prior-Audit Delta & Deduplication*: Read the latest prior report in `docs/engineering/aspice_audits/` and query open remediation tickets in Jira (`ATT-9494`, `ATT-9537`, `ATT-232`). Report remediation delta (resolved vs. still open) rather than re-filing already-open findings.\n"
         "2. *Lean AAA v2 Compliance (`ATT-9537`)*: Evaluate independent cross-vendor compliance across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3) against `.agents/rules/aspice_governance.md`: verify `tier-a` Gate 3 plan reviews, `tools/auto_gate.py` machine gate tables & SHA-256 evidence bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), Stage 6 Cold Reviews, FTPR/escape integrity, role separation, and `docs/engineering/metrics/method_scorecard.jsonl`. Do NOT flag intentionally retired Gate 1/2/4/5 prose subtasks as non-conformances.\n"
         f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `ATT-10186`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (stratified >= 5%, min 5 tickets across `tier-a`/`tier-b`/`tier-c` + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
-        f"4. *Traceability & Retro-Allowlist Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`), living documentation status parity, and scoped `Rule 2.7` autonomous-close compliance by running `python3 tools/verify_requirement_governance.py --check-retro-allowlist --base-ref <week_start>` (since default `develop..HEAD` is vacuous on a freshly rolled sprint branch; resolve `<week_start>` via `git log -n 1 --format=%H --before={week_start_date} develop`).\n"
+        f"4. *Traceability & Retro-Allowlist Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`), living documentation status parity, and scoped `Rule 2.7` autonomous-close compliance by running `python3 tools/verify_requirement_governance.py --weekly` (evaluating full ISO-week commits and work-product headers cleanly without manual `<week_start>` SHA lookup).\n"
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
-        "6. *Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full cross-audit alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the audit report. Otherwise, if external Claude execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
-        f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
+        f"6. *Claude Non-Simulation Protocol & Monday PO Cadence (`ATT-8426`, `ATT-10095`, `REQ-PRO-146`, `Rule 3.5` Pillar 8)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations (if Claude quota is verified at `0%` via `swarm(action=\"models\", all=true)`, Gemini completes alone recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY`; otherwise mark `PENDING / EXTERNAL HANDOFF REQUIRED`). Note cadence: weekly testing runs before the ASPICE audit, and the combined `Wochen Review & Retro` + PO Decision Session takes place Monday after ISO week close, so auditors MUST NOT flag the in-progress `{week_label}` as missing in `po_sessions.jsonl`.\n"
+        "7. Reconcile findings & delta into `docs/engineering/aspice_audits/<YYYY-MM-DD>_dual_vendor_aspice_audit.md` (using execution date).\n"
         "8. *CL1/CL2 Pragmatism Filter on Ticket Filing (`Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks strictly as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only upon hitting the `ATT-10410` 3-Strikes threshold).\n"
     )
     new_key = create_issue(
@@ -8762,6 +8795,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         labels=["process", "aspice-audit", "dual-vendor", "weekly-review"],
         rank_top=True,
         points=2.0,
+        tier="tier-c",
     )
     print(f"Created Weekly Dual-Vendor ASPICE Audit ticket {new_key} ({week_label}) ranked at top of backlog.")
     return new_key
@@ -8844,7 +8878,7 @@ def ensure_weekly_emulator_sweep_ticket(role="coordinator", force=False):
         print("Weekly Multi-OS & 9-Language Emulator Sweep is not overdue (< 5 days or no new develop commits).")
         return None
 
-    config = get_config()
+    config = get_config(role=role)
     jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND (summary ~ "Multi-OS & 9-Language" OR summary ~ "Emulator UI Verification Sweep") ORDER BY created DESC'
     existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
     for issue in existing:
@@ -9001,7 +9035,7 @@ def ensure_weekly_full_test_suite_ticket(role="coordinator", force=False):
         print("Weekly Full Test Suite is not overdue (< 5 days or no new develop commits).")
         return None
 
-    config = get_config()
+    config = get_config(role=role)
     jql = (
         'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
         'AND (labels = "weekly-test-suite" OR summary ~ "Weekly Full Test Suite") '
@@ -9356,7 +9390,7 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
         print("Weekly Second-Vendor QA Sample is not overdue (< 5 days).")
         return None
 
-    config = get_config()
+    config = get_config(role=role)
     jql = (
         'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
         'AND (labels = "weekly-qa-sample" OR summary ~ "Weekly Second-Vendor QA Sample" '
@@ -9494,7 +9528,7 @@ def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
 
     iso_year, iso_week, _ = datetime.now().isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
-    config = get_config()
+    config = get_config(role=role)
     jql = (
         f'project = ATT AND parent = ATT-232 AND (status != "Erledigt" OR summary ~ "{week_label}") '
         'AND (labels = "weekly-play-store-beta" OR summary ~ "Play Store Open Testing Release") '
@@ -9672,7 +9706,7 @@ def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits
     iso_year, iso_week, _ = datetime.now().isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
     today_str = datetime.now().strftime("%Y-%m-%d")
-    config = get_config()
+    config = get_config(role=role)
     jql = (
         f'project = ATT AND parent = ATT-2273 AND (status != "Erledigt" OR summary ~ "{week_label}") '
         'AND (labels = "weekly-reddit-scan" OR summary ~ "Weekly Read-Only Reddit Community") '
@@ -9909,7 +9943,7 @@ def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None):
     current_week_tuple = (cur_y, cur_w)
     current_week_label = f"{cur_y}-KW{cur_w:02d}"
 
-    config = get_config()
+    config = get_config(role=role)
     base = (config.get("JIRA_URL") or "").rstrip("/")
     jql = (
         'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
@@ -10040,7 +10074,7 @@ def _fetch_po_review_followup_types(role="coordinator"):
             for i in followups
             if i.get("key")
         }
-    except BaseException:
+    except (Exception, SystemExit):
         return {}
 
 
@@ -10052,7 +10086,7 @@ def get_jira_browse_base_url(config=None):
     if config is None:
         try:
             config = get_config()
-        except BaseException:
+        except (Exception, SystemExit):
             config = {}
     raw = str((config or {}).get("JIRA_URL") or "").strip().rstrip("/")
     return raw or DEFAULT_JIRA_URL
@@ -10142,7 +10176,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
 
 
 def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None, repo_root=None):
-    config = get_config()
+    config = get_config(role=role)
     base = get_jira_browse_base_url(config)
     issues = fetch_all_sprint_issues(
         base,
@@ -10213,7 +10247,7 @@ def cmd_sprint_metrics(
     auto_sync_weekly=True,
 ):
     effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(_tools_dir, ".."))
-    config = get_config()
+    config = get_config(role=role)
     base = get_jira_browse_base_url(config)
 
     if refresh_human_acceptance:
@@ -10601,7 +10635,7 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     """
     if as_role:
         role = as_role
-    config = get_config()
+    config = get_config(role=role)
     base = get_jira_browse_base_url(config)
     boards = jira_request(f"{base}/rest/agile/1.0/board", role=role).get("values", [])
     if not boards:
@@ -10863,7 +10897,7 @@ def verify_po_approval_changelog(issue_data_or_key, base_url=None, role="qa", co
     Returns (approved: bool, reason: str).
     """
     if config is None:
-        config = get_config()
+        config = get_config(role=role)
     if base_url is None:
         base_url = config['JIRA_URL'].rstrip('/')
 
@@ -11566,10 +11600,7 @@ def qa_audit(
         for w in early_head["warnings"]:
             print(f"Warning: {w}", file=sys.stderr)
 
-    try:
-        config = get_config(role="qa")
-    except TypeError:
-        config = get_config()
+    config = get_config(role="qa")
     try:
         provenance_config = get_config(role="qa", strip_other_roles=False)
     except TypeError:
@@ -12190,7 +12221,7 @@ def record_review(
     else:
         reviewer = raw_reviewer or "Human"
 
-    config = get_config()
+    config = get_config(role=role)
     base = get_jira_browse_base_url(config)
 
     s_name = sprint_arg or "Active Sprint"
@@ -12478,6 +12509,27 @@ def _parse_pack_sprint_cli_args(args):
     }
 
 
+def _parse_cli_opts(args, val_flags=(), bool_flags=()):
+    """Parse repeated --flag=val / --flag val options, boolean flags, and positional args."""
+    opts = {f: None for f in val_flags}
+    opts.update({f: False for f in bool_flags})
+    pos, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in bool_flags:
+            opts[a] = True
+        elif a in val_flags and i + 1 < len(args):
+            opts[a] = args[i + 1]
+            i += 1
+        elif "=" in a and a.split("=", 1)[0] in val_flags:
+            k, v = a.split("=", 1)
+            opts[k] = v
+        elif a == "-" or not a.startswith("--"):
+            pos.append(a)
+        i += 1
+    return opts, pos
+
+
 if __name__ == "__main__":
     active_role, remaining_argv = parse_role_from_args(sys.argv[1:])
 
@@ -12716,25 +12768,10 @@ if __name__ == "__main__":
     elif cmd in ("set-points", "set_points") and len(remaining_argv) == 3:
         set_story_points(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd in ("set-tier", "set_tier") and len(remaining_argv) >= 3:
-        t_key = remaining_argv[1]
-        t_val = remaining_argv[2]
-        po_ov = False
-        reason = None
-        idx = 3
-        while idx < len(remaining_argv):
-            arg = remaining_argv[idx]
-            if arg == "--po-override":
-                po_ov = True
-            elif arg.startswith("--reason="):
-                reason = arg.split("=", 1)[1]
-            elif arg == "--reason" and idx + 1 < len(remaining_argv):
-                reason = remaining_argv[idx + 1]
-                idx += 1
-            idx += 1
-        set_risk_tier(t_key, t_val, po_override=po_ov, reason=reason, role=active_role)
+        opts, _ = _parse_cli_opts(remaining_argv[3:], ("--reason",), ("--po-override",))
+        set_risk_tier(remaining_argv[1], remaining_argv[2], po_override=opts["--po-override"], reason=opts["--reason"], role=active_role)
     elif cmd in ("backfill-tier-field", "backfill_tier_field", "--backfill-tier-field"):
-        dry_run = "--dry-run" in remaining_argv[1:]
-        backfill_risk_tier_field(dry_run=dry_run, role=active_role)
+        backfill_risk_tier_field(dry_run=("--dry-run" in remaining_argv[1:]), role=active_role)
     elif cmd == "status" and len(remaining_argv) == 2:
         print_status(remaining_argv[1], role=active_role)
     elif cmd == "check-gate" and len(remaining_argv) == 2:
@@ -12742,147 +12779,26 @@ if __name__ == "__main__":
     elif cmd in ("submit-tier-c", "submit_tier_c") and len(remaining_argv) == 3:
         submit_tier_c(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd in ("submit-stage", "submit_stage") and len(remaining_argv) >= 4:
-        parent_k = remaining_argv[1]
-        stage_arg = remaining_argv[2]
-        text_arg = None
-        summ_override = None
-        author_override = None
-        bypass_auth = False
-        idx = 3
-        while idx < len(remaining_argv):
-            arg = remaining_argv[idx]
-            if arg.startswith("--summary="):
-                summ_override = arg.split("=", 1)[1]
-            elif arg == "--summary" and idx + 1 < len(remaining_argv):
-                summ_override = remaining_argv[idx + 1]
-                idx += 1
-            elif arg.startswith("--author="):
-                author_override = arg.split("=", 1)[1]
-            elif arg == "--author" and idx + 1 < len(remaining_argv):
-                author_override = remaining_argv[idx + 1]
-                idx += 1
-            elif arg in ("--bypass-authorship", "--force"):
-                bypass_auth = True
-            elif text_arg is None and (arg == "-" or not arg.startswith("--")):
-                text_arg = arg
-            idx += 1
-        submit_stage(parent_k, stage_arg, text_arg or "", summary_override=summ_override, role=active_role, author=author_override, bypass_authorship=bypass_auth)
+        opts, pos = _parse_cli_opts(remaining_argv[3:], ("--summary", "--author"), ("--bypass-authorship",))
+        submit_stage(remaining_argv[1], remaining_argv[2], (pos[0] if pos else ""), summary_override=opts["--summary"], role=active_role, author=opts["--author"], bypass_authorship=opts["--bypass-authorship"])
     elif cmd in ("gate-verdict", "gate_verdict") and len(remaining_argv) >= 4:
-        sub_k = remaining_argv[1]
-        verdict_a = remaining_argv[2]
-        text_a = None
-        file_escape = False
-        esc_sev = "major"
-        idx = 3
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a == "--file-escape-bug":
-                file_escape = True
-            elif a.startswith("--severity="):
-                esc_sev = a.split("=", 1)[1]
-            elif a == "--severity" and idx + 1 < len(remaining_argv):
-                esc_sev = remaining_argv[idx + 1]
-                idx += 1
-            elif text_a is None and (a == "-" or not a.startswith("--")):
-                text_a = a
-            idx += 1
-        _reject_qa_role_for_non_audit(active_role, "issuing Gate 1-5 verdicts via gate-verdict")
-        gate_verdict(
-            sub_k,
-            verdict_a,
-            text_a or "",
-            role="agent2",
-            file_escape_bug=file_escape,
-            escape_severity=esc_sev,
-        )
+        opts, pos = _parse_cli_opts(remaining_argv[3:], ("--severity",), ("--file-escape-bug",))
+        _require_agent2_role(active_role, "issuing Gate 1-5 verdicts via gate-verdict")
+        gate_verdict(remaining_argv[1], remaining_argv[2], (pos[0] if pos else ""), role=active_role, file_escape_bug=opts["--file-escape-bug"], escape_severity=opts["--severity"] or "major")
     elif cmd in ("resolve-bug", "resolve_bug") and len(remaining_argv) >= 3:
-        bug_k = remaining_argv[1]
-        res_arg = remaining_argv[2]
-        dup_of = None
-        reason_arg = None
-        no_advance = False
-        idx = 3
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a.startswith("--duplicate-of="):
-                dup_of = a.split("=", 1)[1]
-            elif a == "--duplicate-of" and idx + 1 < len(remaining_argv):
-                dup_of = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--reason="):
-                reason_arg = a.split("=", 1)[1]
-            elif a == "--reason" and idx + 1 < len(remaining_argv):
-                reason_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a == "--no-advance":
-                no_advance = True
-            idx += 1
-        resolve_bug(bug_k, res_arg, duplicate_of=dup_of, reason=reason_arg, role=active_role, advance_to_human=(not no_advance))
+        opts, _ = _parse_cli_opts(remaining_argv[3:], ("--duplicate-of", "--reason"), ("--no-advance",))
+        resolve_bug(remaining_argv[1], remaining_argv[2], duplicate_of=opts["--duplicate-of"], reason=opts["--reason"], role=active_role, advance_to_human=(not opts["--no-advance"]))
     elif cmd in ("file-process-escape", "file_process_escape") and len(remaining_argv) >= 3:
-        esc_sum = remaining_argv[1]
-        esc_desc = remaining_argv[2]
-        esc_sev = "major"
-        esc_src = "tier2"
-        esc_tkt = None
-        esc_parent = "ATT-8138"
-        idx = 3
-        while idx < len(remaining_argv):
-            a = remaining_argv[idx]
-            if a.startswith("--severity="):
-                esc_sev = a.split("=", 1)[1]
-            elif a == "--severity" and idx + 1 < len(remaining_argv):
-                esc_sev = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--source="):
-                esc_src = a.split("=", 1)[1]
-            elif a == "--source" and idx + 1 < len(remaining_argv):
-                esc_src = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--ticket="):
-                esc_tkt = a.split("=", 1)[1]
-            elif a == "--ticket" and idx + 1 < len(remaining_argv):
-                esc_tkt = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--parent="):
-                esc_parent = a.split("=", 1)[1]
-            elif a == "--parent" and idx + 1 < len(remaining_argv):
-                esc_parent = remaining_argv[idx + 1]
-                idx += 1
-            idx += 1
-        create_process_escape_bug(
-            esc_sum,
-            esc_desc,
-            severity=esc_sev,
-            source=esc_src,
-            ticket_key=esc_tkt,
-            parent_epic=esc_parent,
-            role=active_role,
-        )
+        opts, _ = _parse_cli_opts(remaining_argv[3:], ("--severity", "--source", "--ticket", "--parent"))
+        create_process_escape_bug(remaining_argv[1], remaining_argv[2], severity=opts["--severity"] or "major", source=opts["--source"] or "tier2", ticket_key=opts["--ticket"], parent_epic=opts["--parent"] or "ATT-8138", role=active_role)
     elif cmd in ("final-review-verdict", "final_review_verdict") and len(remaining_argv) >= 4:
-        _reject_qa_role_for_non_audit(active_role, "issuing Stage 6 verdicts via final-review-verdict")
-        frv_kw = parse_final_review_verdict_cli_args(remaining_argv)
-        final_review_verdict(role="agent2", **frv_kw)
+        _require_agent2_role(active_role, "issuing Stage 6 verdicts via final-review-verdict")
+        final_review_verdict(role=active_role, **parse_final_review_verdict_cli_args(remaining_argv))
     elif cmd == "versions":
         list_versions(role=active_role)
     elif cmd in ("set-fixversion", "set-fix-version") and len(remaining_argv) >= 3:
-        fv_key = remaining_argv[1]
-        fv_ver = remaining_argv[2]
-        fv_comment = None
-        fv_no_comment = False
-        idx = 3
-        while idx < len(remaining_argv):
-            arg = remaining_argv[idx]
-            if arg == "--no-comment":
-                fv_no_comment = True
-            elif arg.startswith("--comment="):
-                fv_comment = arg.split("=", 1)[1]
-            elif arg == "--comment" and idx + 1 < len(remaining_argv):
-                fv_comment = remaining_argv[idx + 1]
-                idx += 1
-            elif fv_comment is None and not arg.startswith("--"):
-                fv_comment = arg
-            idx += 1
-        set_fix_version(fv_key, fv_ver, role=active_role, comment=fv_comment, require_comment=(not fv_no_comment))
+        opts, pos = _parse_cli_opts(remaining_argv[3:], ("--comment",), ("--no-comment",))
+        set_fix_version(remaining_argv[1], remaining_argv[2], role=active_role, comment=(opts["--comment"] if opts["--comment"] is not None else (pos[0] if pos else None)), require_comment=(not opts["--no-comment"]))
     elif cmd == "update" and len(remaining_argv) == 4 and remaining_argv[2] in ("--fix-version", "--fixversion"):
         set_fix_version(remaining_argv[1], remaining_argv[3], role=active_role)
     elif cmd == "update" and len(remaining_argv) == 3 and (remaining_argv[2].startswith("--fix-version=") or remaining_argv[2].startswith("--fixversion=")):
@@ -12896,7 +12812,7 @@ if __name__ == "__main__":
     elif cmd in ("upload", "upload-attachment", "attach") and len(remaining_argv) == 3:
         upload_attachment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "move" and (len(remaining_argv) == 3 or (len(remaining_argv) == 4 and "--force" in remaining_argv)):
-        cmd_move(remaining_argv[1], remaining_argv[2], role=active_role)
+        cmd_move(remaining_argv[1], remaining_argv[2], role=active_role, force=("--force" in remaining_argv))
     elif (cmd == "comment" or cmd == "add-comment") and len(remaining_argv) == 3:
         add_comment(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd == "search" and len(remaining_argv) == 2:
