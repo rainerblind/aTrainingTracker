@@ -1,5 +1,7 @@
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,12 +12,14 @@ import org.junit.Test
 class GeoUtilsTest {
 
     @Test
+    @Tst("TST-MAP-037")
     fun haversineDistanceMeters_coincidentPoints_returnsZero() {
         val dist = GeoUtils.haversineDistanceMeters(48.8566, 2.3522, 48.8566, 2.3522)
         assertEquals(0.0, dist, 0.001)
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun haversineDistanceMeters_oneDegreeAlongEquator_matchesTheoreticalArc() {
         // 1 degree along equator: 2 * pi * 6371000 / 360 = ~111195 meters
         val dist = GeoUtils.haversineDistanceMeters(0.0, 0.0, 0.0, 1.0)
@@ -23,6 +27,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun haversineDistanceMeters_parisToLondon_accurateWithinTolerance() {
         // Paris (48.8566, 2.3522) to London (51.5074, -0.1278) is approx 343 km
         val dist = GeoUtils.haversineDistanceMeters(48.8566, 2.3522, 51.5074, -0.1278)
@@ -30,6 +35,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun haversineDistanceMeters_poleToEquator_matchesQuarterMeridian() {
         // Pole to equator: pi/2 * 6371000 = ~10007543 meters
         val dist = GeoUtils.haversineDistanceMeters(90.0, 0.0, 0.0, 0.0)
@@ -37,6 +43,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun calculateInitialBearing_cardinalDirections_computesExactAzimuth() {
         // North
         val north = GeoUtils.calculateInitialBearing(0.0, 0.0, 1.0, 0.0)
@@ -56,6 +63,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun calculateInitialBearing_intercardinalDirections_accurateAzimuth() {
         val northeast = GeoUtils.calculateInitialBearing(0.0, 0.0, 1.0, 1.0)
         assertEquals(45.0, northeast, 0.5)
@@ -71,6 +79,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun calculateInitialBearing_isAlwaysNormalizedBetween0And360() {
         val testCoords = listOf(
             Pair(Pair(48.0, 9.0), Pair(48.5, 9.5)),
@@ -85,6 +94,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun isValidGpsCoordinate_nullCoordinates_returnsFalse() {
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(null, null))
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(48.65, null))
@@ -92,6 +102,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun isValidGpsCoordinate_nullIsland_returnsFalse() {
         // Exact 0.0, 0.0
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(0.0, 0.0))
@@ -102,6 +113,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun isValidGpsCoordinate_nonFiniteValues_returnsFalse() {
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(Double.NaN, 9.05))
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(48.65, Double.NaN))
@@ -110,6 +122,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun isValidGpsCoordinate_outOfBoundsLatitudeOrLongitude_returnsFalse() {
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(90.1, 9.05))
         org.junit.Assert.assertFalse(GeoUtils.isValidGpsCoordinate(-90.1, 9.05))
@@ -118,6 +131,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun isValidGpsCoordinate_validAuthenticCoordinates_returnsTrue() {
         org.junit.Assert.assertTrue(GeoUtils.isValidGpsCoordinate(48.65, 9.05))
         org.junit.Assert.assertTrue(GeoUtils.isValidGpsCoordinate(-33.8688, 151.2093))
@@ -130,6 +144,7 @@ class GeoUtilsTest {
     }
 
     @Test
+    @Tst("TST-MAP-037")
     fun haversineDistanceMeters_goldenValues_withinSubMicrometerTolerance_TST_PRO_137_1() {
         // Equator 1 degree arc at R = 6,371,000.0 m: 2 * pi * R / 360
         val expectedEquatorDeg = 2.0 * Math.PI * 6371000.0 / 360.0

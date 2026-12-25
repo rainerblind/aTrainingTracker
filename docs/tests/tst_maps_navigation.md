@@ -1,16 +1,16 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.75  
-**Status**: Approved  
+**Version**: 1.0.77  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 89
+**Total Tests**: 90
 
 ---
 
@@ -1340,6 +1340,29 @@
   • Verify `WorkoutClusterEngine.getClusterScores()` projects authoritative counts in-memory with `0` SQLite writes (`updateCluster`/`insertCluster`/`deleteCluster` never called).
   • Verify `RoutesRepository.syncClusterNameChange()` and `updateRouteSummary()` update metadata in-place with `0` calls to `getAllRoutes()`, `getRouteByClusterId()`, or `getRoutePath()`, and `WorkoutClusterRepository.onRouteSyncedClusterRename()` patches `_allClusters` in-place without calling `getAllClusters()`.
 
+### TST-GEO-004: **Route Matching Optimization & Correctness, Layer Decoupling, Physiology Monolith/Detekt Ratchet & Test/Kover Governance Verification Suite** [Verified]
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-GEO-004` (`REQ-GEO-004.1`..`REQ-GEO-004.4`)
+- **Component**: `RouteDivergenceDetector.kt`, `RouteAutoDetector.kt`, `RouteSegmentMatcher.kt`, `RouteWaypoint.kt`, `PathPoint.kt`, `CropSamplePoint.kt`, `LapData.kt`, `ZoneThresholdModels.kt`, `HrvThresholdModels.kt`, `RouteSportMatcher.kt`, `RegionNameResolver.kt`, `PowerPhysiologyCalculator.kt`, `CropCoordinator.kt`, `tools/generate_test_evidence.py`, `tools/check_static_analysis_baselines.py`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/routes/RouteDivergenceDetectorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/RouteAutoDetectorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/RouteSegmentMatcherTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/WaypointTypeClassificationTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/domain/crop/CropCoordinatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/physiology/PowerPhysiologyCalculatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`, `tools/test_check_static_analysis_baselines.py`, `tools/test_generate_test_evidence.py`
+- **Verification Evidence**: `748/748` Android targeted unit/Robolectric Compose/contract tests PASS across `80` suites (`routes.*`, `geo.*`, `domain.*`, `zones.*`, `location.*`, `physiology.*`, `elevation.*`, `ArchitectureConformanceContractTest`, `StaticTestHygieneContractTest`, `DeadCodeEliminationContractTest`), `:app:detekt` `0` issues with `-263` baseline burn-down (`7,790 -> 7,527`), `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python unit tests PASS (`test_check_static_analysis_baselines.py`, `test_generate_test_evidence.py`; `676/676` across `10` suites in `auto_gate.py`), live `emulator-5554` smoke launch `0` crashes, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10231/` (`ATT-10231`)
+- **Jira**: `ATT-10231` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Route Matching Optimization, Concurrency, Bearing & Locale Safety (`TST-GEO-004.1`, `RouteDivergenceDetectorTest`, `RouteAutoDetectorTest`, `RouteSegmentMatcherTest`, `WaypointTypeClassificationTest`)*:
+  • Verify `RouteDivergenceDetector.pointAtDistance()` returns `null` (never Null-Island `(0.0, 0.0)`) on empty path, binary search matches exact linear interpolation across dense polylines, and windowed lookahead preserves exact fork detection accuracy.
+  • Verify `RouteAutoDetector` ranks routes by true minimum segment distance (not first segment `<= 50 m`), prunes expired dismissals using injectable monotonic clock, remains thread-safe under concurrent `dismissRoute`/`evaluateMatchingRoutes`, and matches `GeoUtils` bearing/angle results.
+  • Verify `RouteSegmentMatcher` skips distant segments via BBox pre-filter, resolves genuine bearing past duplicate start/end vertices without defaulting to `0°` North, and normalizes arbitrary bearings (`> 360°`, `< -360°`) via `% 360.0`.
+  • Verify `RouteWaypoint.fromGpx`/`fromTcx` under `Locale.forLanguageTag("tr-TR")` accurately classifies `"FIRST AID"`, `"VIEW"`, `"PICNIC"`, classifies compound `*hütte` names (`"Berghütte"`, `"Almhütte"`, etc.) as `POI_FOOD` while preserving `"Schutzhütte"`, `"Wetterschutzhütte"`, `"Bergschutzhütte"`, `"Notschutzhütte"`, and `"Notunterstand"` -> `POI_SHELTER` (plus German outdoor compounds across all categories), and rejects word-boundary collisions (`"Bypass"`, `"Passau"`, `"Sparkasse"`, `"Volksbank"`, `"Essen"`, `"Hessen"`, `"Overpass"`, `"Underpass"`, `"Autobahnkreuz"` -> `GENERIC`).
+  2. *Pure Layer Decoupling & Cross-Flavor Compilation (`TST-GEO-004.2`, `ArchitectureConformanceContractTest`, `:app:compileOpensourceDebugKotlin`)*:
+  • Verify `0` upward `com.atrainingtracker.trainingtracker.ui.*` imports across `geo/`, `domain/`, `zones/`, `location/`, and `routes/`, `ArchitectureConformanceContractTest` passes (`0` Compose imports in `domain/`/`physiology/`), and both Play & OpenSource flavors compile cleanly with Java callers (`LapsDatabaseManager`, `SegmentsDatabaseManager`, `GCFileWriter`).
+  3. *Physiology Monolith Decomposition & Detekt Ratchet (`TST-GEO-004.3`, `PowerPhysiologyCalculatorTest`, `:app:detekt`, `test_check_static_analysis_baselines.py`)*:
+  • Verify all decomposed `PowerPhysiologyCalculator` files are `<= 600 LoC`, golden-value unit tests pass with `0` regressions, `:app:detekt` reports `0` new violations, and `check_static_analysis_baselines.py --base-ref sprint/2026-12-25_02_Spät` passes at the new lower `DEFAULT_DETEKT_CEILING`.
+  4. *`CropCoordinator` Concurrency, `§5.4` Source-Grep Cleanup, `@Tst` Adoption & Kover Critical Packages (`TST-GEO-004.4`, `CropCoordinatorTest`, `StaticTestHygieneContractTest`, `test_generate_test_evidence.py`)*:
+  • Verify `CropCoordinator.mutex` serializes concurrent crop/export critical sections cleanly.
+  • Verify all 8 target-package entries removed from `app/source-reading-baseline.txt`, all 39 target-package entries removed from `app/tst-annotation-baseline.txt`, and `CRITICAL_SUBSYSTEMS` in `tools/generate_test_evidence.py` includes `physiology`, `geo`, and `elevation` with passing Python unit tests.
+
 ### TST-MAP-072: **Full-Screen Workout Map Mode, Workout Details Parity & Optional Technical Track Sheet Verification Suite** [Verified]
 - **Priority**: Medium
 - **Type**: Functional
@@ -1735,3 +1758,5 @@
 | `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `TST-MAP-087` (`TST-MAP-087.1`–`TST-MAP-087.6`) to `[Verified]` with method-level `@Tst` coverage (`160/160 PASS` across 12 targeted unit/contract suites). |
 | `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `TST-CLM-012` (`TST-CLM-012.1`–`TST-CLM-012.6`) verifying `REQ-CLM-012` across `WorkoutClimbIngestionCoordinatorTest`, `LiveClimbsRepositoryTest`, `LiveClimbsBoundedOverviewTest`, `ClimbsDatabaseManagerTest`, `WorkoutClimbIngestionTest`, `WorkoutHistoricalClimbBackfillTest`, `CoroutineSafetyAndCancellationTest`, and `ArchitectureConformanceContractTest`. |
 | `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `TST-CLM-012` (`TST-CLM-012.1`–`TST-CLM-012.6`) to `[Verified]` with method-level `@Tst` coverage (`90/90 PASS` across 9 targeted unit/contract suites). |
+| `1.0.76` | 2026-12-25 | Lane 3 Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Added `[Planned]` `TST-GEO-004` (`TST-GEO-004.1`–`TST-GEO-004.4`) verifying KW50 Finding `G-10` route matching optimization/correctness, layer decoupling, `PowerPhysiologyCalculator` monolith/Detekt ratchet, `CropCoordinator` tests, `§5.4`/`@Tst` hygiene, and Kover `critical_packages`. |
+| `1.0.77` | 2026-12-25 | Lane 2 Escalation Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Promoted `TST-GEO-004` (`TST-GEO-004.1`–`TST-GEO-004.4`) to `[Verified]` with method-level `@Tst` coverage (`748/748` Android PASS across `80` suites, `:app:detekt` `0` issues with `-263` baseline burn-down `7,790 -> 7,527`, `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python tests / `676/676` across `10` suites in `auto_gate.py` PASS, and live `emulator-5554` smoke PASS). |

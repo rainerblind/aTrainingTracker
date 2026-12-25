@@ -31,7 +31,7 @@ import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager;
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager;
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo;
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
-import com.atrainingtracker.trainingtracker.ui.aftermath.LapData;
+import com.atrainingtracker.trainingtracker.domain.laps.LapData;
 
 import org.json.JSONArray;
 import org.json.JSONException;

@@ -1,5 +1,7 @@
 package com.atrainingtracker.trainingtracker.routes.parsers
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriter
 import com.atrainingtracker.trainingtracker.migration.parsers.FitWorkoutParser
@@ -29,6 +31,7 @@ import java.io.ByteArrayInputStream
 class TrackpointXmlParserTest {
 
     @Test
+    @Tst("TST-MIG-034")
     fun testObsoleteTcxTrackpointParserAndDeadBuildLapRemoved_TST_MIG_061_1() {
         var foundRemovedClass = false
         try {
@@ -44,6 +47,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testWorkoutParserRegistryResolvesFormats_TST_MIG_061_1() {
         assertSame(FitWorkoutParser, WorkoutParser.forFormat("fit"))
         assertSame(FitWorkoutParser, WorkoutParser.forFormat(".FIT"))
@@ -62,6 +66,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testTcxActivityParsingWithTelemetryAndStreamingParity_TST_MIG_061_1() {
         val tcx = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -179,6 +184,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testTcxCourseParsingWithCoursePoints() {
         val tcx = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -250,6 +256,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testGpxTrackParsingWithGarminTpxExtensionsAndStreamingParity_TST_MIG_061_1() {
         val gpx = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -333,6 +340,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testMalformedXmlGracefulHandling() {
         val badXml = "<TrainingCenterDatabase><Activities><Activity></TrainingCenterDatabase>"
         val result = TcxParser.parse(ByteArrayInputStream(badXml.toByteArray()))
@@ -341,6 +349,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testGpxWithUtf8BomIsHandledGracefully() {
         val gpxWithBom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
             """<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1"><trk><trkseg><trkpt lat="48.0" lon="11.0"/></trkseg></trk></gpx>""".toByteArray(Charsets.UTF_8)
@@ -353,6 +362,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testTcxWithUtf8BomIsHandledGracefully() {
         val tcxWithBom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
             """<?xml version="1.0" encoding="UTF-8"?><TrainingCenterDatabase><Activities><Activity Sport="Running"><Lap><Track><Trackpoint><Position><LatitudeDegrees>48.0</LatitudeDegrees><LongitudeDegrees>11.0</LongitudeDegrees></Position></Trackpoint></Track></Lap></Activity></Activities></TrainingCenterDatabase>""".toByteArray(Charsets.UTF_8)
@@ -365,6 +375,7 @@ class TrackpointXmlParserTest {
     }
 
     @Test
+    @Tst("TST-MIG-034")
     fun testEmptyXmlGracefulHandling() {
         val emptyGpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\"></gpx>"
         val result = GpxTrackpointParser.parse(ByteArrayInputStream(emptyGpx.toByteArray()))

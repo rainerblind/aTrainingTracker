@@ -20,9 +20,6 @@ package com.atrainingtracker.trainingtracker.zones
 
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.ThresholdConfidence
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import kotlin.math.roundToInt
 
 /**

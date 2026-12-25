@@ -1,16 +1,16 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.75  
-**Status**: Approved  
+**Version**: 1.0.77  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 94
+**Total Requirements**: 95
 
 ---
 
@@ -654,6 +654,25 @@
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* route auto-detection at $60^\circ\text{N}$ or a route rename in `RoutesRepository`, *When* projecting corridor distance or renaming the route, *Then* `GeoMath` applies $\cos(\phi)$ scaling and the route name updates immediately without database blob rewrites.
 - **Invariants**: `RoutesRepository` maintains reactive `StateFlow` updates; zero duplicated local Haversine formulas in navigation packages.
+
+### REQ-GEO-004: Route Matching Performance & Correctness, Pure Layer Decoupling, Physiology Monolith/Detekt Burn-Down & Test/Kover Governance (`ATT-10231`) [Verified]
+- **Tests**: `TST-GEO-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `RouteDivergenceDetector.kt`, `RouteAutoDetector.kt`, `RouteSegmentMatcher.kt`, `RouteWaypoint.kt`, `PathPoint.kt`, `CropSamplePoint.kt`, `LapData.kt`, `ZoneThresholdModels.kt`, `HrvThresholdModels.kt`, `RouteSportMatcher.kt`, `RegionNameResolver.kt`, `PowerPhysiologyCalculator.kt`, `PowerPhysiologyModels.kt`, `WPrimeAndAerobicEfficiencyCalculator.kt`, `MmpPeakPowerCalculator.kt`, `PerformanceManagementChartCalculator.kt`, `tools/generate_test_evidence.py`, `tools/check_static_analysis_baselines.py`
+- **Rationale**: Remediates KW50 dual-vendor code review Finding `G-10` (`ATT-10180` / `ATT-10231`), eliminating 1-Hz route-matching quadratic scans, thread-safety/ranking/bearing/Turkish-locale bugs, upward `ui.*` architectural layer inversions, `PowerPhysiologyCalculator` monolith/Detekt debt, prohibited `§5.4` source-grep tests, missing `@Tst` traceability, and Kover `critical_packages` blind spots.
+- **Description**:
+  1. *Route Matching Performance, Concurrency, Bearing & Locale Safety (`REQ-GEO-004.1`)*: Route matching utilities (`RouteDivergenceDetector`, `RouteAutoDetector`, `RouteSegmentMatcher`, and `RouteWaypoint`) SHALL evaluate polyline interpolation in logarithmic time with windowed lookahead and non-Null-Island empty-path handling, synchronize route dismissal state using a monotonic clock with expiry pruning and true minimum-distance ranking over shared `GeoUtils` math, pre-filter segment candidates by bounding box with deferred non-degenerate bearing calculation and modulo-360° normalization, and classify waypoints using `Locale.ROOT` word-boundary matching so non-POI place names (`"Bypass"`, `"Passau"`, `"Sparkasse"`, `"Volksbank"`, `"Essen"`, `"Hessen"`) do not trigger false POI icons.
+  2. *Elimination of Upward `ui.*` Layer Inversions (`REQ-GEO-004.2`)*: Pure packages `geo/`, `domain/`, `zones/`, `location/`, and `routes/` SHALL have `0` upward imports of `com.atrainingtracker.trainingtracker.ui.*` by relocating shared models (`PathPoint`, `CropSamplePoint`, `LapData`, `HeartRateZoneThresholds`, `PowerZoneThresholds`, `HrvProtocolType`, `ThresholdConfidence`, and sport compatibility matching) into pure non-UI packages with compatibility shims in `ui.*` and updated Java callers.
+  3. *Physiology Monolith Decomposition & Detekt Baseline Ratchet (`REQ-GEO-004.3`)*: `PowerPhysiologyCalculator` SHALL delegate its subdomains (`WPrimeAndAerobicEfficiencyCalculator`, `MmpPeakPowerCalculator`, `PerformanceManagementChartCalculator`, and `PowerPhysiologyModels`) while preserving full Java/Kotlin API and numeric parity, resolving Detekt hotspots across the 7 target packages with `0` new `:app:detekt` findings and a strictly reduced `app/detekt-baseline.xml` ceiling.
+  4. *Test Traceability, `§5.4` Source-Grep Cleanup, `CropCoordinator` Tests & Kover Critical Packages (`REQ-GEO-004.4`)*: Verification governance SHALL provide direct concurrency unit tests for `CropCoordinator`, eliminate all target-package source-reading baseline entries and missing `@Tst` baseline entries without touching unrelated UI test baselines, and track `physiology`, `geo`, and `elevation` as critical subsystems in Kover coverage evidence generation.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `RouteWaypoint.fromGpx` under `Locale.forLanguageTag("tr-TR")` with `"FIRST AID"` / `"VIEW"` / `"PICNIC"`, compound shelter/hut names (`"Wetterschutzhütte"`, `"Notunterstand"` -> `POI_SHELTER`; `"Berghütte"`, `"Almhütte"` -> `POI_FOOD`), or place names `"Passau"`, `"Bypass"`, `"Volksbank"`, `"Sparkasse"`, `"Hessen"`, `"Essen"`, *When* classified, *Then* Turkish uppercase English tokens and genuine German outdoor compounds classify accurately and non-POI place names return `GENERIC`.
+  - *Given* `RouteDivergenceDetector`, `RouteAutoDetector`, and `RouteSegmentMatcher` with empty paths, multi-segment closer intersections, concurrent dismissals, distant segments, and duplicate start/end vertices, *When* evaluated, *Then* no Null-Island `(0.0, 0.0)` is leaked, true minimum segment distance wins ranking, thread-safe dismissal pruning holds under contention, and duplicate vertices skip zero-length spans cleanly.
+  - *Given* the 7 target packages and `app/detekt-baseline.xml` / test baselines / `generate_test_evidence.py`, *When* static architecture, Detekt, test-hygiene, and Kover evidence checks run, *Then* `0` upward `ui.*` imports remain in the 7 packages, `PowerPhysiologyCalculator` units stay `<= 600 LoC` with `0` new Detekt violations, target source-reading & `@Tst` baselines drop to `0`, and `CRITICAL_SUBSYSTEMS` includes `physiology`, `geo`, and `elevation`.
+- **Invariants**: `0` `strings*.xml` modifications; `0` SQLite schema changes; 100% Play & OpenSource flavor compilation and golden-value preservation across `PowerPhysiologyCalculator`.
 
 ### REQ-RAD-006: Aftermath Map Traffic Hotspot Markers [Verified]
 - **Tests**: `TST-RAD-006`
@@ -1453,3 +1472,5 @@
 | `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) to `[Verified]` following `160/160` Tier-1 targeted unit/contract test PASS across 12 suites and `auto_gate.py` (`tier-a`) verification. |
 | `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) hardening `WorkoutClimbIngestionCoordinator`, `ClimbsDatabaseManager`, `ClimbDetector`, and `LiveClimbsRepository` against KW50 `ATT-10184` Critical findings `G-11`–`G-12`. |
 | `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) to `[Verified]` following `90/90` Tier-1 targeted unit/contract test PASS across 9 suites and `auto_gate.py` (`tier-a`) verification. |
+| `1.0.76` | 2026-12-25 | Lane 3 Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Added `[Planned]` `REQ-GEO-004` (`REQ-GEO-004.1`–`REQ-GEO-004.4`) for KW50 Finding `G-10` route matching optimization/correctness, pure layer decoupling (`0` upward `ui.*` imports), `PowerPhysiologyCalculator` monolith/Detekt burn-down, and `@Tst`/`§5.4`/Kover `critical_packages` governance. |
+| `1.0.77` | 2026-12-25 | Lane 2 Escalation Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Promoted `REQ-GEO-004` (`REQ-GEO-004.1`–`REQ-GEO-004.4`) to `[Verified]` (`748/748` Android targeted/contract tests PASS across `80` suites, `:app:detekt` `0` issues with `-263` baseline burn-down `7,790 -> 7,527`, `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python baseline/evidence tests / `676/676` across `10` suites in `auto_gate.py` PASS, and live `emulator-5554` boot smoke PASS). |

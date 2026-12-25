@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.domain.crop
 
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
-import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 
 /**
  * Pure-JVM eligibility and tail-truncation index resolution for one-tap `"Stop & Trim"`

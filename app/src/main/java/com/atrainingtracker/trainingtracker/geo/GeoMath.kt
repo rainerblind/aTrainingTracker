@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.geo
 
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.cos
 

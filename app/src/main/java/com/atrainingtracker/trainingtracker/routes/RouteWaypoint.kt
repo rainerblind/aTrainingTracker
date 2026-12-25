@@ -22,6 +22,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
 import com.google.android.gms.maps.model.LatLng
+import java.util.Locale
 
 /**
  * High-level categorization of waypoints along a route.
@@ -37,7 +38,8 @@ enum class WaypointCategory {
  *
  * Traceability:
  * - REQ-MAP-026: Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points.
- * - TST-MAP-028: Waypoint extraction, classification, and visualization verification.
+ * - REQ-GEO-004.1: Locale.ROOT normalization and word-boundary POI classification.
+ * - TST-MAP-028, TST-GEO-004.1: Waypoint extraction, classification, and visualization verification.
  */
 enum class WaypointType(
     val category: WaypointCategory,
@@ -58,45 +60,91 @@ enum class WaypointType(
     GENERIC(WaypointCategory.LANDMARK, R.drawable.ic_poi_generic, R.string.waypoint_type_generic);
 
     companion object {
+        private const val WB_START = "(?<![\\p{L}\\p{N}])"
+        private const val WB_END = "(?![\\p{L}\\p{N}])"
+
+        private val WATER_PATTERN = Regex(
+            "${WB_START}(?:water|trinkwasser(?:stelle|hahn|quelle|brunnen|spender)?|" +
+                "wasser(?:stelle|hahn|quelle|spender|zapfstelle)?|[\\p{L}]*quelle|fountain|trinkbrunnen)${WB_END}"
+        )
+        private val SHELTER_PATTERN = Regex(
+            "${WB_START}(?:[\\p{L}]*(?:unterstand|schutzhütten?|schutzhuetten?)|" +
+                "shelter|refuge|[\\p{L}]*biwak[\\p{L}]*|bivouac)${WB_END}"
+        )
+        private val BENCH_PATTERN = Regex(
+            "${WB_START}(?:bench|(?:sitz|aussichts|holz|park|ruhe|rast|wander|panorama|wald|stein|sonnen|" +
+                "liege|picknick|vesper)?bank|(?:wald|wander|rad|berg|weg)?rast(?:platz|stätte|staette|bank|stelle)?|" +
+                "picnic|picknick[\\p{L}]*|[\\p{L}]*sitzgelegenheit(?:en)?)${WB_END}"
+        )
+        private val SUMMIT_PATTERN = Regex(
+            "${WB_START}(?:summit|[\\p{L}]*gipfel[\\p{L}]*|peak|" +
+                "(?!bypass${WB_END}|kompass${WB_END}|compass${WB_END}|reisepass${WB_END}|impfpass${WB_END}|" +
+                "engpass${WB_END}|fehlpass${WB_END}|spass${WB_END}|overpass${WB_END}|underpass${WB_END}|" +
+                "unterpass${WB_END}|überpass${WB_END}|ueberpass${WB_END}|trespass${WB_END})" +
+                "[\\p{L}]*pass(?:höhe|hoehe)?|(?:berg|joch)?kreuz)${WB_END}"
+        )
+        private val FOOD_PATTERN = Regex(
+            "${WB_START}(?:food|[\\p{L}]*caf[eé]|[\\p{L}]*restaurant|[\\p{L}]*(?:bäcker|baecker)(?:ei)?|bakery|" +
+                "[\\p{L}]*(?:gasthof|gaststätte|gaststaette)|[\\p{L}]*imbiss(?:bude|stand)?|einkehr[\\p{L}]*|" +
+                "verpflegung(?:s[\\p{L}]*)?|mittagessen|abendessen|essenspause|[\\p{L}]*(?:hütte|huette)|" +
+                "[\\p{L}]*grillplatz)${WB_END}"
+        )
+        private val DANGER_PATTERN = Regex(
+            "${WB_START}(?:danger|[\\p{L}]*gefahr(?:en[\\p{L}]*)?|hazard|caution|[\\p{L}]*warnung)${WB_END}"
+        )
+        private val VIEWPOINT_PATTERN = Regex(
+            "${WB_START}(?:view(?:point)?|[\\p{L}]*aussicht(?:s[\\p{L}]*)?|" +
+                "panorama[\\p{L}]*|lookout|[\\p{L}]*blick)${WB_END}"
+        )
+        private val FIRST_AID_PATTERN = Regex(
+            "${WB_START}(?:first[\\s-]+aid|erste[\\s-]+hilfe|hospital|[\\p{L}]*arzt(?:praxis)?|" +
+                "[\\p{L}]*apotheke)${WB_END}"
+        )
+        private val TURN_LEFT_PATTERN = Regex("${WB_START}(?:left|links)${WB_END}")
+        private val TURN_RIGHT_PATTERN = Regex("${WB_START}(?:right|rechts)${WB_END}")
+        private val TURN_STRAIGHT_PATTERN = Regex("${WB_START}(?:straight|geradeaus)${WB_END}")
+
+        private val GPX_RULES: List<Pair<Regex, WaypointType>> = listOf(
+            WATER_PATTERN to POI_WATER,
+            SHELTER_PATTERN to POI_SHELTER,
+            BENCH_PATTERN to POI_BENCH,
+            SUMMIT_PATTERN to POI_SUMMIT,
+            FOOD_PATTERN to POI_FOOD,
+            DANGER_PATTERN to POI_DANGER,
+            VIEWPOINT_PATTERN to POI_VIEWPOINT,
+            FIRST_AID_PATTERN to POI_FIRST_AID,
+            TURN_LEFT_PATTERN to TURN_LEFT,
+            TURN_RIGHT_PATTERN to TURN_RIGHT,
+            TURN_STRAIGHT_PATTERN to TURN_STRAIGHT
+        )
+
+        private val TCX_MAP: Map<String, WaypointType> = mapOf(
+            "water" to POI_WATER,
+            "food" to POI_FOOD,
+            "shelter" to POI_SHELTER,
+            "summit" to POI_SUMMIT,
+            "valley" to POI_VIEWPOINT,
+            "danger" to POI_DANGER,
+            "first aid" to POI_FIRST_AID,
+            "left" to TURN_LEFT,
+            "right" to TURN_RIGHT,
+            "straight" to TURN_STRAIGHT
+        )
+
         /**
          * Heuristically classifies GPX symbol, type, and name into a standard [WaypointType].
          */
         fun fromGpx(sym: String?, type: String?, name: String?, desc: String? = null): WaypointType {
-            val text = "${sym ?: ""} ${type ?: ""} ${name ?: ""} ${desc ?: ""}".lowercase()
-            val hasKreuz = text.contains("gipfelkreuz") || (text.contains("kreuz") && !text.contains("kreuzung"))
-            return when {
-                text.contains("water") || text.contains("wasser") || text.contains("quelle") || text.contains("fountain") || text.contains("trinkwasser") -> POI_WATER
-                text.contains("unterstand") || text.contains("schutzhütte") || text.contains("schutzhuette") || text.contains("shelter") || text.contains("refuge") || text.contains("biwak") || text.contains("bivouac") -> POI_SHELTER
-                text.contains("bench") || text.contains("bank") || text.contains("rast") || text.contains("picnic") || text.contains("picknick") || text.contains("sitzgelegenheit") -> POI_BENCH
-                text.contains("summit") || text.contains("gipfel") || text.contains("peak") || text.contains("pass") || hasKreuz -> POI_SUMMIT
-                text.contains("food") || text.contains("cafe") || text.contains("café") || text.contains("restaurant") || text.contains("bäcker") || text.contains("bakery") || text.contains("essen") || text.contains("gasthof") || text.contains("hütte") || text.contains("grillplatz") -> POI_FOOD
-                text.contains("danger") || text.contains("gefahr") || text.contains("hazard") || text.contains("caution") || text.contains("warnung") -> POI_DANGER
-                text.contains("view") || text.contains("aussicht") || text.contains("panorama") || text.contains("lookout") || text.contains("blick") -> POI_VIEWPOINT
-                text.contains("first aid") || text.contains("erste hilfe") || text.contains("hospital") || text.contains("arzt") -> POI_FIRST_AID
-                text.contains("left") || text.contains("links") -> TURN_LEFT
-                text.contains("right") || text.contains("rechts") -> TURN_RIGHT
-                text.contains("straight") || text.contains("geradeaus") -> TURN_STRAIGHT
-                else -> GENERIC
-            }
+            val text = "${sym ?: ""} ${type ?: ""} ${name ?: ""} ${desc ?: ""}".lowercase(Locale.ROOT)
+            return GPX_RULES.firstOrNull { (pattern, _) -> pattern.containsMatchIn(text) }?.second ?: GENERIC
         }
 
         /**
          * Maps Garmin TCX standard PointType strings into [WaypointType].
          */
         fun fromTcx(pointType: String?): WaypointType {
-            return when (pointType?.trim()?.lowercase()) {
-                "water" -> POI_WATER
-                "food" -> POI_FOOD
-                "shelter" -> POI_SHELTER
-                "summit" -> POI_SUMMIT
-                "valley" -> POI_VIEWPOINT
-                "danger" -> POI_DANGER
-                "first aid" -> POI_FIRST_AID
-                "left" -> TURN_LEFT
-                "right" -> TURN_RIGHT
-                "straight" -> TURN_STRAIGHT
-                else -> GENERIC
-            }
+            val normalized = pointType?.trim()?.lowercase(Locale.ROOT) ?: return GENERIC
+            return TCX_MAP[normalized] ?: GENERIC
         }
     }
 }

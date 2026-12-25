@@ -73,8 +73,10 @@ data class MmpColumnDensityResult(
  * (`ATT-9819`, `REQ-REV-024`) and Fitness & Physiology longitudinal peak density (`ATT-9821`).
  *
  * @property durationsSec Ordered strictly ascending duration columns in seconds.
- * @property powerBinEdgesW Uniformly spaced bin boundary edges in Watts (length = `binCount + 1`, covering `[0, maxPowerGridW]`).
- * @property normalizedIntensity Per-duration vertical density columns (each length `binCount`, normalized to `[0f, 1f]`).
+ * @property powerBinEdgesW Uniformly spaced bin boundary edges in Watts
+ *   (length = `binCount + 1`, covering `[0, maxPowerGridW]`).
+ * @property normalizedIntensity Per-duration vertical density columns
+ *   (each length `binCount`, normalized to `[0f, 1f]`).
  * @property maxWatts Exact maximum power in Watts for each duration column.
  * @property medianWatts Exact P50 median positive pedaling power in Watts for each duration column.
  * @property isAvailable `true` when at least one duration column contains valid density data.
@@ -106,57 +108,37 @@ data class MmpDensityGrid(
      * interpolation between adjacent columns. Returns `null` when [isAvailable] is `false`.
      */
     fun lookupAtDuration(durationSec: Double): MmpDensityReadout? {
-        if (!isAvailable || durationsSec.isEmpty() || !durationSec.isFinite() || durationSec <= 0.0) {
-            return null
-        }
+        val validQuery = isAvailable && durationsSec.isNotEmpty() && durationSec.isFinite() && durationSec > 0.0
+        if (!validQuery) return null
+
         val firstDur = durationsSec.first()
         val lastDur = durationsSec.last()
         val clampedDur = durationSec.coerceIn(firstDur.toDouble(), lastDur.toDouble())
-        val snappedDur = clampedDur.roundToInt().coerceIn(firstDur, lastDur)
 
-        if (durationsSec.size == 1 || clampedDur <= firstDur.toDouble()) {
-            return MmpDensityReadout(
-                durationSeconds = firstDur,
-                maxWatts = maxWatts[0],
-                medianWatts = medianWatts.getOrNull(0)?.takeIf { it.isFinite() && it > 0.0 },
-                sampleCount = sampleCounts.getOrNull(0) ?: 0
-            )
+        return when {
+            durationsSec.size == 1 || clampedDur <= firstDur.toDouble() -> anchorReadout(0)
+            clampedDur >= lastDur.toDouble() -> anchorReadout(durationsSec.lastIndex)
+            else -> interpolateReadout(clampedDur, clampedDur.roundToInt().coerceIn(firstDur, lastDur))
         }
-        if (clampedDur >= lastDur.toDouble()) {
-            val lastIdx = durationsSec.lastIndex
-            return MmpDensityReadout(
-                durationSeconds = lastDur,
-                maxWatts = maxWatts[lastIdx],
-                medianWatts = medianWatts.getOrNull(lastIdx)?.takeIf { it.isFinite() && it > 0.0 },
-                sampleCount = sampleCounts.getOrNull(lastIdx) ?: 0
-            )
-        }
+    }
 
-        // Binary search for surrounding interval [lo, hi]
-        var lo = 0
-        var hi = durationsSec.lastIndex
-        while (hi - lo > 1) {
-            val mid = (lo + hi) ushr 1
-            if (durationsSec[mid].toDouble() <= clampedDur) lo = mid else hi = mid
-        }
+    private fun anchorReadout(index: Int): MmpDensityReadout = MmpDensityReadout(
+        durationSeconds = durationsSec[index],
+        maxWatts = maxWatts[index],
+        medianWatts = medianWatts.getOrNull(index)?.takeIf { it.isFinite() && it > 0.0 },
+        sampleCount = sampleCounts.getOrNull(index) ?: 0
+    )
 
-        val logLo = ln(durationsSec[lo].toDouble())
-        val logHi = ln(durationsSec[hi].toDouble())
-        val t = if (logHi > logLo) {
-            ((ln(clampedDur) - logLo) / (logHi - logLo)).coerceIn(0.0, 1.0)
-        } else {
-            0.0
-        }
-
-        // Snap cleanly to canonical anchors if within 3% log distance and evaluate exact anchor values
+    private fun interpolateReadout(clampedDur: Double, snappedDur: Int): MmpDensityReadout {
+        val (lo, hi, t) = findLogDurationBracket(clampedDur)
         val effectiveT = when {
-            t <= 0.03 -> 0.0
-            t >= 0.97 -> 1.0
+            t <= ANCHOR_SNAP_LOW_FRACTION -> 0.0
+            t >= ANCHOR_SNAP_HIGH_FRACTION -> 1.0
             else -> t
         }
         val resolvedDuration = when {
-            t <= 0.03 -> durationsSec[lo]
-            t >= 0.97 -> durationsSec[hi]
+            t <= ANCHOR_SNAP_LOW_FRACTION -> durationsSec[lo]
+            t >= ANCHOR_SNAP_HIGH_FRACTION -> durationsSec[hi]
             else -> snappedDur
         }
 
@@ -180,94 +162,96 @@ data class MmpDensityGrid(
         )
     }
 
+    private data class DurationBracket(val lo: Int, val hi: Int, val t: Double)
+
+    private fun findLogDurationBracket(clampedDur: Double): DurationBracket {
+        if (durationsSec.size == 1) return DurationBracket(0, 0, 0.0)
+        var lo = 0
+        var hi = durationsSec.lastIndex
+        while (hi - lo > 1) {
+            val mid = (lo + hi) ushr 1
+            if (durationsSec[mid].toDouble() <= clampedDur) lo = mid else hi = mid
+        }
+        val logLo = ln(durationsSec[lo].toDouble())
+        val logHi = ln(durationsSec[hi].toDouble())
+        val t = if (logHi > logLo) {
+            ((ln(clampedDur) - logLo) / (logHi - logLo)).coerceIn(0.0, 1.0)
+        } else {
+            0.0
+        }
+        return DurationBracket(lo, hi, t)
+    }
+
     /**
      * Bilinearly samples the normalized density intensity in `[0f, 1f]` at any `(durationSec, watts)`
      * coordinate in log-duration × linear-power space. Strictly returns `0f` outside the column range
      * or above the interpolated max power envelope so heatmap glow stays beneath the solid MMP curve.
      */
     fun sampleIntensity(durationSec: Double, watts: Double): Float {
-        if (!isAvailable || durationsSec.isEmpty() || binCount <= 0) return 0f
-        if (!durationSec.isFinite() || !watts.isFinite() || watts <= 0.0) return 0f
         val gridMaxW = maxPowerGridW
-        if (gridMaxW <= 0.0 || watts > gridMaxW) return 0f
+        if (!isInsideSampleDomain(durationSec, watts, gridMaxW)) return 0f
+        return sampleBilinearWithinEnvelope(durationSec, watts, gridMaxW)
+    }
 
+    private fun isInsideSampleDomain(durationSec: Double, watts: Double, gridMaxW: Double): Boolean {
+        val basicValid = isAvailable && durationsSec.isNotEmpty() && binCount > 0 && gridMaxW > 0.0
+        if (!basicValid) return false
+        val finitePositive = durationSec.isFinite() && watts.isFinite() && watts > 0.0 && watts <= gridMaxW
         val firstDur = durationsSec.first().toDouble()
         val lastDur = durationsSec.last().toDouble()
-        if (durationSec < firstDur - 1e-6 || durationSec > lastDur + 1e-6) return 0f
+        val inDurationSpan = durationSec >= firstDur - DURATION_RANGE_EPSILON &&
+            durationSec <= lastDur + DURATION_RANGE_EPSILON
+        return finitePositive && inDurationSpan
+    }
 
-        val clampedDur = durationSec.coerceIn(firstDur, lastDur)
-
-        val lo: Int
-        val hi: Int
-        val tx: Float
-        if (durationsSec.size == 1) {
-            lo = 0
-            hi = 0
-            tx = 0f
-        } else {
-            var left = 0
-            var right = durationsSec.lastIndex
-            while (right - left > 1) {
-                val mid = (left + right) ushr 1
-                if (durationsSec[mid].toDouble() <= clampedDur) left = mid else right = mid
-            }
-            lo = left
-            hi = right
-            val logLo = ln(durationsSec[lo].toDouble())
-            val logHi = ln(durationsSec[hi].toDouble())
-            tx = if (logHi > logLo) {
-                ((ln(clampedDur) - logLo) / (logHi - logLo)).toFloat().coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-        }
-
-        // Clip cleanly at the interpolated Max envelope so density stays underneath the solid MMP curve
+    private fun sampleBilinearWithinEnvelope(durationSec: Double, watts: Double, gridMaxW: Double): Float {
+        val firstDur = durationsSec.first().toDouble()
+        val lastDur = durationsSec.last().toDouble()
+        val (lo, hi, tDouble) = findLogDurationBracket(durationSec.coerceIn(firstDur, lastDur))
+        val tx = tDouble.toFloat()
         val envelopeMaxW = maxWatts[lo] + tx.toDouble() * (maxWatts[hi] - maxWatts[lo])
-        val binWidth = gridMaxW / binCount.toDouble()
-        if (watts > envelopeMaxW + binWidth * 0.25) return 0f
-
-        // Envelope-warped vertical sampling follows the downward power-duration slope smoothly across
-        // sparse longitudinal anchors (5s -> 1m -> 5m -> 20m) without horizontal shelf artifacts,
-        // while remaining bit-exact at every anchor column (tx = 0 or tx = 1).
-        fun sampleColumnAtWatts(col: FloatArray, targetWatts: Double): Float {
-            if (targetWatts <= 0.0 || targetWatts > gridMaxW) return 0f
-            val binCoord = ((targetWatts / gridMaxW) * binCount.toDouble() - 0.5)
-                .coerceIn(0.0, (binCount - 1).toDouble())
-            val b0 = floor(binCoord).toInt().coerceIn(0, binCount - 1)
-            val b1 = ceil(binCoord).toInt().coerceIn(0, binCount - 1)
-            val ty = (binCoord - b0.toDouble()).toFloat().coerceIn(0f, 1f)
-            return col[b0] + ty * (col[b1] - col[b0])
-        }
-
-        val wLo = if (envelopeMaxW > 0.0) watts * (maxWatts[lo] / envelopeMaxW) else watts
-        val wHi = if (envelopeMaxW > 0.0) watts * (maxWatts[hi] / envelopeMaxW) else watts
-        val vLo = sampleColumnAtWatts(normalizedIntensity[lo], wLo)
-        val vHi = sampleColumnAtWatts(normalizedIntensity[hi], wHi)
-        val raw = (vLo + tx * (vHi - vLo)).coerceIn(0f, 1f)
-
-        // Smooth feather right at the upper max envelope boundary
-        return if (watts > envelopeMaxW) {
-            val fade = (1.0 - (watts - envelopeMaxW) / (binWidth * 0.25)).toFloat().coerceIn(0f, 1f)
-            raw * fade
+        val featherWidth = (gridMaxW / binCount.toDouble()) * ENVELOPE_FEATHER_BIN_FRACTION
+        return if (watts > envelopeMaxW + featherWidth) {
+            0f
         } else {
-            raw
+            val wLo = if (envelopeMaxW > 0.0) watts * (maxWatts[lo] / envelopeMaxW) else watts
+            val wHi = if (envelopeMaxW > 0.0) watts * (maxWatts[hi] / envelopeMaxW) else watts
+            val vLo = sampleColumnAtWatts(normalizedIntensity[lo], wLo, gridMaxW)
+            val vHi = sampleColumnAtWatts(normalizedIntensity[hi], wHi, gridMaxW)
+            val raw = (vLo + tx * (vHi - vLo)).coerceIn(0f, 1f)
+            if (watts > envelopeMaxW) {
+                val fade = (1.0 - (watts - envelopeMaxW) / featherWidth).toFloat().coerceIn(0f, 1f)
+                raw * fade
+            } else {
+                raw
+            }
         }
+    }
+
+    private fun sampleColumnAtWatts(col: FloatArray, targetWatts: Double, gridMaxW: Double): Float {
+        if (targetWatts <= 0.0 || targetWatts > gridMaxW) return 0f
+        val binCoord = ((targetWatts / gridMaxW) * binCount.toDouble() - HALF_BIN_OFFSET)
+            .coerceIn(0.0, (binCount - 1).toDouble())
+        val b0 = floor(binCoord).toInt().coerceIn(0, binCount - 1)
+        val b1 = ceil(binCoord).toInt().coerceIn(0, binCount - 1)
+        val ty = (binCoord - b0.toDouble()).toFloat().coerceIn(0f, 1f)
+        return col[b0] + ty * (col[b1] - col[b0])
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is MmpDensityGrid) return false
-        if (durationsSec != other.durationsSec) return false
-        if (powerBinEdgesW != other.powerBinEdgesW) return false
-        if (normalizedIntensity.size != other.normalizedIntensity.size) return false
-        for (i in normalizedIntensity.indices) {
-            if (!normalizedIntensity[i].contentEquals(other.normalizedIntensity[i])) return false
-        }
-        return maxWatts == other.maxWatts &&
+        val metadataMatch = durationsSec == other.durationsSec &&
+            powerBinEdgesW == other.powerBinEdgesW &&
+            normalizedIntensity.size == other.normalizedIntensity.size &&
+            maxWatts == other.maxWatts &&
             medianWatts == other.medianWatts &&
             isAvailable == other.isAvailable &&
             sampleCounts == other.sampleCounts
+        if (!metadataMatch) return false
+        return normalizedIntensity.indices.all { i ->
+            normalizedIntensity[i].contentEquals(other.normalizedIntensity[i])
+        }
     }
 
     override fun hashCode(): Int {
@@ -286,6 +270,12 @@ data class MmpDensityGrid(
     }
 
     companion object {
+        private const val ANCHOR_SNAP_LOW_FRACTION = 0.03
+        private const val ANCHOR_SNAP_HIGH_FRACTION = 0.97
+        private const val DURATION_RANGE_EPSILON = 1e-6
+        private const val ENVELOPE_FEATHER_BIN_FRACTION = 0.25
+        private const val HALF_BIN_OFFSET = 0.5
+
         val EMPTY = MmpDensityGrid(
             durationsSec = emptyList(),
             powerBinEdgesW = emptyList(),
@@ -301,15 +291,6 @@ data class MmpDensityGrid(
 /**
  * Pure-Kotlin Power-Duration Density Calculator (`REQ-REV-024.1`, `ATT-9819`).
  *
- * Designed for dual reuse across:
- * 1. **Single-workout rolling-window density** (`WorkoutMmpCurveCard`, `ATT-9819`): $O(N)$ prefix sums
- *    over 1-Hz power arrays across ~20–24 log-spaced durations (`5s..min(ride, 3600s)`), excluding
- *    `0 W` coasting windows from column brightness normalization and computing exact Max & P50 median
- *    in linear time via iterative Quickselect (`< 5 ms` for 3-hour `10,800`-sample rides).
- * 2. **Longitudinal per-workout peak density** (`AthleteMmpCurveCard`, `ATT-9821`): Gaussian KDE
- *    column density & exact P50 median over per-workout peak sample lists (`computeColumnDensityFromSamples`,
- *    `computeGridFromDurationSamples`).
- *
  * Threading: Completely stateless with zero Android or UI framework dependencies.
  */
 object MmpDensityCalculator {
@@ -322,6 +303,18 @@ object MmpDensityCalculator {
     const val MAX_PLAUSIBLE_POWER_WATTS: Double = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS
     const val DEFAULT_MAX_GAP_SECONDS: Long = PowerPhysiologyCalculator.DEFAULT_MMP_MAX_GAP_SECONDS
 
+    private const val MIN_POWER_BIN_COUNT = 16
+    private const val MAX_POWER_BIN_COUNT = 64
+    private const val MIN_TARGET_DURATION_COUNT = 8
+    private const val MAX_TARGET_DURATION_COUNT = 32
+    private const val GRID_CEILING_HEADROOM_FACTOR = 1.02
+    private const val HALF_FACTOR = 0.5
+    private const val SILVERMAN_COEFF = 1.06
+    private const val SILVERMAN_EXPONENT = -0.2
+    private const val SILVERMAN_FALLBACK_BIN_MULTIPLIER = 1.15
+    private const val SILVERMAN_MIN_BINS = 1.0
+    private const val SILVERMAN_MAX_BINS = 2.5
+
     /** Canonical MMP benchmark anchor durations always included when covered by ride duration. */
     @JvmField
     val ANCHOR_DURATIONS_SEC: IntArray = intArrayOf(5, 60, 300, 1200)
@@ -329,18 +322,22 @@ object MmpDensityCalculator {
     /** Light 3-tap vertical Gaussian smoothing weights (sum = 1.0) preserving narrow & bimodal bands. */
     private val VERTICAL_SMOOTH_KERNEL = floatArrayOf(0.20f, 0.60f, 0.20f)
 
+    private data class SegmentStats(
+        val maxSegmentLen: Int,
+        val totalSamples: Int,
+        val totalPositiveSamples: Int
+    )
+
+    private data class MaxScanResult(
+        val colMaxRaw: DoubleArray,
+        val overallMaxWatts: Double
+    )
+
     /**
      * Computes a 2D power-duration rolling-window density grid from a single workout's 1-Hz power stream.
-     *
-     * @param powerSamplesWatts 1-Hz power samples in Watts (`null`, non-finite, negative, or `> 2500 W` are sanitized).
-     * @param timestampsSec Optional parallel timestamps in epoch seconds used to split segments across pauses (`> 15 s`).
-     * @param binCount Number of vertical power bins (clamped to `16..64`, default `40`).
-     * @param targetDurationCount Approximate number of log-spaced durations (default `22`, plus mandatory anchors).
-     * @param maxDurationCapSec Upper cap on single-workout duration axis (default `3600` s = 60 min).
-     * @param explicitMaxPowerW Optional explicit upper power ceiling for bin edges (otherwise auto-sized to observed max).
-     * @param maxGapSec Maximum gap in seconds before splitting contiguous rolling segments.
      */
     @JvmOverloads
+    @Suppress("LongParameterList")
     fun computeSingleWorkoutDensity(
         powerSamplesWatts: List<Double?>,
         timestampsSec: List<Long?> = emptyList(),
@@ -352,10 +349,57 @@ object MmpDensityCalculator {
     ): MmpDensityGrid {
         if (powerSamplesWatts.size < MIN_DURATION_SEC) return MmpDensityGrid.EMPTY
 
-        val safeBinCount = binCount.coerceIn(16, 64)
+        val safeBinCount = binCount.coerceIn(MIN_POWER_BIN_COUNT, MAX_POWER_BIN_COUNT)
         val segments = buildContiguousSegments(powerSamplesWatts, timestampsSec, maxGapSec)
-        if (segments.isEmpty()) return MmpDensityGrid.EMPTY
+        val stats = summarizeSegments(segments)
+        return if (stats.maxSegmentLen < MIN_DURATION_SEC || stats.totalPositiveSamples == 0) {
+            MmpDensityGrid.EMPTY
+        } else {
+            buildSingleWorkoutGridFromSegments(
+                segments = segments,
+                stats = stats,
+                safeBinCount = safeBinCount,
+                targetDurationCount = targetDurationCount,
+                maxDurationCapSec = maxDurationCapSec,
+                explicitMaxPowerW = explicitMaxPowerW
+            )
+        }
+    }
 
+    @Suppress("LongParameterList")
+    private fun buildSingleWorkoutGridFromSegments(
+        segments: List<ContiguousSegment>,
+        stats: SegmentStats,
+        safeBinCount: Int,
+        targetDurationCount: Int,
+        maxDurationCapSec: Int,
+        explicitMaxPowerW: Double?
+    ): MmpDensityGrid {
+        val effectiveMaxDur = min(stats.maxSegmentLen, maxDurationCapSec.coerceAtLeast(MIN_DURATION_SEC))
+        val candidateDurations = buildLogSpacedDurations(
+            minSec = MIN_DURATION_SEC,
+            maxSec = effectiveMaxDur,
+            targetCount = targetDurationCount.coerceIn(MIN_TARGET_DURATION_COUNT, MAX_TARGET_DURATION_COUNT)
+        )
+        val scan = scanMaxPowerPerDuration(segments, candidateDurations)
+        return if (scan.overallMaxWatts <= 0.0 || !scan.overallMaxWatts.isFinite()) {
+            MmpDensityGrid.EMPTY
+        } else {
+            val gridMaxW = explicitMaxPowerW
+                ?.takeIf { it.isFinite() && it >= scan.overallMaxWatts && it > 0.0 }
+                ?: max(scan.overallMaxWatts * GRID_CEILING_HEADROOM_FACTOR, MIN_POWER_GRID_CEILING_W)
+            assembleSingleWorkoutGrid(
+                segments = segments,
+                candidateDurations = candidateDurations,
+                colMaxRaw = scan.colMaxRaw,
+                gridMaxW = gridMaxW,
+                safeBinCount = safeBinCount,
+                totalSamples = stats.totalSamples
+            )
+        }
+    }
+
+    private fun summarizeSegments(segments: List<ContiguousSegment>): SegmentStats {
         var maxSegmentLen = 0
         var totalSamples = 0
         var totalPositiveSamples = 0
@@ -365,54 +409,54 @@ object MmpDensityCalculator {
             totalSamples += len
             totalPositiveSamples += seg.posPrefix[len]
         }
-        if (maxSegmentLen < MIN_DURATION_SEC || totalPositiveSamples == 0) {
-            return MmpDensityGrid.EMPTY
-        }
+        return SegmentStats(maxSegmentLen, totalSamples, totalPositiveSamples)
+    }
 
-        val effectiveMaxDur = min(maxSegmentLen, maxDurationCapSec.coerceAtLeast(MIN_DURATION_SEC))
-        val candidateDurations = buildLogSpacedDurations(
-            minSec = MIN_DURATION_SEC,
-            maxSec = effectiveMaxDur,
-            targetCount = targetDurationCount.coerceIn(8, 32)
-        )
-        if (candidateDurations.isEmpty()) return MmpDensityGrid.EMPTY
-
-        // Pass 1: O(N * D) fast scan to determine exact per-duration max and overall ceiling (zero allocations)
+    private fun scanMaxPowerPerDuration(
+        segments: List<ContiguousSegment>,
+        candidateDurations: List<Int>
+    ): MaxScanResult {
         val colMaxRaw = DoubleArray(candidateDurations.size)
         var overallMaxWatts = 0.0
         for (dIdx in candidateDurations.indices) {
-            val d = candidateDurations[dIdx]
-            val invD = 1.0 / d.toDouble()
-            var best = 0.0
-            for (seg in segments) {
-                val len = seg.values.size
-                if (len < d) continue
-                val sumP = seg.sumPrefix
-                val posP = seg.posPrefix
-                for (end in d..len) {
-                    val start = end - d
-                    if (posP[end] - posP[start] <= 0) continue
-                    val mean = (sumP[end] - sumP[start]) * invD
-                    if (mean > best && mean <= MAX_PLAUSIBLE_POWER_WATTS) {
-                        best = mean
-                    }
-                }
-            }
+            val best = findMaxWindowMeanForDuration(segments, candidateDurations[dIdx])
             colMaxRaw[dIdx] = best
             if (best > overallMaxWatts) overallMaxWatts = best
         }
+        return MaxScanResult(colMaxRaw, overallMaxWatts)
+    }
 
-        if (overallMaxWatts <= 0.0 || !overallMaxWatts.isFinite()) {
-            return MmpDensityGrid.EMPTY
+    private fun findMaxWindowMeanForDuration(segments: List<ContiguousSegment>, durationSec: Int): Double {
+        val invD = 1.0 / durationSec.toDouble()
+        var best = 0.0
+        for (seg in segments) {
+            val len = seg.values.size
+            if (len < durationSec) continue
+            val sumP = seg.sumPrefix
+            val posP = seg.posPrefix
+            for (end in durationSec..len) {
+                val start = end - durationSec
+                if (posP[end] - posP[start] <= 0) continue
+                val mean = (sumP[end] - sumP[start]) * invD
+                if (mean > best && mean <= MAX_PLAUSIBLE_POWER_WATTS) {
+                    best = mean
+                }
+            }
         }
+        return best
+    }
 
-        val gridMaxW = explicitMaxPowerW
-            ?.takeIf { it.isFinite() && it >= overallMaxWatts && it > 0.0 }
-            ?: max(overallMaxWatts * 1.02, MIN_POWER_GRID_CEILING_W)
+    @Suppress("LongParameterList")
+    private fun assembleSingleWorkoutGrid(
+        segments: List<ContiguousSegment>,
+        candidateDurations: List<Int>,
+        colMaxRaw: DoubleArray,
+        gridMaxW: Double,
+        safeBinCount: Int,
+        totalSamples: Int
+    ): MmpDensityGrid {
         val binEdges = buildUniformBinEdges(gridMaxW, safeBinCount)
         val binScale = safeBinCount.toDouble() / gridMaxW
-
-        // Reusable primitive working buffers (zero per-window boxing)
         val positiveMeansBuf = DoubleArray(totalSamples)
         val rawCounts = FloatArray(safeBinCount)
         val smoothed = FloatArray(safeBinCount)
@@ -423,73 +467,25 @@ object MmpDensityCalculator {
         val medianList = ArrayList<Double>(candidateDurations.size)
         val countList = ArrayList<Int>(candidateDurations.size)
 
-        // Pass 2: Bin positive rolling windows (strictly excluding 0 W coasting windows),
-        // compute exact P50 via linear-time Quickselect, lightly smooth, and normalize peak to 1.0f.
         for (dIdx in candidateDurations.indices) {
-            val colMax = colMaxRaw[dIdx]
-            if (colMax <= 0.0) continue
-            val d = candidateDurations[dIdx]
-            val invD = 1.0 / d.toDouble()
-
-            rawCounts.fill(0f)
-            var count = 0
-
-            for (seg in segments) {
-                val len = seg.values.size
-                if (len < d) continue
-                val sumP = seg.sumPrefix
-                val posP = seg.posPrefix
-                for (end in d..len) {
-                    val start = end - d
-                    // 0 W coasting exclusion: windows with zero positive pedaling samples are omitted
-                    if (posP[end] - posP[start] <= 0) continue
-                    val mean = (sumP[end] - sumP[start]) * invD
-                    if (mean <= 0.0 || mean > MAX_PLAUSIBLE_POWER_WATTS) continue
-                    positiveMeansBuf[count++] = mean
-                    val binIdx = (mean * binScale).toInt().coerceIn(0, safeBinCount - 1)
-                    rawCounts[binIdx] += 1f
-                }
-            }
-
-            if (count == 0) continue
-
-            val median = computeExactMedianInPlace(positiveMeansBuf, count)
-
-            // Light 3-tap vertical Gaussian smoothing while strictly suppressing bleed above colMax
-            val maxAllowedBin = (colMax * binScale).toInt().coerceIn(0, safeBinCount - 1)
-            var peakSmoothed = 0f
-            for (b in 0 until safeBinCount) {
-                if (b > maxAllowedBin) {
-                    smoothed[b] = 0f
-                    continue
-                }
-                val leftVal = if (b > 0) rawCounts[b - 1] else rawCounts[b]
-                val centerVal = rawCounts[b]
-                val rightVal = if (b + 1 <= maxAllowedBin) rawCounts[b + 1] else 0f
-                val valSmoothed = VERTICAL_SMOOTH_KERNEL[0] * leftVal +
-                    VERTICAL_SMOOTH_KERNEL[1] * centerVal +
-                    VERTICAL_SMOOTH_KERNEL[2] * rightVal
-                smoothed[b] = valSmoothed
-                if (valSmoothed > peakSmoothed) peakSmoothed = valSmoothed
-            }
-
-            if (peakSmoothed <= 0f) continue
-
-            val normalized = FloatArray(safeBinCount)
-            val invPeak = 1f / peakSmoothed
-            for (b in 0 until safeBinCount) {
-                normalized[b] = (smoothed[b] * invPeak).coerceIn(0f, 1f)
-            }
-
-            validDurations.add(d)
-            intensityCols.add(normalized)
-            maxList.add(colMax)
-            medianList.add(median)
-            countList.add(count)
+            val col = computeSingleDurationColumn(
+                segments = segments,
+                durationSec = candidateDurations[dIdx],
+                colMax = colMaxRaw[dIdx],
+                binScale = binScale,
+                safeBinCount = safeBinCount,
+                positiveMeansBuf = positiveMeansBuf,
+                rawCounts = rawCounts,
+                smoothed = smoothed
+            ) ?: continue
+            validDurations.add(candidateDurations[dIdx])
+            intensityCols.add(col.normalizedIntensity)
+            maxList.add(col.maxWatts)
+            medianList.add(col.medianWatts)
+            countList.add(col.sampleCount)
         }
 
         if (validDurations.isEmpty()) return MmpDensityGrid.EMPTY
-
         return MmpDensityGrid(
             durationsSec = validDurations,
             powerBinEdgesW = binEdges,
@@ -501,17 +497,134 @@ object MmpDensityCalculator {
         )
     }
 
+    @Suppress("LongParameterList")
+    private fun computeSingleDurationColumn(
+        segments: List<ContiguousSegment>,
+        durationSec: Int,
+        colMax: Double,
+        binScale: Double,
+        safeBinCount: Int,
+        positiveMeansBuf: DoubleArray,
+        rawCounts: FloatArray,
+        smoothed: FloatArray
+    ): MmpColumnDensityResult? {
+        if (colMax <= 0.0) return null
+        val count = binRollingWindows(segments, durationSec, binScale, safeBinCount, positiveMeansBuf, rawCounts)
+        val normalized = if (count > 0) {
+            smoothAndNormalizeColumn(rawCounts, smoothed, colMax, binScale, safeBinCount)
+        } else {
+            null
+        }
+        return normalized?.let {
+            MmpColumnDensityResult(
+                normalizedIntensity = it,
+                maxWatts = colMax,
+                medianWatts = computeExactMedianInPlace(positiveMeansBuf, count),
+                sampleCount = count,
+                isAvailable = true
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun binRollingWindows(
+        segments: List<ContiguousSegment>,
+        durationSec: Int,
+        binScale: Double,
+        safeBinCount: Int,
+        positiveMeansBuf: DoubleArray,
+        rawCounts: FloatArray
+    ): Int {
+        val invD = 1.0 / durationSec.toDouble()
+        rawCounts.fill(0f)
+        var count = 0
+        for (seg in segments) {
+            if (seg.values.size >= durationSec) {
+                count = binSegmentRollingWindows(
+                    seg = seg,
+                    durationSec = durationSec,
+                    invD = invD,
+                    binScale = binScale,
+                    safeBinCount = safeBinCount,
+                    positiveMeansBuf = positiveMeansBuf,
+                    rawCounts = rawCounts,
+                    startCount = count
+                )
+            }
+        }
+        return count
+    }
+
+    @Suppress("LongParameterList")
+    private fun binSegmentRollingWindows(
+        seg: ContiguousSegment,
+        durationSec: Int,
+        invD: Double,
+        binScale: Double,
+        safeBinCount: Int,
+        positiveMeansBuf: DoubleArray,
+        rawCounts: FloatArray,
+        startCount: Int
+    ): Int {
+        var count = startCount
+        val sumP = seg.sumPrefix
+        val posP = seg.posPrefix
+        for (end in durationSec..seg.values.size) {
+            val start = end - durationSec
+            if (posP[end] - posP[start] <= 0) continue
+            val mean = (sumP[end] - sumP[start]) * invD
+            if (mean > 0.0 && mean <= MAX_PLAUSIBLE_POWER_WATTS) {
+                positiveMeansBuf[count++] = mean
+                val binIdx = (mean * binScale).toInt().coerceIn(0, safeBinCount - 1)
+                rawCounts[binIdx] += 1f
+            }
+        }
+        return count
+    }
+
+    private fun smoothAndNormalizeColumn(
+        rawCounts: FloatArray,
+        smoothed: FloatArray,
+        colMax: Double,
+        binScale: Double,
+        safeBinCount: Int
+    ): FloatArray? {
+        val maxAllowedBin = (colMax * binScale).toInt().coerceIn(0, safeBinCount - 1)
+        var peakSmoothed = 0f
+        for (b in 0 until safeBinCount) {
+            if (b > maxAllowedBin) {
+                smoothed[b] = 0f
+                continue
+            }
+            val leftVal = if (b > 0) rawCounts[b - 1] else rawCounts[b]
+            val centerVal = rawCounts[b]
+            val rightVal = if (b + 1 <= maxAllowedBin) rawCounts[b + 1] else 0f
+            val valSmoothed = VERTICAL_SMOOTH_KERNEL[0] * leftVal +
+                VERTICAL_SMOOTH_KERNEL[1] * centerVal +
+                VERTICAL_SMOOTH_KERNEL[2] * rightVal
+            smoothed[b] = valSmoothed
+            if (valSmoothed > peakSmoothed) peakSmoothed = valSmoothed
+        }
+        if (peakSmoothed <= 0f) return null
+
+        val normalized = FloatArray(safeBinCount)
+        val invPeak = 1f / peakSmoothed
+        for (b in 0 until safeBinCount) {
+            normalized[b] = (smoothed[b] * invPeak).coerceIn(0f, 1f)
+        }
+        return normalized
+    }
+
+    private data class FilteredSampleStats(
+        val valid: DoubleArray,
+        val count: Int,
+        val maxW: Double,
+        val sum: Double
+    )
+
     /**
      * Shared column-density / Gaussian KDE helper for discrete power sample lists (e.g., longitudinal
      * per-workout peaks in Fitness & Physiology `ATT-9821`).
-     *
-     * Filters out non-finite, `<= 0 W`, and `> MAX_PLAUSIBLE_POWER_WATTS` samples. When fewer than
-     * [minSampleCount] valid samples remain, returns `isAvailable = false`.
-     *
-     * @param samplesWatts Raw positive power samples for one duration column.
-     * @param powerBinEdgesW Uniformly spaced bin boundary edges (length = `binCount + 1`).
-     * @param minSampleCount Minimum valid samples required (e.g. `3` for longitudinal windows).
-     * @param gaussianBandwidthBins Optional fixed KDE bandwidth in bin units; if `<= 0.0`, uses adaptive Silverman bandwidth clamped to `[1.0, 2.5]` bins.
      */
     @JvmOverloads
     fun computeColumnDensityFromSamples(
@@ -525,6 +638,29 @@ object MmpDensityCalculator {
             return MmpColumnDensityResult(FloatArray(binCount), 0.0, 0.0, 0, false)
         }
 
+        val stats = filterPlausibleSamples(samplesWatts)
+        val binWidth = (powerBinEdgesW.last() - powerBinEdgesW.first()) / binCount.toDouble()
+        val hasEnoughSamples = stats.count >= minSampleCount.coerceAtLeast(1) && stats.maxW > 0.0
+        val density = if (hasEnoughSamples && binWidth.isFinite() && binWidth > 0.0) {
+            val bandwidthW = resolveKdeBandwidth(stats, binWidth, gaussianBandwidthBins)
+            evaluateGaussianKdeColumn(stats, powerBinEdgesW, binCount, binWidth, bandwidthW)
+        } else {
+            null
+        }
+        return if (density == null) {
+            MmpColumnDensityResult(FloatArray(binCount), stats.maxW, 0.0, stats.count, false)
+        } else {
+            MmpColumnDensityResult(
+                normalizedIntensity = density,
+                maxWatts = stats.maxW,
+                medianWatts = computeExactMedianInPlace(stats.valid, stats.count),
+                sampleCount = stats.count,
+                isAvailable = true
+            )
+        }
+    }
+
+    private fun filterPlausibleSamples(samplesWatts: List<Double>): FilteredSampleStats {
         val valid = DoubleArray(samplesWatts.size)
         var count = 0
         var maxW = 0.0
@@ -536,74 +672,63 @@ object MmpDensityCalculator {
                 if (raw > maxW) maxW = raw
             }
         }
+        return FilteredSampleStats(valid, count, maxW, sum)
+    }
 
-        if (count < minSampleCount.coerceAtLeast(1) || maxW <= 0.0) {
-            return MmpColumnDensityResult(FloatArray(binCount), maxW, 0.0, count, false)
+    private fun resolveKdeBandwidth(
+        stats: FilteredSampleStats,
+        binWidth: Double,
+        gaussianBandwidthBins: Double
+    ): Double {
+        if (gaussianBandwidthBins > 0.0 && gaussianBandwidthBins.isFinite()) {
+            return gaussianBandwidthBins * binWidth
         }
-
-        val gridMinW = powerBinEdgesW.first()
-        val gridMaxW = powerBinEdgesW.last()
-        val binWidth = (gridMaxW - gridMinW) / binCount.toDouble()
-        if (!binWidth.isFinite() || binWidth <= 0.0) {
-            return MmpColumnDensityResult(FloatArray(binCount), maxW, 0.0, count, false)
-        }
-
-        val mean = sum / count.toDouble()
+        val mean = stats.sum / stats.count.toDouble()
         var sumSq = 0.0
-        for (i in 0 until count) {
-            val diff = valid[i] - mean
+        for (i in 0 until stats.count) {
+            val diff = stats.valid[i] - mean
             sumSq += diff * diff
         }
-        val stdDev = if (count > 1) sqrt(sumSq / (count - 1).toDouble()) else 0.0
-
-        val bandwidthW = if (gaussianBandwidthBins > 0.0 && gaussianBandwidthBins.isFinite()) {
-            gaussianBandwidthBins * binWidth
+        val stdDev = if (stats.count > 1) sqrt(sumSq / (stats.count - 1).toDouble()) else 0.0
+        val silverman = if (stdDev > 0.0) {
+            SILVERMAN_COEFF * stdDev * Math.pow(stats.count.toDouble(), SILVERMAN_EXPONENT)
         } else {
-            // Silverman's rule of thumb clamped to [1.0, 2.5] bins so small workout counts look smooth without over-blurring
-            val silverman = if (stdDev > 0.0) {
-                1.06 * stdDev * Math.pow(count.toDouble(), -0.2)
-            } else {
-                binWidth * 1.15
-            }
-            silverman.coerceIn(binWidth * 1.0, binWidth * 2.5)
+            binWidth * SILVERMAN_FALLBACK_BIN_MULTIPLIER
         }
-        val invTwoH2 = 1.0 / (2.0 * bandwidthW * bandwidthW)
+        return silverman.coerceIn(binWidth * SILVERMAN_MIN_BINS, binWidth * SILVERMAN_MAX_BINS)
+    }
 
+    private fun evaluateGaussianKdeColumn(
+        stats: FilteredSampleStats,
+        powerBinEdgesW: List<Double>,
+        binCount: Int,
+        binWidth: Double,
+        bandwidthW: Double
+    ): FloatArray? {
+        val invTwoH2 = 1.0 / (2.0 * bandwidthW * bandwidthW)
         val density = FloatArray(binCount)
         var peak = 0f
         for (b in 0 until binCount) {
-            val centerW = 0.5 * (powerBinEdgesW[b] + powerBinEdgesW[b + 1])
-            if (centerW > maxW + binWidth * 0.5) {
+            val centerW = HALF_FACTOR * (powerBinEdgesW[b] + powerBinEdgesW[b + 1])
+            if (centerW > stats.maxW + binWidth * HALF_FACTOR) {
                 density[b] = 0f
                 continue
             }
             var acc = 0.0
-            for (i in 0 until count) {
-                val delta = centerW - valid[i]
+            for (i in 0 until stats.count) {
+                val delta = centerW - stats.valid[i]
                 acc += exp(-delta * delta * invTwoH2)
             }
             val v = acc.toFloat()
             density[b] = v
             if (v > peak) peak = v
         }
-
-        if (peak <= 0f) {
-            return MmpColumnDensityResult(FloatArray(binCount), maxW, 0.0, count, false)
-        }
-
+        if (peak <= 0f) return null
         val invPeak = 1f / peak
         for (b in 0 until binCount) {
             density[b] = (density[b] * invPeak).coerceIn(0f, 1f)
         }
-
-        val medianW = computeExactMedianInPlace(valid, count)
-        return MmpColumnDensityResult(
-            normalizedIntensity = density,
-            maxWatts = maxW,
-            medianWatts = medianW,
-            sampleCount = count,
-            isAvailable = true
-        )
+        return density
     }
 
     /**
@@ -618,26 +743,16 @@ object MmpDensityCalculator {
         explicitMaxPowerW: Double? = null,
         gaussianBandwidthBins: Double = 0.0
     ): MmpDensityGrid {
-        if (samplesByDurationSec.isEmpty()) return MmpDensityGrid.EMPTY
-        val safeBinCount = binCount.coerceIn(16, 64)
+        val safeBinCount = binCount.coerceIn(MIN_POWER_BIN_COUNT, MAX_POWER_BIN_COUNT)
         val sortedEntries = samplesByDurationSec.entries
             .filter { it.key > 0 && it.value.isNotEmpty() }
             .sortedBy { it.key }
-        if (sortedEntries.isEmpty()) return MmpDensityGrid.EMPTY
-
-        var maxObserved = 0.0
-        for ((_, samples) in sortedEntries) {
-            for (w in samples) {
-                if (w.isFinite() && w > maxObserved && w <= MAX_PLAUSIBLE_POWER_WATTS) {
-                    maxObserved = w
-                }
-            }
-        }
+        val maxObserved = findMaxObservedPlausiblePower(sortedEntries)
         if (maxObserved <= 0.0) return MmpDensityGrid.EMPTY
 
         val gridMaxW = explicitMaxPowerW
             ?.takeIf { it.isFinite() && it >= maxObserved && it > 0.0 }
-            ?: max(maxObserved * 1.02, MIN_POWER_GRID_CEILING_W)
+            ?: max(maxObserved * GRID_CEILING_HEADROOM_FACTOR, MIN_POWER_GRID_CEILING_W)
         val binEdges = buildUniformBinEdges(gridMaxW, safeBinCount)
 
         val durations = ArrayList<Int>(sortedEntries.size)
@@ -662,17 +777,31 @@ object MmpDensityCalculator {
             }
         }
 
-        if (durations.isEmpty()) return MmpDensityGrid.EMPTY
+        return if (durations.isEmpty()) {
+            MmpDensityGrid.EMPTY
+        } else {
+            MmpDensityGrid(
+                durationsSec = durations,
+                powerBinEdgesW = binEdges,
+                normalizedIntensity = intensities,
+                maxWatts = maxList,
+                medianWatts = medianList,
+                isAvailable = true,
+                sampleCounts = countList
+            )
+        }
+    }
 
-        return MmpDensityGrid(
-            durationsSec = durations,
-            powerBinEdgesW = binEdges,
-            normalizedIntensity = intensities,
-            maxWatts = maxList,
-            medianWatts = medianList,
-            isAvailable = true,
-            sampleCounts = countList
-        )
+    private fun findMaxObservedPlausiblePower(sortedEntries: List<Map.Entry<Int, List<Double>>>): Double {
+        var maxObserved = 0.0
+        for ((_, samples) in sortedEntries) {
+            for (w in samples) {
+                if (w.isFinite() && w > maxObserved && w <= MAX_PLAUSIBLE_POWER_WATTS) {
+                    maxObserved = w
+                }
+            }
+        }
+        return maxObserved
     }
 
     /**
@@ -724,6 +853,23 @@ object MmpDensityCalculator {
         val posPrefix: IntArray
     )
 
+    private fun sanitizePlausiblePower(raw: Double?): Double =
+        if (raw != null && raw.isFinite() && raw in 0.0..MAX_PLAUSIBLE_POWER_WATTS) raw else 0.0
+
+    private fun buildSegmentFromValues(valuesList: List<Double>): ContiguousSegment {
+        val m = valuesList.size
+        val values = DoubleArray(m)
+        val sumPrefix = DoubleArray(m + 1)
+        val posPrefix = IntArray(m + 1)
+        for (k in 0 until m) {
+            val v = valuesList[k]
+            values[k] = v
+            sumPrefix[k + 1] = sumPrefix[k] + v
+            posPrefix[k + 1] = posPrefix[k] + if (v > 0.0) 1 else 0
+        }
+        return ContiguousSegment(values, sumPrefix, posPrefix)
+    }
+
     private fun buildContiguousSegments(
         powerSamplesWatts: List<Double?>,
         timestampsSec: List<Long?>,
@@ -732,17 +878,7 @@ object MmpDensityCalculator {
         val n = powerSamplesWatts.size
         val useTimestamps = timestampsSec.size == n && maxGapSec > 0L && timestampsSec.count { it != null } >= 2
         if (!useTimestamps) {
-            val values = DoubleArray(n)
-            val sumPrefix = DoubleArray(n + 1)
-            val posPrefix = IntArray(n + 1)
-            for (i in 0 until n) {
-                val raw = powerSamplesWatts[i]
-                val valid = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else 0.0
-                values[i] = valid
-                sumPrefix[i + 1] = sumPrefix[i] + valid
-                posPrefix[i + 1] = posPrefix[i] + if (valid > 0.0) 1 else 0
-            }
-            return listOf(ContiguousSegment(values, sumPrefix, posPrefix))
+            return listOf(buildFixedRateSegment(powerSamplesWatts))
         }
 
         val segments = ArrayList<ContiguousSegment>()
@@ -750,18 +886,8 @@ object MmpDensityCalculator {
         var prevTs: Long? = null
 
         fun flush() {
-            val m = curValues.size
-            if (m >= MIN_DURATION_SEC) {
-                val values = DoubleArray(m)
-                val sumPrefix = DoubleArray(m + 1)
-                val posPrefix = IntArray(m + 1)
-                for (k in 0 until m) {
-                    val v = curValues[k]
-                    values[k] = v
-                    sumPrefix[k + 1] = sumPrefix[k] + v
-                    posPrefix[k + 1] = posPrefix[k] + if (v > 0.0) 1 else 0
-                }
-                segments.add(ContiguousSegment(values, sumPrefix, posPrefix))
+            if (curValues.size >= MIN_DURATION_SEC) {
+                segments.add(buildSegmentFromValues(curValues))
             }
             curValues.clear()
             prevTs = null
@@ -769,58 +895,80 @@ object MmpDensityCalculator {
 
         for (i in 0 until n) {
             val ts = timestampsSec[i]
-            val raw = powerSamplesWatts[i]
-            val valid = if (raw != null && raw.isFinite() && raw >= 0.0 && raw <= MAX_PLAUSIBLE_POWER_WATTS) raw else 0.0
-
+            val valid = sanitizePlausiblePower(powerSamplesWatts[i])
             if (ts == null) {
                 flush()
                 continue
             }
-
-            val lastTs = prevTs
-            if (lastTs != null) {
-                val dt = ts - lastTs
-                if (dt == 0L) {
-                    if (curValues.isNotEmpty() && valid > curValues[curValues.lastIndex]) {
-                        curValues[curValues.lastIndex] = valid
-                    }
-                    continue
-                }
-                if (dt < 0L || dt > maxGapSec) {
-                    flush()
-                } else if (dt > 1L) {
-                    // Expand small multi-second sampling intervals (2..maxGapSec) into 1-Hz grid
-                    for (step in 1 until dt.toInt()) {
-                        curValues.add(valid)
-                    }
-                }
-            }
-            curValues.add(valid)
-            prevTs = ts
+            prevTs = appendTimestampedSample(ts, valid, prevTs, maxGapSec, curValues, ::flush)
         }
         flush()
         return segments
+    }
+
+    private fun buildFixedRateSegment(powerSamplesWatts: List<Double?>): ContiguousSegment {
+        val n = powerSamplesWatts.size
+        val values = DoubleArray(n)
+        val sumPrefix = DoubleArray(n + 1)
+        val posPrefix = IntArray(n + 1)
+        for (i in 0 until n) {
+            val valid = sanitizePlausiblePower(powerSamplesWatts[i])
+            values[i] = valid
+            sumPrefix[i + 1] = sumPrefix[i] + valid
+            posPrefix[i + 1] = posPrefix[i] + if (valid > 0.0) 1 else 0
+        }
+        return ContiguousSegment(values, sumPrefix, posPrefix)
+    }
+
+    @Suppress("LongParameterList")
+    private fun appendTimestampedSample(
+        ts: Long,
+        valid: Double,
+        prevTs: Long?,
+        maxGapSec: Long,
+        curValues: ArrayList<Double>,
+        flush: () -> Unit
+    ): Long {
+        if (prevTs != null) {
+            val dt = ts - prevTs
+            if (dt == 0L) {
+                if (curValues.isNotEmpty() && valid > curValues[curValues.lastIndex]) {
+                    curValues[curValues.lastIndex] = valid
+                }
+                return prevTs
+            }
+            if (dt < 0L || dt > maxGapSec) {
+                flush()
+            } else if (dt > 1L) {
+                for (step in 1 until dt.toInt()) {
+                    curValues.add(valid)
+                }
+            }
+        }
+        curValues.add(valid)
+        return ts
     }
 
     /**
      * Exact O(N) linear-time median over `array[0 until size]` via iterative 3-way Quickselect.
      * Mutates the prefix `array[0 until size]` in place with zero heap allocations.
      */
-    internal fun computeExactMedianInPlace(array: DoubleArray, size: Int): Double {
-        if (size <= 0) return 0.0
-        if (size == 1) return array[0]
-        val mid = size / 2
-        val upper = quickSelectInPlace(array, 0, size - 1, mid)
-        return if (size % 2 == 1) {
-            upper
-        } else {
-            // Maximum of elements strictly before mid equals the (mid - 1)-th order statistic
-            var lower = array[0]
-            for (i in 1 until mid) {
-                if (array[i] > lower) lower = array[i]
-            }
-            0.5 * (lower + upper)
+    internal fun computeExactMedianInPlace(array: DoubleArray, size: Int): Double = when {
+        size <= 0 -> 0.0
+        size == 1 -> array[0]
+        else -> {
+            val mid = size / 2
+            val upper = quickSelectInPlace(array, 0, size - 1, mid)
+            if (size % 2 == 1) upper else HALF_FACTOR * (maxInPrefix(array, mid) + upper)
         }
+    }
+
+    private fun maxInPrefix(array: DoubleArray, exclusiveEnd: Int): Double {
+        var maxVal = array[0]
+        for (i in 1 until exclusiveEnd) {
+            if (array[i] > maxVal) maxVal = array[i]
+        }
+        return maxVal
     }
 
     /**

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -63,6 +65,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun saveCalculatedPowerZones_atomicBatchCommit_updatesAllFields() = runBlocking {
         val (prefsDataStore, dataStore) = createTestDataStore()
 
@@ -93,6 +96,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun saveCalculatedHeartRateZones_atomicBatchCommit_updatesAllFields() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -115,6 +119,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun manualCutoffEdit_flipsCustomizedFlagToTrue() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -131,6 +136,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun resetToDefaults_resetsCustomizedFlagToFalse() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -142,6 +148,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun saveCalculatedPowerZones_invalidFtpOrCutoffs_abortsWithoutMutation() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -163,6 +170,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun unconfiguredState_returnsNullBaselines() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -174,6 +182,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun defaultConstantsAndSnapshot_matchCanonicalBaselines() {
         assertEquals(270, SettingsDataStore.DEFAULT_CYCLING_FTP)
         assertEquals(185, SettingsDataStore.DEFAULT_HR_MAX)
@@ -186,6 +195,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun getDefaultValueAndResetToDefaults_matchCanonicalBaselines() = runBlocking {
         val (_, dataStore) = createTestDataStore()
 
@@ -248,6 +258,7 @@ class SettingsDataStoreBaselinesTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun sportSpecificThresholdKeys_syncHrMaxFallbackAndSnapshotGetters_TST_SET_135_2() = runBlocking {
         val (prefsDataStore, dataStore) = createTestDataStore()
 

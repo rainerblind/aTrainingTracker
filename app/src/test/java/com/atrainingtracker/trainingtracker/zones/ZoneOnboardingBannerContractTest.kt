@@ -18,179 +18,112 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModel
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
+import com.atrainingtracker.trainingtracker.ui.settings.TEST_TAG_ZONE_ONBOARDING_BANNER
+import com.atrainingtracker.trainingtracker.ui.settings.TEST_TAG_ZONE_ONBOARDING_DISMISS
+import com.atrainingtracker.trainingtracker.ui.settings.TEST_TAG_ZONE_ONBOARDING_TEXT
+import com.atrainingtracker.trainingtracker.ui.settings.ZoneOnboardingBanner
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and UI contract test for the Contextual Guidance Banner and Zone Navigation Integration
- * under REQ-UI-374.3 and REQ-UI-374.4.
- *
- * Covers [TST-UI-337.4].
+ * Behavioral Compose UI and deep-link contract test for [ZoneOnboardingBanner]
+ * under REQ-UI-374.3 and REQ-UI-374.4 (`TST-UI-337.4`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ZoneOnboardingBannerContractTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    @Tst("TST-UI-337.4", "TST-GEO-004.4")
+    fun testZoneOnboardingBanner_rendersHrMessageAndDispatchesDismiss() {
+        var dismissed = false
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingBanner(
+                    promptReason = DeviceListViewModel.PROMPT_REASON_HR_PAIRED,
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(TEST_TAG_ZONE_ONBOARDING_BANNER).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TEST_TAG_ZONE_ONBOARDING_TEXT)
+            .assertIsDisplayed()
+            .assertTextEquals(context.getString(R.string.zone_onboarding_hr_banner))
+
+        composeTestRule.onNodeWithTag(TEST_TAG_ZONE_ONBOARDING_DISMISS).performClick()
+        assertTrue("Clicking dismiss button must invoke onDismiss callback", dismissed)
     }
 
     @Test
-    fun testZoneOnboardingBanner_componentContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/ZoneOnboardingBanner.kt")
-        val content = file.readText()
+    @Tst("TST-UI-337.4", "TST-GEO-004.4")
+    fun testZoneOnboardingBanner_rendersPowerMessage() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingBanner(
+                    promptReason = DeviceListViewModel.PROMPT_REASON_PWR_PAIRED,
+                    onDismiss = {}
+                )
+            }
+        }
 
-        // 1. Must define ZoneOnboardingBanner composable
-        assertTrue(
-            "ZoneOnboardingBanner must define composable",
-            content.contains("fun ZoneOnboardingBanner(")
-        )
+        composeTestRule.onNodeWithTag(TEST_TAG_ZONE_ONBOARDING_BANNER).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TEST_TAG_ZONE_ONBOARDING_TEXT)
+            .assertTextEquals(context.getString(R.string.zone_onboarding_pwr_banner))
+    }
 
-        // 2. Must accept promptReason, onDismiss, and modifier
-        assertTrue(
-            "ZoneOnboardingBanner must accept promptReason: String",
-            content.contains("promptReason: String")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must accept onDismiss: () -> Unit",
-            content.contains("onDismiss: () -> Unit")
-        )
+    @Test
+    @Tst("TST-UI-337.4", "TST-GEO-004.4")
+    fun testZoneOnboardingBanner_unknownReasonRendersNothing() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingBanner(
+                    promptReason = "unknown_reason",
+                    onDismiss = {}
+                )
+            }
+        }
 
-        // 3. Must use Material 3 primaryContainer color tokens
-        assertTrue(
-            "ZoneOnboardingBanner must use primaryContainer token",
-            content.contains("MaterialTheme.colorScheme.primaryContainer")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must use onPrimaryContainer token",
-            content.contains("MaterialTheme.colorScheme.onPrimaryContainer")
-        )
-
-        // 4. Must discriminate hr_paired and pwr_paired reasons
-        assertTrue(
-            "ZoneOnboardingBanner must handle PROMPT_REASON_HR_PAIRED",
-            content.contains("PROMPT_REASON_HR_PAIRED")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must handle PROMPT_REASON_PWR_PAIRED",
-            content.contains("PROMPT_REASON_PWR_PAIRED")
-        )
-
-        // 5. Must reference localization strings
-        assertTrue(
-            "ZoneOnboardingBanner must reference R.string.zone_onboarding_hr_banner",
-            content.contains("R.string.zone_onboarding_hr_banner")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must reference R.string.zone_onboarding_pwr_banner",
-            content.contains("R.string.zone_onboarding_pwr_banner")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must reference R.string.zone_onboarding_dismiss",
-            content.contains("R.string.zone_onboarding_dismiss")
-        )
-
-        // 6. Must define semantic test tags
-        assertTrue(
-            "ZoneOnboardingBanner must define TEST_TAG_ZONE_ONBOARDING_BANNER",
-            content.contains("TEST_TAG_ZONE_ONBOARDING_BANNER")
-        )
-        assertTrue(
-            "ZoneOnboardingBanner must define TEST_TAG_ZONE_ONBOARDING_DISMISS",
-            content.contains("TEST_TAG_ZONE_ONBOARDING_DISMISS")
+        assertEquals(
+            0,
+            composeTestRule.onAllNodesWithTag(TEST_TAG_ZONE_ONBOARDING_BANNER).fetchSemanticsNodes().size
         )
     }
 
     @Test
-    fun testDevicesTabbedScreen_zoneNavigationIntegrationContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreen.kt")
-        val content = file.readText()
-
-        // 1. Must accept onNavigateToZones callback
-        assertTrue(
-            "DevicesTabbedScreen must declare onNavigateToZones parameter",
-            content.contains("onNavigateToZones: ((initialTab: Int, promptReason: String?) -> Unit)? = null")
-        )
-
-        // 2. Must collect zoneNavigationEvent from listViewModel
-        assertTrue(
-            "DevicesTabbedScreen must collect zoneNavigationEvent",
-            content.contains("listViewModel.zoneNavigationEvent.collect")
-        )
-        assertTrue(
-            "DevicesTabbedScreen must invoke onNavigateToZones callback on event",
-            content.contains("onNavigateToZones?.invoke(event.initialTab, event.promptReason)")
-        )
-    }
-
-    @Test
-    fun testATrainingTrackerApp_zoneDeepLinkNavigationContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/navigation/ATrainingTrackerApp.kt")
-        val content = file.readText()
-
-        // 1. Must pass onNavigateToZones in SENSORS composable
-        assertTrue(
-            "ATrainingTrackerApp must wire onNavigateToZones in SENSORS route",
-            content.contains("onNavigateToZones = { initialTab, promptReason ->") &&
-            content.contains("navController.navigate(NavRoutes.trainingZones(initialTab, promptReason))")
-        )
-
-        // 2. Must register TRAINING_ZONES_PATTERN route with navigation arguments
-        assertTrue(
-            "ATrainingTrackerApp must register TRAINING_ZONES_PATTERN route",
-            content.contains("route = NavRoutes.TRAINING_ZONES_PATTERN")
-        )
-        assertTrue(
-            "ATrainingTrackerApp must configure ARG_INITIAL_TAB argument",
-            content.contains("navArgument(NavRoutes.ARG_INITIAL_TAB)")
-        )
-        assertTrue(
-            "ATrainingTrackerApp must configure ARG_PROMPT_REASON argument",
-            content.contains("navArgument(NavRoutes.ARG_PROMPT_REASON)")
-        )
-
-        // 3. Must pass initialTab and promptReason to ZoneSettingsScreen
-        assertTrue(
-            "ATrainingTrackerApp must forward arguments to ZoneSettingsScreen",
-            content.contains("ZoneSettingsScreen(") &&
-            content.contains("initialTab = initialTab") &&
-            content.contains("promptReason = promptReason")
-        )
-    }
-
-    @Test
-    fun testZonesSettingsActivity_bannerMountAndDismissContract() {
-        val file = findFile("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt")
-        val content = file.readText()
-
-        // 1. Must accept promptReason in ZoneSettingsScreen
-        assertTrue(
-            "ZoneSettingsScreen must accept promptReason parameter",
-            content.contains("promptReason: String? = null")
-        )
-
-        // 2. Must manage bannerVisible state with rememberSaveable
-        assertTrue(
-            "ZoneSettingsScreen must use rememberSaveable for bannerVisible",
-            content.contains("var bannerVisible by rememberSaveable { mutableStateOf(promptReason != null) }")
-        )
-
-        // 3. Must mount ZoneOnboardingBanner
-        assertTrue(
-            "ZoneSettingsScreen must render ZoneOnboardingBanner",
-            content.contains("ZoneOnboardingBanner(")
-        )
-
-        // 4. Must update SettingsDataStore configured flags on dismiss
-        assertTrue(
-            "ZoneSettingsScreen must set configured flags on dismiss",
-            content.contains("dataStore.setHrZonesConfigured(true)") &&
-            content.contains("dataStore.setPwrZonesConfigured(true)")
-        )
+    @Tst("TST-UI-337.4", "TST-GEO-004.4")
+    fun testZoneNavigationDeepLinkRouteFormat() {
+        val hrRoute = NavRoutes.trainingZones(0, DeviceListViewModel.PROMPT_REASON_HR_PAIRED)
+        val pwrRoute = NavRoutes.trainingZones(2, DeviceListViewModel.PROMPT_REASON_PWR_PAIRED)
+        assertTrue(hrRoute.contains("initialTab=0"))
+        assertTrue(hrRoute.contains("promptReason=${DeviceListViewModel.PROMPT_REASON_HR_PAIRED}"))
+        assertTrue(pwrRoute.contains("initialTab=2"))
+        assertTrue(pwrRoute.contains("promptReason=${DeviceListViewModel.PROMPT_REASON_PWR_PAIRED}"))
+        assertTrue(NavRoutes.TRAINING_ZONES_PATTERN.contains(NavRoutes.ARG_INITIAL_TAB))
+        assertTrue(NavRoutes.TRAINING_ZONES_PATTERN.contains(NavRoutes.ARG_PROMPT_REASON))
     }
 }

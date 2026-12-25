@@ -1,5 +1,7 @@
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.ContentResolver
 import android.content.Context
 import android.location.Location
@@ -76,6 +78,7 @@ class SchwaebischeAlbWaypointIntegrationTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testParseAllSchwaebischeAlbGpxFiles_extractsAll29WaypointsAccurately() = runTest {
         val dir = File("/home/rainer/Downloads/Schwaebische_Alb")
         if (!dir.exists()) {

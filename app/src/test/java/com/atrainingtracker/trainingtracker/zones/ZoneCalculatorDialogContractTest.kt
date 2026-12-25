@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
 import com.atrainingtracker.trainingtracker.ui.settings.HrMethod
@@ -38,6 +40,7 @@ import org.junit.Test
 class ZoneCalculatorDialogContractTest {
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun initialState_populatesStoredFtpOrFallback270W() {
         // Stored FTP present
         val holderWithFtp = ZoneCalculatorStateHolder(
@@ -61,6 +64,7 @@ class ZoneCalculatorDialogContractTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun onApplyClicked_whenCustomized_triggersOverwriteWarningModal() {
         val holder = ZoneCalculatorStateHolder(
             zoneType = ZoneType.PWR_BIKE,
@@ -95,6 +99,7 @@ class ZoneCalculatorDialogContractTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun onApplyClicked_whenNotCustomized_savesDirectlyWithoutModal() {
         val holder = ZoneCalculatorStateHolder(
             zoneType = ZoneType.PWR_BIKE,
@@ -111,6 +116,7 @@ class ZoneCalculatorDialogContractTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun reactiveValidation_karvonenSafetyInvariants() {
         val holder = ZoneCalculatorStateHolder(
             zoneType = ZoneType.HR_BIKE,
@@ -144,6 +150,7 @@ class ZoneCalculatorDialogContractTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun mutationLock_disablesCanApplyWhileSaving() {
         val holder = ZoneCalculatorStateHolder(
             zoneType = ZoneType.PWR_BIKE,
@@ -158,6 +165,7 @@ class ZoneCalculatorDialogContractTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun hrLthrAndThresholdAnchoredModels_prefillValidateAndCalculateZones_TST_SET_136_3() {
         val holder = ZoneCalculatorStateHolder(
             zoneType = ZoneType.HR_RUN,

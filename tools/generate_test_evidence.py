@@ -237,6 +237,24 @@ CRITICAL_SUBSYSTEMS = {
         "line_floor": 60.0,
         "branch_floor": 50.0,
     },
+    "physiology": {
+        "name": "Critical Physiology Engines",
+        "packages": ["com.atrainingtracker.trainingtracker.physiology"],
+        "line_floor": 70.0,
+        "branch_floor": 55.0,
+    },
+    "geo": {
+        "name": "Critical Geospatial & Polyline Math",
+        "packages": ["com.atrainingtracker.trainingtracker.geo"],
+        "line_floor": 70.0,
+        "branch_floor": 55.0,
+    },
+    "elevation": {
+        "name": "Critical Elevation & DEM Services",
+        "packages": ["com.atrainingtracker.trainingtracker.elevation"],
+        "line_floor": 65.0,
+        "branch_floor": 50.0,
+    },
 }
 
 GROUP_B_MANUAL_NFRS = [

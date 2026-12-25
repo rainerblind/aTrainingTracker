@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -59,6 +61,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testAllTurnDirectionDrawablesExistAndHaveStandard24dpViewport() {
         assertTrue("Drawable directory must exist", resDrawableDir.exists())
 
@@ -100,6 +103,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testAllTurnIconsAreSingleSubpathGroundedAtY20With2dpStemAndMarginClearance() {
         val dbFactory = DocumentBuilderFactory.newInstance()
         val dBuilder = dbFactory.newDocumentBuilder()
@@ -138,6 +142,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testAllTurnIconsUseUnified8x4FilledRightIsoscelesArrowhead() {
         val dbFactory = DocumentBuilderFactory.newInstance()
         val dBuilder = dbFactory.newDocumentBuilder()
@@ -180,6 +185,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testDiagonalTurnIconsUseExactTrigonometricArrowheadConstants() {
         // Wing overhang o = 3.0dp rotated by 45 degrees -> 3 / sqrt(2) = 2.12132...
         val exactWingComponent = 3.0 / kotlin.math.sqrt(2.0)
@@ -197,6 +203,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testTurnLeftAndRightArrowheadsAreVerticallyCenteredAtY10AndSymmetric() {
         val leftFile = File(resDrawableDir, "ic_turn_left.xml")
         val rightFile = File(resDrawableDir, "ic_turn_right.xml")
@@ -244,6 +251,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testSlightTurnIconsHaveStandardColorAndSafetyHeader() {
         val slightRightFile = File(resDrawableDir, "ic_turn_slight_right.xml")
         val slightLeftFile = File(resDrawableDir, "ic_turn_slight_left.xml")
@@ -269,6 +277,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testSlightTurnIconsGroundingAndStemWidth() {
         val dbFactory = DocumentBuilderFactory.newInstance()
         val dBuilder = dbFactory.newDocumentBuilder()
@@ -291,6 +300,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testTurnSlightLeftIsExactHorizontalReflectionOfTurnSlightRight() {
         val rightFile = File(resDrawableDir, "ic_turn_slight_right.xml")
         val leftFile = File(resDrawableDir, "ic_turn_slight_left.xml")
@@ -332,6 +342,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testTurnPromptBannerContainsPrivateGalleryAndDualThemePreviews() {
         assertTrue("TurnPromptBanner.kt must exist", turnPromptBannerFile.exists())
         val content = turnPromptBannerFile.readText()
@@ -355,6 +366,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testSharpTurnIconsHaveStandardColorAndSafetyHeader() {
         val sharpRightFile = File(resDrawableDir, "ic_turn_sharp_right.xml")
         val sharpLeftFile = File(resDrawableDir, "ic_turn_sharp_left.xml")
@@ -380,6 +392,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testSharpTurnIconsGroundingAndStemWidth() {
         val dbFactory = DocumentBuilderFactory.newInstance()
         val dBuilder = dbFactory.newDocumentBuilder()
@@ -402,6 +415,7 @@ class TurnDirectionIconContractTest {
     }
 
     @Test
+    @Tst("TST-UI-323")
     fun testTurnSharpLeftIsExactHorizontalReflectionOfTurnSharpRight() {
         val rightFile = File(resDrawableDir, "ic_turn_sharp_right.xml")
         val leftFile = File(resDrawableDir, "ic_turn_sharp_left.xml")

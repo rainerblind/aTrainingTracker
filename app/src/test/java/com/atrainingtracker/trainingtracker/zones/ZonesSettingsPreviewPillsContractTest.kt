@@ -18,108 +18,130 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
-import org.junit.Assert.assertFalse
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.settings.zones.ZonePreviewPill
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Contract and verification test suite for ATT-3776 (`REQ-UI-384` / `TST-UI-347` / Rule 38):
- * Verifies that `ZonesSettingsActivity.kt` replaces Material 3 `FilterChip` + `leadingIcon`
- * in the live preview zone selector with compact zone-tinted bordered pills (`ZonePreviewPill`),
- * guaranteeing single-line rendering across 5 and 7 zones up to 130% font scale and WCAG AA contrast.
+ * Behavioral Compose UI & WCAG contrast verification suite for [ZonePreviewPill]
+ * (`REQ-UI-384` / `TST-UI-347` / Rule 38).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi")
 class ZonesSettingsPreviewPillsContractTest {
 
-    private fun resolveZonesSettingsSource(): String {
-        val dirCandidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones"),
-            File("src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    @Tst("TST-UI-347", "TST-GEO-004.4")
+    fun testPreviewZoneSelectorRenders7CompactZonePreviewPillsWithSelectableSemantics() {
+        val colors = listOf(
+            TTColor.Zone1,
+            TTColor.Zone2,
+            TTColor.Zone3,
+            TTColor.Zone4,
+            TTColor.Zone5,
+            TTColor.Zone6,
+            TTColor.Zone7
         )
-        val dir = dirCandidates.firstOrNull { it.isDirectory }
-            ?: error("Could not locate ui/settings/zones directory")
-        return listOf("ZoneSettingsScreen.kt", "ZonePreviewComponents.kt")
-            .joinToString("\n") { File(dir, it).readText() }
+        var lastClicked = 1
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                var selectedZone by remember { mutableIntStateOf(1) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (z in 1..7) {
+                        ZonePreviewPill(
+                            label = "Z$z",
+                            zoneColor = colors[z - 1],
+                            selected = selectedZone == z,
+                            onClick = {
+                                selectedZone = z
+                                lastClicked = z
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        for (z in 1..7) {
+            composeTestRule.onNodeWithText("Z$z").assertIsDisplayed()
+        }
+        composeTestRule.onNodeWithText("Z1").assertIsSelected()
+        composeTestRule.onNodeWithText("Z7").assertIsNotSelected()
+
+        composeTestRule.onNodeWithText("Z7").performClick()
+        assertEquals(7, lastClicked)
+        composeTestRule.onNodeWithText("Z7").assertIsSelected()
+        composeTestRule.onNodeWithText("Z1").assertIsNotSelected()
     }
 
-    /**
-     * TST-UI-347.1: Verify `ZonesSettingsActivity.kt` defines and invokes `ZonePreviewPill`
-     * and contains zero `FilterChip(` invocations.
-     */
     @Test
-    fun testPreviewZoneSelectorUsesCompactZonePreviewPillsWithoutFilterChip() {
-        val source = resolveZonesSettingsSource()
-        assertFalse(
-            "ZonesSettingsActivity.kt must not use FilterChip in the preview zone selector (Rule 38)",
-            source.contains("FilterChip(")
-        )
-        assertTrue(
-            "ZonesSettingsActivity.kt must declare fun ZonePreviewPill(",
-            source.contains("fun ZonePreviewPill(")
-        )
-        assertTrue(
-            "ZonesSettingsActivity.kt must invoke ZonePreviewPill( inside SettingsScreenContent",
-            source.contains("ZonePreviewPill(")
-        )
-    }
-
-    /**
-     * TST-UI-347.2: Verify `ZonePreviewPill` applies selectable `Surface(selected = selected, onClick = onClick)`,
-     * `RoundedCornerShape(8.dp)`, subtle zone-tinted fills (`0.28f` / `0.12f`), zone-colored `BorderStroke`
-     * (`2.dp` / `1.dp`), and single-line `Text` (`maxLines = 1`, `softWrap = false`).
-     */
-    @Test
-    fun testZonePreviewPillAppliesZoneTintedFillBorderSelectableSemanticsAndSingleLineText() {
-        val source = resolveZonesSettingsSource()
-        val pillFnBlock = source.substringAfter("fun ZonePreviewPill(")
-        assertTrue("ZonePreviewPill must use selectable Surface(selected = selected", pillFnBlock.contains("selected = selected"))
-        assertTrue("ZonePreviewPill must use RoundedCornerShape(8.dp)", pillFnBlock.contains("RoundedCornerShape(8.dp)"))
-        assertTrue("ZonePreviewPill must tint background with 0.28f when selected and 0.12f when unselected",
-            pillFnBlock.contains("0.28f") && pillFnBlock.contains("0.12f"))
-        assertTrue("ZonePreviewPill must apply BorderStroke with 2.dp and 1.dp",
-            pillFnBlock.contains("BorderStroke(") && pillFnBlock.contains("2.dp") && pillFnBlock.contains("1.dp"))
-        assertTrue("ZonePreviewPill Text must enforce maxLines = 1", pillFnBlock.contains("maxLines = 1"))
-        assertTrue("ZonePreviewPill Text must enforce softWrap = false", pillFnBlock.contains("softWrap = false"))
-    }
-
-    /**
-     * TST-UI-347.3: Verify 7-zone horizontal width budget under 130% Large system font scale on a 360dp
-     * narrow viewport and WCAG AA >= 4.5:1 contrast ratio for `onSurface` text over `0.12f`/`0.28f` zone tints.
-     */
-    @Test
+    @Tst("TST-UI-347", "TST-GEO-004.4")
     fun test7ZonePillWidthBudgetUnder130PercentFontScaleAndWcagContrast() {
         val viewportWidthDp = 360.0
-        val outerHorizontalPaddingDp = 32.0 // 16.dp start + 16.dp end
+        val outerHorizontalPaddingDp = 32.0
         val zoneCount = 7
         val interPillSpacingDp = 6.0
         val totalSpacingDp = (zoneCount - 1) * interPillSpacingDp
         val pillWidthDp = (viewportWidthDp - outerHorizontalPaddingDp - totalSpacingDp) / zoneCount
-        val innerHorizontalPaddingDp = 8.0 // 4.dp start + 4.dp end
+        val innerHorizontalPaddingDp = 8.0
         val availableTextWidthDp = pillWidthDp - innerHorizontalPaddingDp
 
-        // At 130% font scale, labelMedium (12sp) scales to 15.6sp; 2-char "Z7" requires ~19.5dp width
         val requiredTextWidthAt130ScaleDp = 12.0 * 1.3 * 1.25
         assertTrue(
             "Available text width per pill ($availableTextWidthDp dp) must strictly exceed 2-char label width at 130% font scale ($requiredTextWidthAt130ScaleDp dp)",
             availableTextWidthDp >= 32.0 && availableTextWidthDp > requiredTextWidthAt130ScaleDp + 10.0
         )
 
-        // Verify WCAG AA contrast (>= 4.5:1) of onSurface over 0.12f and 0.28f alpha-blended zone colors
         val zoneRgbHex = listOf(0x9E9E9E, 0x2196F3, 0x4CAF50, 0xFFC107, 0xFF5722, 0x8D6E63, 0x212121)
         for (hex in zoneRgbHex) {
             for (alpha in listOf(0.12, 0.28)) {
-                // Light theme: surface #FFFBFE, onSurface #1C1B1F
                 val lightBg = blend(hex, 0xFFFBFE, alpha)
                 val lightContrast = contrastRatio(0x1C1B1F, lightBg)
-                assertTrue("Light theme contrast ($lightContrast) for zone ${hex.toString(16)} @ alpha $alpha must be >= 4.5", lightContrast >= 4.5)
+                assertTrue(
+                    "Light theme contrast ($lightContrast) for zone ${hex.toString(16)} @ alpha $alpha must be >= 4.5",
+                    lightContrast >= 4.5
+                )
 
-                // Dark/AMOLED theme: surface #141218, onSurface #E6E1E5
                 val darkBg = blend(hex, 0x141218, alpha)
                 val darkContrast = contrastRatio(0xE6E1E5, darkBg)
-                assertTrue("Dark theme contrast ($darkContrast) for zone ${hex.toString(16)} @ alpha $alpha must be >= 4.5", darkContrast >= 4.5)
+                assertTrue(
+                    "Dark theme contrast ($darkContrast) for zone ${hex.toString(16)} @ alpha $alpha must be >= 4.5",
+                    darkContrast >= 4.5
+                )
             }
         }
     }

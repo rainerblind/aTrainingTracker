@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -32,6 +34,7 @@ import org.junit.Test
 class ZoneCalculationMathTest {
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateCogganPowerZones_250W_returnsExactCutoffs() {
         // FTP = 250W
         // Z1 (55%): 138W
@@ -60,6 +63,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateCogganPowerZones_minFtp50W_maintainsStrictMonotonicity() {
         val thresholds = ZoneCalculationMath.calculateCogganPowerZones(50)
 
@@ -72,6 +76,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateCogganPowerZones_maxFtp600W_withinPhysicalCeiling() {
         val thresholds = ZoneCalculationMath.calculateCogganPowerZones(600)
 
@@ -85,16 +90,19 @@ class ZoneCalculationMathTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    @Tst("TST-GEO-004.4")
     fun calculateCogganPowerZones_ftpBelow50W_throws() {
         ZoneCalculationMath.calculateCogganPowerZones(49)
     }
 
     @Test(expected = IllegalArgumentException::class)
+    @Tst("TST-GEO-004.4")
     fun calculateCogganPowerZones_ftpAbove600W_throws() {
         ZoneCalculationMath.calculateCogganPowerZones(601)
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateHeartRateZonesMax_190Bpm_returnsExactCutoffs() {
         // HRmax = 190 bpm
         // Z1 (59%): 112 bpm
@@ -116,16 +124,19 @@ class ZoneCalculationMathTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    @Tst("TST-GEO-004.4")
     fun calculateHeartRateZonesMax_below80Bpm_throws() {
         ZoneCalculationMath.calculateHeartRateZonesMax(79)
     }
 
     @Test(expected = IllegalArgumentException::class)
+    @Tst("TST-GEO-004.4")
     fun calculateHeartRateZonesMax_above240Bpm_throws() {
         ZoneCalculationMath.calculateHeartRateZonesMax(241)
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateKarvonenHeartRateZones_validBaselines_returnsCorrectThresholds() {
         // HRmax = 190 bpm, HRrest = 50 bpm -> HRR = 140 bpm
         // Z1 (50-59%): 50 + round(0.59 * 140) = 50 + 83 = 133 bpm
@@ -147,6 +158,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateKarvonenHeartRateZones_hrMaxLessOrEqualHrRest_throws() {
         try {
             ZoneCalculationMath.calculateKarvonenHeartRateZones(hrMax = 90, hrRest = 90)
@@ -164,6 +176,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateKarvonenHeartRateZones_reserveBelow20Bpm_throws() {
         // HRmax = 100, HRrest = 85 -> HRR = 15 < 20
         try {
@@ -175,6 +188,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateThresholdAnchoredHeartRateZones_withRestingHr_calculatesStrictAscendingBoundaries() {
         val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
             hrvt1 = 145,
@@ -199,6 +213,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateThresholdAnchoredHeartRateZones_withoutRestingHr_usesPercentageFallback() {
         val thresholds = ZoneCalculationMath.calculateThresholdAnchoredHeartRateZones(
             hrvt1 = 140,
@@ -221,6 +236,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateThresholdAnchoredHeartRateZones_invalidInputs_throws() {
         // hrvt2 <= hrvt1
         try {
@@ -256,6 +272,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateLthrAnchoredHeartRateZones_validInputs_computesStrictAscendingFrielCutoffs_TST_SET_136_3() {
         val t = ZoneCalculationMath.calculateLthrAnchoredHeartRateZones(lthr = 170, hrMax = 192, hrRest = 50)
         assertEquals(138, t.z1Max)
@@ -266,6 +283,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun calculateLthrAnchoredHeartRateZones_invalidInputs_throws_TST_SET_136_3() {
         try {
             ZoneCalculationMath.calculateLthrAnchoredHeartRateZones(lthr = 180, hrMax = 180)
@@ -282,6 +300,7 @@ class ZoneCalculationMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun zoneValidator_enforcesCrossFieldPhysiologicalInvariants_TST_SET_136_2() {
         assertEquals(ValidationResult.Valid, ZoneValidator.validatePowerThresholds(ftp = 280, cp = 270, wPrimeKj = 18.5, lt1Power = 210))
         // Canonical AthleteMetricType bounds: CP up to 1000W, W' in [5.0, 60.0] kJ, LT1_W in [30, 500] W

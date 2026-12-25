@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertEquals
@@ -29,12 +31,14 @@ import org.junit.Test
 class NavRoutesZoneTest {
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTrainingZonesRoute_defaultReturnsBaseRoute() {
         assertEquals("training_zones", NavRoutes.trainingZones())
         assertEquals("training_zones", NavRoutes.trainingZones(initialTab = 0, promptReason = null))
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTrainingZonesRoute_withInitialTabAndPromptReason() {
         assertEquals(
             "training_zones?initialTab=0&promptReason=hr_paired",
@@ -47,6 +51,7 @@ class NavRoutesZoneTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTrainingZonesRoute_withInitialTabOnly() {
         assertEquals(
             "training_zones?initialTab=2",
@@ -55,6 +60,7 @@ class NavRoutesZoneTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testToDrawerItemId_resolvesParameterizedRouteCorrectly() {
         assertEquals(
             R.id.drawer_training_zones,
@@ -67,6 +73,7 @@ class NavRoutesZoneTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTrainingZonesRoute_withPushed() {
         assertEquals(
             "training_zones?pushed=true",

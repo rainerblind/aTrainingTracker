@@ -25,7 +25,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.SpatialRegionEngine
+import com.atrainingtracker.trainingtracker.routes.AndroidGeoDistance
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -167,7 +167,12 @@ object RegionNameResolver {
             for (loc in locations) {
                 val name = loc.name?.trim() ?: continue
                 if (LocationNameResolver.isPlaceholderName(name)) continue
-                val dist = SpatialRegionEngine.distanceBetween(center, loc.latLng)
+                val dist = AndroidGeoDistance.ellipsoidalDistanceMeters(
+                    center.latitude,
+                    center.longitude,
+                    loc.latLng.latitude,
+                    loc.latLng.longitude
+                )
                 if (dist <= minDistance) {
                     minDistance = dist
                     bestName = name

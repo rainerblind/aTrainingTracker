@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.location.Location
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.SpatialRegionEngine
@@ -40,6 +42,7 @@ class AndroidGeoDistanceTest {
     }
 
     @Test
+    @Tst("TST-PRO-137.1")
     fun ellipsoidalDistanceMeters_unmockedJvmRuntimeException_fallsBackToGeoUtilsHaversine() {
         val lat1 = 48.137154
         val lon1 = 11.576124
@@ -57,6 +60,7 @@ class AndroidGeoDistanceTest {
     }
 
     @Test
+    @Tst("TST-PRO-137.1")
     fun ellipsoidalDistanceMeters_whenLocationDistanceBetweenSucceeds_returnsEllipsoidalValue() {
         mockkStatic(Location::class)
         val expectedEllipsoidal = 80_211.75f

@@ -219,6 +219,44 @@ class ArchitectureConformanceContractTest {
         )
     }
 
+    @Test
+    @Tst("TST-GEO-004.2")
+    fun testCoreNonUiPackages_zeroUpwardUiImports() {
+        val mainDir = findMainSourceDir()
+        val purePackages = listOf(
+            "com/atrainingtracker/trainingtracker/routes",
+            "com/atrainingtracker/trainingtracker/domain",
+            "com/atrainingtracker/trainingtracker/physiology",
+            "com/atrainingtracker/trainingtracker/zones",
+            "com/atrainingtracker/trainingtracker/elevation",
+            "com/atrainingtracker/trainingtracker/geo",
+            "com/atrainingtracker/trainingtracker/location"
+        )
+        val upwardUiImport = Regex("""^\s*import\s+(?:static\s+)?com\.atrainingtracker\.trainingtracker\.ui\.""")
+        val violations = mutableListOf<String>()
+
+        for (pkg in purePackages) {
+            val dir = File(mainDir, pkg)
+            assertTrue("Core package directory must exist: ${dir.absolutePath}", dir.exists() && dir.isDirectory)
+            dir.walkTopDown().forEach { file ->
+                if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                    val relPath = normalizePath(file, mainDir)
+                    file.readLines().forEachIndexed { idx, line ->
+                        if (upwardUiImport.containsMatchIn(line)) {
+                            violations.add("$relPath:${idx + 1}: ${line.trim()}")
+                        }
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+            "Core non-UI packages must have 0 upward com.atrainingtracker.trainingtracker.ui.* imports " +
+                "(REQ-GEO-004.2 / ATT-10231):\n  " + violations.joinToString("\n  "),
+            violations.isEmpty()
+        )
+    }
+
     // Linked test specs: TST-PRO-130.3
     @Test
     fun testDatabaseLayer_noUpwardUiOrComposeImports() {

@@ -108,6 +108,54 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertEqual(crit["sensors"]["line_status"], "PASS")
             self.assertEqual(crit["sensors"]["branch_percent"], 64.29)
             self.assertEqual(crit["sensors"]["branch_status"], "PASS")
+
+            # ATT-10231 / REQ-GEO-004.4: physiology, geo, elevation registered in CRITICAL_SUBSYSTEMS
+            for sub_id in ("physiology", "geo", "elevation"):
+                self.assertIn(sub_id, crit)
+                self.assertIn(sub_id, CRITICAL_SUBSYSTEMS)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_parse_kover_xml_report_tracks_physiology_geo_and_elevation_packages(self):
+        """TST-GEO-004.4 (ATT-10231): Verify Kover critical_packages aggregates physiology, geo, and elevation."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/physiology">
+        <counter type="LINE" missed="10" covered="90"/>
+        <counter type="BRANCH" missed="20" covered="80"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/geo">
+        <counter type="LINE" missed="15" covered="85"/>
+        <counter type="BRANCH" missed="30" covered="70"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/elevation">
+        <counter type="LINE" missed="25" covered="75"/>
+        <counter type="BRANCH" missed="40" covered="60"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertEqual(crit["physiology"]["line_percent"], 90.0)
+            self.assertEqual(crit["physiology"]["line_status"], "PASS")
+            self.assertEqual(crit["physiology"]["branch_percent"], 80.0)
+            self.assertEqual(crit["physiology"]["branch_status"], "PASS")
+            self.assertEqual(crit["geo"]["line_percent"], 85.0)
+            self.assertEqual(crit["geo"]["line_status"], "PASS")
+            self.assertEqual(crit["geo"]["branch_percent"], 70.0)
+            self.assertEqual(crit["geo"]["branch_status"], "PASS")
+            self.assertEqual(crit["elevation"]["line_percent"], 75.0)
+            self.assertEqual(crit["elevation"]["line_status"], "PASS")
+            self.assertEqual(crit["elevation"]["branch_percent"], 60.0)
+            self.assertEqual(crit["elevation"]["branch_status"], "PASS")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)

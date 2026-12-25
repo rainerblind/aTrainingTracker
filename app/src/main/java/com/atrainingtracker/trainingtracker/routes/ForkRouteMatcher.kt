@@ -21,9 +21,8 @@ package com.atrainingtracker.trainingtracker.routes
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.geo.GeoMath
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.atrainingtracker.trainingtracker.geo.PolylineProjection
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
-import com.atrainingtracker.trainingtracker.ui.routes.RouteProximityRanker
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.cos
 
@@ -38,6 +37,9 @@ object ForkRouteMatcher {
     const val MIN_SHARED_PREFIX_METERS = 300.0
     const val BOUNDING_BOX_CORRIDOR_MARGIN_METERS = 100.0
 
+    private const val METERS_PER_DEGREE_LAT = 111_000.0
+    private const val MIN_COS_LAT = 0.01
+
     /**
      * Checks if a geographic coordinate falls within a bounding box expanded by a corridor margin.
      *
@@ -51,14 +53,14 @@ object ForkRouteMatcher {
         maxLng: Double,
         marginMeters: Double = BOUNDING_BOX_CORRIDOR_MARGIN_METERS
     ): Boolean {
-        val deltaLat = marginMeters / 111_000.0
-        val cosLat = cos(Math.toRadians(point.latitude)).coerceAtLeast(0.01)
-        val deltaLng = marginMeters / (111_000.0 * cosLat)
+        val deltaLat = marginMeters / METERS_PER_DEGREE_LAT
+        val cosLat = cos(Math.toRadians(point.latitude)).coerceAtLeast(MIN_COS_LAT)
+        val deltaLng = marginMeters / (METERS_PER_DEGREE_LAT * cosLat)
 
         return point.latitude >= (minLat - deltaLat) &&
-                point.latitude <= (maxLat + deltaLat) &&
-                point.longitude >= (minLng - deltaLng) &&
-                point.longitude <= (maxLng + deltaLng)
+            point.latitude <= (maxLat + deltaLat) &&
+            point.longitude >= (minLng - deltaLng) &&
+            point.longitude <= (maxLng + deltaLng)
     }
 
     /**
@@ -83,13 +85,6 @@ object ForkRouteMatcher {
      * Applies O(1) spatial bounding-box rejection and sport-type pre-filtering before polyline projections.
      *
      * Conforms to REQ-MAP-031 clause 1 and REQ-MAP-038 clauses 1 & 2.
-     *
-     * @param allRoutes All available routes in the database
-     * @param currentPos Current GPS location of the athlete
-     * @param recentHistory Optional recent positions from the workout tracking session
-     * @param activeSportType Optional active workout sport discipline for sport-type pre-filtering
-     * @param requireSelected Optional parameter to restrict evaluation strictly to routes selected by the athlete (REQ-MAP-041)
-     * @return List of matching candidate routes
      */
     fun findCandidateRoutes(
         allRoutes: List<RouteWithPath>,
@@ -98,72 +93,70 @@ object ForkRouteMatcher {
         activeSportType: BSportType? = null,
         requireSelected: Boolean = false
     ): List<RouteWithPath> {
-        val candidates = mutableListOf<RouteWithPath>()
+        val deltaLat = BOUNDING_BOX_CORRIDOR_MARGIN_METERS / METERS_PER_DEGREE_LAT
+        val cosLat = cos(Math.toRadians(currentPos.latitude)).coerceAtLeast(MIN_COS_LAT)
+        val deltaLng = BOUNDING_BOX_CORRIDOR_MARGIN_METERS / (METERS_PER_DEGREE_LAT * cosLat)
 
-        val deltaLat = BOUNDING_BOX_CORRIDOR_MARGIN_METERS / 111_000.0
-        val cosLat = cos(Math.toRadians(currentPos.latitude)).coerceAtLeast(0.01)
-        val deltaLng = BOUNDING_BOX_CORRIDOR_MARGIN_METERS / (111_000.0 * cosLat)
-
-        for (route in allRoutes) {
-            if (route.path.size < 2) continue
-
-            // 0. Active/Selected Route Filter (REQ-MAP-041)
-            if (requireSelected && !route.summary.isSelected) {
-                continue
-            }
-
-            // 1. Sport-Type Pre-Filtering (REQ-MAP-038 clause 2)
-            if (activeSportType != null && !RouteProximityRanker.matchesSport(route.summary.bSportType, activeSportType)) {
-                continue
-            }
-
-            // 2. Spatial Bounding-Box Pre-Filtering (REQ-MAP-038 clause 1)
-            val minLat = route.summary.minLat ?: route.path.minOf { it.latLng.latitude }
-            val maxLat = route.summary.maxLat ?: route.path.maxOf { it.latLng.latitude }
-            val minLng = route.summary.minLng ?: route.path.minOf { it.latLng.longitude }
-            val maxLng = route.summary.maxLng ?: route.path.maxOf { it.latLng.longitude }
-
-            if (currentPos.latitude < (minLat - deltaLat) ||
-                currentPos.latitude > (maxLat + deltaLat) ||
-                currentPos.longitude < (minLng - deltaLng) ||
-                currentPos.longitude > (maxLng + deltaLng)
-            ) {
-                continue
-            }
-
-            // 3. Fine-grained projection onto polyline
-            val proj = projectOntoPolyline(currentPos, route.path)
-            if (proj.crossTrackDistanceMeters > MAX_CORRIDOR_TOLERANCE_METERS) {
-                continue
-            }
-
-            // Must have shared prefix of at least MIN_SHARED_PREFIX_METERS
-            if (recentHistory != null && recentHistory.isNotEmpty()) {
-                val oldestPoint = recentHistory.first()
-                val projOldest = projectOntoPolyline(oldestPoint, route.path)
-                if (projOldest.crossTrackDistanceMeters > MAX_CORRIDOR_TOLERANCE_METERS) {
-                    continue
-                }
-                val sharedDistance = proj.alongTrackDistance - projOldest.alongTrackDistance
-                if (sharedDistance < MIN_SHARED_PREFIX_METERS) {
-                    // Check if current distance from route start satisfies prefix
-                    if (proj.alongTrackDistance < MIN_SHARED_PREFIX_METERS) {
-                        continue
-                    }
-                }
-                // Check forward heading alignment
-                if (sharedDistance <= 0.0 && proj.alongTrackDistance < MIN_SHARED_PREFIX_METERS) {
-                    continue
-                }
-            } else {
-                if (proj.alongTrackDistance < MIN_SHARED_PREFIX_METERS) {
-                    continue
-                }
-            }
-
-            candidates.add(route)
+        return allRoutes.filter { route ->
+            matchesCorridorCandidate(
+                route = route,
+                currentPos = currentPos,
+                recentHistory = recentHistory,
+                activeSportType = activeSportType,
+                requireSelected = requireSelected,
+                deltaLat = deltaLat,
+                deltaLng = deltaLng
+            )
         }
+    }
 
-        return candidates
+    @Suppress("LongParameterList")
+    private fun matchesCorridorCandidate(
+        route: RouteWithPath,
+        currentPos: LatLng,
+        recentHistory: List<LatLng>?,
+        activeSportType: BSportType?,
+        requireSelected: Boolean,
+        deltaLat: Double,
+        deltaLng: Double
+    ): Boolean {
+        val prefilterPassed = route.path.size >= 2 &&
+            (!requireSelected || route.summary.isSelected) &&
+            (activeSportType == null || RouteSportMatcher.matchesSport(route.summary.bSportType, activeSportType)) &&
+            isInsideRouteBoundingBox(route, currentPos, deltaLat, deltaLng)
+        if (!prefilterPassed) return false
+
+        val proj = projectOntoPolyline(currentPos, route.path)
+        return proj.crossTrackDistanceMeters <= MAX_CORRIDOR_TOLERANCE_METERS &&
+            hasSufficientSharedPrefix(route.path, proj, recentHistory)
+    }
+
+    private fun isInsideRouteBoundingBox(
+        route: RouteWithPath,
+        currentPos: LatLng,
+        deltaLat: Double,
+        deltaLng: Double
+    ): Boolean {
+        val minLat = route.summary.minLat ?: route.path.minOf { it.latLng.latitude }
+        val maxLat = route.summary.maxLat ?: route.path.maxOf { it.latLng.latitude }
+        val minLng = route.summary.minLng ?: route.path.minOf { it.latLng.longitude }
+        val maxLng = route.summary.maxLng ?: route.path.maxOf { it.latLng.longitude }
+
+        val latInRange = currentPos.latitude in (minLat - deltaLat)..(maxLat + deltaLat)
+        val lngInRange = currentPos.longitude in (minLng - deltaLng)..(maxLng + deltaLng)
+        return latInRange && lngInRange
+    }
+
+    private fun hasSufficientSharedPrefix(
+        path: List<PathPoint>,
+        proj: PolylineProjection,
+        recentHistory: List<LatLng>?
+    ): Boolean = if (recentHistory.isNullOrEmpty()) {
+        proj.alongTrackDistance >= MIN_SHARED_PREFIX_METERS
+    } else {
+        val projOldest = projectOntoPolyline(recentHistory.first(), path)
+        val sharedDistance = proj.alongTrackDistance - projOldest.alongTrackDistance
+        projOldest.crossTrackDistanceMeters <= MAX_CORRIDOR_TOLERANCE_METERS &&
+            (sharedDistance >= MIN_SHARED_PREFIX_METERS || proj.alongTrackDistance >= MIN_SHARED_PREFIX_METERS)
     }
 }

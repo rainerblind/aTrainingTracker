@@ -20,23 +20,12 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BSportType
-import com.google.android.gms.maps.model.LatLng
 
 /**
- * Lightweight point model containing minimal telemetry needed for crop operations and visualization.
+ * Compatibility typealias pointing to canonical
+ * [com.atrainingtracker.trainingtracker.domain.crop.CropSamplePoint] (REQ-GEO-004.2 / ATT-10231).
  */
-@Immutable
-data class CropSamplePoint(
-    val rowId: Long,
-    val index: Int,
-    val timeStr: String?,
-    val timeTotalS: Long,
-    val timeActiveS: Long,
-    val distanceTotalM: Double,
-    val latLng: LatLng?,
-    val altitude: Double?,
-    val lapNr: Long
-)
+typealias CropSamplePoint = com.atrainingtracker.trainingtracker.domain.crop.CropSamplePoint
 
 /**
  * UI State for the Crop Workout subview / screen.

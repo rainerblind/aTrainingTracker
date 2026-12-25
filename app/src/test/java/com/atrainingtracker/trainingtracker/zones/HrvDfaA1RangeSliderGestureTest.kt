@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -122,6 +124,7 @@ class HrvDfaA1RangeSliderGestureTest {
     }
 
     @Test
+    @Tst("TST-TRK-086.1")
     fun testRightwardAndLeftwardSliderDrags_doNotTriggerHorizontalPagerTabSwitch() {
         var pagerStateRef: PagerState? = null
         var currentT1 = 0.75f
@@ -254,6 +257,7 @@ class HrvDfaA1RangeSliderGestureTest {
     }
 
     @Test
+    @Tst("TST-TRK-086.1")
     fun testLocalDragState_preventsSnapBackWhenDataStoreUpdatesLag() {
         val emittedPairs = mutableListOf<Pair<Float, Float>>()
 
@@ -296,6 +300,7 @@ class HrvDfaA1RangeSliderGestureTest {
     }
 
     @Test
+    @Tst("TST-TRK-086.1")
     fun testZoneSettingsScreen_tab3PreservesVerticalScrollAndOutsideSwipe() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
@@ -365,6 +370,7 @@ class HrvDfaA1RangeSliderGestureTest {
     }
 
     @Test
+    @Tst("TST-TRK-086.1")
     fun testHrvThresholdControlRow_withShowSliderTrueTogglesGestureIsolation() {
         val activeEvents = mutableListOf<Boolean>()
 
@@ -405,6 +411,7 @@ class HrvDfaA1RangeSliderGestureTest {
     }
 
     @Test
+    @Tst("TST-TRK-086.1")
     fun testCaptureLightAndDarkHrvSliderScreenshot_rule85() {
         composeTestRule.setContent {
             Column(
@@ -525,6 +532,7 @@ class HrvDfaA1RangeSliderGestureTest {
      * toggles, and renders the live preview gauge bar (`showBar = true`) even when `showGauge == false`.
      */
     @Test
+    @Tst("TST-TRK-086.1")
     fun testHrvDfaA1SettingsContent_omitsGaugeToggleAndRendersPreviewBar() {
         val settingsDataStore = SettingsDataStore.getInstance(context)
         runBlocking {
@@ -579,6 +587,7 @@ class HrvDfaA1RangeSliderGestureTest {
      * Captures Light and Dark Compose PNG screenshots of [HrvDfaA1SettingsContent] with `showGauge = false`.
      */
     @Test
+    @Tst("TST-TRK-086.1")
     fun testCaptureLightAndDarkHrvZoneDisplayScreenshot_rule85() {
         val settingsDataStore = SettingsDataStore.getInstance(context)
         runBlocking {
@@ -648,6 +657,7 @@ class HrvDfaA1RangeSliderGestureTest {
      * `hrv_zones_guidance_desc` and the first zone card / threshold controls, and triggers `onOpenHrvTest`.
      */
     @Test
+    @Tst("TST-TRK-086.1")
     fun testHrvDfaA1SettingsContent_placesGuidedTestCtaBetweenGuidanceAndZoneControls() {
         val settingsDataStore = SettingsDataStore.getInstance(context)
         var clickCount = 0
@@ -701,6 +711,7 @@ class HrvDfaA1RangeSliderGestureTest {
      * without visual overflow at narrow `360.dp` phone width.
      */
     @Test
+    @Tst("TST-TRK-086.1")
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h680dp-xxhdpi")
     fun testHrvDfaA1SettingsContent_germanGuidedTestCtaRendersSingleLineAt360dp() {
         val settingsDataStore = SettingsDataStore.getInstance(context)
@@ -744,6 +755,7 @@ class HrvDfaA1RangeSliderGestureTest {
      * active, proving above-the-fold CTA placement between guidance text and zone/threshold controls.
      */
     @Test
+    @Tst("TST-TRK-086.1")
     fun testCaptureLightAndDarkHrvGuidedTestCtaScreenshot_rule85() {
         val settingsDataStore = SettingsDataStore.getInstance(context)
         val tuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(context)

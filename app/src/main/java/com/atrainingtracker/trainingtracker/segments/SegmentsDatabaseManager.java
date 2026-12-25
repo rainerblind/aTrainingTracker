@@ -40,7 +40,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper;
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaSegment;
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment;
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint;
+import com.atrainingtracker.trainingtracker.geo.PathPoint;
 import com.atrainingtracker.util.CursorUtils;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.maps.android.PolyUtil;

@@ -10,9 +10,7 @@ com/atrainingtracker/trainingtracker/exporter/LegacyHttpClientPurgeContractTest.
 com/atrainingtracker/trainingtracker/helpers/ShareUtilsTest.kt
 com/atrainingtracker/trainingtracker/helpers/SpeedConversionContractTest.kt
 com/atrainingtracker/trainingtracker/localization/HardcodedStringsAndUnitsContractTest.kt
-com/atrainingtracker/trainingtracker/physiology/PowerPhysiologyCalculatorTest.kt
 com/atrainingtracker/trainingtracker/repositories/BANALServiceRepositoryTest.kt
-com/atrainingtracker/trainingtracker/routes/TurnCueDetectorTest.kt
 com/atrainingtracker/trainingtracker/segments/LiveSegmentsRepositoryContractTest.kt
 com/atrainingtracker/trainingtracker/settings/DataStoreHotPathContractTest.kt
 com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStoreAutoPauseTest.kt
@@ -63,11 +61,6 @@ com/atrainingtracker/trainingtracker/ui/theme/ComposeSafePainterContractTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/DarkThemeVisualContractTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/SafePainterResourceContractTest.kt
 com/atrainingtracker/trainingtracker/ui/util/MetricFormatterContractTest.kt
-com/atrainingtracker/trainingtracker/zones/ZoneCalculatorLocalizationTest.kt
-com/atrainingtracker/trainingtracker/zones/ZoneOnboardingBannerContractTest.kt
-com/atrainingtracker/trainingtracker/zones/ZoneOnboardingLocalizationTest.kt
-com/atrainingtracker/trainingtracker/zones/ZonesSettingsHeaderContractTest.kt
-com/atrainingtracker/trainingtracker/zones/ZonesSettingsPreviewPillsContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutClassificationLayoutContractTest.kt
 com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/SecondaryTabbedHeadersContractTest.kt
@@ -77,4 +70,3 @@ com/atrainingtracker/trainingtracker/ui/settings/tuning/TuningFormControlsTest.k
 com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyLocalizationContractTest.kt
 com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorSourceDialogContractTest.kt
 com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorStatusTopBarSpacingTest.kt
-com/atrainingtracker/trainingtracker/zones/HrvDfaA1SettingsContractTest.kt

@@ -50,6 +50,13 @@ class ElevationService @VisibleForTesting constructor(
         const val DEFAULT_BASE_URL = "https://api.open-meteo.com/v1/elevation"
         private const val TIMEOUT_SECONDS = 5L
         private const val CIRCUIT_BREAKER_COOLDOWN_MS = 300_000L // 5 minutes
+        private const val COORD_QUANTIZATION_SCALE = 100_000.0
+        private const val HTTP_OK = 200
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val HTTP_SERVER_ERROR_MIN = 500
+        private const val HTTP_SERVER_ERROR_MAX = 599
+        private const val DEFAULT_RETRY_AFTER_SECONDS = 60L
+        private const val MILLIS_PER_SECOND = 1000L
 
         @Volatile
         private var instance: ElevationService? = null
@@ -73,7 +80,7 @@ class ElevationService @VisibleForTesting constructor(
          */
         @JvmStatic
         fun quantizeCoordinate(coord: Double): Double {
-            return (coord * 100000.0).roundToLong() / 100000.0
+            return (coord * COORD_QUANTIZATION_SCALE).roundToLong() / COORD_QUANTIZATION_SCALE
         }
 
         @JvmStatic
@@ -99,6 +106,7 @@ class ElevationService @VisibleForTesting constructor(
      * Synchronously fetches the topographic elevation for a single coordinate point.
      * Must be called from a background thread (e.g., [Dispatchers.IO]).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun fetchElevation(latitude: Double, longitude: Double): ElevationResult {
         if (System.currentTimeMillis() < circuitBreakerOpenUntilMs) {
             Log.w(TAG, "Circuit breaker is OPEN. Skipping outbound elevation query.")
@@ -107,51 +115,17 @@ class ElevationService @VisibleForTesting constructor(
 
         val qLat = formatQuantized(latitude)
         val qLng = formatQuantized(longitude)
-        val url = "$baseUrl?latitude=$qLat&longitude=$qLng"
-
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "aTrainingTracker/Android")
-            .build()
+        val request = buildElevationRequest("$baseUrl?latitude=$qLat&longitude=$qLng")
 
         return try {
             client.newCall(request).execute().use { response ->
-                when (response.code) {
-                    200 -> {
-                        val body = response.body?.string()
-                        if (body.isNullOrBlank()) {
-                            ElevationResult.NetworkError("Empty response body from elevation API")
-                        } else {
-                            val json = JSONObject(body)
-                            val elevationArray = json.optJSONArray("elevation")
-                            if (elevationArray != null && elevationArray.length() > 0 && !elevationArray.isNull(0)) {
-                                val elevation = elevationArray.getDouble(0)
-                                ElevationResult.Success(
-                                    elevationMeters = elevation,
-                                    latitude = quantizeCoordinate(latitude),
-                                    longitude = quantizeCoordinate(longitude)
-                                )
-                            } else {
-                                ElevationResult.NetworkError("Invalid or missing elevation array in JSON response: $body")
-                            }
-                        }
-                    }
-                    429 -> {
-                        val retryHeader = response.header("Retry-After")
-                        val backoffSeconds = retryHeader?.toLongOrNull() ?: 60L
-                        circuitBreakerOpenUntilMs = System.currentTimeMillis() + (backoffSeconds * 1000L)
-                        Log.w(TAG, "Open-Meteo rate limit (429) hit. Backoff for $backoffSeconds seconds.")
-                        ElevationResult.RateLimited(backoffSeconds)
-                    }
-                    in 500..599 -> {
-                        circuitBreakerOpenUntilMs = System.currentTimeMillis() + CIRCUIT_BREAKER_COOLDOWN_MS
-                        Log.w(TAG, "Open-Meteo server error (${response.code}). Circuit breaker tripped for 5 minutes.")
-                        ElevationResult.ServerError(response.code)
-                    }
-                    else -> {
-                        ElevationResult.ServerError(response.code)
-                    }
-                }
+                handleSingleResponse(
+                    code = response.code,
+                    retryHeader = response.header("Retry-After"),
+                    body = response.body.string(),
+                    latitude = latitude,
+                    longitude = longitude
+                )
             }
         } catch (e: SocketTimeoutException) {
             Log.w(TAG, "Socket timeout fetching elevation for ($qLat, $qLng): ${e.message}")
@@ -163,6 +137,54 @@ class ElevationService @VisibleForTesting constructor(
             Log.e(TAG, "Unexpected error fetching elevation: ${e.message}", e)
             ElevationResult.NetworkError(e.message ?: "Unexpected Exception")
         }
+    }
+
+    private fun buildElevationRequest(url: String): Request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "aTrainingTracker/Android")
+        .build()
+
+    private fun handleSingleResponse(
+        code: Int,
+        retryHeader: String?,
+        body: String?,
+        latitude: Double,
+        longitude: Double
+    ): ElevationResult = when (code) {
+        HTTP_OK -> parseSingleElevationBody(body, latitude, longitude)
+        HTTP_TOO_MANY_REQUESTS -> recordRateLimit(retryHeader, logMessage = true)
+        in HTTP_SERVER_ERROR_MIN..HTTP_SERVER_ERROR_MAX -> {
+            circuitBreakerOpenUntilMs = System.currentTimeMillis() + CIRCUIT_BREAKER_COOLDOWN_MS
+            Log.w(TAG, "Open-Meteo server error ($code). Circuit breaker tripped for 5 minutes.")
+            ElevationResult.ServerError(code)
+        }
+        else -> ElevationResult.ServerError(code)
+    }
+
+    private fun parseSingleElevationBody(body: String?, latitude: Double, longitude: Double): ElevationResult {
+        if (body.isNullOrBlank()) {
+            return ElevationResult.NetworkError("Empty response body from elevation API")
+        }
+        val elevationArray = JSONObject(body).optJSONArray("elevation")
+        val hasEntry = elevationArray != null && elevationArray.length() > 0 && !elevationArray.isNull(0)
+        return if (hasEntry) {
+            ElevationResult.Success(
+                elevationMeters = elevationArray.getDouble(0),
+                latitude = quantizeCoordinate(latitude),
+                longitude = quantizeCoordinate(longitude)
+            )
+        } else {
+            ElevationResult.NetworkError("Invalid or missing elevation array in JSON response: $body")
+        }
+    }
+
+    private fun recordRateLimit(retryHeader: String?, logMessage: Boolean): ElevationResult {
+        val backoffSeconds = retryHeader?.toLongOrNull() ?: DEFAULT_RETRY_AFTER_SECONDS
+        circuitBreakerOpenUntilMs = System.currentTimeMillis() + (backoffSeconds * MILLIS_PER_SECOND)
+        if (logMessage) {
+            Log.w(TAG, "Open-Meteo rate limit (429) hit. Backoff for $backoffSeconds seconds.")
+        }
+        return ElevationResult.RateLimited(backoffSeconds)
     }
 
     /**
@@ -177,66 +199,50 @@ class ElevationService @VisibleForTesting constructor(
      * Fetches elevations for multiple coordinate points in a single HTTP request.
      * Useful for batch healing legacy locations.
      */
-    fun fetchBatchElevations(coordinates: List<LatLng>): ElevationResult {
-        if (coordinates.isEmpty()) return ElevationResult.BatchSuccess(emptyList())
-
-        if (System.currentTimeMillis() < circuitBreakerOpenUntilMs) {
+    @Suppress("TooGenericExceptionCaught")
+    fun fetchBatchElevations(coordinates: List<LatLng>): ElevationResult = when {
+        coordinates.isEmpty() -> ElevationResult.BatchSuccess(emptyList())
+        System.currentTimeMillis() < circuitBreakerOpenUntilMs -> {
             Log.w(TAG, "Circuit breaker is OPEN. Skipping batch elevation query.")
-            return ElevationResult.CircuitBreakerOpen
+            ElevationResult.CircuitBreakerOpen
         }
-
-        val latString = coordinates.joinToString(",") { formatQuantized(it.latitude) }
-        val lngString = coordinates.joinToString(",") { formatQuantized(it.longitude) }
-        val url = "$baseUrl?latitude=$latString&longitude=$lngString"
-
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "aTrainingTracker/Android")
-            .build()
-
-        return try {
-            client.newCall(request).execute().use { response ->
-                when (response.code) {
-                    200 -> {
-                        val body = response.body?.string()
-                        if (body.isNullOrBlank()) {
-                            ElevationResult.NetworkError("Empty response body from batch elevation API")
-                        } else {
-                            val json = JSONObject(body)
-                            val elevationArray = json.optJSONArray("elevation")
-                            if (elevationArray != null) {
-                                val elevations = mutableListOf<Double?>()
-                                for (i in 0 until elevationArray.length()) {
-                                    if (elevationArray.isNull(i)) {
-                                        elevations.add(null)
-                                    } else {
-                                        elevations.add(elevationArray.getDouble(i))
-                                    }
-                                }
-                                ElevationResult.BatchSuccess(elevations)
-                            } else {
-                                ElevationResult.NetworkError("Invalid or missing elevation array in JSON response: $body")
-                            }
-                        }
-                    }
-                    429 -> {
-                        val retryHeader = response.header("Retry-After")
-                        val backoffSeconds = retryHeader?.toLongOrNull() ?: 60L
-                        circuitBreakerOpenUntilMs = System.currentTimeMillis() + (backoffSeconds * 1000L)
-                        ElevationResult.RateLimited(backoffSeconds)
-                    }
-                    in 500..599 -> {
-                        circuitBreakerOpenUntilMs = System.currentTimeMillis() + CIRCUIT_BREAKER_COOLDOWN_MS
-                        ElevationResult.ServerError(response.code)
-                    }
-                    else -> {
-                        ElevationResult.ServerError(response.code)
-                    }
+        else -> {
+            val latString = coordinates.joinToString(",") { formatQuantized(it.latitude) }
+            val lngString = coordinates.joinToString(",") { formatQuantized(it.longitude) }
+            val request = buildElevationRequest("$baseUrl?latitude=$latString&longitude=$lngString")
+            try {
+                client.newCall(request).execute().use { response ->
+                    handleBatchResponse(response.code, response.header("Retry-After"), response.body.string())
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error fetching batch elevations: ${e.message}")
+                ElevationResult.NetworkError(e.message ?: "Batch Elevation Exception")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error fetching batch elevations: ${e.message}")
-            ElevationResult.NetworkError(e.message ?: "Batch Elevation Exception")
+        }
+    }
+
+    private fun handleBatchResponse(code: Int, retryHeader: String?, body: String?): ElevationResult = when (code) {
+        HTTP_OK -> parseBatchElevationBody(body)
+        HTTP_TOO_MANY_REQUESTS -> recordRateLimit(retryHeader, logMessage = false)
+        in HTTP_SERVER_ERROR_MIN..HTTP_SERVER_ERROR_MAX -> {
+            circuitBreakerOpenUntilMs = System.currentTimeMillis() + CIRCUIT_BREAKER_COOLDOWN_MS
+            ElevationResult.ServerError(code)
+        }
+        else -> ElevationResult.ServerError(code)
+    }
+
+    private fun parseBatchElevationBody(body: String?): ElevationResult = if (body.isNullOrBlank()) {
+        ElevationResult.NetworkError("Empty response body from batch elevation API")
+    } else {
+        val elevationArray = JSONObject(body).optJSONArray("elevation")
+        if (elevationArray == null) {
+            ElevationResult.NetworkError("Invalid or missing elevation array in JSON response: $body")
+        } else {
+            val elevations = ArrayList<Double?>(elevationArray.length())
+            for (i in 0 until elevationArray.length()) {
+                elevations.add(if (elevationArray.isNull(i)) null else elevationArray.getDouble(i))
+            }
+            ElevationResult.BatchSuccess(elevations)
         }
     }
 

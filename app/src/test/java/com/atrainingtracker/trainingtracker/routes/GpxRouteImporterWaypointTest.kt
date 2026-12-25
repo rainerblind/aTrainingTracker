@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.ContentResolver
 import android.content.Context
 import android.location.Location
@@ -93,6 +95,7 @@ class GpxRouteImporterWaypointTest {
     }
 
     @Test
+    @Tst("TST-MAP-028")
     fun testImportRoute_withGpxWaypoints_extractsAndClassifiesPoiTypes() = runTest {
         val gpxXml = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -156,6 +159,7 @@ class GpxRouteImporterWaypointTest {
     }
 
     @Test
+    @Tst("TST-MAP-028")
     fun testImportRoute_withGpxLackingWaypoints_returnsEmptyWaypointsList() = runTest {
         val gpxXml = """
             <?xml version="1.0" encoding="UTF-8"?>

@@ -1,7 +1,9 @@
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Unit tests for [WaypointType.fromGpx] and [WaypointType.fromTcx] classification heuristics,
@@ -106,5 +108,95 @@ class WaypointTypeClassificationTest {
         assertEquals(WaypointType.TURN_RIGHT, WaypointType.fromTcx("Right"))
         assertEquals(WaypointType.TURN_STRAIGHT, WaypointType.fromTcx("Straight"))
         assertEquals(WaypointType.GENERIC, WaypointType.fromTcx("Generic"))
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testFromGpxAndFromTcx_turkishLocalePreservesEnglishKeywordMatching() {
+        val originalLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals(WaypointType.POI_FIRST_AID, WaypointType.fromGpx("FIRST AID", null, "Station"))
+            assertEquals(WaypointType.POI_FIRST_AID, WaypointType.fromTcx("FIRST AID"))
+            assertEquals(WaypointType.POI_VIEWPOINT, WaypointType.fromGpx(null, null, "VIEWPOINT"))
+            assertEquals(WaypointType.POI_BENCH, WaypointType.fromGpx("PICNIC AREA", null, "Rest"))
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testFromGpx_wordBoundariesPreventFalseSubstringCollisions() {
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Bypass Nord"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Passau Altstadt"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Sparkasse Filiale"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Volksbank Mitte"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Essen Hauptbahnhof"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Hessen Landesgrenze"))
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testFromGpx_germanCompoundHutNames_classifyAsFoodWhileSchutzhuetteStaysShelter() {
+        val foodHuts = listOf(
+            "Berghütte",
+            "Almhütte",
+            "Skihütte",
+            "Wanderhütte",
+            "Alpenvereinshütte",
+            "Schwarzwasserhütte",
+            "Auenhütte",
+            "Josefshütte",
+            "Berggasthof",
+            "Eiscafé",
+            "Bergrestaurant",
+            "Dorfbäckerei"
+        )
+        for (hut in foodHuts) {
+            assertEquals("Expected $hut to classify as POI_FOOD", WaypointType.POI_FOOD, WaypointType.fromGpx(null, null, hut))
+        }
+        val shelters = listOf(
+            "Schutzhütte",
+            "Wetterschutzhütte",
+            "Bergschutzhütte",
+            "Notschutzhütte",
+            "Notunterstand",
+            "Regenunterstand",
+            "Notbiwak"
+        )
+        for (shelter in shelters) {
+            assertEquals("Expected $shelter to classify as POI_SHELTER", WaypointType.POI_SHELTER, WaypointType.fromGpx(null, null, shelter))
+        }
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testFromGpx_germanOutdoorCompoundsAcrossAllCategories_preserveClassificationWithoutFalsePositives() {
+        // Water compounds (without misclassifying Schwarzwasserhütte)
+        assertEquals(WaypointType.POI_WATER, WaypointType.fromGpx(null, null, "Waldquelle"))
+        assertEquals(WaypointType.POI_WATER, WaypointType.fromGpx(null, null, "Donauquelle"))
+        assertEquals(WaypointType.POI_WATER, WaypointType.fromGpx(null, null, "Trinkwasserbrunnen"))
+        // Bench / rest compounds (while rejecting Volksbank / Rastatt)
+        assertEquals(WaypointType.POI_BENCH, WaypointType.fromGpx(null, null, "Panoramabank"))
+        assertEquals(WaypointType.POI_BENCH, WaypointType.fromGpx(null, null, "Picknicktisch"))
+        assertEquals(WaypointType.POI_BENCH, WaypointType.fromGpx(null, null, "Waldrastplatz"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Rastatt Bahnhof"))
+        // Summit / pass compounds (while rejecting Bypass / Passau / Overpass / Underpass / Kompass / Autobahnkreuz)
+        assertEquals(WaypointType.POI_SUMMIT, WaypointType.fromGpx(null, null, "Hauptgipfel"))
+        assertEquals(WaypointType.POI_SUMMIT, WaypointType.fromGpx(null, null, "Nebengipfel"))
+        assertEquals(WaypointType.POI_SUMMIT, WaypointType.fromGpx(null, null, "Brennerpass"))
+        assertEquals(WaypointType.POI_SUMMIT, WaypointType.fromGpx(null, null, "Gotthardpass"))
+        assertEquals(WaypointType.POI_SUMMIT, WaypointType.fromGpx(null, null, "Bergkreuz"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Highway Overpass"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Railway Underpass"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Kompass Denkmal"))
+        assertEquals(WaypointType.GENERIC, WaypointType.fromGpx(null, null, "Autobahnkreuz Stuttgart"))
+        // Danger / viewpoint / first-aid compounds
+        assertEquals(WaypointType.POI_DANGER, WaypointType.fromGpx(null, null, "Steinschlaggefahr"))
+        assertEquals(WaypointType.POI_DANGER, WaypointType.fromGpx(null, null, "Unwetterwarnung"))
+        assertEquals(WaypointType.POI_VIEWPOINT, WaypointType.fromGpx(null, null, "Aussichtsfelsen"))
+        assertEquals(WaypointType.POI_FIRST_AID, WaypointType.fromGpx(null, null, "Notarzt"))
+        assertEquals(WaypointType.POI_FIRST_AID, WaypointType.fromGpx(null, null, "Stadtapotheke"))
     }
 }

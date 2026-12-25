@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.location
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import android.location.Address
 import com.atrainingtracker.R
@@ -34,6 +36,7 @@ import java.util.Locale
 class LocationNameResolverTest {
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatAddressName_featureNameAndLocality() {
         val address = mockk<Address> {
             every { featureName } returns "Englischer Garten"
@@ -49,6 +52,7 @@ class LocationNameResolverTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatAddressName_numericFeatureNumber_usesThoroughfareAndPlace() {
         val address = mockk<Address> {
             every { featureName } returns "42"
@@ -64,6 +68,7 @@ class LocationNameResolverTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatAddressName_subLocalityAndLocality() {
         val address = mockk<Address> {
             every { featureName } returns null
@@ -79,6 +84,7 @@ class LocationNameResolverTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatAddressName_onlyLocality() {
         val address = mockk<Address> {
             every { featureName } returns null
@@ -94,6 +100,7 @@ class LocationNameResolverTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatAddressName_empty_returnsNull() {
         val address = mockk<Address> {
             every { featureName } returns null
@@ -109,6 +116,7 @@ class LocationNameResolverTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFormatFallback_formatsCoordinates() {
         val context = mockk<Context>()
         every {

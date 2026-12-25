@@ -19,13 +19,15 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.GeoMath
+import com.atrainingtracker.trainingtracker.geo.PolylineProjection
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.google.android.gms.maps.model.LatLng
 
 /**
  * Detects upcoming route divergence coordinates where candidate paths split.
  *
- * Conforms to REQ-MAP-031 clause 2.
+ * Conforms to REQ-MAP-031 clause 2 and REQ-GEO-004.1.
  */
 object RouteDivergenceDetector {
 
@@ -36,33 +38,58 @@ object RouteDivergenceDetector {
     const val SAMPLE_STEP_METERS = 10.0
     const val LOOKAHEAD_METERS = 600.0
 
-    /**
-     * Interpolates the GPS coordinate along a polyline at a specific cumulative distance from start.
-     */
-    fun pointAtDistance(path: List<PathPoint>, targetDistance: Double): LatLng {
-        if (path.isEmpty()) return LatLng(0.0, 0.0)
-        if (path.size == 1 || targetDistance <= path.first().distance) {
-            return path.first().latLng
-        }
-        if (targetDistance >= path.last().distance) {
-            return path.last().latLng
-        }
+    private const val DIRECTION_THRESHOLD_DEGREES = 20.0
+    private const val APPROACH_LOOKBACK_METERS = 30.0
+    private const val MIN_APPROACH_VECTOR_METERS = 5.0
+    private const val BRANCH_LOOKAHEAD_METERS = 40.0
+    private const val WINDOW_BACKWARD_METERS = 60.0
+    private const val WINDOW_FORWARD_METERS = 120.0
+    private const val MIN_WINDOW_SEGMENT_MARGIN = 4
 
-        for (i in 0 until path.size - 1) {
-            val d1 = path[i].distance
-            val d2 = path[i + 1].distance
-            if (targetDistance in d1..d2) {
-                val segLen = d2 - d1
-                val t = if (segLen > 0.0) (targetDistance - d1) / segLen else 0.0
-                val p1 = path[i].latLng
-                val p2 = path[i + 1].latLng
-                val lat = p1.latitude + t * (p2.latitude - p1.latitude)
-                val lng = p1.longitude + t * (p2.longitude - p1.longitude)
-                return LatLng(lat, lng)
+    private data class CandidateWithProjection(
+        val route: RouteWithPath,
+        val initialProjection: PolylineProjection
+    )
+
+    private data class DivergenceDistances(
+        val firstDivergenceDist: Double,
+        val confirmedDivergenceDist: Double
+    )
+
+    /**
+     * Interpolates the GPS coordinate along a polyline at a specific cumulative distance from start
+     * using $O(\log N)$ binary search. Returns `null` when [path] is empty (never Null-Island `(0.0, 0.0)`).
+     */
+    fun pointAtDistance(path: List<PathPoint>, targetDistance: Double): LatLng? = when {
+        path.isEmpty() -> null
+        path.size == 1 || targetDistance <= path.first().distance -> path.first().latLng
+        targetDistance >= path.last().distance -> path.last().latLng
+        else -> {
+            val segmentIdx = findSegmentIndexByBinarySearch(path, targetDistance)
+            val p1 = path[segmentIdx]
+            val p2 = path[segmentIdx + 1]
+            val segLen = p2.distance - p1.distance
+            val t = if (segLen > 0.0) ((targetDistance - p1.distance) / segLen).coerceIn(0.0, 1.0) else 0.0
+            val lat = p1.latLng.latitude + t * (p2.latLng.latitude - p1.latLng.latitude)
+            val lng = p1.latLng.longitude + t * (p2.latLng.longitude - p1.latLng.longitude)
+            LatLng(lat, lng)
+        }
+    }
+
+    private fun findSegmentIndexByBinarySearch(path: List<PathPoint>, targetDistance: Double): Int {
+        var low = 0
+        var high = path.size - 2
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val d1 = path[mid].distance
+            val d2 = path[mid + 1].distance
+            when {
+                targetDistance < d1 -> high = mid - 1
+                targetDistance > d2 -> low = mid + 1
+                else -> return mid
             }
         }
-
-        return path.last().latLng
+        return low.coerceIn(0, path.size - 2)
     }
 
     /**
@@ -70,8 +97,8 @@ object RouteDivergenceDetector {
      */
     fun classifyRelativeDirection(bearingDeltaDegrees: Double): ForkDirection {
         return when {
-            bearingDeltaDegrees < -20.0 -> ForkDirection.LEFT
-            bearingDeltaDegrees > 20.0 -> ForkDirection.RIGHT
+            bearingDeltaDegrees < -DIRECTION_THRESHOLD_DEGREES -> ForkDirection.LEFT
+            bearingDeltaDegrees > DIRECTION_THRESHOLD_DEGREES -> ForkDirection.RIGHT
             else -> ForkDirection.STRAIGHT
         }
     }
@@ -79,9 +106,8 @@ object RouteDivergenceDetector {
     /**
      * Computes the signed angle difference in degrees in range [-180.0, 180.0].
      */
-    fun normalizeAngleDelta(targetBearing: Double, referenceBearing: Double): Double {
-        return ((targetBearing - referenceBearing + 540.0) % 360.0) - 180.0
-    }
+    fun normalizeAngleDelta(targetBearing: Double, referenceBearing: Double): Double =
+        GeoUtils.signedAngleDeltaDegrees(targetBearing, referenceBearing)
 
     /**
      * Detects an upcoming fork between candidate routes and computes distance and branch directions.
@@ -94,32 +120,91 @@ object RouteDivergenceDetector {
         candidateRoutes: List<RouteWithPath>,
         currentPos: LatLng
     ): ForkDecisionState? {
-        if (candidateRoutes.size < 2) return null
-
-        val validCandidates = candidateRoutes.filter { route ->
-            val proj = ForkRouteMatcher.projectOntoPolyline(currentPos, route.path)
-            proj.crossTrackDistanceMeters <= ForkRouteMatcher.MAX_CORRIDOR_TOLERANCE_METERS
-        }
-
+        val validCandidates = filterValidCandidates(candidateRoutes, currentPos)
         if (validCandidates.size < 2) return null
 
-        val refRoute = validCandidates[0]
-        val refProj = ForkRouteMatcher.projectOntoPolyline(currentPos, refRoute.path)
-        val refOrigin = refRoute.path.first().distance
-        val d0 = refOrigin + refProj.alongTrackDistance
-        val maxDist = (d0 + LOOKAHEAD_METERS).coerceAtMost(refRoute.path.last().distance)
+        val refCandidate = validCandidates[0]
+        val refPath = refCandidate.route.path
+        val refOrigin = refPath.first().distance
+        val d0 = refOrigin + refCandidate.initialProjection.alongTrackDistance
+        return scanWindowedDivergence(validCandidates, d0)?.let { divergence ->
+            buildForkDecisionState(validCandidates, refPath, refOrigin, d0, divergence, currentPos)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun buildForkDecisionState(
+        validCandidates: List<CandidateWithProjection>,
+        refPath: List<PathPoint>,
+        refOrigin: Double,
+        d0: Double,
+        divergence: DivergenceDistances,
+        currentPos: LatLng
+    ): ForkDecisionState? {
+        val junctionDist = if (divergence.firstDivergenceDist > 0.0) {
+            divergence.firstDivergenceDist
+        } else {
+            (divergence.confirmedDivergenceDist - SAMPLE_STEP_METERS).coerceAtLeast(d0)
+        }
+        val distanceToFork = (junctionDist - d0).coerceAtLeast(0.0)
+        val inAlertWindow = distanceToFork > ALERT_WINDOW_MIN_METERS && distanceToFork <= ALERT_WINDOW_MAX_METERS
+        val divergencePoint = if (inAlertWindow) pointAtDistance(refPath, junctionDist) else null
+        return divergencePoint?.let { point ->
+            val approachBearing = computeApproachBearing(refPath, refOrigin, junctionDist, currentPos, point)
+            val branchOptions = buildBranchOptions(validCandidates, point, approachBearing)
+            if (branchOptions.map { it.direction }.distinct().size >= 2) {
+                ForkDecisionState(
+                    divergenceCoordinate = point,
+                    distanceToForkMeters = distanceToFork,
+                    branches = branchOptions,
+                    isApproaching = true
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun filterValidCandidates(
+        candidateRoutes: List<RouteWithPath>,
+        currentPos: LatLng
+    ): List<CandidateWithProjection> {
+        if (candidateRoutes.size < 2) return emptyList()
+        return candidateRoutes.mapNotNull { route ->
+            if (route.path.size < 2) {
+                null
+            } else {
+                val proj = ForkRouteMatcher.projectOntoPolyline(currentPos, route.path)
+                if (proj.crossTrackDistanceMeters <= ForkRouteMatcher.MAX_CORRIDOR_TOLERANCE_METERS) {
+                    CandidateWithProjection(route, proj)
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    private fun scanWindowedDivergence(
+        validCandidates: List<CandidateWithProjection>,
+        d0: Double
+    ): DivergenceDistances? {
+        val refPath = validCandidates[0].route.path
+        val maxDist = (d0 + LOOKAHEAD_METERS).coerceAtMost(refPath.last().distance)
+        val otherCursors = IntArray(validCandidates.size) { idx ->
+            validCandidates[idx].initialProjection.segmentIndex
+        }
 
         var firstDivergenceDist = -1.0
         var confirmedDivergenceDist = -1.0
-
         var s = d0 + SAMPLE_STEP_METERS
-        while (s <= maxDist) {
-            val samplePt = pointAtDistance(refRoute.path, s)
 
+        while (s <= maxDist && confirmedDivergenceDist < 0.0) {
+            val samplePt = pointAtDistance(refPath, s) ?: break
             var maxSep = 0.0
             for (i in 1 until validCandidates.size) {
-                val otherRoute = validCandidates[i]
-                val projOther = ForkRouteMatcher.projectOntoPolyline(samplePt, otherRoute.path)
+                val otherPath = validCandidates[i].route.path
+                val projOther = projectWindowed(samplePt, otherPath, otherCursors[i])
+                otherCursors[i] = projOther.segmentIndex
                 if (projOther.crossTrackDistanceMeters > maxSep) {
                     maxSep = projOther.crossTrackDistanceMeters
                 }
@@ -128,55 +213,106 @@ object RouteDivergenceDetector {
             if (maxSep > DIVERGENCE_INITIATION_THRESHOLD_METERS && firstDivergenceDist < 0.0) {
                 firstDivergenceDist = (s - SAMPLE_STEP_METERS).coerceAtLeast(d0)
             }
-
             if (maxSep > DIVERGENCE_SEPARATION_THRESHOLD_METERS) {
                 confirmedDivergenceDist = s
-                break
+            } else {
+                s += SAMPLE_STEP_METERS
             }
-
-            s += SAMPLE_STEP_METERS
         }
 
-        if (confirmedDivergenceDist < 0.0) {
-            return null
+        return if (confirmedDivergenceDist < 0.0) {
+            null
+        } else {
+            DivergenceDistances(firstDivergenceDist, confirmedDivergenceDist)
         }
+    }
 
-        val junctionDist = if (firstDivergenceDist > 0.0) firstDivergenceDist else (confirmedDivergenceDist - SAMPLE_STEP_METERS).coerceAtLeast(d0)
-        val divergencePoint = pointAtDistance(refRoute.path, junctionDist)
-        val distanceToFork = (junctionDist - d0).coerceAtLeast(0.0)
+    private fun projectWindowed(
+        samplePt: LatLng,
+        path: List<PathPoint>,
+        cursorSegmentIndex: Int
+    ): PolylineProjection {
+        val lastSegIdx = (path.size - 2).coerceAtLeast(0)
+        val clampedCursor = cursorSegmentIndex.coerceIn(0, lastSegIdx)
+        val cursorDist = path[clampedCursor].distance
 
-        // Must be within alert window (0m < distanceToFork <= 300m)
-        if (distanceToFork <= ALERT_WINDOW_MIN_METERS || distanceToFork > ALERT_WINDOW_MAX_METERS) {
-            return null
+        var startSeg = clampedCursor
+        while (startSeg > 0 && cursorDist - path[startSeg].distance < WINDOW_BACKWARD_METERS) {
+            startSeg--
         }
+        startSeg = (startSeg - MIN_WINDOW_SEGMENT_MARGIN).coerceAtLeast(0)
 
-        // Approach bearing: vector along shared corridor approaching the fork point
-        val approachPtBefore = pointAtDistance(refRoute.path, (junctionDist - 30.0).coerceAtLeast(refOrigin))
-        val approachBearing = if (GeoUtils.haversineDistanceMeters(
-                approachPtBefore.latitude, approachPtBefore.longitude,
-                divergencePoint.latitude, divergencePoint.longitude
-            ) > 5.0
-        ) {
+        var endSeg = clampedCursor
+        while (endSeg < lastSegIdx && path[endSeg + 1].distance - cursorDist < WINDOW_FORWARD_METERS) {
+            endSeg++
+        }
+        endSeg = (endSeg + MIN_WINDOW_SEGMENT_MARGIN).coerceAtMost(lastSegIdx)
+
+        val windowed = GeoMath.projectOntoPolyline(path, samplePt, segmentRange = startSeg..endSeg)
+        val touchesBoundary = windowed != null &&
+            ((windowed.segmentIndex == startSeg && startSeg > 0) ||
+                (windowed.segmentIndex == endSeg && endSeg < lastSegIdx))
+
+        return if (windowed != null && !touchesBoundary) {
+            windowed
+        } else {
+            ForkRouteMatcher.projectOntoPolyline(samplePt, path)
+        }
+    }
+
+    private fun computeApproachBearing(
+        refPath: List<PathPoint>,
+        refOrigin: Double,
+        junctionDist: Double,
+        currentPos: LatLng,
+        divergencePoint: LatLng
+    ): Double {
+        val approachPtBefore = pointAtDistance(
+            refPath,
+            (junctionDist - APPROACH_LOOKBACK_METERS).coerceAtLeast(refOrigin)
+        )
+        val useApproachSegment = approachPtBefore != null &&
+            GeoUtils.haversineDistanceMeters(
+                approachPtBefore.latitude,
+                approachPtBefore.longitude,
+                divergencePoint.latitude,
+                divergencePoint.longitude
+            ) > MIN_APPROACH_VECTOR_METERS
+        return if (useApproachSegment) {
             GeoUtils.calculateInitialBearing(
-                approachPtBefore.latitude, approachPtBefore.longitude,
-                divergencePoint.latitude, divergencePoint.longitude
+                approachPtBefore.latitude,
+                approachPtBefore.longitude,
+                divergencePoint.latitude,
+                divergencePoint.longitude
             )
         } else {
             GeoUtils.calculateInitialBearing(
-                currentPos.latitude, currentPos.longitude,
-                divergencePoint.latitude, divergencePoint.longitude
+                currentPos.latitude,
+                currentPos.longitude,
+                divergencePoint.latitude,
+                divergencePoint.longitude
             )
         }
+    }
 
-        val branchOptions = validCandidates.map { route ->
+    private fun buildBranchOptions(
+        validCandidates: List<CandidateWithProjection>,
+        divergencePoint: LatLng,
+        approachBearing: Double
+    ): List<ForkBranchOption> {
+        return validCandidates.map { candidate ->
+            val route = candidate.route
             val routeProj = ForkRouteMatcher.projectOntoPolyline(divergencePoint, route.path)
             val routeOrigin = route.path.first().distance
-            val branchLookaheadDist = (routeOrigin + routeProj.alongTrackDistance + 40.0).coerceAtMost(route.path.last().distance)
-            val branchPtAfter = pointAtDistance(route.path, branchLookaheadDist)
+            val branchLookaheadDist = (routeOrigin + routeProj.alongTrackDistance + BRANCH_LOOKAHEAD_METERS)
+                .coerceAtMost(route.path.last().distance)
+            val branchPtAfter = pointAtDistance(route.path, branchLookaheadDist) ?: divergencePoint
 
             val branchBearing = GeoUtils.calculateInitialBearing(
-                divergencePoint.latitude, divergencePoint.longitude,
-                branchPtAfter.latitude, branchPtAfter.longitude
+                divergencePoint.latitude,
+                divergencePoint.longitude,
+                branchPtAfter.latitude,
+                branchPtAfter.longitude
             )
 
             val deltaAngle = normalizeAngleDelta(branchBearing, approachBearing)
@@ -191,19 +327,5 @@ object RouteDivergenceDetector {
                 bearingDiffDegrees = deltaAngle
             )
         }.sortedBy { it.bearingDiffDegrees }
-
-        // If all candidate routes share the exact same relative direction (e.g. all STRAIGHT),
-        // there is no directional fork decision for the athlete to make. Suppress the alert (REQ-NAV-043, ATT-2964).
-        val distinctDirections = branchOptions.map { it.direction }.distinct()
-        if (distinctDirections.size < 2) {
-            return null
-        }
-
-        return ForkDecisionState(
-            divergenceCoordinate = divergencePoint,
-            distanceToForkMeters = distanceToFork,
-            branches = branchOptions,
-            isApproaching = true
-        )
     }
 }

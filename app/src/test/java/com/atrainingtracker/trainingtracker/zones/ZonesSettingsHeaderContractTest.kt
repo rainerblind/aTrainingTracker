@@ -18,148 +18,138 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore.ZoneType
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.settings.HrMethod
+import com.atrainingtracker.trainingtracker.ui.settings.ZoneCalculatorStateHolder
+import com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneSettingsScreen
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test for ZonesSettingsActivity header row.
- *
- * Enforces [REQ-UI-378], [REQ-UI-385], and [TST-UI-348]:
- * 1. Single compact Calculate IconButton (`Icons.Default.Calculate`).
- * 2. Complete removal of status SuggestionChip, RestartAlt reset action, last-updated row, and athlete weight row.
- * 3. Bounded title container with maxLines = 1 and TextOverflow.Ellipsis.
+ * Behavioral Compose UI contract test for [ZoneSettingsScreen] header row
+ * (`REQ-UI-378`, `REQ-UI-385`, `TST-UI-348`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class ZonesSettingsHeaderContractTest {
 
-    private fun resolveActivityFile(): File {
-        var current: File? = File(".").canonicalFile
-        while (current != null && !File(current, "settings.gradle").exists() && !File(current, "settings.gradle.kts").exists()) {
-            current = current.parentFile
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+    }
+
+    @After
+    fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
+    }
+
+    @Test
+    @Tst("TST-UI-348", "TST-GEO-004.4")
+    fun testHeaderUsesCompactCalculateIconButtonAndOmitsRemovedControls() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneSettingsScreen(initialTab = 0)
+            }
         }
-        val root = current ?: File(".")
-        return File(root, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt")
+        composeTestRule.waitForIdle()
+
+        val titleText = context.getString(R.string.title_edit_zones)
+        val calcDesc = context.getString(R.string.zone_calc_button)
+        val historyDesc = context.getString(R.string.zone_history_action_history)
+        composeTestRule.onNodeWithText(titleText).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(calcDesc).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(historyDesc).assertIsDisplayed()
+
+        // Removed header actions & status chips must not be rendered (REQ-UI-385.2)
+        val removedLabels = listOf(
+            context.getString(R.string.reset_to_defaults),
+            context.getString(R.string.zone_calc_status_customized),
+            context.getString(R.string.zone_calc_status_calculated),
+            context.getString(R.string.athlete_weight_title)
+        )
+        for (label in removedLabels) {
+            assertEquals(
+                "Removed header element '$label' must not render on HR tab",
+                0,
+                composeTestRule.onAllNodesWithText(label).fetchSemanticsNodes().size
+            )
+        }
     }
 
     @Test
-    fun testZonesSettingsActivityFileExists() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.exists())
+    @Tst("TST-UI-348", "TST-GEO-004.4")
+    fun testZoneCalculatorStateHolderPreservesPowerAndHeartRateContracts() {
+        // Verify Power calculator state holder contract (REQ-UI-385.3)
+        val powerHolder = ZoneCalculatorStateHolder(
+            zoneType = ZoneType.PWR_BIKE,
+            initialCustomized = false,
+            initialFtp = 270
+        )
+        assertEquals(6, powerHolder.state.calculatedZones?.size)
+        assertEquals(true, powerHolder.state.canApply)
+
+        powerHolder.onFtpChanged("300")
+        assertEquals(listOf(165, 225, 270, 315, 360, 450), powerHolder.state.calculatedZones)
+
+        // Verify HR calculator state holder & overwrite warning flow (REQ-UI-385.3)
+        val hrHolder = ZoneCalculatorStateHolder(
+            zoneType = ZoneType.HR_RUN,
+            initialCustomized = true,
+            initialHrMax = 190,
+            initialHrRest = 50,
+            initialHrMethod = HrMethod.KARVONEN
+        )
+        assertEquals(4, hrHolder.state.calculatedZones?.size)
+        assertEquals(true, hrHolder.state.canApply)
+        var savedImmediate = false
+        hrHolder.onApplyClicked { savedImmediate = true }
+        assertEquals(false, savedImmediate)
+        assertEquals(true, hrHolder.state.showOverwriteWarning)
+        hrHolder.onDismissOverwriteWarning()
+        assertEquals(false, hrHolder.state.showOverwriteWarning)
     }
 
     @Test
-    fun testHeaderUsesCompactIconButtonsInsteadOfTextButtons() {
-        val activityFile = resolveActivityFile()
-        val content = activityFile.readText()
+    @Tst("TST-UI-348", "TST-GEO-004.4")
+    fun testHeaderCalculateIconHiddenOnHrvDfaA1Tab() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneSettingsScreen(initialTab = 3)
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        // Extract the header block: between "THE HEADER" and the PrimaryScrollableTabRow
-        val headerStartIndex = content.indexOf("// 1. THE HEADER")
-        assertTrue("Header comment must exist in ZonesSettingsActivity.kt", headerStartIndex != -1)
-        val headerEndIndex = content.indexOf("PrimaryScrollableTabRow(", headerStartIndex)
-        assertTrue("PrimaryScrollableTabRow marker must exist in ZonesSettingsActivity.kt", headerEndIndex != -1)
-
-        val headerBlock = content.substring(headerStartIndex, headerEndIndex)
-
-        // Must NOT use TextButton in the header block
-        assertFalse(
-            "Header block must not contain TextButton calls (REQ-UI-378.1 / REQ-UI-385.2)",
-            headerBlock.contains("TextButton")
-        )
-
-        // Must use IconButton and Calculate icon
-        assertTrue(
-            "Header block must contain IconButton call per REQ-UI-385.1",
-            headerBlock.contains("IconButton")
-        )
-        assertTrue(
-            "Header block must use Icons.Default.Calculate per REQ-UI-385.1",
-            headerBlock.contains("Icons.Default.Calculate")
-        )
-        assertTrue(
-            "Header block must reference R.string.zone_calc_button per REQ-UI-385.1",
-            headerBlock.contains("R.string.zone_calc_button")
-        )
-
-        // Must NOT contain removed header elements per REQ-UI-385.2
-        assertFalse(
-            "Header block must not contain SuggestionChip per REQ-UI-385.2",
-            headerBlock.contains("SuggestionChip")
-        )
-        assertFalse(
-            "Header block must not contain Icons.Default.RestartAlt per REQ-UI-385.2",
-            headerBlock.contains("Icons.Default.RestartAlt")
-        )
-        assertFalse(
-            "Header block must not contain R.string.reset_to_defaults per REQ-UI-385.2",
-            headerBlock.contains("reset_to_defaults")
-        )
-        assertFalse(
-            "Header block must not contain zone_calc_status_customized per REQ-UI-385.2",
-            headerBlock.contains("zone_calc_status_customized")
-        )
-        assertFalse(
-            "Header block must not contain zone_calc_status_calculated per REQ-UI-385.2",
-            headerBlock.contains("zone_calc_status_calculated")
-        )
-        assertFalse(
-            "Header block must not contain zone_calc_last_updated per REQ-UI-385.2",
-            headerBlock.contains("zone_calc_last_updated")
-        )
-        assertFalse(
-            "Header block must not contain zone_calc_calibration_recommended per REQ-UI-385.2",
-            headerBlock.contains("zone_calc_calibration_recommended")
-        )
-        assertFalse(
-            "Header block must not contain athlete_weight_title per REQ-UI-385.2",
-            headerBlock.contains("athlete_weight_title")
-        )
-        assertFalse(
-            "Header block must not contain athlete_weight_edit per REQ-UI-385.2",
-            headerBlock.contains("athlete_weight_edit")
-        )
-        assertFalse(
-            "ZonesSettingsActivity.kt must not contain showAthleteWeightDialog per REQ-UI-385.2",
-            content.contains("showAthleteWeightDialog")
-        )
-        assertFalse(
-            "ZonesSettingsActivity.kt must not collect athleteWeightKgFlow per REQ-UI-385.2",
-            content.contains("athleteWeightKgFlow")
-        )
-        assertFalse(
-            "ZonesSettingsActivity.kt must not collect ftpUpdatedAtFlow per REQ-UI-385.2",
-            content.contains("ftpUpdatedAtFlow")
-        )
-        assertFalse(
-            "ZonesSettingsActivity.kt must not call resetToDefaults per REQ-UI-385.2",
-            content.contains("resetToDefaults")
-        )
-        assertTrue(
-            "ZonesSettingsActivity.kt must preserve ZoneCalculatorStateHolder and ZoneCalculatorDialog per REQ-UI-385.3",
-            content.contains("ZoneCalculatorStateHolder(") && content.contains("ZoneCalculatorDialog(")
-        )
-    }
-
-    @Test
-    fun testHeaderTitleIsBoundedWithMaxLinesAndEllipsis() {
-        val activityFile = resolveActivityFile()
-        val content = activityFile.readText()
-        val headerStartIndex = content.indexOf("// 1. THE HEADER")
-        val headerEndIndex = content.indexOf("PrimaryScrollableTabRow(", headerStartIndex)
-        val headerBlock = content.substring(headerStartIndex, headerEndIndex)
-
-        assertTrue(
-            "Title Text in header must declare maxLines = 1 per REQ-UI-385.1",
-            headerBlock.contains("maxLines = 1")
-        )
-        assertTrue(
-            "Title Text in header must declare overflow = TextOverflow.Ellipsis per REQ-UI-385.1",
-            headerBlock.contains("overflow = TextOverflow.Ellipsis")
-        )
-        assertTrue(
-            "Left title container in header must declare weight(1f, fill = false) per REQ-UI-385.1",
-            headerBlock.contains("weight(1f, fill = false)")
+        val calcDesc = context.getString(R.string.zone_calc_button)
+        assertEquals(
+            "Calculate icon must be hidden on the 4th HRV DFA a1 tab",
+            0,
+            composeTestRule.onAllNodesWithContentDescription(calcDesc).fetchSemanticsNodes().size
         )
     }
 }
-
