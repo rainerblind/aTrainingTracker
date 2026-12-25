@@ -209,6 +209,7 @@
 | P1 | `ATT-10886` | `ae8eb709` | 2026-12-24 | `severity-major` · Fix BLE CSC wheel speed timer-decay cliff to 5.67 km/h on delayed notifications and ERTS single-tick outlier averaging | `claude_quota_exhausted` (rev `638d2742-afa1-4dda-9da6-1dccdbf58c0b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10887` | `be8a85ce` | 2026-12-24 | `severity-major` · Fix KinematicDistanceIntegrator mixed clock-domain tail overlap causing +0.57% att_fused distance over-count | `claude_quota_exhausted` (rev `5d5df5c4-7692-4d57-bf0f-871766d68efa`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10888` | `6a98ef4a` | 2026-12-25 | `severity-major` · Fix VerticalSpeedAndSlopeDevice 5-minute super-filter 42% ascent undercount and symmetric -3000 m/h descent VAM clipping | `claude_quota_exhausted` (rev `7a2c2b2d-2466-4b6c-947e-b1e34029bd04`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10890` | `72525d53` | 2026-12-25 | `severity-major` · Fix false iTPMS Slow Puncture alerts from 1-Hz overlapping CUSUM double-counting and unvetted dual-wheel GNSS alerts | `claude_quota_exhausted` (rev `d0734360-bc7d-4de4-8385-78acc7543576`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
