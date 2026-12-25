@@ -214,6 +214,7 @@
 | P2 | `ATT-10664` | `a654fbc4` | 2026-12-25 | `tier-a` · Streamline per-Schicht ceremony cadence (21x/wk -> weekly) and compact risk_register.md | `claude_quota_exhausted` (rev `0bfc7ad2-9cbc-41f0-bc41-5dda3acc1766`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10254` | `4bbff022` | 2026-12-25 | `severity-critical` · Fix AdvancedTuning/Radar/Masks Save/Reset data-loss, add canonical reset dialogs & harden Supporter/Locale | `claude_quota_exhausted` (rev `8050f327-121d-4486-8b4e-4b1b8262a7ab`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10278` | `505e3a99` | 2026-12-25 | `severity-major` · Harden ASPICE governance gates in tools/: close role-separation, worktree .env.jira/auto_gate, and hardware/PO evidence-integrity loopholes | `claude_quota_exhausted` (rev `2fcda464-f7d3-43cc-9d96-1d3af7cc1edd`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10258` | `e3967f4c` | 2026-12-25 | `severity-critical` · Fix ExportDetailsDialog no-op Force Re-export & status mismatch, ExportNotificationManager missing Google Drive & API 28-32 gate, and ExportStatusRepository Main-thread SQLite & cache leak | `claude_quota_exhausted` (rev `0c648fdc-e97b-4a25-9096-0657ab433a06`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
