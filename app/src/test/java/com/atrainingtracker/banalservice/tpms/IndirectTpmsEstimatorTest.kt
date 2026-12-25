@@ -916,4 +916,114 @@ class IndirectTpmsEstimatorTest {
             }
         }
     }
+
+    // REQ-SEN-040.8 / TST-SEN-040.8: Disjoint 500 m block Phase-2 CUSUM suppresses benign 0.41-0.50% GNSS drift & single-block spikes
+    @Test
+    @Tst("TST-SEN-040.8")
+    fun testPhase2DisjointBlockCusum_suppressesBenignGnssDriftAndSingleBlockSpike_tstSen040_8() {
+        val trueCirc = 2.136
+
+        // 1. Sustained benign 0.41%, 0.46%, 0.50% GNSS fluctuations across 770 1-Hz ticks (5,005.0 m = 10 disjoint 500 m blocks)
+        for (drift in doubleArrayOf(0.0041, 0.0046, 0.0050)) {
+            val est = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+            assertNull(est.onGatedStep(2000.0, 2000.0 / trueCirc))
+            assertTrue(est.isStartLocked)
+
+            val driftedCirc = trueCirc * (1.0 - drift)
+            repeat(770) { tick ->
+                val alert = est.onGatedStep(6.5, 6.5 / driftedCirc)
+                assertNull("Benign ${drift * 100}% drift must NOT fire SlowPuncture at tick=$tick", alert)
+            }
+            assertEquals("CUSUM must update strictly once per disjoint 500 m block (10, not 770)", 10, est.phase2BlocksEvaluated)
+            assertEquals("CUSUM must stay at 0.0 under <= 0.50% benign drift", 0.0, est.phase2CusumAccumulator, 1e-9)
+        }
+
+        // 2. Sustained 0.50% bias + +/-0.25% alternating block jitter (0.75%, 0.25%) over 10 blocks (5,000 m) -> 0 alerts
+        val jitterEst = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        assertNull(jitterEst.onGatedStep(2000.0, 2000.0 / trueCirc))
+        for (block in 0 until 10) {
+            val drop = if (block % 2 == 0) 0.0075 else 0.0025
+            val circ = trueCirc * (1.0 - drop)
+            repeat(50) { assertNull(jitterEst.onGatedStep(10.0, 10.0 / circ)) }
+        }
+        assertEquals(10, jitterEst.phase2BlocksEvaluated)
+        assertEquals(0.0, jitterEst.phase2CusumAccumulator, 1e-9)
+
+        // 3. Isolated single-block 2.0% multipath/BLE-catch-up spike followed by 4 clean blocks -> 0 alerts, decays back to 0.0
+        val spikeEst = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        assertNull(spikeEst.onGatedStep(2000.0, 2000.0 / trueCirc))
+        val spikeCirc = trueCirc * (1.0 - 0.020)
+        repeat(50) { assertNull("Single-block 2.0% spike must not bypass CUSUM", spikeEst.onGatedStep(10.0, 10.0 / spikeCirc)) }
+        assertEquals(1, spikeEst.phase2BlocksEvaluated)
+        assertEquals(IndirectTpmsEstimator.MAX_CUSUM_STEP_INCREMENT, spikeEst.phase2CusumAccumulator, 1e-9)
+        repeat(200) { assertNull(spikeEst.onGatedStep(10.0, 10.0 / trueCirc)) }
+        assertEquals(5, spikeEst.phase2BlocksEvaluated)
+        assertEquals("CUSUM must decay back to 0.0 on clean recovery blocks", 0.0, spikeEst.phase2CusumAccumulator, 1e-9)
+
+        // 4. Pathological out-of-range mega-step in Phase 2 must terminate safely without alerting
+        assertNull(spikeEst.onGatedStep(1e9, 1e9 / 100.0))
+        assertEquals(5, spikeEst.phase2BlocksEvaluated)
+    }
+
+    // REQ-SEN-040.8 / TST-SEN-040.8: Genuine sustained slow punctures (1.2%, 1.0%, 0.85%) reliably trigger; breakSegment preserves & reset clears
+    @Test
+    @Tst("TST-SEN-040.8")
+    fun testPhase2DisjointBlockCusum_detectsGenuineSlowPunctureAndResetsCleanly_tstSen040_8() {
+        val trueCirc = 2.136
+
+        val cases = listOf(
+            Triple(0.012, 1600.0, 1.1),
+            Triple(0.010, 2100.0, 0.95),
+            Triple(0.0085, 2600.0, 0.80)
+        )
+        for ((dropRatio, maxDetectMeters, minReportedPct) in cases) {
+            val est = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+            assertNull(est.onGatedStep(2000.0, 2000.0 / trueCirc))
+            assertTrue(est.isStartLocked)
+
+            val puncturedCirc = trueCirc * (1.0 - dropRatio)
+            var alert: IndirectTpmsEstimator.TpmsAlertResult? = null
+            var distMeters = 0.0
+            while (distMeters < 3500.0 && alert == null) {
+                alert = est.onGatedStep(6.5, 6.5 / puncturedCirc)
+                distMeters += 6.5
+            }
+            assertNotNull("Genuine ${dropRatio * 100}% deflation must trigger SlowPuncture", alert)
+            assertTrue(alert is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture)
+            val sp = alert as IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture
+            assertTrue("Expected detection <= $maxDetectMeters m, got $distMeters m", distMeters <= maxDetectMeters)
+            assertTrue("Reported drop ${sp.dropPercentage}% must be >= $minReportedPct%", sp.dropPercentage >= minReportedPct)
+            assertEquals(2136, sp.startCircumferenceMm)
+        }
+
+        // breakSegment() preserves partial Phase-2 block & CUSUM; resetPhase2Detector() clears only Phase-2; resetSession() clears all
+        val lifecycleEst = IndirectTpmsEstimator(baselineCircumferenceMeters = trueCirc)
+        assertNull(lifecycleEst.onGatedStep(2000.0, 2000.0 / trueCirc))
+        val dropCirc = trueCirc * (1.0 - 0.013)
+        assertNull(lifecycleEst.onGatedStep(500.0, 500.0 / dropCirc)) // Block 1 -> cusum = 0.007
+        assertNull(lifecycleEst.onGatedStep(300.0, 300.0 / dropCirc)) // Partial 300 m of Block 2
+        lifecycleEst.breakSegment()
+        assertEquals(1, lifecycleEst.phase2BlocksEvaluated)
+        assertTrue(lifecycleEst.phase2CusumAccumulator > 0.006)
+        // Remaining 200 m finishes Block 2 -> fires SlowPuncture (proving breakSegment preserved partial 300 m + CUSUM)
+        val afterBreak = lifecycleEst.onGatedStep(200.0, 200.0 / dropCirc)
+        assertTrue("breakSegment() must preserve partial Phase-2 block & CUSUM", afterBreak is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture)
+
+        // resetPhase2Detector() clears Phase-2 state while preserving locked baseline so subsequent genuine puncture can fire
+        lifecycleEst.resetPhase2Detector()
+        assertTrue("resetPhase2Detector() must preserve isStartLocked", lifecycleEst.isStartLocked)
+        assertEquals(trueCirc, lifecycleEst.startCircumferenceMeters, 1e-6)
+        assertEquals(0, lifecycleEst.phase2BlocksEvaluated)
+        assertEquals(0.0, lifecycleEst.phase2CusumAccumulator, 1e-9)
+        assertNull(lifecycleEst.onGatedStep(500.0, 500.0 / dropCirc))
+        assertTrue(
+            "After resetPhase2Detector(), genuine puncture must trigger cleanly without stale latch",
+            lifecycleEst.onGatedStep(500.0, 500.0 / dropCirc) is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture
+        )
+
+        lifecycleEst.resetSession()
+        assertFalse(lifecycleEst.isStartLocked)
+        assertEquals(0, lifecycleEst.phase2BlocksEvaluated)
+        assertEquals(0.0, lifecycleEst.phase2CusumAccumulator, 1e-9)
+    }
 }

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import android.util.Log
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.sensor.MySensor
@@ -29,6 +30,7 @@ import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
@@ -51,6 +53,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -82,6 +86,23 @@ class ItpmsSessionCoordinatorResilienceTest {
 
         mockContext = mockk(relaxed = true)
         every { mockContext.applicationContext } returns mockContext
+        every { mockContext.getString(R.string.itpms_low_pressure_reminder_title) } returns "Low Tire Pressure"
+        every { mockContext.getString(R.string.itpms_low_pressure_reminder_message, any()) } answers {
+            "Low pressure ${secondArg<Array<Any>>().firstOrNull()}"
+        }
+        every { mockContext.getString(R.string.itpms_slow_puncture_alert_title) } returns "Slow Puncture"
+        every { mockContext.getString(R.string.itpms_slow_puncture_alert_message, any()) } answers {
+            "Slow puncture ${secondArg<Array<Any>>().firstOrNull()}"
+        }
+        every { mockContext.getString(R.string.itpms_dual_puncture_rear_title) } returns "Rear Wheel Pressure Loss!"
+        every { mockContext.getString(R.string.itpms_dual_puncture_rear_message, any()) } answers {
+            "Rear puncture ${secondArg<Array<Any>>().firstOrNull()}"
+        }
+        every { mockContext.getString(R.string.itpms_dual_puncture_front_title) } returns "Front Wheel Pressure Loss!"
+        every { mockContext.getString(R.string.itpms_dual_puncture_front_message, any()) } answers {
+            "Front puncture ${secondArg<Array<Any>>().firstOrNull()}"
+        }
+        WorkoutNavigationEvents.consumeTpmsAlert()
         itpmsEstimator = IndirectTpmsEstimator()
         perDeviceEstimators = ConcurrentHashMap()
         dualWheelEstimator = spyk(DualWheelTpmsEstimator())
@@ -91,6 +112,7 @@ class ItpmsSessionCoordinatorResilienceTest {
 
     @After
     fun tearDown() {
+        WorkoutNavigationEvents.consumeTpmsAlert()
         EquipmentRepository.resetForTesting(null)
         unmockkAll()
     }
@@ -602,5 +624,330 @@ class ItpmsSessionCoordinatorResilienceTest {
             1e-6
         )
         assertEquals(2.136, perDeviceEstimators[42L]!!.baselineCircumferenceMeters, 1e-6)
+    }
+
+    // REQ-SEN-040.9 / TST-SEN-040.9: Locked dual-wheel suppresses uncorroborated single-wheel GNSS SlowPuncture (incl. <= 4.5s FIFO lag)
+    // while preserving pre-ride LowPressure reminders and GPS-free DualWheelTpmsEstimator RearPuncture/FrontPuncture alerts.
+    @Test
+    @Tst("TST-SEN-040.9")
+    fun testDualWheelLocked_suppressesUncorroboratedSingleWheelSlowPunctureWhilePreservingLowPressureAndDualAlerts_tstSen040_9() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val scope = CoroutineScope(dispatcher + SupervisorJob())
+            val frontId = 101L
+            val rearId = 102L
+            val cal = 2.136
+            val metersPerDegLat = 111_194.92664455873
+            val posResolver: (com.atrainingtracker.banalservice.devices.MyDevice) -> WheelPosition? = { dev ->
+                when (dev.deviceId) {
+                    frontId -> WheelPosition.FRONT
+                    rearId -> WheelPosition.REAR
+                    else -> null
+                }
+            }
+
+            fun newCoordinator(): ItpmsSessionCoordinator {
+                perDeviceEstimators.clear()
+                dualWheelEstimator.resetSession()
+                dualWheelEstimator.isCalibrated = true
+                WorkoutNavigationEvents.consumeTpmsAlert()
+                return ItpmsSessionCoordinator(
+                    appContext = mockContext,
+                    repositoryScope = scope,
+                    itpmsEstimator = IndirectTpmsEstimator(),
+                    perDeviceItpmsEstimators = perDeviceEstimators,
+                    dualWheelTpmsEstimator = dualWheelEstimator,
+                    activeDeviceIdsProvider = { listOf(frontId, rearId) }
+                ).also { it.configureForTesting(loader = { cal }, ioDispatcher = dispatcher) }
+            }
+
+            // Part 1: Locked dual-wheel suppresses single-wheel GNSS SlowPuncture on GNSS scale drift
+            // across BOTH decoupled processDualWheelClockTick/processSingleWheelGnssSample (with 4.0 s FIFO lag) and processTelemetryTick
+            val coord = newCoordinator()
+            var fDist = 0.0; var rDist = 0.0; var lat = 48.0; var ts = 100_000L
+            val fDev = createWheelDevice(frontId, cal) { fDist }
+            val rDev = createWheelDevice(rearId, cal) { rDist }
+            val both = listOf(fDev, rDev)
+
+            // Phase 1: 2.2 km clean straight riding -> locks both dualWheelEstimator & per-device GNSS estimators
+            repeat(225) { idx ->
+                coord.processDualWheelClockTick(
+                    ItpmsTelemetryTick(both, null, 3.0, 0.0, 10.0, null, 0.0, ts),
+                    posResolver
+                )
+                coord.processSingleWheelGnssSample(
+                    ItpmsTelemetryTick(
+                        both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts,
+                        overrideWheelDistances = mapOf(frontId to fDist, rearId to rDist)
+                    )
+                )
+                if (idx == 0) advanceUntilIdle()
+                lat += 10.0 / metersPerDegLat; fDist += 10.0; rDist += 10.0; ts += 1_000L
+            }
+            assertTrue("Dual-wheel estimator must be locked", dualWheelEstimator.isStartLocked)
+            assertTrue("Front GNSS estimator must be locked", perDeviceEstimators[frontId]?.isStartLocked == true)
+            assertTrue("Rear GNSS estimator must be locked", perDeviceEstimators[rearId]?.isStartLocked == true)
+            assertNull("No alert during clean baseline lock", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+            // Phase 2a: Severe 1.5% GNSS scale drift (front & rear agree 1:1) via decoupled clock + FIFO-lagged GNSS (4.0 s behind clock)
+            repeat(180) {
+                coord.processDualWheelClockTick(
+                    ItpmsTelemetryTick(both, null, 3.0, 0.0, 10.0, null, 0.0, ts + 4_000L),
+                    posResolver
+                )
+                coord.processSingleWheelGnssSample(
+                    ItpmsTelemetryTick(
+                        both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts,
+                        overrideWheelDistances = mapOf(frontId to fDist, rearId to rDist)
+                    )
+                )
+                lat += 9.85 / metersPerDegLat; fDist += 10.0; rDist += 10.0; ts += 1_000L
+            }
+            assertNull(
+                "Locked dual-wheel must suppress uncorroborated GNSS SlowPuncture (including <= 4.5s FIFO-lagged fixes)",
+                WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            )
+            // Phase 2b: Also verify combined processTelemetryTick suppresses GNSS scale drift
+            repeat(180) {
+                coord.processTelemetryTick(
+                    ItpmsTelemetryTick(both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts),
+                    posResolver
+                )
+                lat += 9.85 / metersPerDegLat; fDist += 10.0; rDist += 10.0; ts += 1_000L
+            }
+            assertNull(
+                "Combined processTelemetryTick must suppress uncorroborated GNSS SlowPuncture when dual-wheel is locked",
+                WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            )
+
+            // Part 2: GPS-free DualWheelTpmsEstimator RearPuncture still emits reliably when rear genuinely deflates 2.0%
+            repeat(200) {
+                coord.processDualWheelClockTick(
+                    ItpmsTelemetryTick(both, null, null, null, 10.0, null, 0.0, ts),
+                    posResolver
+                )
+                fDist += 10.0; rDist += 10.20; ts += 1_000L
+            }
+            val dualAlert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            assertNotNull("GPS-free DualWheelTpmsEstimator RearPuncture must still fire", dualAlert)
+            assertEquals("Rear Wheel Pressure Loss!", dualAlert!!.title)
+            assertEquals(WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL, dualAlert.severity)
+
+            // Part 3: Pre-ride LowPressure reminder is preserved even after DualWheelTpmsEstimator locks (< 2 km)
+            val lowCoord = newCoordinator()
+            fDist = 0.0; rDist = 0.0; lat = 48.0; ts = 200_000L
+            val deflatedCirc = cal * (1.0 - 0.009) // Both tires lost 0.9% in storage -> ratio 1:1, GNSS drops 0.9%
+            repeat(225) { idx ->
+                lowCoord.processTelemetryTick(
+                    ItpmsTelemetryTick(both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts),
+                    posResolver
+                )
+                if (idx == 0) advanceUntilIdle()
+                lat += 10.0 / metersPerDegLat
+                val wheelStep = (10.0 / deflatedCirc) * cal
+                fDist += wheelStep; rDist += wheelStep; ts += 1_000L
+            }
+            assertTrue("Dual-wheel locks first at 800 m", dualWheelEstimator.isStartLocked)
+            val lowAlert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
+            assertNotNull("Pre-ride LowPressure reminder must NEVER be suppressed by locked dual-wheel", lowAlert)
+            assertEquals("Low Tire Pressure", lowAlert!!.title)
+            assertEquals(WorkoutNavigationEvents.TpmsAlertSeverity.WARNING, lowAlert.severity)
+        }
+
+    // REQ-SEN-040.9 / TST-SEN-040.9: Single-wheel fallback re-enables GNSS SlowPuncture without stale latch across
+    // (a) disconnect / wheelDevices.size < 2, (b) missing overrideWheelDistances, (c) asymmetric single-wheel freeze > 5 ticks
+    // (without stationary-stop false trigger or 5-on/1-off oscillation), (d) stale lastDualActiveTimestampMs > 10 s, and (e) onTrackingStarted().
+    @Test
+    @Tst("TST-SEN-040.9")
+    fun testDualWheelDropoutFallback_reEnablesSingleWheelGnssSlowPunctureWithoutStaleLatch_tstSen040_9() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(dispatcher + SupervisorJob())
+        val frontId = 201L
+        val rearId = 202L
+        val cal = 2.136
+        val metersPerDegLat = 111_194.92664455873
+        val posResolver: (com.atrainingtracker.banalservice.devices.MyDevice) -> WheelPosition? = { dev ->
+            when (dev.deviceId) {
+                frontId -> WheelPosition.FRONT
+                rearId -> WheelPosition.REAR
+                else -> null
+            }
+        }
+
+        class Harness {
+            var fDist = 0.0
+            var rDist = 0.0
+            var lat = 48.0
+            var ts = 100_000L
+            val fDev = createWheelDevice(frontId, cal) { fDist }
+            val rDev = createWheelDevice(rearId, cal) { rDist }
+            val both = listOf(fDev, rDev)
+            val coord: ItpmsSessionCoordinator
+
+            init {
+                perDeviceEstimators.clear()
+                dualWheelEstimator.resetSession()
+                dualWheelEstimator.isCalibrated = true
+                WorkoutNavigationEvents.consumeTpmsAlert()
+                coord = ItpmsSessionCoordinator(
+                    appContext = mockContext,
+                    repositoryScope = scope,
+                    itpmsEstimator = IndirectTpmsEstimator(),
+                    perDeviceItpmsEstimators = perDeviceEstimators,
+                    dualWheelTpmsEstimator = dualWheelEstimator,
+                    activeDeviceIdsProvider = { listOf(frontId, rearId) }
+                ).also { it.configureForTesting(loader = { cal }, ioDispatcher = dispatcher) }
+            }
+
+            fun lockBothAndSuppressOneGnssDrift() {
+                repeat(225) { idx ->
+                    coord.processDualWheelClockTick(
+                        ItpmsTelemetryTick(both, null, 3.0, 0.0, 10.0, null, 0.0, ts),
+                        posResolver
+                    )
+                    coord.processSingleWheelGnssSample(
+                        ItpmsTelemetryTick(
+                            both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts,
+                            overrideWheelDistances = mapOf(frontId to fDist, rearId to rDist)
+                        )
+                    )
+                    if (idx == 0) advanceUntilIdle()
+                    lat += 10.0 / metersPerDegLat; fDist += 10.0; rDist += 10.0; ts += 1_000L
+                }
+                assertTrue(dualWheelEstimator.isStartLocked)
+                assertTrue(perDeviceEstimators[frontId]?.isStartLocked == true)
+                // Trigger a suppressed 1.5% GNSS drift so Phase-2 detector would have latched if not reset
+                repeat(160) {
+                    coord.processDualWheelClockTick(
+                        ItpmsTelemetryTick(both, null, 3.0, 0.0, 10.0, null, 0.0, ts),
+                        posResolver
+                    )
+                    coord.processSingleWheelGnssSample(
+                        ItpmsTelemetryTick(
+                            both, LatLng(lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, ts,
+                            overrideWheelDistances = mapOf(frontId to fDist, rearId to rDist)
+                        )
+                    )
+                    lat += 9.85 / metersPerDegLat; fDist += 10.0; rDist += 10.0; ts += 1_000L
+                }
+                assertNull("Suppressed drift must emit 0 alerts", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+            }
+        }
+
+        // Case A: Disconnect rear sensor -> surviving front sensor falls back and detects genuine 1.5% deflation
+        val hA = Harness().apply { lockBothAndSuppressOneGnssDrift() }
+        hA.coord.onWheelSensorDisconnected(rearId)
+        assertTrue("Dual-wheel breakSegment preserves isStartLocked", dualWheelEstimator.isStartLocked)
+        repeat(160) {
+            hA.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    listOf(hA.fDev), LatLng(hA.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hA.ts,
+                    overrideWheelDistances = mapOf(frontId to hA.fDist)
+                )
+            )
+            hA.lat += 9.85 / metersPerDegLat; hA.fDist += 10.0; hA.ts += 1_000L
+        }
+        assertEquals("Disconnect fallback must emit SlowPuncture", "Slow Puncture", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()?.title)
+
+        // Case B: Both devices still listed, but rear missing from overrideWheelDistances -> fallback emits SlowPuncture
+        val hB = Harness().apply { lockBothAndSuppressOneGnssDrift() }
+        repeat(160) {
+            hB.coord.processDualWheelClockTick(
+                ItpmsTelemetryTick(hB.both, null, 3.0, 0.0, 10.0, null, 0.0, hB.ts),
+                posResolver
+            )
+            hB.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    hB.both, LatLng(hB.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hB.ts,
+                    overrideWheelDistances = mapOf(frontId to hB.fDist)
+                )
+            )
+            hB.lat += 9.85 / metersPerDegLat; hB.fDist += 10.0; hB.rDist += 10.0; hB.ts += 1_000L
+        }
+        assertEquals("Missing override distance fallback must emit SlowPuncture", "Slow Puncture", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()?.title)
+
+        // Case C: Stationary stop does NOT increment stall counters; asymmetric single-wheel freeze > 5 ticks disengages
+        // permanently (zero 5-on/1-off oscillation) so surviving front wheel detects genuine 1.5% puncture
+        val hC = Harness().apply { lockBothAndSuppressOneGnssDrift() }
+        // 10 stationary ticks (both frozen) -> must NOT disengage suppression
+        repeat(10) {
+            hC.coord.processDualWheelClockTick(
+                ItpmsTelemetryTick(hC.both, null, 3.0, 0.0, 0.0, null, 0.0, hC.ts),
+                posResolver
+            )
+            hC.ts += 1_000L
+        }
+        // Resume riding cleanly with GNSS drift -> still suppressed after stationary stop!
+        repeat(160) {
+            hC.coord.processDualWheelClockTick(
+                ItpmsTelemetryTick(hC.both, null, 3.0, 0.0, 10.0, null, 0.0, hC.ts),
+                posResolver
+            )
+            hC.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    hC.both, LatLng(hC.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hC.ts,
+                    overrideWheelDistances = mapOf(frontId to hC.fDist, rearId to hC.rDist)
+                )
+            )
+            hC.lat += 9.85 / metersPerDegLat; hC.fDist += 10.0; hC.rDist += 10.0; hC.ts += 1_000L
+        }
+        assertNull("Stationary stop must NOT disengage dual-wheel suppression", WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull())
+
+        // Now freeze rear distance (finite, unchanging) while front advances with 1.5% puncture for 160 ticks (> 5 stalls)
+        repeat(160) {
+            hC.coord.processDualWheelClockTick(
+                ItpmsTelemetryTick(hC.both, null, 3.0, 0.0, 10.0, null, 0.0, hC.ts),
+                posResolver
+            )
+            hC.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    hC.both, LatLng(hC.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hC.ts,
+                    overrideWheelDistances = mapOf(frontId to hC.fDist, rearId to hC.rDist)
+                )
+            )
+            hC.lat += 9.85 / metersPerDegLat; hC.fDist += 10.0; hC.ts += 1_000L
+        }
+        assertEquals(
+            "Asymmetric single-wheel freeze > 5 ticks must permanently disengage suppression and emit SlowPuncture",
+            "Slow Puncture",
+            WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()?.title
+        )
+
+        // Case D: Stale lastDualActiveTimestampMs (> MAX_DUAL_SUPPRESSION_AGE_MS) disengages suppression
+        val hD = Harness().apply { lockBothAndSuppressOneGnssDrift() }
+        // Advance clock past MAX_DUAL_SUPPRESSION_AGE_MS without sending any dual-wheel clock ticks
+        hD.ts += ItpmsSessionCoordinator.MAX_DUAL_SUPPRESSION_AGE_MS + 2_000L
+        repeat(160) {
+            hD.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    hD.both, LatLng(hD.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hD.ts,
+                    overrideWheelDistances = mapOf(frontId to hD.fDist, rearId to hD.rDist)
+                )
+            )
+            hD.lat += 9.85 / metersPerDegLat; hD.fDist += 10.0; hD.rDist += 10.0; hD.ts += 1_000L
+        }
+        assertEquals(
+            "Stale dual-wheel timestamp (> 10 s) must disengage suppression and emit SlowPuncture",
+            "Slow Puncture",
+            WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()?.title
+        )
+
+        // Case E: onTrackingStarted() clears stale dual-wheel pair state
+        val hE = Harness().apply { lockBothAndSuppressOneGnssDrift() }
+        hE.coord.onTrackingStarted()
+        repeat(160) {
+            hE.coord.processSingleWheelGnssSample(
+                ItpmsTelemetryTick(
+                    hE.both, LatLng(hE.lat, 11.0), 3.0, 0.0, 10.0, 500.0, 0.0, hE.ts,
+                    overrideWheelDistances = mapOf(frontId to hE.fDist, rearId to hE.rDist)
+                )
+            )
+            hE.lat += 9.85 / metersPerDegLat; hE.fDist += 10.0; hE.rDist += 10.0; hE.ts += 1_000L
+        }
+        assertEquals(
+            "onTrackingStarted() must clear stale dual-wheel suppression state",
+            "Slow Puncture",
+            WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()?.title
+        )
     }
 }
