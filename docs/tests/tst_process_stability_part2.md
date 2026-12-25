@@ -3086,10 +3086,6 @@
 ---
 
 ### TST-PRO-176: **1-of-3 Process-Lane Cap, CL1/CL2 Audit Pragmatism Filter & Advisory Efficiency Health Signals Suite (`ATT-10666`)** [Verified]
-
----
-
-### TST-PRO-174: **Höchstmaß IEC 62304 MedTech Engineering Profile, Crosswalk & Opt-In Skill Hooks Verification Suite (`ATT-10844`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Non-Functional
@@ -3124,6 +3120,14 @@
      • Verify `StaticTestHygieneContractTest` enforces `AuditBaselineRatchet.assertOneDirectionalSetBaseline` against `app/tst-annotation-baseline.txt`, passes with an `INFO` ratchet hint when untagged files shrink below baseline, and fails deterministically when an unallowlisted `@Test` file lacks `@Tst(...)` or exceeds the ratcheted ceiling. Tag `@Tst("TST-PRO-175.3")`.
   4. *Test Suite Maintainability Alignment (`TST-PRO-175.4`, `TimeFormatterTest.kt`, Robolectric SDK alignment)*:
      • Verify `TimeFormatterTest.kt` passes all formatting and signed-delta cases with `TimeFormatterTest.java` deleted, all 12 `@Config(sdk = [33])` outliers align to `sdk=34` (`robolectric.properties`) while `SensorSourceDialogContractTest` retains `@Config(sdk = [31])`, top safe empty `catch` blocks are remediated, and the `>= 1,200` LoC split plan is documented in `docs/engineering/tickets/ATT-10287.md`. Tag `@Tst("TST-PRO-175.4")`.
+
+---
+
+### TST-PRO-174: **Höchstmaß IEC 62304 MedTech Engineering Profile, Crosswalk & Opt-In Skill Hooks Verification Suite (`ATT-10844`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-174` (`REQ-PRO-174.1`, `REQ-PRO-174.2`, `REQ-PRO-174.3`, `REQ-PRO-174.4`)
 - **Component**: `docs/engineering/medtech/iec62304_profile.md`, `tools/verify_requirement_governance.py`, `.agents/skills/stage1-analysis/SKILL.md`, `.agents/skills/stage2-req-test-spec/SKILL.md`, `.agents/skills/stage3-impl-plan/SKILL.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/test_verify_requirement_governance.py`
 - **Jira**: `ATT-10844`
