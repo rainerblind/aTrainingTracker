@@ -48,6 +48,7 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -3827,6 +3828,98 @@ class AttFusedDeviceTest {
         } finally {
             device.shutDown()
         }
+    }
+
+    /**
+     * TST-FIL-102.2 (AttFusedVerticalController): Verifies fast descents (-4500 m/h, -6000 m/h)
+     * pass unclipped under canonical SensorType [-8000, +3000] m/h bounds while extreme downward
+     * and upward rates clamp strictly to -8000 m/h and +3000 m/h.
+     */
+    @Tst("TST-FIL-102.2")
+    @Test
+    fun testAttFusedFastDescentVamUnclippedToMinus8000AndGlitchClamped_tstFil102_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+        mockkObject(AttFusedAltitudePreferences)
+        every { AttFusedAltitudePreferences.getDirectEffectiveState(any()) } returns
+            AttFusedAltitudePreferences.EffectiveState(
+                isBarometerActive = true,
+                isDemActive = false,
+                isGpsActive = false,
+                isSpeedActive = true
+            )
+
+        val mockContext = mockk<Context>(relaxed = true)
+        var currentSpeed = 12.5 // 45 km/h
+        var lastEmittedVam = 0
+        val ctrl = AttFusedVerticalController(
+            context = mockContext,
+            useDirectPreferences = true,
+            host = object : AttFusedVerticalController.VerticalHost {
+                override fun resolveSpeedMps(): Double = currentSpeed
+                override fun resolveCarriageMode() =
+                    com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+                override fun readLegacyDemSensor(): Pair<Double, Long>? = null
+                override fun readLegacyGpsSensor(): Pair<Double, Long>? = null
+                override fun currentAltitudeValue(): Double? = null
+                override fun onEmitAltitude(altM: Double?) = Unit
+                override fun onEmitSlope(slopePercent: Int) = Unit
+                override fun onEmitVerticalSpeed(vamMph: Int) { lastEmittedVam = vamMph }
+                override fun onEmitAscentIncrement(deltaM: Double) = Unit
+                override fun onEmitDescentIncrement(deltaM: Double) = Unit
+            }
+        )
+        ctrl.refreshCachedPreferences()
+
+        // 1. Road descent: -10% grade at 12.5 m/s (45 km/h) -> true VAM = -4500 m/h (must NOT clip at -3000 m/h)
+        var alt = 800.0
+        for (sec in 1..25) {
+            val ts = sec * 1_000L
+            alt -= 1.25
+            ctrl.ekf.updateBarometer(alt, varBaro = 0.5, isStandstill = false, speedMps = currentSpeed)
+            ctrl.calculateMetrics(ts)
+        }
+        assertTrue(
+            "AttFused -10% @ 45 km/h descent must emit ~-4500 m/h unclipped (was $lastEmittedVam)",
+            lastEmittedVam in -5000..-4000
+        )
+
+        // 2. Fast descent: -12% grade at 13.89 m/s (50 km/h) -> true VAM = -6000 m/h
+        currentSpeed = 13.89
+        for (sec in 26..50) {
+            val ts = sec * 1_000L
+            alt -= 1.667
+            ctrl.ekf.updateBarometer(alt, varBaro = 0.5, isStandstill = false, speedMps = currentSpeed)
+            ctrl.calculateMetrics(ts)
+        }
+        assertTrue(
+            "AttFused -12% @ 50 km/h descent must emit ~-6000 m/h unclipped (was $lastEmittedVam)",
+            lastEmittedVam in -6500..-5500
+        )
+
+        // 3. Extreme downward rate (-20% @ 20 m/s = -14,400 m/h) -> clamps strictly to -8000 m/h
+        currentSpeed = 20.0
+        for (sec in 51..75) {
+            val ts = sec * 1_000L
+            alt -= 4.0
+            ctrl.ekf.updateBarometer(alt, varBaro = 0.5, isStandstill = false, speedMps = currentSpeed)
+            ctrl.calculateMetrics(ts)
+        }
+        assertEquals("Extreme negative VAM must clamp to -8000 m/h", -8000, lastEmittedVam)
+
+        // 4. Extreme upward rate (+20% @ 10 m/s = +7200 m/h) -> clamps strictly to +3000 m/h
+        currentSpeed = 10.0
+        for (sec in 76..105) {
+            val ts = sec * 1_000L
+            alt += 2.0
+            ctrl.ekf.updateBarometer(alt, varBaro = 0.5, isStandstill = false, speedMps = currentSpeed)
+            ctrl.calculateMetrics(ts)
+        }
+        assertEquals("Extreme positive VAM must clamp to +3000 m/h", 3000, lastEmittedVam)
     }
 
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {

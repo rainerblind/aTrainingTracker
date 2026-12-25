@@ -1,11 +1,11 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.36  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.38  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
@@ -516,13 +516,13 @@
 - **Description**: `WorkoutSamplesDatabaseManager` SHALL compute smoothed initial altitude extrema over the opening rolling window of recorded trackpoints rather than relying on a single noisy first sample.
 
 ### REQ-FIL-012: Stabilized VAM (Vertical Speed) Metric, Location Accuracy Gating & Indoor Drift Suppression Architecture [Verified]
-- **Tests**: `TST-FIL-004`, `TST-FIL-015`, `TST-FIL-024`
+- **Tests**: `TST-FIL-004`, `TST-FIL-015`, `TST-FIL-024`, `TST-FIL-102`
 - **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `VerticalSpeedAndSlopeDevice.java`, `TimedMovingAverageFilter.kt`, `FilterManager.kt`, `BANALService.java`
-- **Rationale**: Computing VAM via least-squares linear regression over a 15-second window with GPS accuracy gating, stationary/walking drift deadbands, and source-transition/calibration filter synchronization eliminates indoor and source-switch VAM spikes (`ATT-1621`, `ATT-1738`, `ATT-5373`).
+- **Implementation**: `VerticalSpeedAndSlopeDevice.java`, `SensorType.java`, `TimedMovingAverageFilter.kt`, `FilterManager.kt`, `BANALService.java`
+- **Rationale**: Computing VAM via least-squares linear regression over a 15-second window with GPS accuracy gating, stationary/walking drift deadbands, asymmetric physical bounds `[-8000, 3000] m/h`, and source-transition/calibration filter synchronization eliminates indoor and source-switch VAM spikes without clipping fast road/alpine descents (`ATT-1621`, `ATT-1738`, `ATT-5373`, `ATT-10888`).
 - **Description**:
   - **REQ-FIL-012.1.1** (*15-Second Equidistant Altitude Buffer*): `VerticalSpeedAndSlopeDevice` SHALL maintain an equidistant 1-second circular buffer of up to $N = 15$ recent altitude samples.
   - **REQ-FIL-012.1.2** (*Least-Squares Linear Regression VAM*): Over the available $M \in [2, 15]$ buffered samples, `VerticalSpeedAndSlopeDevice` SHALL compute least-squares vertical slope $\hat{\beta} = \sum w_k a_k$ and unconstrained $\text{raw\_vam} = \hat{\beta} \times 3600\text{ m/h}$.
@@ -530,14 +530,15 @@
   - **REQ-FIL-012.3.1** (*Stationary VAM Deadband & Lift Exemption*): When horizontal speed is below `minSpeed` (`max(getSlopeMinSpeed, 0.5 m/s)`), `VerticalSpeedAndSlopeDevice` SHALL clamp $|\text{raw\_vam}| < 150\text{ m/h}$ to `0 m/h` while broadcasting vertical speeds $\ge 150\text{ m/h}$ (e.g., elevators or ski lifts).
   - **REQ-FIL-012.3.2** (*Low-Speed Walking Drift Deadband*): When moving at $0.5\text{ m/s} \le \text{speed} < 1.2\text{ m/s}$, `VerticalSpeedAndSlopeDevice` SHALL clamp $|\text{raw\_vam}| < 150\text{ m/h}$ to `0 m/h`.
   - **REQ-FIL-012.4.1** (*Athletic Flat-Terrain Noise Deadband*): When moving at $\ge 1.2\text{ m/s}$ with GPS accuracy $\le 20.0\text{ m}$, `VerticalSpeedAndSlopeDevice` SHALL clamp $|\text{raw\_vam}| < 35\text{ m/h}$ to `0 m/h`.
-  - **REQ-FIL-012.4.2** (*Outlier VAM Bounds*): Stabilized vertical speed SHALL be clamped strictly to $[-3000, 3000]\text{ m/h}$.
-  - **REQ-FIL-012.5** (*Active Altitude Source Transition Re-Seeding*): Upon detecting an active `SensorType.ALTITUDE` source device transition (unwrapping `ProxySensor`), `VerticalSpeedAndSlopeDevice` SHALL uniformly re-seed `cAltitudeFilter` (21s), `cAltitudeSuperFilter` (300s), `mLastAltitudeSuperFiltered`, and the 15s history buffer with the new source's altitude, keeping standstill descent `0.0 m` and preventing negative slope/VAM spikes.
-  - **REQ-FIL-012.6** (*Barometric Calibration Filter Shift Parity*): Upon `ALTITUDE_CORRECTION_INTENT`, `VerticalSpeedAndSlopeDevice` SHALL shift its timed moving-average altitude filters (`cAltitudeFilter`, `cAltitudeSuperFilter`), `mLastAltitudeSuperFiltered`, and `mAltitudeHistory` uniformly by `deltaOffset` via `shiftValues`/`shiftFilter`.
+  - **REQ-FIL-012.4.2** (*Asymmetric Outlier VAM Bounds*): Stabilized vertical speed SHALL be clamped strictly to `[-8000, 3000] m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`SensorType.MAX_VERTICAL_SPEED_MPH`, `ATT-10888`).
+  - **REQ-FIL-012.5** (*Active Altitude Source Transition Re-Seeding*): Upon detecting an active `SensorType.ALTITUDE` source device transition (unwrapping `ProxySensor`), `VerticalSpeedAndSlopeDevice` SHALL uniformly re-seed `cAltitudeFilter` (21s), reset its ascent/descent hysteresis anchor and trend (`mLastAltitudeSuperFiltered`, `mAscentDescentTrend = 0`), and reset the 15s history buffer with the new source's altitude, keeping standstill descent `0.0 m` and preventing negative slope/VAM spikes (`REQ-FIL-102`).
+  - **REQ-FIL-012.6** (*Barometric Calibration Filter Shift Parity*): Upon `ALTITUDE_CORRECTION_INTENT`, `VerticalSpeedAndSlopeDevice` SHALL shift its timed moving-average altitude filter (`cAltitudeFilter`), its ascent/descent hysteresis anchor (`mLastAltitudeSuperFiltered`, preserving active trend), and `mAltitudeHistory` uniformly by `deltaOffset` via `shiftValues`/`shiftFilter`.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-FIL-012` (`ATT-1621`, `ATT-1738`, `ATT-5373`), targeting `VerticalSpeedAndSlopeDevice.java`, `TimedMovingAverageFilter.kt`, `FilterManager.kt`, and `BANALService.java`.
-2. *Root Reason for Existing Formulation*: Source transitions (`ATT-4859`) and barometric shifts (`ATT-4845`) previously left `FilterManager` rolling filters unshifted, causing synthetic negative slope/VAM spikes.
-3. *Preservation of Core Invariants*: Deadbands, ski-lift/elevator detection ($\ge 150\text{ m/h}$), linear regression VAM, $[-3000, 3000]\text{ m/h}$ bounds, and thread safety remain intact.
+1. *Original Requirement ID & Target*: `REQ-FIL-012` (`ATT-1621`, `ATT-1738`, `ATT-5373`), refining `.4.2`, `.5`, `.6` on `VerticalSpeedAndSlopeDevice.java` and `SensorType.java` (`ATT-10888`).
+2. *Historical Origin & Commit Trace*: `5ea15fa0` (`cAltitudeSuperFilter` `300 s`), `f91352e3` (`ATT-1621`, `[-3000, 3000] m/h`), `fd97792e` (`ATT-1738`), `8d45376e` (`ATT-5373`).
+3. *Root Reason for Existing Formulation*: `5ea15fa0` used a `300 s` boxcar to damp GPS/baro noise without hysteresis, and `ATT-1621` chose a symmetric `±3000 m/h` outlier ceiling that flat-clipped legitimate `-3,200..-6,000 m/h` road cycling descents; source transitions and baro shifts required synchronized filter re-seeding/shifting to prevent phantom spikes.
+4. *Preservation of Core Invariants*: Deadbands (`150`/`35 m/h`), GPS accuracy gate (`20 m`), ski-lift/elevator detection ($\ge 150\text{ m/h}$), `N = 15` linear regression VAM, `+3000 m/h` climb cap, multipath glitch rejection, source-switch reseeding, barometric shift parity, and thread safety remain intact.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an altitude source switch at standstill or `ALTITUDE_CORRECTION_INTENT` with `deltaOffset = ±20.0 m`, *When* processed by `VerticalSpeedAndSlopeDevice`, *Then* filters re-seed or shift uniformly by `deltaOffset` with `mDescentSensor == 0.0 m`, `mVerticalSpeedSensor == 0 m/h`, and zero slope spikes.
@@ -1881,6 +1882,8 @@
 | `1.0.34` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Restructured shard to Wave 1 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized 111 requirements across 6 capability sections + Section 7 Retired Traceability Archive (`REQ-WEA-001` marked `[Retired]` by `ATT-8130`); backfilled all 71 missing `- **Description**:` blocks grounded in `app/src/main/`; decomposed multi-`SHALL` blocks into atomic numbered sub-REQs with zero `MUST` leakage; moved implementation/process constraints out of normative descriptions; repaired 9 legacy `\|\|`-truncated entries (`REQ-CON-017`, `019`, `021`, `REQ-TRK-015`, `022`, `028`, `029`, `036`, `037`); preserved 100% of REQ IDs, sub-REQ anchors, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |
 | `1.0.35` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Refined `REQ-CON-055.3` (`[Planned]`, symmetric with `TST-CON-055` `v1.0.285`): absent-DIS, null/empty, and `3000 ms` timeout fallback registrations preserve `hasHardwareBrake = (mRadarControlWriteChar != null)` (`true` for RearVue 820 `6a4e2f11`, `false` for legacy `6a4e3202`). |
 | `1.0.36` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Promoted `REQ-CON-055` (`REQ-CON-055.3`, symmetric with `TST-CON-055` `v1.0.286`) to `[Verified]` (`BTLERadarDeviceTest 85/85`, `RadarLightControllerTest 50/50`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; `docs/engineering/test_evidence/tickets/ATT-10716/`). |
+| `1.0.37` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Refined `REQ-FIL-012` (`.4.2`, `.5`, `.6`, `[Planned]`, symmetric with `TST-FIL-004` `v1.0.152` & `REQ-FIL-102`): updated VAM bounds to asymmetric `[-8000, 3000] m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`MAX_VERTICAL_SPEED_MPH`) and retired the 300 s `cAltitudeSuperFilter` in favor of `21 s` `cAltitudeFilter` + `2.5 m` peak-tracking hysteresis (`N/A - 0 string changes`). |
+| `1.0.38` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `REQ-FIL-012` (`.4.2`, `.5`, `.6`, symmetric with `TST-FIL-004` `v1.0.153` & `REQ-FIL-102` `v1.0.110`) to `[Verified]` after Gate 3 (`ATT-10932`) PASS, `203/203` targeted Tier-1 PASS across `10` suites (`VerticalSpeedAndSlopeDeviceTest 31/31`, `AttFusedDeviceTest 40/40`, `ErtsPostWorkoutRecomputerTest 40/40`, `SensorTypeUnitsContractTest 3/3`), static-analysis baselines PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/` (`N/A - 0 string changes`). |
 | `1.0.33` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
 | `1.0.32` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-TRK-022` (`[Planned]`) for Google Play FGS minimization: removed dead `FOREGROUND_SERVICE_HEALTH`, `TrackerService.hasHealthPermission()`, `TrackerService` `\|health`, and unused `BANALService` `foregroundServiceType`, retaining strictly `FOREGROUND_SERVICE_LOCATION` (+ `WorkoutPostProcessingService` `shortService`). |
 | `1.0.31` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `REQ-TRK-059.13` (`TrackingTabsBackHandlers` in `TrackingTabsScreen.kt`) specifying Back navigation from non-control tracking tabs (`currentPage != 0`) back to Control Tracking view (`page 0`) while preserving `REQ-TRK-059.8` `moveTaskToBack(true)` on page `0` and LIFO overlay/`CONFIGURATION`/`PREVIEW` precedence (`TST-TRK-059.13`, `N/A - 0 string changes`). |

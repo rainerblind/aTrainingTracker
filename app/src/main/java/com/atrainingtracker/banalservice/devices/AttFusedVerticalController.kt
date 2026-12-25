@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import kotlin.math.abs
@@ -87,7 +88,6 @@ class AttFusedVerticalController(
         private const val CALIBRATION_IDEMPOTENT_EPS_M = 0.5
         private const val MIN_BROADCAST_DELTA_M = 0.1
         private const val MAX_BROADCAST_DELTA_M = 500.0
-        private const val MAX_VAM_MPH = 3000.0
         private const val CONFIRMED_STANDSTILL_SPEED_MPS = 0.1
         const val ASCENT_DESCENT_HYSTERESIS_METERS = 2.0
         const val DEM_STALENESS_THRESHOLD_MS = 15_000L
@@ -626,7 +626,10 @@ class AttFusedVerticalController(
             }
         }
 
-        val clampedVam = max(-MAX_VAM_MPH, min(MAX_VAM_MPH, ekf.getVamMph(speedMps)))
+        val clampedVam = ekf.getVamMph(speedMps).coerceIn(
+            SensorType.MIN_VERTICAL_SPEED_MPH,
+            SensorType.MAX_VERTICAL_SPEED_MPH
+        )
         host.onEmitVerticalSpeed(Math.round(clampedVam).toInt())
     }
 

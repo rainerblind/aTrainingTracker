@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.127  
+**Version**: 1.0.129  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 73
+**Total Tests**: 74
 
 ---
 
@@ -1149,8 +1149,8 @@
 
 ---
 
-### TST-FIL-092: **VerticalSpeedAndSlopeDevice Post-Pause Ring-Buffer Reset, Warm-Up Slope Gating, Single-Sample & Stationary Pocket-Pressure Glitch Rejection Suite (`ATT-10650`, `ATT-10836`)** [Verified]
-- **Target Release**: `V5.0.0` | **Jira**: `ATT-10650`, `ATT-10836` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+### TST-FIL-092: **VerticalSpeedAndSlopeDevice Post-Pause Ring-Buffer Reset, Warm-Up Slope Gating, Single-Sample & Stationary Pocket-Pressure Glitch Rejection Suite (`ATT-10650`, `ATT-10836`, `ATT-10888`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10650`, `ATT-10836`, `ATT-10888` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
 - **Requirement(s)**: `REQ-FIL-092` (`REQ-FIL-092.1`–`REQ-FIL-092.4`)
 - **Component**: `VerticalSpeedAndSlopeDevice.java`, `VerticalSpeedAndSlopeDeviceTest.kt`
 - **Test Methods (`@Tst("TST-FIL-092.*")`)**:
@@ -1163,7 +1163,7 @@
   1. *`2026-12-17_060455` Bakery Auto-Pause Resume Regression (`TST-FIL-092.1` — `VerticalSpeedAndSlopeDeviceTest`)*: Replicate pre-pause descent (`-643 m/h`, `alt = 442.64 m`), `235 s` auto-pause (`isAutoPaused() == true`) filling real `21 s` `TimedMovingAverageFilter` `cSpeedFilter` with `0.0 m/s` and injecting the `t = 431.21 s` `+20 m` barometer glitch, followed by resume (`spd = 1.92..2.92 m/s`, `alt = 442.53..442.15 m`); assert `mAltitudeHistory` and `cSpeedFilter` clear, `SLOPE` holds `0%` during the initial `4` post-resume moving ticks, and `SLOPE` stays bounded within `[-5, +5]%` with zero `-38%` spike and zero phantom pause ascent/descent.
   2. *Manual Pause & `TRACKING_STATE_CHANGED` Broadcast Resume + `[-35, 35]%` Grade Bounds (`TST-FIL-092.2` — `VerticalSpeedAndSlopeDeviceTest`)*: Verify both manual pause (`isPaused() == true`) and rapid `TRACKING_STATE_CHANGED` pause/resume transitions reset `mAltitudeHistoryCount == 0`, reseed `cSpeedFilter`, suppress slope emission for `4` moving ticks (`< 5`), resume slope publication on the `5th` moving tick, and clamp extreme finite slope outputs strictly to `[-35, 35]%`.
   3. *Isolated Single-Sample Barometric/Altitude Spike Rejection & Sustained Motion Preservation (`TST-FIL-092.3` — `VerticalSpeedAndSlopeDeviceTest`)*: Inject isolated `+20.0 m` and `-10.0 m` single-sample altitude excursions during both stationary and moving (`2.5 m/s`) flat segments; assert `mAltitudeHistory`, `SLOPE`, `VERTICAL_SPEED`, `ASCENT`, and `DESCENT` remain uncorrupted (`0.0 m` phantom gain/loss), while `2+` consecutive steep climb samples and `>= 15.0 m` non-baro source/anchor step reseeds continue working cleanly.
-  4. *Stationary Basement Pocket-Pressure Transient & Legitimate Climb/Descent/Stair Preservation (`TST-FIL-092.4` — `VerticalSpeedAndSlopeDeviceTest`)*: Replay the `2026-12-21_195915` basement startup timeline (`436.4 -> 427.0 -> 445.4 -> 421.6 -> 437.0 m` at `0 m/s`, both direct 1-Hz, real `TimedMovingAverageFilter` `21 s` / `300 s`, and 2-tick plateau spike), asserting `VERTICAL_SPEED` never hits `3000 m/h` and `ASCENT` / `DESCENT` remain `<= 1.0 m`; verify moving climbs/descents across `±0.1..±1.5 m/s` (`+0.15 m/s` @ `2.0 m/s`, `-1.5 m/s` @ `5.0 m/s`) and slow stair ascents (`+0.3 m/s` @ `0.8 m/s` for `15 s` and `@ 0.2 m/s` for `21 s`) accumulate accurate `ASCENT`, `DESCENT`, `VERTICAL_SPEED`, and `SLOPE` (`Localization Parity: N/A - 0 string changes`).
+  4. *Stationary Basement Pocket-Pressure Transient & Legitimate Climb/Descent/Stair Preservation (`TST-FIL-092.4` — `VerticalSpeedAndSlopeDeviceTest`)*: Replay the `2026-12-21_195915` basement startup timeline (`436.4 -> 427.0 -> 445.4 -> 421.6 -> 437.0 m` at `0 m/s`, direct 1-Hz, real `21 s` `TimedMovingAverageFilter`, and 2-tick plateau spike), asserting `VERTICAL_SPEED` never hits `3000 m/h` and `ASCENT` / `DESCENT` remain `<= 1.0 m` (`0.0 m`); verify moving climbs/descents across `±0.15..±1.5 m/s` (`+0.15 m/s` @ `2.0 m/s` for `20 s -> +3.0 m` above `2.5 m` hysteresis, `-1.5 m/s` @ `5.0 m/s -> -5400 m/h` unclipped & `15.0 m` descent) and slow stair ascents (`+0.3 m/s` @ `0.8 m/s` for `15 s -> +4.5 m` and `@ 0.2 m/s` for `21 s -> +6.3 m`) accumulate accurate `ASCENT`, `DESCENT`, `VERTICAL_SPEED`, and `SLOPE` (`Localization Parity: N/A - 0 string changes`).
 
 ---
 
@@ -1554,6 +1554,24 @@
 
 ---
 
+### TST-FIL-102: **Short-Window Hysteresis Rolling-Terrain Ascent/Descent & Asymmetric `[-8000, +3000] m/h` VAM Bounds Verification Suite (`ATT-10888`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-102` (`REQ-FIL-102.1`–`REQ-FIL-102.3`), `REQ-FIL-012`, `REQ-FIL-021`, `REQ-FIL-092`
+- **Component**: `VerticalSpeedAndSlopeDevice.java`, `AttFusedVerticalController.kt`, `ErtsPostWorkoutRecomputer.kt`, `SensorType.java`, `docs/architecture/sensor_units.md`
+- **Jira**: `ATT-10888` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Methods (`@Tst("TST-FIL-102.*")`)**:
+  - `VerticalSpeedAndSlopeDeviceTest#testRollingTerrain1To4MinHills_shortWindowHysteresisWithin15PctAndSuppressesJitter_tstFil102_1`
+  - `VerticalSpeedAndSlopeDeviceTest#testFastDescentVamUnclippedToMinus8000AndMultipathGlitchClamped_tstFil102_2`
+  - `AttFusedDeviceTest#testAttFusedFastDescentVamUnclippedToMinus8000AndGlitchClamped_tstFil102_2`
+  - `ErtsPostWorkoutRecomputerTest#testErtsFastDescentVamUnclippedToMinus8000AndExtremeClamped_tstFil102_2`
+  - `SensorTypeUnitsContractTest#verticalSpeedAsymmetricBounds_matchSensorTypeConstantsAndDocs_tstFil102_3`
+- **Test Description**:
+  1. *Rolling 1–4 Minute Hills (`385 m`) & Flat/Stationary Jitter Suppression (`TST-FIL-102.1` — `VerticalSpeedAndSlopeDeviceTest`)*: Feed real `21 s` `TimedMovingAverageFilter` (`cAltitudeFilter`) with (a) a deterministic Schönbuch-equivalent rolling profile of 12 hills lasting `60–240 s` totaling `385.0 m` up / `385.0 m` down (both smooth raised-cosine with realistic baro noise and worst-case sharp sawtooth triangles), asserting `ASCENT` and `DESCENT` remain within `±15%` (`[327.25, 442.75] m`) and symmetric on closed loop; (b) a 30-min flat road with barometric jitter (`±0.4 m`), asserting `<= 1.0 m` phantom gain; (c) post-climb stop (`speed = 0`) + 2-tick corroborated `+18 m` pocket squeeze, asserting `0.0 m` phantom gain after moving-to-stationary trend reset; and (d) `2026-12-21_195915` basement startup transient (`REQ-FIL-092.4`), asserting `<= 1.0 m` ascent/descent and zero `+3000 m/h` spike.
+  2. *Cross-Pipeline Asymmetric `[-8000, +3000] m/h` Fast Descent & Multipath Glitch Rejection (`TST-FIL-102.2` — `VerticalSpeedAndSlopeDeviceTest`, `AttFusedDeviceTest`, `ErtsPostWorkoutRecomputerTest`)*: Verify legitimate fast descents at `-8%..-12%` and `40–50 km/h` (true VAM `-3,200`, `-4,500`, `-6,000 m/h`, up to `-8,000 m/h`) pass unclipped across `VerticalSpeedAndSlopeDevice.calculateVam()` / live 1-Hz `calculateMetrics()`, `AttFusedVerticalController` (via `AttFusedDevice`), and `ErtsPostWorkoutRecomputer.bindColumnValue()` / full `recomputeWorkout()`; verify extreme positive (`+20 m/s` / `+3.0 m/s` ERTS) and negative (`-20 m/s` / `-3.0 m/s` ERTS) multipath/outlier rates still clamp strictly to `+3000 m/h` and `-8000 m/h`, with `NULL`/`NaN` safety and device-attributed column immutability intact.
+  3. *Canonical `SensorType` Constant Parity, `sensor_units.md` / `fusion_ekf.md` Sync & Full Vertical Regression (`TST-FIL-102.3` — `SensorTypeUnitsContractTest` & Contract/Regression Suites)*: Assert `SensorType.MIN_VERTICAL_SPEED_MPH == -8000.0`, `SensorType.MAX_VERTICAL_SPEED_MPH == 3000.0`, `docs/architecture/sensor_units.md` documents `[-8000, 3000]` while retaining `ATT-8577`, and execute full targeted regressions across `VerticalSpeedAndSlopeDeviceTest`, `AttFusedDeviceTest`, `KinematicAltitudeSlopeEkfTest`, `ExtendedRtsAltitudeSlopeSmootherTest`, `ErtsPostWorkoutRecomputerTest`, `BarometricAltitudeFilterTest`, `SensorTypeUnitsContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1686,3 +1704,5 @@
 | `1.0.125` | 2026-12-24 | Lane 2 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Added `[Planned]` `TST-FIL-101` (`.1`–`.3`, symmetric with `REQ-FIL-101` `v1.0.107`, `5` planned `@Tst("TST-FIL-101.*")` methods across `KinematicDistanceIntegratorTest`, `AttFusedTimestampNormalizerTest`, and `AttFusedDeviceTest` + full odometry/replay/contract non-regression) for unified monotonic nanosecond clock-domain kinematic distance integration (`|integratedDist - v*T| / (v*T) < 0.001`) and zero auto-pause / manual-pause boundary creep (`N/A - 0 string changes`). |
 | `1.0.126` | 2026-12-24 | Lane 2 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Gate 3 (`ATT-10913`) Rev 1 alignment on `[Planned]` `TST-FIL-101` (`.1`–`.2`): added plain-JVM `!hasPlatformMono` synthetic `< UNIX_EPOCH_MS_FLOOR` clock coherence across `resolveSensorEventTimestampNs`/`resolveLocationTimestampNs`/`currentMonotonicNs`, parameterless `onStationaryOrPaused()` `pauseFreezeEpochNs` preservation (reset only in `reset()`), atomic `@Synchronized` `wasPaused` resume-edge `max(eventEpochNs, currentMonotonicNs)` FIFO guard, and strict `<` `advanceToLocationEpochNs` exact-equality `epochNs == pauseFreezeEpochNs` anchor verification (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-12-24 | Lane 3 Author (`ATT-10887`, `--as agent1`) | `ATT-10887` | Promoted `TST-FIL-101` (`.1`–`.3`, symmetric with `REQ-FIL-101` `v1.0.108`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-101.*")` methods (`178/178 PASS` across `14` targeted Tier-1 unit/integration/replay/contract suites: `KinematicDistanceIntegratorTest 8/8`, `AttFusedTimestampNormalizerTest 5/5`, `AttFusedDeviceTest 39/39`, `AttFusedDeviceHardwareHelperTest 2/2`, `DirectedGnssBaselineEstimatorTest 5/5`, `UnicycleOdometryEkfTest 27/27`, `WheelSpeedFreshnessTrackerTest 7/7`, `FootPodSpeedFreshnessTrackerTest 4/4`, `OfflineTelemetryReplayHarnessTest 49/49`, `DeviceManagerAttFusedLifecycleTest 5/5`, `AttFusedColdStartHelperTest 5/5`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), live `emulator-5554` smoke (`APP_PID=4602`, `CRASH_LOG=NONE`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10887/`; `N/A - 0 string changes`). |
+| `1.0.128` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Added `[Planned]` `TST-FIL-102` (`.1`–`.3`, symmetric with `REQ-FIL-102` `v1.0.109`, `5` planned `@Tst("TST-FIL-102.*")` methods across `VerticalSpeedAndSlopeDeviceTest`, `AttFusedDeviceTest`, `ErtsPostWorkoutRecomputerTest`, and `SensorTypeUnitsContractTest`) and refined `TST-FIL-092.4` (`[Planned]`) for rolling 1–4 min hills (`±15%`), `2.5 m` peak-tracking hysteresis, and asymmetric `[-8000, +3000] m/h` descent VAM bounds (`N/A - 0 string changes`). |
+| `1.0.129` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `TST-FIL-102` (`.1`–`.3`) and `TST-FIL-092` (`.1`–`.4`, symmetric with `REQ-FIL-102` & `REQ-FIL-092` `v1.0.110`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-102.*")` methods (`203/203 PASS` across `10` targeted Tier-1 suites: `VerticalSpeedAndSlopeDeviceTest 31/31`, `AttFusedDeviceTest 40/40`, `BarometricAltitudeFilterTest 7/7`, `KinematicAltitudeSlopeEkfTest 26/26`, `ExtendedRtsAltitudeSlopeSmootherTest 34/34`, `ErtsPostWorkoutRecomputerTest 40/40`, `SensorTypeUnitsContractTest 3/3`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), static-analysis baselines PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10888/`; `N/A - 0 string changes`). |

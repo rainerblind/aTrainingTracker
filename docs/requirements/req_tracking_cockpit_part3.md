@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.270  
+**Version**: 1.0.272  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1821,19 +1821,24 @@
 
 ### REQ-FIL-021: Post-Workout ERTS `VERTICAL_SPEED` `m/h` Unit Conversion, Clamping & Integer Persistence [Verified]
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-FIL-021`
+- **Tests**: `TST-FIL-021`, `TST-FIL-102`
 - **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `ErtsPostWorkoutRecomputer.kt`, `SensorType.java`, `docs/architecture/sensor_units.md` (`bindColumnValue()` SQLite integer binding)
 - **Localization Parity**: `N/A - 0 string changes`
-- **Rationale**: `SensorType.VERTICAL_SPEED` specifies `INTEGER` `m/h` clamped to `[-3000, 3000]` (`REQ-TRK-083`); `ErtsPostWorkoutRecomputer` previously wrote raw `m/s` values directly into SQLite (`ATT-8577`).
+- **Rationale**: `SensorType.VERTICAL_SPEED` specifies `INTEGER` `m/h` clamped to asymmetric physical bounds `[-8000, 3000]` (`REQ-TRK-083`, `REQ-FIL-102`); `ErtsPostWorkoutRecomputer` previously wrote raw `m/s` values (`ATT-8577`) and then symmetric `[-3000, 3000]` bounds that clipped normal road descents (`ATT-10888`).
 - **Description**:
-  1. *`m/s` to `m/h` Conversion, Clamping & Integer Persistence (`REQ-FIL-021.1`)*: `ErtsPostWorkoutRecomputer.bindColumnValue()` SHALL convert smoothed `verticalSpeedMps * 3600.0`, clamp to `[-3000.0, 3000.0]` `m/h`, round to `Long`, and bind null when absent while keeping `SmoothedAltitudeSlopePoint.verticalSpeedMps` in `m/s`, canonical column scoping, device-attributed column immutability, `SLOPE`, `KEY_POST_WORKOUT_ERTS_SMOOTHING = false` default, and `SensorType` enums unchanged.
-  2. *Canonical Unit Documentation Synchronization (`REQ-FIL-021.2`)*: `SensorType.java` and `docs/architecture/sensor_units.md` SHALL document the `m/h` persistence contract and retain the `ATT-8577` resolution reference.
+  1. *`m/s` to `m/h` Conversion, Asymmetric Clamping & Integer Persistence (`REQ-FIL-021.1`)*: `ErtsPostWorkoutRecomputer.bindColumnValue()` SHALL convert smoothed `verticalSpeedMps * 3600.0`, clamp to `[-8000.0, 3000.0]` `m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`SensorType.MAX_VERTICAL_SPEED_MPH`), round to `Long`, and bind null when absent while keeping `SmoothedAltitudeSlopePoint.verticalSpeedMps` in `m/s`, canonical column scoping, device-attributed column immutability, `SLOPE`, `KEY_POST_WORKOUT_ERTS_SMOOTHING = false` default, and `SensorType` enums unchanged.
+  2. *Canonical Unit Documentation Synchronization (`REQ-FIL-021.2`)*: `SensorType.java` and `docs/architecture/sensor_units.md` SHALL document the `[-8000, 3000] m/h` persistence contract and retain the `ATT-8577` resolution reference alongside `ATT-10888`.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: `REQ-FIL-021` (`ATT-8577`), targeting `ErtsPostWorkoutRecomputer.kt`, `SensorType.java`, and `docs/architecture/sensor_units.md`.
+  - **Historical Origin & Commit Trace**: `243e0fbc` (`ATT-8577`, fixing raw `m/s` binding to integer `m/h` clamped symmetrically to `[-3000, 3000]`).
+  - **Root Reason for Existing Formulation**: Matched legacy `VerticalSpeedAndSlopeDevice`'s symmetric `±3000 m/h` bound, which clipped legitimate `-3,200..-6,000 m/h` road cycling descents on `2026-12-23_144346`.
+  - **Preservation of Core Invariants**: Preserves `m/h` integer binding, `+3000 m/h` upper bound, active clamping of `ExtendedRtsAltitudeSlopeSmoother`'s `±3.0 m/s` (`±10,800 m/h`) glitch bounds to `[-8000, +3000] m/h`, `NULL` safety, and device-attributed column immutability.
 - **Acceptance Criteria (Given-When-Then)**:
-  - *Given* smoothed `verticalSpeedMps = +0.25 m/s` (or `-0.25 m/s`, or `±3.0 m/s`), *When* `ErtsPostWorkoutRecomputer.recomputeWorkout()` updates `WorkoutSamples.db`, *Then* `VERTICAL_SPEED` stores `900` (`-900`, `+3000`, `-3000`) `m/h` as integer values with null inputs and device-attributed columns preserved.
+  - *Given* smoothed `verticalSpeedMps = +0.25 m/s`, `-1.25 m/s`, `+3.0 m/s`, or `-3.0 m/s`, *When* `ErtsPostWorkoutRecomputer.recomputeWorkout()` updates `WorkoutSamples.db`, *Then* `VERTICAL_SPEED` stores `900`, `-4500`, `+3000`, and `-8000` `m/h` as integer values with null inputs and device-attributed columns preserved.
 
 ---
 
@@ -2772,3 +2777,5 @@ No requirements in `req_tracking_cockpit_part3.md` are marked `[Retired]` or `[S
 | `1.0.268` | 2026-12-23 | Lane 3 Author (`ATT-10689`, `--as agent1`) | `ATT-10689` | Refined & re-verified `REQ-TRK-089` (`.1`, `.3`) and `REQ-TRK-098.5` (`[Verified]`, `tier-c`, symmetric with `TST-TRK-089` & `TST-TRK-098` `v1.0.305`): removed `RadarFullScreenLaneGuides` vertical dotted lane guide lines from full-screen Smart Overlay (`RadarEdgeOverlay.kt`) and retired unused `TTColor.RadarFullScreenLaneGuideLight`/`Dark` tokens (`Color.kt`) while preserving 2D lateral positioning, `RadarStatusBadgePill`, touch pass-through, and `LEFT`/`RIGHT` rail overlays (`N/A - 0 string changes`). |
 | `1.0.269` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Refined `REQ-CON-050` (`.1.1`/`.1.2`, `[Planned]`, linked `TST-SET-155`): extended single Polar streaming toggle broadcast and ordered teardown/recreate handoff to cover both `polarLiveImuEnabled` and `polarPpiEnabled`, including bridge-to-bridge stream configuration changes (`REQ-SET-155`). |
 | `1.0.270` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-CON-050` (`.1.1`/`.1.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |
+| `1.0.271` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Refined `REQ-FIL-021` (`.1`–`.2`, `[Planned]`, symmetric with `TST-FIL-021` `v1.0.311` & `REQ-FIL-102`) with 4-field Chesterton's Fence: updated ERTS `VERTICAL_SPEED` clamp to asymmetric `[-8000.0, 3000.0] m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`MAX_VERTICAL_SPEED_MPH`, retaining `ATT-8577` provenance; `N/A - 0 string changes`). |
+| `1.0.272` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `REQ-FIL-021` (`.1`–`.2`, symmetric with `TST-FIL-021` `v1.0.312` & `REQ-FIL-102` `v1.0.110`) to `[Verified]` after Gate 3 (`ATT-10932`) PASS, `ErtsPostWorkoutRecomputer.kt` (`1,490/1,492` LoC), `203/203` targeted Tier-1 PASS (`ErtsPostWorkoutRecomputerTest 40/40`, `SensorTypeUnitsContractTest 3/3`), static-analysis baselines PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/` (`N/A - 0 string changes`). |

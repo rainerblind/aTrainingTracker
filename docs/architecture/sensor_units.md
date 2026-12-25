@@ -1,11 +1,11 @@
 # Canonical SensorType Internal Storage, Display & Export Unit Data Dictionary (REQ-TRK-083)
 
 **Document ID**: `DOC-ARC-UNITS`  
-**Version**: 1.0.4  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.5  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since d05af810)  
 
 This document defines the canonical unit contract for all **71** enum constants in [`SensorType.java`](../../app/src/main/java/com/atrainingtracker/banalservice/sensor/SensorType.java).
 It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInternalUnit()`, SQLite columns named `sensorType.name()` via `WorkoutSamplesDatabaseManager.makeColumns`) from **UI display formatting** (`MyFormatter`, `SensorType.getUnitId()`, `MyHelper.getUnitsId()`) and **file export conversions** (`FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `GCFileWriter.java`).
@@ -65,7 +65,7 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 | `TORQUE` | `POWER_AND_PEDALING` | `PEDALING_DYNAMICS` | `Nm` | `DOUBLE` | `>= 0.0` crank/wheel torque; `null` -> `"--"` | `DefaultNumberFormatter` (`%.1f`, `units_torque` = `Nm`) | FIT: — / TCX: — / GPX: — / CSV: raw `Nm` / GC: `Nm` (`NM`, round3) |
 | `TORQUE_EFFECTIVENESS_L` | `POWER_AND_PEDALING` | `PEDALING_DYNAMICS` | `%` | `INTEGER` | `[0, 100]`; `null` -> `"--"` | `IntegerFormatter` (`units_percent` = `%`) | FIT: `%` (`leftTorqueEffectiveness`) / TCX: — / GPX: — / CSV: raw `%` / GC: `%` (`LTE`) |
 | `TORQUE_EFFECTIVENESS_R` | `POWER_AND_PEDALING` | `PEDALING_DYNAMICS` | `%` | `INTEGER` | `[0, 100]`; `null` -> `"--"` | `IntegerFormatter` (`units_percent` = `%`) | FIT: `%` (`rightTorqueEffectiveness`) / TCX: — / GPX: — / CSV: raw `%` / GC: `%` (`RTE`) |
-| `VERTICAL_SPEED` | `ELEVATION` | `null` | `m/h` | `INTEGER` | Clamped `[-3000, 3000]` `m/h` (live & ERTS per `ATT-8577`); `null` -> `"--"` | `IntegerFormatter` (`units_vertical_speed_basic` = `m/h`) | FIT: — / TCX: — / GPX: — / CSV: raw `m/h` / GC: — |
+| `VERTICAL_SPEED` | `ELEVATION` | `null` | `m/h` | `INTEGER` | Clamped `[-8000, 3000]` `m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`MAX_VERTICAL_SPEED_MPH`, live & ERTS per `ATT-8577`/`ATT-10888`); `null` -> `"--"` | `IntegerFormatter` (`units_vertical_speed_basic` = `m/h`) | FIT: — / TCX: — / GPX: — / CSV: raw `m/h` / GC: — |
 | `PHONE_BATTERY` | `SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS` | `PHONE_BATTERY_GROUP` | `%` | `INTEGER` | `[0, 100]`; `null` -> `"--"` | `IntegerFormatter` (`units_percent` = `%`) | FIT: — / TCX: — / GPX: — / CSV: raw `%` / GC: — |
 | `BATTERY_REMAINING_TIME` | `SYSTEM_ENVIRONMENT_AND_DIAGNOSTICS` | `PHONE_BATTERY_GROUP` | `s` | `INTEGER` | `>= 0` remaining `s`; sentinels: `-1` (`CHARGING_STATUS_CODE` -> `"Charging"`), `<= -2` (`STABILIZING_STATUS_CODE` -> `"--:--"`); `null` -> `"--:--"` | `BatteryRemainingTimeFormatter` (`%d:%02d h`, `units_none`) | FIT: — / TCX: — / GPX: — / CSV: raw `s`/sentinel / GC: — |
 | `RR_INTERVAL` | `HEART_RATE_AND_ENERGY` | `HRV_AND_DRIFT` | `ms` | `INTEGER` | Beat-to-beat R-R interval in `ms`; `null` -> `"--"` | `IntegerFormatter` (`units_time_ms` = `ms`) | FIT: `s` (`HrvMesg.time = rrMs / 1000.0f` from RR table) / TCX: — / GPX: — / CSV: raw `ms` / GC: — |
@@ -92,7 +92,7 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 
 ## 2. Observed Legacy Discrepancies & Export Conversion Summary
 
-1. **`VERTICAL_SPEED` & `ErtsPostWorkoutRecomputer` (`ATT-8577`)**: `VerticalSpeedAndSlopeDevice.java` (`calculateVam`), `AltitudeAndSlopeDevice_ATTFused.kt`, and `ErtsPostWorkoutRecomputer.kt` (`bindColumnValue`, fixed in `ATT-8577`) all persist `VERTICAL_SPEED` in **`m/h`** integers (clamped `[-3000, 3000]`), matching `R.string.units_vertical_speed_basic` (`"m/h"`). (Historical workouts recomputed prior to `ATT-8577` retain legacy `m/s` values in `WorkoutSamples.db`.)
+1. **`VERTICAL_SPEED` & `ErtsPostWorkoutRecomputer` (`ATT-8577`, `ATT-10888`)**: `VerticalSpeedAndSlopeDevice.java` (`calculateVam`), `AttFusedVerticalController.kt`, and `ErtsPostWorkoutRecomputer.kt` (`bindColumnValue`, fixed in `ATT-8577`) all persist `VERTICAL_SPEED` in **`m/h`** integers clamped to asymmetric physical bounds **`[-8000, 3000]`** (`SensorType.MIN_VERTICAL_SPEED_MPH`..`MAX_VERTICAL_SPEED_MPH`, widened from `[-3000, 3000]` in `ATT-10888`), matching `R.string.units_vertical_speed_basic` (`"m/h"`). (Historical workouts recomputed prior to `ATT-8577` retain legacy `m/s` values in `WorkoutSamples.db`.)
 2. **`W_PRIME_BAL` Formatter Mismatch**: `CyclingPowerMetricsDevice.java` emits `W_PRIME_BAL` in **`kJ`** (`mCurrentWPrimeBalJoules / 1000.0`) and `SensorType.W_PRIME_BAL` declares `unitId = R.string.units_work_kj` (`"kJ"`), yet binds `PowerToWeightFormatter` (`format_with_units` outputs `"W/kg"` and treats `< 0` as `"--"`). Documented verbatim without runtime modification.
 3. **`MyHelper.getUnitsId()` Radar Distance Unit Fallback**: `RADAR_CLOSEST_DISTANCE_m` and `RADAR_PASSING_DISTANCE_m` bind `DistanceFormatter` (which scales to `km`/`mile`), whereas `MyHelper.getUnitsId(SensorType)` only remaps `SPEED_mps`, `RADAR_APPROACH_SPEED_mps` (`ATT-8676`, `REQ-TRK-088`), `PACE_spm`, `DISTANCE_m`, `DISTANCE_m_LAP`, `LINE_DISTANCE_m`, `ALTITUDE`, `ASCENT`, `DESCENT`, `VERTICAL_OSCILLATION` (`cm`/`in`), and `STEP_LENGTH` (`m`/`ft`, `ATT-8191`, `REQ-EXP-054.1`), falling back to `sensorType.getUnitId()` (`units_distance_basic` = `"m"`) for radar distance metrics.
 4. **Summary of Non-Identity Export Transforms**:
@@ -111,3 +111,4 @@ It separates **internal SQLite / sensor-bus storage units** (`SensorType.getInte
 | `1.0.2` | 2026-11-18 | AI Agent (`ATT-8890`, `--as agent1`) | `ATT-8890` | Added `ACTIVITY_AND_CARRIAGE_MODE` (`ordinal 67`, `INTEGER`, `dimensionless`, `PhoneCarriageModeFormatter`, `filteringPossible = false`), bumping dictionary to `68` constants per `REQ-FIL-028.2`. |
 | `1.0.3` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Added `GROUND_CONTACT_BALANCE` (`ordinal 68`, `%`), `STEP_LENGTH` (`ordinal 69`, `m`), and `VERTICAL_RATIO` (`ordinal 70`, `%`), grouped all 5 Running Dynamics sensors under `SensorSubCategory.RUNNING_DYNAMICS`, wired `VerticalOscillationFormatter` (`cm`/`in`) & `StepLengthFormatter` (`m`/`ft`) into `MyHelper.getUnitsId()`, and documented `FitRunningDynamicsCodec` FIT `mm`/`ms`/`%` transforms, bumping dictionary to `71` constants (`REQ-EXP-054`). |
 | `1.0.4` | 2026-12-01 | Lane 3 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Stage 6 Bounce 2/5 code-grounding alignment: synced `GROUND_CONTACT_BALANCE` (`[0.0, 100.0]`, `units_none`), `STEP_LENGTH` (`[0.2, 3.0]`, `< 0 -> "--"`), and `VERTICAL_RATIO` (`[0.5, 30.0]`, `< 0 -> "--"`) strictly to `RunningDynamicsMath.kt`, `SensorType.java`, `StepLengthFormatter.kt`, and `VerticalRatioFormatter.kt`. |
+| `1.0.5` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Updated `VERTICAL_SPEED` physical clamping bounds to asymmetric `[-8000, 3000] m/h` (`SensorType.MIN_VERTICAL_SPEED_MPH`..`MAX_VERTICAL_SPEED_MPH`) across `VerticalSpeedAndSlopeDevice.java`, `AttFusedVerticalController.kt`, and `ErtsPostWorkoutRecomputer.kt` (`REQ-FIL-102.2`–`.3`, retaining `ATT-8577` provenance). |
