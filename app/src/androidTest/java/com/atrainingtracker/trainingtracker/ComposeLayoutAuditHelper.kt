@@ -320,13 +320,19 @@ internal object ComposeLayoutAuditHelper {
     }
 
     fun captureScreenshot(instrumentation: Instrumentation, context: Context, fileName: String): File {
-        val bitmap = instrumentation.uiAutomation.takeScreenshot()
-        val outDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val outFile = File(outDir, fileName)
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) {
+            "uiAutomation.takeScreenshot() returned null for $fileName"
         }
-        bitmap.recycle()
+        val outFile = File(context.cacheDir, fileName)
+        try {
+            FileOutputStream(outFile).use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "Failed to compress PNG screenshot for $fileName"
+                }
+            }
+        } finally {
+            bitmap.recycle()
+        }
         return outFile
     }
 }

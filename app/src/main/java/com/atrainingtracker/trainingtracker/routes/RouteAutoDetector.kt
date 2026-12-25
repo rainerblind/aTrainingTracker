@@ -19,28 +19,27 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import android.location.Location
-import android.util.Log
+import android.os.Build
+import android.os.SystemClock
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.geo.GeoMath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.google.android.gms.maps.model.LatLng
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Intelligent background detector that identifies whether the athlete is currently
- * riding or running on a saved route (REQ-MAP-024 / ATT-1835).
+ * riding or running on a saved route (REQ-MAP-024 / REQ-GEO-004.1 / ATT-1835).
  */
 class RouteAutoDetector(
-    private val startProximityThresholdMeters: Float = 100f,
-    private val pathProximityThresholdMeters: Float = 50f,
-    private val headingThresholdDegrees: Float = 45f,
-    private val dismissalCooldownMillis: Long = 15 * 60 * 1000L // 15 minutes
+    private val startProximityThresholdMeters: Float = DEFAULT_START_PROXIMITY_METERS,
+    private val pathProximityThresholdMeters: Float = DEFAULT_PATH_PROXIMITY_METERS,
+    private val headingThresholdDegrees: Float = DEFAULT_HEADING_THRESHOLD_DEGREES,
+    private val dismissalCooldownMillis: Long = DEFAULT_DISMISSAL_COOLDOWN_MILLIS,
+    private val clockMillis: () -> Long = ::defaultMonotonicMillis
 ) {
 
-    private val dismissedRoutes = mutableMapOf<Long, Long>()
+    private val dismissedRoutes = ConcurrentHashMap<Long, Long>()
 
     /**
      * Evaluates user's current location against available routes.
@@ -50,7 +49,7 @@ class RouteAutoDetector(
         location: Location,
         routes: List<RouteWithPath>,
         currentlyActiveRouteId: Long?,
-        currentTimeMillis: Long = System.currentTimeMillis()
+        currentTimeMillis: Long = clockMillis()
     ): RouteWithPath? {
         return evaluateMatchingRoutes(location, routes, currentlyActiveRouteId, currentTimeMillis).firstOrNull()
     }
@@ -63,69 +62,18 @@ class RouteAutoDetector(
         location: Location,
         routes: List<RouteWithPath>,
         currentlyActiveRouteId: Long?,
-        currentTimeMillis: Long = System.currentTimeMillis()
+        currentTimeMillis: Long = clockMillis()
     ): List<RouteWithPath> {
         if (routes.isEmpty()) return emptyList()
+        pruneExpiredDismissals(currentTimeMillis)
 
         val matchingRoutes = mutableListOf<Pair<RouteWithPath, Float>>()
 
         for (route in routes) {
-            val routeId = route.summary.id
-            if (currentlyActiveRouteId != null && currentlyActiveRouteId == routeId) {
+            if (shouldSkipRoute(route, currentlyActiveRouteId, currentTimeMillis)) {
                 continue
             }
-
-            val dismissedAt = dismissedRoutes[routeId]
-            if (dismissedAt != null && (currentTimeMillis - dismissedAt) < dismissalCooldownMillis) {
-                continue
-            }
-
-            val path = route.path
-            if (path.isEmpty()) continue
-
-            var matchedDistance: Float? = null
-
-            // 1. Check proximity to start point
-            val startPoint = path.first()
-            val distToStart = computeDistanceMeters(
-                location.latitude, location.longitude,
-                startPoint.latLng.latitude, startPoint.latLng.longitude
-            )
-
-            if (distToStart <= startProximityThresholdMeters) {
-                if (location.hasBearing() && location.speed >= 1.5f && path.size > 1) {
-                    val segmentBearing = computeBearing(startPoint.latLng, path[1].latLng)
-                    val angleDiff = computeAngleDifference(location.bearing, segmentBearing)
-                    if (angleDiff <= headingThresholdDegrees) {
-                        matchedDistance = distToStart
-                    }
-                } else {
-                    matchedDistance = distToStart
-                }
-            }
-
-            // 2. Check proximity along the path segments if not already matched
-            if (matchedDistance == null) {
-                for (i in 0 until (path.size - 1)) {
-                    val p1 = path[i].latLng
-                    val p2 = path[i + 1].latLng
-                    val distToSegment = distanceToSegmentMeters(location.latitude, location.longitude, p1, p2)
-                    if (distToSegment <= pathProximityThresholdMeters) {
-                        if (location.hasBearing() && location.speed >= 1.5f) {
-                            val segmentBearing = computeBearing(p1, p2)
-                            val angleDiff = computeAngleDifference(location.bearing, segmentBearing)
-                            if (angleDiff <= headingThresholdDegrees) {
-                                matchedDistance = distToSegment
-                                break
-                            }
-                        } else {
-                            matchedDistance = distToSegment
-                            break
-                        }
-                    }
-                }
-            }
-
+            val matchedDistance = matchRouteDistance(location, route.path)
             if (matchedDistance != null) {
                 matchingRoutes.add(Pair(route, matchedDistance))
             }
@@ -140,10 +88,84 @@ class RouteAutoDetector(
             .map { it.first }
     }
 
+    private fun shouldSkipRoute(
+        route: RouteWithPath,
+        currentlyActiveRouteId: Long?,
+        currentTimeMillis: Long
+    ): Boolean {
+        val routeId = route.summary.id
+        val isAlreadyActive = currentlyActiveRouteId != null && currentlyActiveRouteId == routeId
+        val dismissedAt = dismissedRoutes[routeId]
+        val isInCooldown = dismissedAt != null &&
+            currentTimeMillis >= dismissedAt &&
+            (currentTimeMillis - dismissedAt) < dismissalCooldownMillis
+        return isAlreadyActive || isInCooldown || route.path.isEmpty()
+    }
+
+    private fun matchRouteDistance(location: Location, path: List<PathPoint>): Float? {
+        val useHeading = location.hasBearing() && location.speed >= MIN_HEADING_SPEED_MPS
+        val startMatch = matchStartPoint(location, path, useHeading)
+        if (startMatch != null) return startMatch
+        return findMinimumMatchingSegmentDistance(location, path, useHeading)
+    }
+
+    private fun matchStartPoint(location: Location, path: List<PathPoint>, useHeading: Boolean): Float? {
+        val startPoint = path.first()
+        val distToStart = computeDistanceMeters(
+            location.latitude,
+            location.longitude,
+            startPoint.latLng.latitude,
+            startPoint.latLng.longitude
+        )
+        if (distToStart > startProximityThresholdMeters) return null
+        return if (!useHeading || path.size <= 1) {
+            distToStart
+        } else {
+            val segmentBearing = computeBearing(startPoint.latLng, path[1].latLng)
+            val angleDiff = computeAngleDifference(location.bearing, segmentBearing)
+            if (angleDiff <= headingThresholdDegrees) distToStart else null
+        }
+    }
+
+    private fun findMinimumMatchingSegmentDistance(
+        location: Location,
+        path: List<PathPoint>,
+        useHeading: Boolean
+    ): Float? {
+        var bestDistance: Float? = null
+        for (i in 0 until (path.size - 1)) {
+            val p1 = path[i].latLng
+            val p2 = path[i + 1].latLng
+            val distToSegment = distanceToSegmentMeters(location.latitude, location.longitude, p1, p2)
+            val isCloserMatch = distToSegment <= pathProximityThresholdMeters &&
+                (bestDistance == null || distToSegment < bestDistance)
+            if (isCloserMatch) {
+                val headingMatches = !useHeading ||
+                    computeAngleDifference(location.bearing, computeBearing(p1, p2)) <= headingThresholdDegrees
+                if (headingMatches) {
+                    bestDistance = distToSegment
+                }
+            }
+        }
+        return bestDistance
+    }
+
+    private fun pruneExpiredDismissals(nowMillis: Long) {
+        val iterator = dismissedRoutes.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val elapsed = nowMillis - entry.value
+            if (elapsed >= dismissalCooldownMillis) {
+                iterator.remove()
+            }
+        }
+    }
+
     /**
      * Suppresses a route candidate from being suggested again during the cooldown window.
      */
-    fun dismissRoute(routeId: Long, currentTimeMillis: Long = System.currentTimeMillis()) {
+    fun dismissRoute(routeId: Long, currentTimeMillis: Long = clockMillis()) {
+        pruneExpiredDismissals(currentTimeMillis)
         dismissedRoutes[routeId] = currentTimeMillis
     }
 
@@ -154,8 +176,26 @@ class RouteAutoDetector(
         dismissedRoutes.clear()
     }
 
+    /**
+     * Returns the current number of active cooldown dismissal entries (visible for diagnostics/tests).
+     */
+    internal fun activeDismissalCount(): Int = dismissedRoutes.size
+
     companion object {
-        private const val TAG = "RouteAutoDetector"
+        private const val DEFAULT_START_PROXIMITY_METERS = 100f
+        private const val DEFAULT_PATH_PROXIMITY_METERS = 50f
+        private const val DEFAULT_HEADING_THRESHOLD_DEGREES = 45f
+        private const val DEFAULT_DISMISSAL_COOLDOWN_MILLIS = 15L * 60L * 1000L
+        private const val MIN_HEADING_SPEED_MPS = 1.5f
+        private const val NANOS_PER_MILLI = 1_000_000L
+
+        private fun defaultMonotonicMillis(): Long {
+            return if (Build.VERSION.SDK_INT == 0) {
+                System.nanoTime() / NANOS_PER_MILLI
+            } else {
+                SystemClock.elapsedRealtime()
+            }
+        }
 
         fun computeDistanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
             return GeoUtils.haversineDistanceMeters(lat1, lon1, lat2, lon2).toFloat()
@@ -167,29 +207,21 @@ class RouteAutoDetector(
             lat2Deg: Double,
             lon2Deg: Double
         ): Float {
-            val lat1 = Math.toRadians(lat1Deg)
-            val lon1 = Math.toRadians(lon1Deg)
-            val lat2 = Math.toRadians(lat2Deg)
-            val lon2 = Math.toRadians(lon2Deg)
-
-            val dLon = lon2 - lon1
-            val y = sin(dLon) * cos(lat2)
-            val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
-            var bearing = Math.toDegrees(atan2(y, x)).toFloat()
-            return (bearing + 360f) % 360f
+            return GeoUtils.calculateInitialBearing(lat1Deg, lon1Deg, lat2Deg, lon2Deg).toFloat()
         }
 
         fun computeBearing(from: LatLng, to: LatLng): Float =
             computeBearing(from.latitude, from.longitude, to.latitude, to.longitude)
 
         fun computeAngleDifference(angle1: Float, angle2: Float): Float {
-            val diff = abs(angle1 - angle2) % 360f
-            return if (diff > 180f) 360f - diff else diff
+            return GeoUtils.angularDifferenceDegrees(angle1.toDouble(), angle2.toDouble()).toFloat()
         }
 
         fun distanceToSegmentMeters(
-            pointLat: Double, pointLng: Double,
-            p1: LatLng, p2: LatLng
+            pointLat: Double,
+            pointLng: Double,
+            p1: LatLng,
+            p2: LatLng
         ): Float {
             return GeoMath.distanceToSegmentMeters(pointLat, pointLng, p1, p2).toFloat()
         }

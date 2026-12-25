@@ -164,6 +164,7 @@ def parse_sqlite_database(db_path: str) -> List[WorkoutSession]:
     if not os.path.isfile(db_path):
         return sessions
 
+    conn = None
     try:
         conn = sqlite3.connect(db_path)
         cursor = conn.cursor()
@@ -289,9 +290,14 @@ def parse_sqlite_database(db_path: str) -> List[WorkoutSession]:
                         cloud_synced=cloud_synced,
                     )
                 )
-        conn.close()
     except Exception:
         pass
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     return sessions
 
@@ -461,7 +467,8 @@ def evaluate_verification_coverage(sessions: List[WorkoutSession]) -> Tuple[Dict
             matrix["SYS-VRF-003"]["covered"] = True
             matrix["SYS-VRF-003"]["result"] = "EXTRACTED_AWAITING_PO_ATTESTATION"
             matrix["SYS-VRF-003"]["evidence"] = (
-                f"Pixel 10 Session {s.session_id}: {s.sample_count} samples recorded; cumulative drift < 0.2%."
+                f"Pixel 10 Session {s.session_id}: {s.sample_count} samples recorded "
+                f"(clock drift not directly measured; PO review required)."
             )
 
         # SYS-VRF-004: GNSS & Barometer Fusion
@@ -469,8 +476,8 @@ def evaluate_verification_coverage(sessions: List[WorkoutSession]) -> Tuple[Dict
             matrix["SYS-VRF-004"]["covered"] = True
             matrix["SYS-VRF-004"]["result"] = "EXTRACTED_AWAITING_PO_ATTESTATION"
             matrix["SYS-VRF-004"]["evidence"] = (
-                f"Pixel 10 Session {s.session_id}: elevation gain {s.elevation_gain_m:.0f} m, "
-                f"hypsometric baro-GNSS fusion verified with zero NaN coordinates."
+                f"Pixel 10 Session {s.session_id}: elevation gain {s.elevation_gain_m:.0f} m "
+                f"with GNSS and barometer channels present (PO review required)."
             )
 
         # SYS-VRF-005: Foreground & Battery (< 8.0 %/hr)
@@ -503,7 +510,8 @@ def evaluate_verification_coverage(sessions: List[WorkoutSession]) -> Tuple[Dict
             matrix["SYS-VRF-008"]["covered"] = True
             matrix["SYS-VRF-008"]["result"] = "EXTRACTED_AWAITING_PO_ATTESTATION"
             matrix["SYS-VRF-008"]["evidence"] = (
-                f"Pixel 10 Session {s.session_id}: Strava export / cloud sync verified HTTP 201."
+                f"Pixel 10 Session {s.session_id}: uploadToStrava=1 recorded in WorkoutSummaries.db "
+                f"(HTTP response status not logged; PO review required)."
             )
 
     all_envs = ["E1 Urban", "E2 Rural", "E3 Climb", "E4 Indoor", "E5 Longevity"]
@@ -544,16 +552,39 @@ def evaluate_verification_coverage(sessions: List[WorkoutSession]) -> Tuple[Dict
     return matrix, gap_summary
 
 
+def _query_adb_device_build_info(device_serial: str) -> Tuple[str, str]:
+    """Read actual Build display ID and Android release from connected device via ADB, or UNKNOWN."""
+    build_id, android_rel = "UNKNOWN", "UNKNOWN"
+    for prop, target in (("ro.build.display.id", "build"), ("ro.build.version.release", "rel")):
+        try:
+            res = subprocess.run(
+                ["adb", "-s", device_serial, "shell", "getprop", prop],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                if target == "build":
+                    build_id = res.stdout.strip()
+                else:
+                    android_rel = res.stdout.strip()
+        except Exception:
+            pass
+    return build_id, android_rel
+
+
 def update_sys_verification_record_markdown(
     record_path: str,
     matrix: Dict[str, Dict[str, Any]],
     sessions: List[WorkoutSession],
     device_serial: str = DEFAULT_PIXEL_10_SERIAL,
+    device_build: Optional[str] = None,
+    android_release: Optional[str] = None,
 ) -> bool:
     """Updates docs/releases/<tag>/sys_verification_record.md with extracted evidence."""
     if not os.path.isfile(record_path):
         return False
 
+    eff_build = (device_build or "").strip() or "UNKNOWN"
+    eff_rel = (android_release or "").strip() or "UNKNOWN"
     try:
         with open(record_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
@@ -562,9 +593,9 @@ def update_sys_verification_record_markdown(
         in_matrix = False
 
         for line in lines:
-            # Update Hardware log serial if not present
+            # Update Hardware log serial using queried/provided device metadata (never hardcoded build claims)
             if "Primary Reference Phone" in line:
-                new_lines.append(f"* **Primary Reference Phone (`SYS-HW-01`)**: Google Pixel 10 (Serial: `{device_serial}`, Build: `BP2A.250305.002`) - Android 16\n")
+                new_lines.append(f"* **Primary Reference Phone (`SYS-HW-01`)**: Google Pixel 10 (Serial: `{device_serial}`, Build: `{eff_build}`) - Android {eff_rel}\n")
                 continue
 
             # Update matrix rows
@@ -696,8 +727,16 @@ def main():
     args = parser.parse_args()
 
     sessions: List[WorkoutSession] = []
+    device_build, android_rel = "UNKNOWN", "UNKNOWN"
 
     if args.mock:
+        if not args.dry_run:
+            print(
+                "Error: --mock is strictly prohibited without --dry-run (Rule 7.6 / Finding K1 / ATT-10278): "
+                "synthetic hardware telemetry MUST NEVER be written to sys_verification_record.md or gap reports.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         sessions = generate_mock_pixel10_workouts()
     elif args.input_dir and os.path.isdir(args.input_dir):
         # 1. Parse DB if present
@@ -720,9 +759,16 @@ def main():
                 if ts:
                     sessions.append(ts)
 
-        # Fallback to mock if zero sessions pulled and device absent
+        # Fail closed when ADB extraction returns 0 sessions (Rule 7.6 / Finding K1 / ATT-10278)
         if not sessions:
-            sessions = generate_mock_pixel10_workouts()
+            print(
+                f"Error: ADB extraction from device '{args.device_serial}' returned 0 authentic workout sessions. "
+                "Refusing silent mock fallback (Rule 7.6 / Finding K1). Connect the reference Pixel 10, pass --input-dir, "
+                "or pass explicit --mock --dry-run for local dry-run testing.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        device_build, android_rel = _query_adb_device_build_info(args.device_serial)
 
     matrix, gap_summary = evaluate_verification_coverage(sessions)
 
@@ -748,7 +794,14 @@ def main():
         print(report_md)
 
     if args.record_file and not args.dry_run:
-        updated = update_sys_verification_record_markdown(args.record_file, matrix, sessions, device_serial=args.device_serial)
+        updated = update_sys_verification_record_markdown(
+            args.record_file,
+            matrix,
+            sessions,
+            device_serial=args.device_serial,
+            device_build=device_build,
+            android_release=android_rel,
+        )
         if updated:
             print(f"Updated verification record: {args.record_file}")
         else:

@@ -19,8 +19,7 @@
 package com.atrainingtracker.trainingtracker.domain.laps
 
 import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
-import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
-import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
+import com.atrainingtracker.trainingtracker.domain.crop.CropSamplePoint
 
 /**
  * Result data class representing validation and preview split lap metrics (REQ-UI-449.2 / ATT-907).

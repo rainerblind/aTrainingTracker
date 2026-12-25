@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.domain.pauses
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,11 +50,13 @@ class WorkoutPauseStatisticsTest {
     )
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testCalculate_emptyPausesReturnsNull_TST_WKO_043_1() {
         assertNull(WorkoutPauseStatisticsCalculator.calculate(emptyList(), totalElapsedTimeSec = 3_600L))
     }
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testCalculate_singlePause_minMedianMeanMaxAndPercent_TST_WKO_043_1() {
         val single = listOf(pause(1L, WorkoutPauseType.AUTO, 1_760_000_000_000L, 45L, 2_500.0))
         val stats = WorkoutPauseStatisticsCalculator.calculate(single, totalElapsedTimeSec = 900L)
@@ -75,6 +79,7 @@ class WorkoutPauseStatisticsTest {
     }
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testCalculate_oddAndEvenCountMedians_andChronologicalSort_TST_WKO_043_1() {
         val t0 = 1_760_000_000_000L
         // Deliberately unsorted start times to verify numeric chronological ordering
@@ -105,6 +110,7 @@ class WorkoutPauseStatisticsTest {
     }
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testCalculate_elapsedPercentFallbacksAndClamping_TST_WKO_043_1() {
         val pauses = listOf(pause(1L, WorkoutPauseType.UNKNOWN, 1_760_000_000_000L, 300L))
 
@@ -134,6 +140,7 @@ class WorkoutPauseStatisticsTest {
     }
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testQuasiLogBucketBoundaries_allSevenBucketsExact_TST_WKO_043_1() {
         assertEquals(PauseDurationBucket.UNDER_15S, PauseDurationBucket.fromDurationSec(-5L))
         assertEquals(PauseDurationBucket.UNDER_15S, PauseDurationBucket.fromDurationSec(0L))
@@ -153,6 +160,7 @@ class WorkoutPauseStatisticsTest {
     }
 
     @Test
+    @Tst("TST-WKO-043.1")
     fun testBucketAggregation_shortTrafficLightsAndLongErrandSeparateCleanly_TST_WKO_043_1() {
         val t0 = 1_760_000_000_000L
         val pauses = listOf(

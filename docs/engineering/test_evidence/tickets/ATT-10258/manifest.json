@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d9381cfda2b5d200c5430af27faa8c84a198dc26",
+  "files": {
+    "evidence_summary.json": "d75002abc39c81bc2d9445a0485c2cb614f192d554bac11f6f07acb295b97d32",
+    "junit_summary.json": "48547d2b8fea647051c2c15679b1119d6f2827ab68923beb7b5d41e0bbef9f70",
+    "python_junit_summary.json": "5e06a46eedd68b5d90d9017b3eb8515522b3795be038ef67c8120e39c882921b",
+    "screenshots/ATT-10258_emulator_live.png": "86fa5d671d8c10ca7da9ecbd9dd135dcf9399ede088014750f2be35b9f5e938f",
+    "screenshots/ATT-10258_export_details_de_dark_130.png": "ab5f945c9a8df9163198a3f4a82c3f3c8d91b519bc71d0fb01617731f675fbb7",
+    "screenshots/ATT-10258_export_details_en_light.png": "213c9ef348608518a8c6bf848ab967616830d021e800b697c1d99fed13b06fd0"
+  },
+  "generated_by": {
+    "script_sha256": "b2df9764c53028dc6f0506daaeb771f1f49999b5d8dd74b3fb4ba583bebfc4ca",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "38ae16f1227e26f127aabcbdb16b9b96c81ef15c",
+  "integrated_source_tree_sha": "45b8c1f009de1acf1d3ced399f85ca768d8ccffae16c6d8f02783fa6af21a367",
+  "integrated_sprint": "sprint/2026-12-25_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "d9381cfda2b5d200c5430af27faa8c84a198dc26",
+  "run_started_utc": "2026-12-25T15:24:12.336346+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10258"
+}

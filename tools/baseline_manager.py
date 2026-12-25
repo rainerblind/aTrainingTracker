@@ -100,13 +100,14 @@ def _resolve_artifact_path(
     return primary
 
 
-def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
+def _run_git(args: List[str], repo_root: str, check: bool = True, timeout: int = 60) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git"] + args,
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=check,
+        timeout=timeout,
     )
 
 
@@ -368,12 +369,27 @@ def archive_schicht_apk(
             install_status = "skipped_no_device"
             install_detail = "No physical Android device attached (emulator-* ignored); archived for later PO review."
         else:
-            res = subprocess.run(
-                [adb_bin, "-s", chosen_serial, "install", "-r", dest_apk_path],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            try:
+                res = subprocess.run(
+                    [adb_bin, "-s", chosen_serial, "install", "-r", dest_apk_path],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=60,
+                )
+            except subprocess.TimeoutExpired:
+                install_status = "timeout"
+                install_detail = f"adb install timed out after 60s on {chosen_serial}"
+                report = {
+                    **metadata,
+                    "pruned_apks": pruned,
+                    "installed": False,
+                    "install_status": install_status,
+                    "install_serial": chosen_serial,
+                    "install_command": install_cmd,
+                    "install_detail": install_detail,
+                }
+                return False, report, f"ERROR: adb install timed out on {chosen_serial}: {install_detail}"
             if res.returncode == 0:
                 installed = True
                 install_status = "installed"
@@ -798,7 +814,7 @@ def _extract_governance_failure_summary(
 def _resolve_governance_details(
     repo_root: str,
     override: Optional[str] = None,
-    base_ref: Optional[str] = "HEAD",
+    base_ref: Optional[str] = None,
     exclude_baseline: Optional[str] = None,
 ) -> Tuple[str, List[str]]:
     """Run verify_requirement_governance.py and return (status_str, failure_diagnostics)."""
@@ -821,6 +837,7 @@ def _resolve_governance_details(
         text=True,
         check=False,
         env=env,
+        timeout=120,
     )
     if res.returncode == 0:
         return "PASS (exit 0)", []
@@ -831,7 +848,7 @@ def _resolve_governance_details(
 def _resolve_governance_status(
     repo_root: str,
     override: Optional[str] = None,
-    base_ref: Optional[str] = "HEAD",
+    base_ref: Optional[str] = None,
 ) -> str:
     status_str, _ = _resolve_governance_details(repo_root, override=override, base_ref=base_ref)
     return status_str
@@ -2332,7 +2349,14 @@ def _run_secrets_hygiene_check(repo_root: str) -> Tuple[bool, str]:
     script = local_script if os.path.isfile(local_script) else tool_script
     if not os.path.isfile(script):
         return False, f"ERROR: check_secrets_hygiene.py not found at '{script}'."
-    res = subprocess.run([sys.executable, script, "--repo-root", repo_root], cwd=repo_root, capture_output=True, text=True, check=False)
+    res = subprocess.run(
+        [sys.executable, script, "--repo-root", repo_root],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
     output = (res.stdout or res.stderr or "").strip()
     return res.returncode == 0, output
 
@@ -2812,7 +2836,7 @@ def stage_beta_bundle(
                 if build_runner is not None:
                     build_res = build_runner(gradle_cmd, repo_root)
                 else:
-                    build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+                    build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False, timeout=1200)
             except Exception as exc:
                 _restore_gradle()
                 return False, plan, f"ERROR: Gradle bundlePlayRelease raised exception: {exc}"
@@ -2986,7 +3010,7 @@ def _evaluate_candidate_governance(repo_root: str, target_sha: str, governance_c
         if not os.path.isfile(gov_script):
             status = "UNKNOWN (verify_requirement_governance.py not found)"
         else:
-            res = subprocess.run([sys.executable, gov_script, "--base-ref", target_sha], cwd=tmp_wt, capture_output=True, text=True, check=False)
+            res = subprocess.run([sys.executable, gov_script, "--base-ref", target_sha], cwd=tmp_wt, capture_output=True, text=True, check=False, timeout=120)
             status = "PASS (exit 0)" if res.returncode == 0 else f"FAIL (exit {res.returncode})"
         return {"passed": status.strip().upper().startswith("PASS"), "status": status, "evaluated_in": "detached_worktree"}
     finally:
@@ -3697,7 +3721,7 @@ def stage_release_artifacts(
             build_res = (
                 build_runner(gradle_cmd, repo_root)
                 if build_runner is not None
-                else subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+                else subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False, timeout=1200)
             )
         except Exception as exc:
             return False, {}, f"ERROR: Dual release Gradle build raised exception: {exc}"

@@ -52,6 +52,20 @@ object PowerHrDynamicsCalculator {
     const val MIN_HR0 = 30.0                    // Physiological minimum basal HR
     const val MAX_HR0 = 125.0                   // Physiological maximum basal HR
 
+    private const val MIN_DT_SEC = 0.5
+    private const val MAX_DT_SEC = 60.0
+    private const val MAX_STEP_DT_SEC = 60L
+    private const val MIN_WINDOW_SAMPLE_FLOOR = 10
+    private const val DEFAULT_SEED_HR_BPM = 100.0
+    private const val MAX_VALID_HR_BPM = 240.0
+    private const val LONG_RIDE_THRESHOLD_SEC = 6000
+    private const val END_WINDOW_MIN_RIDE_SEC = 1800
+    private const val DEFAULT_TAU_MIN = 8
+    private const val DEFAULT_TAU_MAX = 180
+    private const val MIN_TSS_HR = 1e-4
+    private const val MIN_VAR_X = 1e-9
+    private const val REFERENCE_POWER_WATTS = 200.0
+
     data class FitResult(
         val tau: Double,
         val hr0: Double,
@@ -61,17 +75,22 @@ object PowerHrDynamicsCalculator {
         val rmse: Double
     )
 
+    private data class CleanedStreams(
+        val power: DoubleArray,
+        val hr: DoubleArray,
+        val validPairs: Int,
+        val activePedalingSec: Double
+    )
+
     /**
      * Identifies 1st-order OE dynamical parameters from paired Power and Heart Rate telemetry streams.
-     *
-     * @param powerSamples Sequence of instantaneous mechanical power readings (Watts).
-     * @param hrSamples Sequence of instantaneous heart rate readings (bpm).
-     * @param workoutId Optional database ID of the workout.
-     * @param dt Sampling interval in seconds (defaults to 1.0 s).
-     * @param timestampsSec Optional explicit monotonic sample timestamps in seconds for non-uniform telemetry.
-     * @return [CardioPowerDynamicsRecord] with fresh and end window fits, or `null` if qualifying
-     *         criteria are not met (duration < 20 min, pedaling < 15 min, or non-physiological fits).
      */
+    private data class QualifiedDynamicsInput(
+        val cleaned: CleanedStreams,
+        val sampleCount: Int,
+        val effectiveDt: Double
+    )
+
     @JvmStatic
     @JvmOverloads
     fun calculate(
@@ -81,83 +100,59 @@ object PowerHrDynamicsCalculator {
         dt: Double = 1.0,
         timestampsSec: List<Long>? = null
     ): CardioPowerDynamicsRecord? {
-        if (powerSamples == null || hrSamples == null) return null
-        val n = min(powerSamples.size, hrSamples.size)
+        val input = qualifyInputStreams(powerSamples, hrSamples, dt, timestampsSec) ?: return null
+        return fitDynamicsRecord(input, workoutId)
+    }
+
+    private fun qualifyInputStreams(
+        powerSamples: List<Double?>?,
+        hrSamples: List<Double?>?,
+        dt: Double,
+        timestampsSec: List<Long>?
+    ): QualifiedDynamicsInput? {
+        val n = if (powerSamples != null && hrSamples != null) min(powerSamples.size, hrSamples.size) else 0
         if (n < 2) return null
 
-        val effectiveDt = if (timestampsSec != null && timestampsSec.size >= 2) {
-            val lastIdx = min(n, timestampsSec.size) - 1
-            val span = (timestampsSec[lastIdx] - timestampsSec[0]).coerceAtLeast(1L)
-            (span.toDouble() / lastIdx.coerceAtLeast(1)).coerceIn(0.5, 60.0)
+        val effectiveDt = resolveEffectiveDt(n, dt, timestampsSec)
+        val minQualifyingSamples = (MIN_QUALIFYING_DURATION_SEC / effectiveDt).toInt()
+            .coerceAtLeast(MIN_WINDOW_SAMPLE_FLOOR)
+        val cleaned = if (n >= minQualifyingSamples) {
+            cleanAndImputeStreams(powerSamples!!, hrSamples!!, n, effectiveDt, timestampsSec)
         } else {
-            dt.coerceIn(0.5, 60.0)
+            null
         }
-        val minQualifyingSamples = (MIN_QUALIFYING_DURATION_SEC / effectiveDt).toInt().coerceAtLeast(10)
-        if (n < minQualifyingSamples) return null
+        val qualified = cleaned != null &&
+            cleaned.validPairs >= minQualifyingSamples &&
+            cleaned.activePedalingSec >= MIN_ACTIVE_PEDALING_SEC
+        return if (qualified) QualifiedDynamicsInput(cleaned, n, effectiveDt) else null
+    }
 
-        // Filter and impute valid paired series
-        val cleanPower = DoubleArray(n)
-        val cleanHr = DoubleArray(n)
-        var validPairs = 0
-        var activePedalingSec = 0.0
-        var lastP = 0.0
-        var lastHr = 100.0
-
-        for (i in 0 until n) {
-            val p = powerSamples[i]
-            val h = hrSamples[i]
-            val stepDt = if (timestampsSec != null && i > 0 && i < timestampsSec.size) {
-                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, 60L).toDouble()
-            } else {
-                effectiveDt
-            }
-
-            if (p != null && p >= 0.0) lastP = p
-            if (h != null && h > 30.0 && h < 240.0) {
-                lastHr = h
-                if (p != null && p >= 0.0) validPairs++
-            }
-            if (lastP > 0.0) {
-                activePedalingSec += stepDt
-            }
-            cleanPower[i] = lastP
-            cleanHr[i] = lastHr
-        }
-
-        // Must have sufficient paired telemetry and active pedaling
-        if (validPairs < minQualifyingSamples) return null
-        if (activePedalingSec < MIN_ACTIVE_PEDALING_SEC) return null
-
-        // 1. Fresh Calibration Window (active minutes 8 to 55, or up to midpoint for shorter rides)
-        val minWindowSamples = (MIN_WINDOW_DURATION_SEC / effectiveDt).toInt().coerceAtLeast(10)
-        val freshStart = (FRESH_WINDOW_START_SEC / effectiveDt).toInt().coerceIn(0, (n - minWindowSamples).coerceAtLeast(0))
+    private fun fitDynamicsRecord(input: QualifiedDynamicsInput, workoutId: Long): CardioPowerDynamicsRecord? {
+        val n = input.sampleCount
+        val effectiveDt = input.effectiveDt
+        val minWindowSamples = (MIN_WINDOW_DURATION_SEC / effectiveDt).toInt()
+            .coerceAtLeast(MIN_WINDOW_SAMPLE_FLOOR)
+        val freshStart = (FRESH_WINDOW_START_SEC / effectiveDt).toInt()
+            .coerceIn(0, (n - minWindowSamples).coerceAtLeast(0))
         val freshEndMax = (FRESH_WINDOW_END_SEC / effectiveDt).toInt()
-        val threshold6000 = (6000 / effectiveDt).toInt()
-        val freshEnd = if (n >= threshold6000) {
+        val thresholdLongRide = (LONG_RIDE_THRESHOLD_SEC / effectiveDt).toInt()
+        val freshEnd = if (n >= thresholdLongRide) {
             freshEndMax.coerceAtMost(n)
         } else {
             min(freshEndMax, max(freshStart + minWindowSamples, n / 2)).coerceAtMost(n)
         }
-        val freshFit = fitWindow(cleanPower, cleanHr, freshStart, freshEnd, dt = effectiveDt) ?: return null
 
-        // Physiological coupling: fresh model must explain at least 25% of HR variance
-        if (freshFit.r2 < MIN_R2_START) return null
+        val freshFit = fitWindow(input.cleaned.power, input.cleaned.hr, freshStart, freshEnd, dt = effectiveDt)
+        if (freshFit == null || freshFit.r2 < MIN_R2_START) return null
 
-        // 2. End-of-Workout Window (final 45 min, non-overlapping with fresh window)
-        var endFit: FitResult? = null
-        val endThresholdSamples = (1800 / effectiveDt).toInt()
-        val endDurationSamples = (END_WINDOW_DURATION_SEC / effectiveDt).toInt()
-        if (n >= endThresholdSamples) {
-            val endStart = if (n >= threshold6000) {
-                (n - endDurationSamples).coerceAtLeast(freshEnd)
-            } else {
-                max(freshEnd, n - endDurationSamples)
-            }
-            val endEnd = n
-            if (endEnd - endStart >= minWindowSamples) {
-                endFit = fitWindow(cleanPower, cleanHr, endStart, endEnd, dt = effectiveDt)
-            }
-        }
+        val endFit = computeEndWindowFit(
+            cleaned = input.cleaned,
+            n = n,
+            freshEnd = freshEnd,
+            effectiveDt = effectiveDt,
+            minWindowSamples = minWindowSamples,
+            thresholdLongRide = thresholdLongRide
+        )
 
         return CardioPowerDynamicsRecord(
             workoutId = workoutId,
@@ -176,6 +171,77 @@ object PowerHrDynamicsCalculator {
         )
     }
 
+    private fun resolveEffectiveDt(n: Int, dt: Double, timestampsSec: List<Long>?): Double {
+        return if (timestampsSec != null && timestampsSec.size >= 2) {
+            val lastIdx = min(n, timestampsSec.size) - 1
+            val span = (timestampsSec[lastIdx] - timestampsSec[0]).coerceAtLeast(1L)
+            (span.toDouble() / lastIdx.coerceAtLeast(1)).coerceIn(MIN_DT_SEC, MAX_DT_SEC)
+        } else {
+            dt.coerceIn(MIN_DT_SEC, MAX_DT_SEC)
+        }
+    }
+
+    private fun cleanAndImputeStreams(
+        powerSamples: List<Double?>,
+        hrSamples: List<Double?>,
+        n: Int,
+        effectiveDt: Double,
+        timestampsSec: List<Long>?
+    ): CleanedStreams {
+        val cleanPower = DoubleArray(n)
+        val cleanHr = DoubleArray(n)
+        var validPairs = 0
+        var activePedalingSec = 0.0
+        var lastP = 0.0
+        var lastHr = DEFAULT_SEED_HR_BPM
+
+        for (i in 0 until n) {
+            val p = powerSamples[i]
+            val h = hrSamples[i]
+            val stepDt = if (timestampsSec != null && i > 0 && i < timestampsSec.size) {
+                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, MAX_STEP_DT_SEC).toDouble()
+            } else {
+                effectiveDt
+            }
+
+            if (p != null && p >= 0.0) lastP = p
+            if (h != null && h > MIN_HR0 && h < MAX_VALID_HR_BPM) {
+                lastHr = h
+                if (p != null && p >= 0.0) validPairs++
+            }
+            if (lastP > 0.0) {
+                activePedalingSec += stepDt
+            }
+            cleanPower[i] = lastP
+            cleanHr[i] = lastHr
+        }
+        return CleanedStreams(cleanPower, cleanHr, validPairs, activePedalingSec)
+    }
+
+    @Suppress("LongParameterList")
+    private fun computeEndWindowFit(
+        cleaned: CleanedStreams,
+        n: Int,
+        freshEnd: Int,
+        effectiveDt: Double,
+        minWindowSamples: Int,
+        thresholdLongRide: Int
+    ): FitResult? {
+        val endThresholdSamples = (END_WINDOW_MIN_RIDE_SEC / effectiveDt).toInt()
+        if (n < endThresholdSamples) return null
+        val endDurationSamples = (END_WINDOW_DURATION_SEC / effectiveDt).toInt()
+        val endStart = if (n >= thresholdLongRide) {
+            (n - endDurationSamples).coerceAtLeast(freshEnd)
+        } else {
+            max(freshEnd, n - endDurationSamples)
+        }
+        return if (n - endStart >= minWindowSamples) {
+            fitWindow(cleaned.power, cleaned.hr, endStart, n, dt = effectiveDt)
+        } else {
+            null
+        }
+    }
+
     /**
      * Fits 1st-order Output-Error model over a discrete sample interval [startIndex, endIndex).
      *
@@ -184,48 +250,63 @@ object PowerHrDynamicsCalculator {
      */
     @JvmStatic
     @JvmOverloads
+    @Suppress("LongParameterList")
     fun fitWindow(
         power: DoubleArray,
         hr: DoubleArray,
         startIndex: Int,
         endIndex: Int,
-        tauMin: Int = 8,
-        tauMax: Int = 180,
+        tauMin: Int = DEFAULT_TAU_MIN,
+        tauMax: Int = DEFAULT_TAU_MAX,
         dt: Double = 1.0
     ): FitResult? {
         val n = endIndex - startIndex
-        val minWindowSamples = (MIN_WINDOW_DURATION_SEC / dt.coerceIn(0.5, 60.0)).toInt().coerceAtLeast(10)
-        if (n < minWindowSamples || startIndex < 0 || endIndex > power.size || endIndex > hr.size) {
-            return null
+        val minWindowSamples = (MIN_WINDOW_DURATION_SEC / dt.coerceIn(MIN_DT_SEC, MAX_DT_SEC)).toInt()
+            .coerceAtLeast(MIN_WINDOW_SAMPLE_FLOOR)
+        val invalidRange = n < minWindowSamples || startIndex < 0 || endIndex > power.size || endIndex > hr.size
+        if (invalidRange || computeVariance(power, startIndex, endIndex) < MIN_POWER_VARIANCE) return null
+
+        val meanHr = computeMean(hr, startIndex, endIndex)
+        val tssHr = computeSumSquaredDeviations(hr, startIndex, endIndex, meanHr)
+        return if (tssHr <= MIN_TSS_HR) {
+            null
+        } else {
+            gridSearchTau(power, hr, startIndex, n, meanHr, tssHr, tauMin, tauMax, dt)
         }
+    }
 
-        // Calculate power mean and variance
-        var sumP = 0.0
-        for (i in startIndex until endIndex) sumP += power[i]
-        val meanP = sumP / n
+    private fun computeMean(values: DoubleArray, start: Int, end: Int): Double {
+        var sum = 0.0
+        for (i in start until end) sum += values[i]
+        return sum / (end - start)
+    }
 
-        var varP = 0.0
-        for (i in startIndex until endIndex) {
-            val dp = power[i] - meanP
-            varP += dp * dp
+    private fun computeSumSquaredDeviations(values: DoubleArray, start: Int, end: Int, mean: Double): Double {
+        var sumSq = 0.0
+        for (i in start until end) {
+            val d = values[i] - mean
+            sumSq += d * d
         }
-        varP /= n
-        if (varP < MIN_POWER_VARIANCE) {
-            return null // Insufficient dynamic power variation for identification
-        }
+        return sumSq
+    }
 
-        // Calculate HR mean and total sum of squares
-        var sumHr = 0.0
-        for (i in startIndex until endIndex) sumHr += hr[i]
-        val meanHr = sumHr / n
+    private fun computeVariance(values: DoubleArray, start: Int, end: Int): Double {
+        val mean = computeMean(values, start, end)
+        return computeSumSquaredDeviations(values, start, end, mean) / (end - start)
+    }
 
-        var tssHr = 0.0
-        for (i in startIndex until endIndex) {
-            val dHr = hr[i] - meanHr
-            tssHr += dHr * dHr
-        }
-        if (tssHr <= 1e-4) return null
-
+    @Suppress("LongParameterList")
+    private fun gridSearchTau(
+        power: DoubleArray,
+        hr: DoubleArray,
+        startIndex: Int,
+        n: Int,
+        meanHr: Double,
+        tssHr: Double,
+        tauMin: Int,
+        tauMax: Int,
+        dt: Double
+    ): FitResult? {
         val xBuffer = DoubleArray(n)
         var bestRss = Double.MAX_VALUE
         var bestTau = 0.0
@@ -235,70 +316,85 @@ object PowerHrDynamicsCalculator {
 
         for (tauCandidate in tauMin..tauMax) {
             val tau = tauCandidate.toDouble()
-            val alpha = exp(-dt / tau)
-            val oneMinusAlpha = 1.0 - alpha
-
-            // Pre-warm discrete filter state x_k(tau) from t = 0 to startIndex - 1
-            // eliminating transient step distortion from warm-up boundaries (REQ-REV-009.1e)
-            var xWarm = power[0]
-            for (w in 1 until startIndex) {
-                xWarm = alpha * xWarm + oneMinusAlpha * power[w]
-            }
-            xBuffer[0] = if (startIndex > 0) alpha * xWarm + oneMinusAlpha * power[startIndex] else power[0]
-
-            var sumX = xBuffer[0]
-            for (i in 1 until n) {
-                xBuffer[i] = alpha * xBuffer[i - 1] + oneMinusAlpha * power[startIndex + i]
-                sumX += xBuffer[i]
-            }
-            val meanX = sumX / n
-
-            var cov = 0.0
-            var varX = 0.0
-            for (i in 0 until n) {
-                val dx = xBuffer[i] - meanX
-                val dy = hr[startIndex + i] - meanHr
-                cov += dx * dy
-                varX += dx * dx
-            }
-
-            if (varX < 1e-9) continue
-            val k = cov / varX
-            val hr0 = meanHr - k * meanX
-
-            // Physiological plausibility: mechanical power must positively drive HR within biological bounds (REQ-REV-009.1d)
-            if (k < MIN_K || k > MAX_K || hr0 < MIN_HR0 || hr0 > MAX_HR0) continue
-
-            var rss = 0.0
-            for (i in 0 until n) {
-                val pred = hr0 + k * xBuffer[i]
-                val err = hr[startIndex + i] - pred
-                rss += err * err
-            }
-
-            if (rss < bestRss) {
-                bestRss = rss
+            val meanX = fillFilteredPowerBuffer(power, startIndex, n, dt, tau, xBuffer)
+            val candidate = evaluateOlsCandidate(xBuffer, hr, startIndex, n, meanX, meanHr) ?: continue
+            if (candidate.rss < bestRss) {
+                bestRss = candidate.rss
                 bestTau = tau
-                bestHr0 = hr0
-                bestK = k
+                bestHr0 = candidate.hr0
+                bestK = candidate.k
                 found = true
             }
         }
-
         if (!found) return null
-
-        val r2 = max(0.0, 1.0 - (bestRss / tssHr))
-        val rmse = sqrt(bestRss / n)
-        val hr200 = bestHr0 + 200.0 * bestK
 
         return FitResult(
             tau = bestTau,
             hr0 = bestHr0,
             k = bestK,
-            hr200 = hr200,
-            r2 = r2,
-            rmse = rmse
+            hr200 = bestHr0 + REFERENCE_POWER_WATTS * bestK,
+            r2 = max(0.0, 1.0 - (bestRss / tssHr)),
+            rmse = sqrt(bestRss / n)
         )
+    }
+
+    private data class OlsCandidate(val hr0: Double, val k: Double, val rss: Double)
+
+    @Suppress("LongParameterList")
+    private fun fillFilteredPowerBuffer(
+        power: DoubleArray,
+        startIndex: Int,
+        n: Int,
+        dt: Double,
+        tau: Double,
+        xBuffer: DoubleArray
+    ): Double {
+        val alpha = exp(-dt / tau)
+        val oneMinusAlpha = 1.0 - alpha
+        var xWarm = power[0]
+        for (w in 1 until startIndex) {
+            xWarm = alpha * xWarm + oneMinusAlpha * power[w]
+        }
+        xBuffer[0] = if (startIndex > 0) alpha * xWarm + oneMinusAlpha * power[startIndex] else power[0]
+        var sumX = xBuffer[0]
+        for (i in 1 until n) {
+            xBuffer[i] = alpha * xBuffer[i - 1] + oneMinusAlpha * power[startIndex + i]
+            sumX += xBuffer[i]
+        }
+        return sumX / n
+    }
+
+    @Suppress("LongParameterList")
+    private fun evaluateOlsCandidate(
+        xBuffer: DoubleArray,
+        hr: DoubleArray,
+        startIndex: Int,
+        n: Int,
+        meanX: Double,
+        meanHr: Double
+    ): OlsCandidate? {
+        var cov = 0.0
+        var varX = 0.0
+        for (i in 0 until n) {
+            val dx = xBuffer[i] - meanX
+            val dy = hr[startIndex + i] - meanHr
+            cov += dx * dy
+            varX += dx * dx
+        }
+        if (varX < MIN_VAR_X) return null
+        val k = cov / varX
+        val hr0 = meanHr - k * meanX
+        val plausible = k in MIN_K..MAX_K && hr0 in MIN_HR0..MAX_HR0
+        return if (!plausible) {
+            null
+        } else {
+            var rss = 0.0
+            for (i in 0 until n) {
+                val err = hr[startIndex + i] - (hr0 + k * xBuffer[i])
+                rss += err * err
+            }
+            OlsCandidate(hr0 = hr0, k = k, rss = rss)
+        }
     }
 
     /**
@@ -330,7 +426,6 @@ object PowerHrDynamicsCalculator {
 
     /**
      * Timestamp-aware primitive simulation overload across non-uniform trackpoints (ATT-6723 / REQ-REV-010.3).
-     * Computes step-wise \Delta t_i = (timestampsSec[i] - timestampsSec[i-1]).coerceIn(1L, 60L).toDouble().
      */
     @JvmStatic
     fun simulateTrajectory(
@@ -348,8 +443,10 @@ object PowerHrDynamicsCalculator {
         result[0] = hr0 + k * x
         for (i in 1 until n) {
             val dt = if (i < timestampsSec.size) {
-                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, 60L).toDouble()
-            } else 1.0
+                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, MAX_STEP_DT_SEC).toDouble()
+            } else {
+                1.0
+            }
             val alpha = exp(-dt / tau)
             val oneMinusAlpha = 1.0 - alpha
             x = alpha * x + oneMinusAlpha * power[i]
@@ -388,8 +485,7 @@ object PowerHrDynamicsCalculator {
     }
 
     /**
-     * Timestamp-aware simulation overload for UI chart overlays across decimated trackpoints (ATT-6723 / REQ-REV-010.3).
-     * Computes step-wise \Delta t_i = (timestampsSec[i] - timestampsSec[i-1]).coerceIn(1L, 60L).toDouble().
+     * Timestamp-aware simulation overload for UI chart overlays across decimated trackpoints (ATT-6723).
      */
     @JvmStatic
     fun simulateTrajectory(
@@ -407,8 +503,10 @@ object PowerHrDynamicsCalculator {
 
         for (i in 1 until n) {
             val dt = if (i < timestampsSec.size) {
-                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, 60L).toDouble()
-            } else 1.0
+                (timestampsSec[i] - timestampsSec[i - 1]).coerceIn(1L, MAX_STEP_DT_SEC).toDouble()
+            } else {
+                1.0
+            }
             val alpha = exp(-dt / tau)
             val oneMinusAlpha = 1.0 - alpha
             val p = (powerSamples[i] ?: 0.0).coerceAtLeast(0.0)

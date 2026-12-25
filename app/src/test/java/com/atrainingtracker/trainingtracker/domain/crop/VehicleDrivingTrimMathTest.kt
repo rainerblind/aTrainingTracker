@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.domain.crop
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason
@@ -65,6 +67,7 @@ class VehicleDrivingTrimMathTest {
     )
 
     @Test
+    @Tst("TST-WKO-041.1")
     fun testIsAnchorEligibleForLiveTrim_validAnchorAndTail_returnsTrue_tstWko041_1() {
         val evt = event(
             exitAnchor = MultisportTelemetryAnchor(1_700_000_000_000L, 1750, 1800, 9000.0),
@@ -74,6 +77,7 @@ class VehicleDrivingTrimMathTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.1")
     fun testIsAnchorEligibleForLiveTrim_rejectsNullShortLowActiveOrNonIncreasingAnchors_tstWko041_1() {
         assertFalse(VehicleDrivingTrimMath.isAnchorEligibleForLiveTrim(null))
 
@@ -103,6 +107,7 @@ class VehicleDrivingTrimMathTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.1")
     fun testResolveTailTrimEndIndex_exactAndGapBoundaryMatches_tstWko041_1() {
         // Non-contiguous rowIds and a pause gap between 40s and 55s
         val samples = listOf(
@@ -130,6 +135,7 @@ class VehicleDrivingTrimMathTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.1")
     fun testResolveTailTrimEndIndex_zeroTimeTotalFallsBackToTimeActiveConsistently_tstWko041_1() {
         val samples = listOf(
             sample(rowId = 1, index = 0, timeTotalS = 0, timeActiveS = 0, distanceM = 0.0),
@@ -147,6 +153,7 @@ class VehicleDrivingTrimMathTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.1")
     fun testResolveTailTrimEndIndex_ineligibleShortRetainedNoTailOrShortStream_tstWko041_1() {
         val samples = listOf(
             sample(rowId = 1, index = 0, timeTotalS = 0, distanceM = 0.0),

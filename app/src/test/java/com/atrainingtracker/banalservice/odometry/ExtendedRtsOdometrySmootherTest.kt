@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.BenchmarkInstrumentationDetector
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -175,7 +176,8 @@ class ExtendedRtsOdometrySmootherTest {
         }
     }
 
-    @Test(timeout = 3000)
+    @Test(timeout = 15_000)
+    @Tst("TST-FIL-017.1", "TST-PRO-182.2")
     fun testPerformanceBenchmark_14400Samples_executesUnder100Ms() {
         // 14,400 samples = 4-hour workout at 1 Hz
         val samples = ArrayList<RawOdometrySample>(14400)
@@ -203,13 +205,27 @@ class ExtendedRtsOdometrySmootherTest {
         val warmupSamples = samples.subList(0, 500)
         ExtendedRtsOdometrySmoother.smoothSamples(warmupSamples, initialHeadingRad = 0.0)
 
-        val startNs = System.nanoTime()
-        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples, initialHeadingRad = 0.0)
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
-
-        assertEquals(14400, smoothed.size)
-        println("Performance benchmark: 14,400 samples processed in $elapsedMs ms")
-        assertTrue("Execution time was $elapsedMs ms, expected < 1000 ms", elapsedMs < 1000)
+        val sampleDurationsMs = DoubleArray(3) {
+            val startNs = System.nanoTime()
+            val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples, initialHeadingRad = 0.0)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+            assertEquals(14400, smoothed.size)
+            elapsedMs
+        }
+        val medianMs = sampleDurationsMs.sorted()[sampleDurationsMs.size / 2]
+        val instrumented = BenchmarkInstrumentationDetector.isBytecodeInstrumentationActive(
+            ExtendedRtsOdometrySmoother::class.java
+        )
+        val budgetMs = if (instrumented) 4_000.0 else 1_000.0
+        println(
+            "Performance benchmark: 14,400 samples processed in median ${"%.2f".format(Locale.US, medianMs)} ms " +
+                "(samples=${sampleDurationsMs.map { "%.2f".format(Locale.US, it) }}, instrumented=$instrumented, budget < ${budgetMs.toInt()} ms)"
+        )
+        assertTrue(
+            "Execution time was median ${"%.2f".format(Locale.US, medianMs)} ms " +
+                "(instrumented=$instrumented), expected < ${budgetMs.toInt()} ms",
+            medianMs < budgetMs
+        )
     }
 
     // TST-FIL-019.1: Nullable coordinate support & first valid fix reference origin test

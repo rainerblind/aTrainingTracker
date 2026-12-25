@@ -18,12 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
-import android.Manifest
-import android.graphics.Bitmap
-import android.os.Build
-import android.os.SystemClock
-import android.view.View
-import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,121 +28,130 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
+import com.atrainingtracker.trainingtracker.AndroidTestHarness
+import com.atrainingtracker.trainingtracker.ComposeLayoutAuditHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.io.FileOutputStream
 
 /**
- * Instrumented UI verification rendering [PolarH10RetrySyncBanner] in Polar Verity Sense
- * Blue Sensor Mode vs. Polar H10 mode and capturing a screenshot (`ATT-7924`, `REQ-SET-109.3`, `TST-SET-111.5`).
+ * Instrumented Compose semantics, interaction, and screenshot verification rendering
+ * [PolarH10RetrySyncBanner] in Polar Verity Sense modes (`ATT-7924`, `REQ-SET-109.3`,
+ * `TST-SET-111.5`, `REQ-PRO-183.3`).
  */
 @RunWith(AndroidJUnit4::class)
 class PolarRetrySyncBannerAndroidTest {
 
-    @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    @get:Rule(order = 0)
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
+
+    @get:Rule(order = 1)
+    val composeRule = createEmptyComposeRule()
 
     @Test
+    @Tst("TST-SET-111.5", "TST-PRO-183.3")
     fun testRenderPolarVerityRetryBannerAndCaptureScreenshot() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
-        var composeContainer: ComposeView? = null
 
         val verityTitle = appContext.getString(R.string.polar_verity_retry_sync_title)
         val verityDesc = appContext.getString(R.string.polar_verity_retry_sync_desc)
         val h10Title = appContext.getString(R.string.polar_h10_retry_sync_title)
         val h10Desc = appContext.getString(R.string.polar_h10_retry_sync_desc)
+        val swimBusyTitle = appContext.getString(R.string.polar_verity_swim_busy_title)
+        val retryFailedText = appContext.getString(R.string.polar_verity_retry_sync_failed)
+        val syncNowLabel = appContext.getString(R.string.polar_h10_retry_sync_action)
+        val dismissLabel = appContext.getString(R.string.polar_h10_retry_sync_dismiss)
         assertTrue(verityTitle.contains("Verity Sense"))
         assertTrue(verityDesc.isNotBlank() && verityDesc != h10Desc)
         assertTrue(verityTitle != h10Title)
 
-        ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
+        var syncClicks = 0
+        var dismissClicks = 0
+
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val composeView = ComposeView(activity).apply {
-                    setContent {
-                        ATrainingTrackerTheme(setWindowColors = false) {
-                            Surface(color = MaterialTheme.colorScheme.background) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(vertical = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    PolarH10RetrySyncBanner(
-                                        onSyncNow = {},
-                                        onDismiss = {},
-                                        isVeritySense = true
-                                    )
-                                    PolarH10RetrySyncBanner(
-                                        onSyncNow = {},
-                                        onDismiss = {},
-                                        isVeritySense = true,
-                                        isSwimBusy = true
-                                    )
-                                    PolarH10RetrySyncBanner(
-                                        onSyncNow = {},
-                                        onDismiss = {},
-                                        isVeritySense = true,
-                                        errorMessage = appContext.getString(R.string.polar_verity_retry_sync_failed)
-                                    )
-                                }
+                activity.setContent {
+                    ATrainingTrackerTheme(setWindowColors = false) {
+                        Surface(color = MaterialTheme.colorScheme.background) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PolarH10RetrySyncBanner(
+                                    onSyncNow = { syncClicks++ },
+                                    onDismiss = { dismissClicks++ },
+                                    isVeritySense = true
+                                )
+                                PolarH10RetrySyncBanner(
+                                    onSyncNow = {},
+                                    onDismiss = {},
+                                    isVeritySense = true,
+                                    isSwimBusy = true
+                                )
+                                PolarH10RetrySyncBanner(
+                                    onSyncNow = {},
+                                    onDismiss = {},
+                                    isVeritySense = true,
+                                    errorMessage = retryFailedText
+                                )
                             }
                         }
                     }
                 }
-                activity.setContentView(
-                    composeView,
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                composeContainer = composeView
             }
 
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(600)
-
-            val bitmap = instrumentation.uiAutomation.takeScreenshot()
-            val outDir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
-            val savedFile = File(outDir, "ATT-8000_swim_busy_banner.png")
-            FileOutputStream(savedFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
             }
+            composeRule.waitForIdle()
+
+            composeRule.onAllNodesWithText(verityTitle, useUnmergedTree = true).assertCountEquals(2)
+            composeRule.onAllNodesWithText(verityDesc, useUnmergedTree = true).assertCountEquals(2)
+            composeRule.onNodeWithText(swimBusyTitle, useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithText(retryFailedText, useUnmergedTree = true).assertIsDisplayed()
+
+            ComposeLayoutAuditHelper.assertComposeScreenHealthy(
+                composeRule = composeRule,
+                screenLabel = "PolarRetrySyncBanner"
+            )
+
+            // Verify interactive Sync Now and Dismiss button callbacks fire
+            composeRule.onAllNodesWithText(syncNowLabel, useUnmergedTree = true)[0].performClick()
+            composeRule.onAllNodesWithText(dismissLabel, useUnmergedTree = true)[0].performClick()
+            composeRule.waitForIdle()
+            assertEquals("Sync Now button must invoke onSyncNow once", 1, syncClicks)
+            assertEquals("Dismiss button must invoke onDismiss once", 1, dismissClicks)
+
+            val savedFile = ComposeLayoutAuditHelper.captureScreenshot(
+                instrumentation = instrumentation,
+                context = appContext,
+                fileName = "ATT-8000_swim_busy_banner.png"
+            )
             try {
-                val sdcardFile = File("/sdcard/Pictures/ATT-8000_swim_busy_banner.png")
-                FileOutputStream(sdcardFile).use { fos ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                }
-            } catch (ignored: Exception) {}
-            bitmap.recycle()
-
-            assertTrue("Rendered ComposeView must be laid out", (composeContainer?.height ?: 0) > 0)
-            assertTrue("Expected screenshot file ${savedFile.absolutePath}", savedFile.exists() && savedFile.length() > 1000L)
+                assertTrue("Expected cache screenshot file ${savedFile.absolutePath}", savedFile.exists() && savedFile.length() > 1000L)
+            } finally {
+                if (savedFile.exists()) savedFile.delete()
+            }
         }
     }
 }

@@ -24,7 +24,8 @@ import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.segments.SegmentSummary
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -357,6 +358,68 @@ class RouteSegmentMatcherTest {
         assertEquals(402L, result.segment.summary.stravaId)
         assertEquals(1000.0, result.startDistanceMeters, 1.0)
         assertEquals(3000.0, result.endDistanceMeters, 1.0)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testMatchSegments_duplicateStartAndEndVertices_skipsDegenerateSpanAndMatchesEastbound() = runBlocking {
+        // Segment heading East (~90°) with duplicate start and end vertices:
+        // Naive bearing(p0, p1) would yield 0° North (90° diff > 45°) and falsely reject the segment!
+        val startLatLng = sampleRoute[20].latLng
+        val midLatLng = sampleRoute[35].latLng
+        val endLatLng = sampleRoute[50].latLng
+        val segPoints = listOf(
+            PathPoint(distance = 0.0, latLng = startLatLng, altitude = 500.0),
+            PathPoint(distance = 0.0, latLng = startLatLng, altitude = 500.0),
+            PathPoint(distance = 1500.0, latLng = midLatLng, altitude = 500.0),
+            PathPoint(distance = 3000.0, latLng = endLatLng, altitude = 500.0),
+            PathPoint(distance = 3000.0, latLng = endLatLng, altitude = 500.0)
+        )
+        val candidate = createSegment(501L, "Dup-Vertex Eastbound", BSportType.BIKE, segPoints, 3000.0)
+
+        val matched = RouteSegmentMatcher.matchSegments(sampleRoute, listOf(candidate), BSportType.BIKE)
+        assertEquals("Segment with duplicate start/end vertices must still match Eastbound route", 1, matched.size)
+        assertEquals(501L, matched[0].segment.summary.stravaId)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testMatchSegments_distantSegmentRejectedByBoundingBoxAndBearingDiffNormalizesModulo360() = runBlocking {
+        val distantPoints = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(52.52, 13.40), altitude = 50.0),
+            PathPoint(distance = 1000.0, latLng = LatLng(52.52, 13.415), altitude = 50.0)
+        )
+        val distant = createSegment(502L, "Berlin Segment", BSportType.BIKE, distantPoints, 1000.0)
+        assertTrue(RouteSegmentMatcher.matchSegments(sampleRoute, listOf(distant), BSportType.BIKE).isEmpty())
+
+        assertEquals(10.0, RouteSegmentMatcher.normalizeBearingDiff(725.0, -5.0), 1e-6)
+        assertEquals(20.0, RouteSegmentMatcher.normalizeBearingDiff(-350.0, 390.0), 1e-6)
+        assertEquals(180.0, RouteSegmentMatcher.normalizeBearingDiff(0.0, 540.0), 1e-6)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testMatchSegments_latitudeSpanningRoute_usesPolewardEdgeForBboxLongitudeExpansion() = runBlocking {
+        // Route spans from 0.0° equator to 60.02° N so meanLat (~30°) has cos(30°) ~ 0.866
+        // whereas the poleward edge at 60° N has cos(60°) = 0.50 (~1.73x wider longitude degrees/m).
+        val wideLatRoute = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(0.0, 10.0), altitude = 100.0),
+            PathPoint(distance = 6_670_000.0, latLng = LatLng(60.0, 10.0), altitude = 100.0),
+            PathPoint(distance = 6_671_112.0, latLng = LatLng(60.01, 10.0), altitude = 100.0),
+            PathPoint(distance = 6_672_224.0, latLng = LatLng(60.02, 10.0), altitude = 100.0)
+        )
+        // 30m East of lng=10.0 at 60° N (~0.000539° lng): inside 35m corridor,
+        // outside meanLat (30°) deltaLng (~0.000364°), inside poleward (60.02°) deltaLng (~0.000631°).
+        val offsetLng = 10.0 + (30.0 / 55_660.0)
+        val segPoints = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(60.005, offsetLng), altitude = 100.0),
+            PathPoint(distance = 1112.0, latLng = LatLng(60.015, offsetLng), altitude = 100.0)
+        )
+        val candidate = createSegment(503L, "Poleward Edge Segment", BSportType.BIKE, segPoints, 1112.0)
+
+        val matched = RouteSegmentMatcher.matchSegmentsPure(wideLatRoute, listOf(candidate), BSportType.BIKE)
+        assertEquals("Segment 30m from poleward 60° N route edge must not be clipped by meanLat BBox", 1, matched.size)
+        assertEquals(503L, matched[0].segment.summary.stravaId)
     }
 }
 

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +49,7 @@ class ZonesSettingsPreviewLayoutTest {
      * height bounding, [Modifier.fillMaxWidth], and vertical padding onto the container.
      */
     @Test
+    @Tst("TST-UI-441")
     fun testZonePreviewContainerModifier_enforcesIntrinsicMinHeightAndBounds() {
         val customBase = Modifier.semantics {}
         val modifier = resolveZonePreviewContainerModifier(customBase)
@@ -106,6 +109,7 @@ class ZonesSettingsPreviewLayoutTest {
      * active zone gauge state, and full display flags across HR and Power zone types.
      */
     @Test
+    @Tst("TST-UI-441")
     fun testZonePreviewFieldState_hasCompleteTelemetryAndGaugeConfiguration() {
         // HR Run Preview Configuration
         val hrCutoffs = listOf(130, 145, 160, 175)

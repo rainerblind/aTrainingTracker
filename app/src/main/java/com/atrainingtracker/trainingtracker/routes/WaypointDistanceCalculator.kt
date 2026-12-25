@@ -19,7 +19,7 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import com.atrainingtracker.trainingtracker.geo.GeoMath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 
 /**
  * Utility for calculating the cumulative distance offset along a route polyline for waypoints.

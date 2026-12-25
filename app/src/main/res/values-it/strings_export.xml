@@ -19,4 +19,7 @@
     <string name="gc_subsport_auto_hint_format">Automatico: %1$s</string>
     <string name="gc_subsport_optional_hint">Opzionale — sostituisce il tag SubSport automatico</string>
     <string name="gc_subsport_clear">Cancella SubSport</string>
+    <string name="diagnostic_bundle_create_failed">Impossibile creare il pacchetto diagnostico: %1$s</string>
+    <string name="diagnostic_bundle_create_failed_generic">Impossibile creare il pacchetto diagnostico.</string>
+    <string name="diagnostic_bundle_share_failed">Impossibile condividere il pacchetto diagnostico.</string>
 </resources>

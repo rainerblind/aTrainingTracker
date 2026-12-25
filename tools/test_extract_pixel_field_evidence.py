@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from verify_requirement_governance import tst
 from extract_pixel_field_evidence import (
     DEFAULT_PIXEL_10_SERIAL,
     WorkoutSession,
@@ -351,6 +352,66 @@ class TestExtractPixelFieldEvidence(unittest.TestCase):
         self.assertIn("Extracted Sessions Summary", report_md)
         self.assertIn("SYS.5 Verification Protocol Status", report_md)
         self.assertIn("Prioritized Verification Gap & Coaching Plan for PO", report_md)
+
+
+class TestAtt10278ExtractPixelFieldEvidence(unittest.TestCase):
+    """ATT-10278 (G-03 / TST-PRO-180.3): Fail-closed extraction, --mock --dry-run, factual claims, and SQLite close."""
+
+    @tst("TST-PRO-180.3")
+    def test_fail_closed_no_silent_mock_no_unmeasured_claims_and_sqlite_close(self):
+        """TST-PRO-180.3 / ATT-10278 (G-03): Fail closed on 0 ADB sessions, block --mock without --dry-run, omit unmeasured claims, close SQLite."""
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extract_pixel_field_evidence.py")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1. --mock without --dry-run must exit non-zero and never write record file
+            rec_path = os.path.join(tmpdir, "sys_verification_record.md")
+            proc_mock = subprocess.run(
+                [sys.executable, script, "--mock", "--record-file", rec_path],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(proc_mock.returncode, 0)
+            self.assertIn("--dry-run", proc_mock.stderr)
+            self.assertFalse(os.path.exists(rec_path))
+
+            # 2. --mock --dry-run succeeds without writing files
+            proc_dry = subprocess.run(
+                [sys.executable, script, "--mock", "--dry-run", "--record-file", rec_path, "--json"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc_dry.returncode, 0, proc_dry.stderr)
+            self.assertFalse(os.path.exists(rec_path))
+
+            # 3. 0 ADB sessions fails closed (exit 1), never fabricates mock sessions
+            import extract_pixel_field_evidence as epfe
+            with patch.object(epfe, "pull_device_evidence_adb", return_value=[]), \
+                 patch("sys.argv", ["extract_pixel_field_evidence.py", "--device-serial", "OFFLINE_SERIAL"]):
+                with self.assertRaises(SystemExit) as cm:
+                    epfe.main()
+            self.assertEqual(cm.exception.code, 1)
+
+            # 4. No hardcoded unmeasured drift / zero NaN / HTTP 201 / BP2A.250305.002 claims
+            sessions = generate_mock_pixel10_workouts()
+            matrix, _ = evaluate_verification_coverage(sessions)
+            all_ev = " ".join(str(v.get("evidence") or "") for v in matrix.values())
+            self.assertNotIn("drift < 0.2%", all_ev)
+            self.assertNotIn("zero NaN", all_ev)
+            self.assertNotIn("HTTP 201", all_ev)
+            with open(rec_path, "w", encoding="utf-8") as fh:
+                fh.write("* **Primary Reference Phone (`SYS-HW-01`)**: old\n")
+            update_sys_verification_record_markdown(rec_path, matrix, sessions, device_serial="66020DLCR002FL")
+            with open(rec_path, "r", encoding="utf-8") as fh:
+                rec_txt = fh.read()
+            self.assertNotIn("BP2A.250305.002", rec_txt)
+            self.assertIn("Build: `UNKNOWN`", rec_txt)
+
+            # 5. sqlite3.Connection is closed in finally even when cursor raises
+            fake_db = os.path.join(tmpdir, "bad.db")
+            with open(fake_db, "w", encoding="utf-8") as fh:
+                fh.write("x")
+            mock_conn = MagicMock()
+            mock_conn.cursor.side_effect = sqlite3.DatabaseError("corrupt")
+            with patch("extract_pixel_field_evidence.sqlite3.connect", return_value=mock_conn):
+                self.assertEqual(parse_sqlite_database(fake_db), [])
+            mock_conn.close.assert_called_once()
 
 
 if __name__ == "__main__":

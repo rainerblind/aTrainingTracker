@@ -13,6 +13,7 @@ package com.atrainingtracker.trainingtracker.ui.dialogs
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -31,7 +32,12 @@ import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.exporter.SensorDiagnosticBundlePackager
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import java.io.File
+
+private const val SENSOR_DIAGNOSTIC_SHEET_TAG = "SensorDiagnosticShare"
 
 /**
  * Material 3 diagnostic bundle share sheet for Polar raw sensor telemetry (REQ-EXP-044.2, REQ-EXP-044.4).
@@ -44,6 +50,7 @@ fun SensorDiagnosticShareSheet(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val shareFailedText = stringResource(R.string.diagnostic_bundle_share_failed)
     val coroutineScope = rememberCoroutineScope()
 
     var includeGps by remember { mutableStateOf(true) }
@@ -66,26 +73,17 @@ fun SensorDiagnosticShareSheet(
             onShareClick = {
                 if (isPackaging) return@SensorDiagnosticShareSheetContent
                 isPackaging = true
-                coroutineScope.launch {
-                    val result = SensorDiagnosticBundlePackager.createBundle(
-                        context = context,
-                        fileBaseName = fileBaseName,
-                        includeGps = includeGps,
-                        symptomNotes = notes
-                    )
-                    isPackaging = false
-                    result.fold(
-                        onSuccess = { zipFile ->
-                            shareDiagnosticBundle(context, zipFile, fileBaseName, notes)
-                            onDismiss()
+                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    executeDiagnosticBundleShare(
+                        createBundle = {
+                            SensorDiagnosticBundlePackager.createBundle(context, fileBaseName, includeGps, notes)
                         },
-                        onFailure = { error ->
-                            Toast.makeText(
-                                context,
-                                "Failed to create bundle: ${error.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                        shareBundle = { shareDiagnosticBundle(context, it, fileBaseName, notes) },
+                        formatCreateError = { formatDiagnosticBundleCreateError(context, it) },
+                        shareFailedMessage = { shareFailedText },
+                        onPackagingFinished = { isPackaging = false },
+                        onDismiss = onDismiss,
+                        onShowError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                     )
                 }
             }
@@ -192,35 +190,73 @@ fun SensorDiagnosticShareSheetContent(
     }
 }
 
-private fun shareDiagnosticBundle(
-    context: Context,
-    zipFile: java.io.File,
-    fileBaseName: String,
-    notes: String
+/**
+ * Executes diagnostic bundle packaging and share dispatch with guaranteed [onPackagingFinished]
+ * cleanup, [CancellationException] propagation, and localized failure reporting (`REQ-STB-056.4`).
+ */
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun executeDiagnosticBundleShare(
+    createBundle: suspend () -> Result<File>,
+    shareBundle: (File) -> Boolean,
+    formatCreateError: (Throwable) -> String,
+    shareFailedMessage: () -> String,
+    onPackagingFinished: () -> Unit,
+    onDismiss: () -> Unit,
+    onShowError: (String) -> Unit
 ) {
-    val authority = "${context.packageName}.fileprovider"
-    val uri = FileProvider.getUriForFile(context, authority, zipFile)
-
-    val bodyText = buildString {
-        append("Sensor Diagnostic Bundle for $fileBaseName\n\n")
-        if (notes.isNotBlank()) {
-            append("Symptom Notes:\n$notes\n\n")
-        }
-        append("App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-        append("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})\n")
+    try {
+        createBundle().fold(
+            onSuccess = { zipFile ->
+                if (shareBundle(zipFile)) onDismiss() else onShowError(shareFailedMessage())
+            },
+            onFailure = { error ->
+                if (error is CancellationException) throw error
+                onShowError(formatCreateError(error))
+            }
+        )
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        onShowError(formatCreateError(e))
+    } finally {
+        onPackagingFinished()
     }
-
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "application/zip"
-        putExtra(Intent.EXTRA_EMAIL, arrayOf("rainer.blind@gmail.com"))
-        putExtra(Intent.EXTRA_SUBJECT, "aTrainingTracker Sensor Diagnostic Bundle: $fileBaseName")
-        putExtra(Intent.EXTRA_TEXT, bodyText)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-
-    val chooser = Intent.createChooser(shareIntent, context.getString(R.string.diagnostic_share_button)).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    context.startActivity(chooser)
 }
+
+internal fun formatDiagnosticBundleCreateError(context: Context, error: Throwable): String {
+    val detail = error.message?.trim().orEmpty()
+    return if (detail.isNotEmpty()) context.getString(R.string.diagnostic_bundle_create_failed, detail)
+    else context.getString(R.string.diagnostic_bundle_create_failed_generic)
+}
+
+@Suppress("TooGenericExceptionCaught")
+internal fun shareDiagnosticBundle(context: Context, zipFile: File, fileBaseName: String, notes: String): Boolean =
+    try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zipFile)
+        val bodyText = buildString {
+            append("Sensor Diagnostic Bundle for $fileBaseName\n\n")
+            if (notes.isNotBlank()) append("Symptom Notes:\n$notes\n\n")
+            append("App Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
+            val osInfo = "Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT}"
+            append("Device: ${Build.MANUFACTURER} ${Build.MODEL} ($osInfo)\n")
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_EMAIL, arrayOf("rainer.blind@gmail.com"))
+            putExtra(Intent.EXTRA_SUBJECT, "aTrainingTracker Sensor Diagnostic Bundle: $fileBaseName")
+            putExtra(Intent.EXTRA_TEXT, bodyText)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, context.getString(R.string.diagnostic_share_button))
+            .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(chooser)
+        true
+    } catch (e: Exception) {
+        try {
+            Log.w(SENSOR_DIAGNOSTIC_SHEET_TAG, "Failed to share bundle: ${e.message}", e)
+        } catch (_: Exception) {
+            // Plain JVM unit tests without Android Log stub
+        }
+        false
+    }

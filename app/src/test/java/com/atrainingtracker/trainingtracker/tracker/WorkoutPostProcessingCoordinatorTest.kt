@@ -39,9 +39,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -321,6 +323,7 @@ class WorkoutPostProcessingCoordinatorTest {
     }
 
     @Test
+    @Tst("TST-TRK-091.1", "TST-PRO-182.3")
     fun testFaultIsolation_stageExceptionContinuesPipelineClearsActiveStateAndPostsWarning_tstTrk091_1() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         WorkoutPostProcessingCoordinator.dispatcher = dispatcher
@@ -1214,5 +1217,112 @@ class WorkoutPostProcessingCoordinatorTest {
             ),
             events
         )
+    }
+
+    @Test
+    @Tst("TST-PRO-182.3")
+    fun testResetForTesting_cancelsAndDrainsActiveSupervisorJobChildrenDeterministically_tstPro182_3() {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            WorkoutPostProcessingCoordinator.dispatcher = executor.asCoroutineDispatcher()
+            val stageStarted = CountDownLatch(1)
+            val stageFinallyCompleted = AtomicBoolean(false)
+            val leakedAfterReset = AtomicBoolean(false)
+
+            WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
+                override fun startForegroundHost(context: Context): Boolean = true
+                override fun stopForegroundHost(context: Context) {}
+                override fun onStageStarted(
+                    context: Context,
+                    stage: PostProcessingStage,
+                    currentStep: Int,
+                    totalSteps: Int
+                ) {}
+                override fun onBatchCompleted(context: Context, hadWarning: Boolean) {}
+            }
+            WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
+                override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean {
+                    stageStarted.countDown()
+                    try {
+                        delay(60_000L)
+                    } finally {
+                        stageFinallyCompleted.set(true)
+                    }
+                    return true
+                }
+                override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean = false
+                override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean = true
+                override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean = true
+                override suspend fun reloadWorkout(context: Context, workoutId: Long) {}
+                override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
+                    leakedAfterReset.set(true)
+                }
+                override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
+                override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {}
+            }
+
+            WorkoutPostProcessingCoordinator.enqueue(
+                mockContext,
+                PostProcessingRequest(9901L, "w9901", true, 1000L, 1L, false, 0L, 0L, false)
+            )
+            // Enqueue a second queued job to verify pendingQueue clearing prevents drainQueue finally restart
+            WorkoutPostProcessingCoordinator.enqueue(
+                mockContext,
+                PostProcessingRequest(9902L, "w9902", true, 2000L, 2L, false, 0L, 0L, false)
+            )
+            assertTrue("Worker should enter backfill stage promptly", stageStarted.await(3, TimeUnit.SECONDS))
+
+            WorkoutPostProcessingCoordinator.resetForTesting()
+
+            assertTrue(
+                "resetForTesting() must deterministically cancel and join active supervisorJob children before returning",
+                stageFinallyCompleted.get()
+            )
+            assertFalse("Pending queue jobs must not restart or execute after resetForTesting()", leakedAfterReset.get())
+            assertFalse(WorkoutPostProcessingCoordinator.hasActiveWork())
+
+            // Verify a fresh subsequent enqueue on a new override is completely isolated from prior job
+            val freshDone = CountDownLatch(1)
+            val freshEvents = Collections.synchronizedList(mutableListOf<String>())
+            WorkoutPostProcessingCoordinator.dispatcher = executor.asCoroutineDispatcher()
+            WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
+                override fun startForegroundHost(context: Context): Boolean = true
+                override fun stopForegroundHost(context: Context) {
+                    freshEvents.add("STOP_HOST")
+                    freshDone.countDown()
+                }
+                override fun onStageStarted(
+                    context: Context,
+                    stage: PostProcessingStage,
+                    currentStep: Int,
+                    totalSteps: Int
+                ) {}
+                override fun onBatchCompleted(context: Context, hadWarning: Boolean) {
+                    freshEvents.add("BATCH_DONE:$hadWarning")
+                }
+            }
+            WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
+                override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean = true
+                override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean = false
+                override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean = true
+                override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean = true
+                override suspend fun reloadWorkout(context: Context, workoutId: Long) {}
+                override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
+                    freshEvents.add("EXPORT:$baseFileName")
+                }
+                override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
+                override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {}
+            }
+
+            WorkoutPostProcessingCoordinator.enqueue(
+                mockContext,
+                PostProcessingRequest(9903L, "w9903", false, 0L, 0L, false, 0L, 0L, false)
+            )
+            assertTrue("Subsequent workout must complete cleanly after reset", freshDone.await(3, TimeUnit.SECONDS))
+            assertEquals(listOf("EXPORT:w9903", "BATCH_DONE:false", "STOP_HOST"), freshEvents.toList())
+        } finally {
+            WorkoutPostProcessingCoordinator.resetForTesting()
+            executor.shutdownNow()
+        }
     }
 }

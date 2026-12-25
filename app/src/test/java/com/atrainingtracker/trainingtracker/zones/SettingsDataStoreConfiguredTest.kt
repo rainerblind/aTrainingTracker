@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -62,6 +64,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFreshInstall_defaultsToFalse() = runBlocking {
         val (_, settingsDataStore) = createTestDataStore()
 
@@ -70,6 +73,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testHrMigrationFallback_hrMaxResolvesToTrue() = runBlocking {
         val (rawStore, settingsDataStore) = createTestDataStore()
 
@@ -82,6 +86,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testHrMigrationFallback_customizedFlagResolvesToTrue() = runBlocking {
         val (rawStore, settingsDataStore) = createTestDataStore()
 
@@ -100,6 +105,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testPwrMigrationFallback_ftpResolvesToTrue() = runBlocking {
         val (rawStore, settingsDataStore) = createTestDataStore()
 
@@ -112,6 +118,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testPwrMigrationFallback_customizedFlagResolvesToTrue() = runBlocking {
         val (rawStore, settingsDataStore) = createTestDataStore()
 
@@ -123,6 +130,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testExplicitMutators_overrideFallback() = runBlocking {
         val (_, settingsDataStore) = createTestDataStore()
 
@@ -140,6 +148,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testAutoCalculation_setsConfiguredFlag() = runBlocking {
         val (_, settingsDataStore) = createTestDataStore()
 
@@ -159,6 +168,7 @@ class SettingsDataStoreConfiguredTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testManualSave_setsConfiguredFlag() = runBlocking {
         val (_, settingsDataStore) = createTestDataStore()
 

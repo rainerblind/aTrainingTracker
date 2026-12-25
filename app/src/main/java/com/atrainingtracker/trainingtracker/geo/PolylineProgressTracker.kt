@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.geo
 
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import com.google.maps.android.SphericalUtil

@@ -359,11 +359,26 @@ def run_simulator_wire_parity() -> Dict[str, Any]:
     }
 
 
+HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def validate_emulator_serial(serial: str) -> str:
+    """Enforce Rule 7.6 emulator-only policy for autonomous SYS.4 runs (ATT-10278 / G-03)."""
+    cleaned = str(serial or "").strip()
+    if not cleaned.startswith("emulator-"):
+        raise ValueError(
+            f"Refusing non-emulator target serial '{serial}'. "
+            "Autonomous SYS.4 verification is strictly restricted to emulator-* devices (Rule 7.6 / ATT-10278)."
+        )
+    return cleaned
+
+
 def execute_live_emulator_sys4(
     repo_root: str = REPO_ROOT,
     serial: str = DEFAULT_SERIAL,
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any], bool, List[str]]:
     """Execute SystemInterfaceIntegrationAndroidTest on the real APK on emulator-5554."""
+    serial = validate_emulator_serial(serial)
     xml_dir = os.path.join(repo_root, "app", "build", "outputs", "androidTest-results", "connected", "debug")
     for stale in glob.glob(os.path.join(xml_dir, "**", "*.xml"), recursive=True):
         try:
@@ -460,25 +475,65 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=None,
         help="Parse pre-existing connectedDebugAndroidTest JUnit XML file(s) instead of invoking Gradle/ADB.",
     )
+    parser.add_argument(
+        "--commit-sha",
+        default=None,
+        help="Explicit 7-40 hex git commit SHA that produced --from-xml artifacts (required with --from-xml; ATT-10278).",
+    )
+    parser.add_argument(
+        "--logcat-file",
+        default=None,
+        help="Path to captured emulator logcat file for --from-xml verification (required for PASS; ATT-10278).",
+    )
     args = parser.parse_args(argv)
 
+    try:
+        validated_serial = validate_emulator_serial(args.serial)
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
     sim_parity = run_simulator_wire_parity()
-    commit_sha = get_git_commit(REPO_ROOT)
 
     if args.from_xml:
+        sha_clean = str(args.commit_sha or "").strip()
+        if not HEX_SHA_RE.match(sha_clean):
+            print(
+                "Error: --from-xml requires an explicit 7-40 hex --commit-sha binding the XML artifacts "
+                "to the exact tested commit (refusing silent HEAD stamping; ATT-10278 / G-03).",
+                file=sys.stderr,
+            )
+            return 1
+        commit_sha = sha_clean
         method_results = parse_connected_junit_xml(args.from_xml)
         target_device = {
-            "serial": args.serial,
+            "serial": validated_serial,
             "model": "from-junit-xml",
             "android_version": "unknown",
             "api_level": "unknown",
             "abi": "unknown",
         }
-        logcat_clean, logcat_findings = True, []
+        if not args.logcat_file:
+            logcat_clean, logcat_findings = (
+                False,
+                ["--from-xml invoked without --logcat-file: logcat not verified (ATT-10278 / G-03)."],
+            )
+        elif not os.path.isfile(args.logcat_file):
+            logcat_clean, logcat_findings = (
+                False,
+                [f"--logcat-file not found or unreadable: {args.logcat_file}"],
+            )
+        else:
+            try:
+                with open(args.logcat_file, "r", encoding="utf-8", errors="replace") as lfh:
+                    logcat_clean, logcat_findings = check_logcat_clean(lfh.read())
+            except OSError as err:
+                logcat_clean, logcat_findings = False, [f"Failed reading --logcat-file '{args.logcat_file}': {err}"]
     else:
+        commit_sha = get_git_commit(REPO_ROOT)
         method_results, target_device, logcat_clean, logcat_findings = execute_live_emulator_sys4(
             repo_root=REPO_ROOT,
-            serial=args.serial,
+            serial=validated_serial,
         )
 
     report = build_sys4_evidence_report(

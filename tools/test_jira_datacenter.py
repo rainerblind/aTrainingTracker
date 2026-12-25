@@ -312,5 +312,76 @@ class TestToolingParity(unittest.TestCase):
             self.assertTrue(hasattr(hm_jira, f), f"hm_jira missing {f}")
 
 
+from verify_requirement_governance import tst
+
+
+class TestAtt10279SslWarningAndBearerUpload(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.3: TLS disable warning, Data Center Bearer PAT upload, filename sanitization & secret redaction."""
+
+    @tst("TST-PRO-181.3")
+    def test_get_ssl_context_emits_stderr_warning_when_disabled(self):
+        import io
+        stderr_buf = io.StringIO()
+        with patch("sys.stderr", stderr_buf):
+            ctx = root_jira.get_ssl_context({"JIRA_SSL_VERIFY": "false"})
+        self.assertEqual(ctx.verify_mode, ssl.CERT_NONE)
+        self.assertIn("Warning: TLS certificate verification is disabled", stderr_buf.getvalue())
+
+    @tst("TST-PRO-181.3")
+    def test_upload_attachment_bearer_pat_sanitized_filename_timeout_and_redacted_error(self):
+        import io
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_name = 'evil"\r\nX-Injected: yes\\test.txt'
+            fpath = os.path.join(tmpdir, "safe_disk_name.txt")
+            with open(fpath, "wb") as fh:
+                fh.write(b"hello")
+
+            dc_cfg = {
+                "JIRA_URL": "https://jira.dc.local",
+                "JIRA_DEPLOYMENT_TYPE": "datacenter",
+                "JIRA_AUTH_TYPE": "bearer",
+                "JIRA_AGENT1_TOKEN": "SUPER_SECRET_PAT_987654321",
+            }
+            captured = {}
+
+            class _FakeResp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_a):
+                    return False
+
+            def fake_urlopen(req, context=None, timeout=None):
+                captured["auth"] = req.get_header("Authorization")
+                captured["body"] = bytes(req.data)
+                captured["timeout"] = timeout
+                return _FakeResp()
+
+            with patch.object(root_jira, "get_config", return_value=dc_cfg), \
+                 patch("os.path.basename", return_value=bad_name), \
+                 patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                root_jira.upload_attachment("ATT-10279", fpath, role="agent1", exit_on_error=False)
+
+            self.assertEqual(captured["auth"], "Bearer SUPER_SECRET_PAT_987654321")
+            self.assertGreater(captured["timeout"], 0)
+            header_part = captured["body"].split(b"\r\n\r\n", 1)[0].decode("utf-8")
+            header_lines = header_part.splitlines()
+            self.assertEqual(len(header_lines), 3)
+            self.assertFalse(any(line.startswith("X-Injected:") for line in header_lines))
+            self.assertIn('filename="evil_X-Injected: yes_test.txt"', header_lines[1])
+
+            # Error path must redact token from stderr and raised RuntimeError
+            stderr_buf = io.StringIO()
+            with patch.object(root_jira, "get_config", return_value=dc_cfg), \
+                 patch("urllib.request.urlopen", side_effect=RuntimeError("boom SUPER_SECRET_PAT_987654321")), \
+                 patch("sys.stderr", stderr_buf):
+                with self.assertRaises(RuntimeError) as ctx:
+                    root_jira.upload_attachment("ATT-10279", fpath, role="agent1", exit_on_error=False)
+            self.assertNotIn("SUPER_SECRET_PAT_987654321", str(ctx.exception))
+            self.assertNotIn("SUPER_SECRET_PAT_987654321", stderr_buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

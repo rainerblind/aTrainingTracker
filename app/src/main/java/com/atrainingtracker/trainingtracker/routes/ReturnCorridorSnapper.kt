@@ -22,7 +22,7 @@ import android.content.Context
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.geo.GeoMath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 
 /**
  * Result of snapping athlete coordinates to a return navigation corridor.

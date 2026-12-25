@@ -18,11 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
-import android.Manifest
-import android.graphics.Bitmap
-import android.os.Build
-import android.os.SystemClock
-import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,49 +28,48 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
+import com.atrainingtracker.trainingtracker.AndroidTestHarness
+import com.atrainingtracker.trainingtracker.ComposeLayoutAuditHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.io.FileOutputStream
 
 /**
- * Instrumented UI verification rendering [SwimWorkoutAdjustCard] and capturing
- * on-device screenshot for Rule 8.5 Visual Self-Inspection (ATT-8001, REQ-SET-111.3, TST-SET-113.5).
+ * Instrumented Compose semantics, interaction, and screenshot verification rendering
+ * [SwimWorkoutAdjustCard] on an Android emulator (`ATT-8001`, `REQ-SET-111.3`,
+ * `TST-SET-113.5`, `REQ-PRO-183.3`).
  */
 @RunWith(AndroidJUnit4::class)
 class SwimWorkoutAdjustCardAndroidTest {
 
-    @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    @get:Rule(order = 0)
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
+
+    @get:Rule(order = 1)
+    val composeRule = createEmptyComposeRule()
 
     @Test
+    @Tst("TST-SET-113.5", "TST-PRO-183.3")
     fun testRenderSwimWorkoutAdjustCardAndCaptureScreenshot() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
-        var composeContainer: ComposeView? = null
 
         val cardTitle = appContext.getString(R.string.swim_adjust_card_title)
         val poolLengthLabel = appContext.getString(R.string.swim_adjust_pool_length_label)
@@ -82,60 +78,72 @@ class SwimWorkoutAdjustCardAndroidTest {
         assertTrue(poolLengthLabel.isNotBlank())
         assertTrue(lengthsLabel.isNotBlank())
 
-        ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
+        val recordedAdjustments = mutableListOf<Pair<Double, Int>>()
+
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val composeView = ComposeView(activity).apply {
-                    setContent {
-                        ATrainingTrackerTheme(setWindowColors = false) {
-                            Surface(color = MaterialTheme.colorScheme.background) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    SwimWorkoutAdjustCard(
-                                        workoutId = 100L,
-                                        currentPoolLengthM = 25.0,
-                                        currentLengthCount = 32,
-                                        onAdjust = { _, _ -> true },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                activity.setContent {
+                    ATrainingTrackerTheme(setWindowColors = false) {
+                        Surface(color = MaterialTheme.colorScheme.background) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                SwimWorkoutAdjustCard(
+                                    workoutId = 100L,
+                                    currentPoolLengthM = 25.0,
+                                    currentLengthCount = 32,
+                                    onAdjust = { poolM, count ->
+                                        recordedAdjustments.add(poolM to count)
+                                        true
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
                 }
-                activity.setContentView(
-                    composeView,
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                composeContainer = composeView
             }
 
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(600)
-
-            val bitmap = instrumentation.uiAutomation.takeScreenshot()
-            val outDir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
-            val savedFile = File(outDir, "ATT-8001_swim_adjust_card.png")
-            FileOutputStream(savedFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
             }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("swim_workout_adjust_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("swim_adjust_pool_length_selector").assertIsDisplayed()
+            composeRule.onNodeWithTag("swim_adjust_lengths_value").assertTextEquals("32")
+            composeRule.onNodeWithText(cardTitle, useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithText(poolLengthLabel, useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithText(lengthsLabel, useUnmergedTree = true).assertIsDisplayed()
+
+            ComposeLayoutAuditHelper.assertComposeScreenHealthy(
+                composeRule = composeRule,
+                screenLabel = "SwimWorkoutAdjustCard"
+            )
+
+            // Verify interactive length increment callback & displayed counter update
+            composeRule.onNodeWithTag("swim_adjust_increment_button").performClick()
+            composeRule.waitUntil(timeoutMillis = 4_000L) {
+                recordedAdjustments.isNotEmpty()
+            }
+            composeRule.waitForIdle()
+            assertEquals("Increment must invoke onAdjust(25.0, 33)", listOf(25.0 to 33), recordedAdjustments)
+            composeRule.onNodeWithTag("swim_adjust_lengths_value").assertTextEquals("33")
+
+            val savedFile = ComposeLayoutAuditHelper.captureScreenshot(
+                instrumentation = instrumentation,
+                context = appContext,
+                fileName = "ATT-8001_swim_adjust_card.png"
+            )
             try {
-                val sdcardFile = File("/sdcard/Pictures/ATT-8001_swim_adjust_card.png")
-                FileOutputStream(sdcardFile).use { fos ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                }
-            } catch (ignored: Exception) {}
-            bitmap.recycle()
-
-            assertTrue("Rendered ComposeView must be laid out", (composeContainer?.height ?: 0) > 0)
-            assertTrue("Expected screenshot file ${savedFile.absolutePath}", savedFile.exists() && savedFile.length() > 1000L)
+                assertTrue("Expected cache screenshot file ${savedFile.absolutePath}", savedFile.exists() && savedFile.length() > 1000L)
+            } finally {
+                if (savedFile.exists()) savedFile.delete()
+            }
         }
     }
 }

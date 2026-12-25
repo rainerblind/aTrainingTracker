@@ -23,12 +23,13 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.geo.GeoMath
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 
 /**
@@ -65,7 +66,8 @@ data class SegmentMatchedRoute(
 
 /**
  * Geodesic spatial corridor and directional traversal engine that correlates saved and starred
- * Strava/local segments along planned routes using orthogonal polyline projection (REQ-UI-302, REQ-UI-317, ATT-2862).
+ * Strava/local segments along planned routes using orthogonal polyline projection
+ * (REQ-UI-302, REQ-UI-317, REQ-GEO-004.1, ATT-2862).
  */
 object RouteSegmentMatcher {
 
@@ -77,6 +79,25 @@ object RouteSegmentMatcher {
 
     /** Maximum allowed geodesic distance in meters from segment midpoint to route polyline. */
     const val MIDPOINT_TOLERANCE_METERS = 60.0
+
+    private const val MIN_SPAN_TOLERANCE_METERS = 100.0
+    private const val SPAN_TOLERANCE_FRACTION = 0.25
+    private const val PATH_INDEX_MIDPOINT_T = 0.5
+    private const val METERS_PER_DEGREE_LAT = 111_000.0
+    private const val MIN_COS_LAT = 0.01
+    private const val MIN_BEARING_DISTANCE_METERS = 0.5
+    private const val MIN_MIDPOINT_CHECK_SIZE = 3
+
+    private data class BoundingBox(
+        val minLat: Double,
+        val maxLat: Double,
+        val minLng: Double,
+        val maxLng: Double
+    ) {
+        fun contains(point: LatLng): Boolean {
+            return point.latitude in minLat..maxLat && point.longitude in minLng..maxLng
+        }
+    }
 
     /** Internal representation of a coordinate orthogonally projected onto a route polyline segment. */
     private data class PathProjection(
@@ -118,197 +139,337 @@ object RouteSegmentMatcher {
             return emptyList()
         }
 
+        val routeBbox = computeExpandedBoundingBox(routePath, CORRIDOR_TOLERANCE_METERS)
         val matched = mutableListOf<MatchedRouteSegment>()
 
         for (candidate in candidateSegments) {
-            val candidatePath = candidate.path
-            if (candidatePath.size < 2) continue
-
-            // 1. Sport Compatibility Check
-            val candidateSport = candidate.summary.bSportType
-            if (candidateSport != BSportType.UNKNOWN &&
-                routeSportType != BSportType.UNKNOWN &&
-                candidateSport != routeSportType
-            ) {
-                continue
-            }
-
-            val segStart = candidatePath.first()
-            val segEnd = candidatePath.last()
-
-            // 2. Orthogonal Polyline Projection Candidates for Start and End Terminals
-            val startCandidates = findCandidateProjections(segStart.latLng, routePath, CORRIDOR_TOLERANCE_METERS)
-            if (startCandidates.isEmpty()) continue
-
-            val endCandidates = findCandidateProjections(segEnd.latLng, routePath, CORRIDOR_TOLERANCE_METERS)
-            if (endCandidates.isEmpty()) continue
-
-            // Compute intrinsic segment bearings
-            val segStartBearing = GeoUtils.calculateInitialBearing(
-                segStart.latLng.latitude, segStart.latLng.longitude,
-                candidatePath[1].latLng.latitude, candidatePath[1].latLng.longitude
-            )
-            val segEndPrev = candidatePath[candidatePath.size - 2]
-            val segEndBearing = GeoUtils.calculateInitialBearing(
-                segEndPrev.latLng.latitude, segEndPrev.latLng.longitude,
-                segEnd.latLng.latitude, segEnd.latLng.longitude
-            )
-
-            val intrinsicDistance = if (candidate.summary.distance_raw > 0.0) {
-                candidate.summary.distance_raw
-            } else {
-                candidatePath.last().distance
-            }
-            val allowedSpanTolerance = if (intrinsicDistance > 0.0) {
-                max(100.0, intrinsicDistance * 0.25)
-            } else {
-                Double.MAX_VALUE
-            }
-
-            // 3. Find Best Forward-Progressing Interval (Supports Circuits, Loops & Out-and-Back Routes)
-            var bestInterval: CandidateInterval? = null
-
-            for (sProj in startCandidates) {
-                // Directional Heading Alignment at start
-                val startBearingDiff = normalizeBearingDiff(segStartBearing, sProj.segmentBearing)
-                if (startBearingDiff > MAX_BEARING_DELTA_DEGREES) continue
-
-                for (eProj in endCandidates) {
-                    // Forward progression along route distance
-                    if (eProj.distanceAlongRouteMeters <= sProj.distanceAlongRouteMeters) continue
-
-                    // Directional Heading Alignment at end
-                    val endBearingDiff = normalizeBearingDiff(segEndBearing, eProj.segmentBearing)
-                    if (endBearingDiff > MAX_BEARING_DELTA_DEGREES) continue
-
-                    // Span Distance vs Segment Length Consistency
-                    val spanDistance = eProj.distanceAlongRouteMeters - sProj.distanceAlongRouteMeters
-                    if (intrinsicDistance > 0.0 && abs(spanDistance - intrinsicDistance) > allowedSpanTolerance) {
-                        continue
-                    }
-
-                    // Midpoint Corridor Validation for multi-point segments
-                    if (candidatePath.size >= 3) {
-                        val midPt = candidatePath[candidatePath.size / 2]
-                        var minMidDist = Double.MAX_VALUE
-                        val searchStartSeg = sProj.segmentIndex
-                        val searchEndSeg = (eProj.segmentIndex + 1).coerceAtMost(routePath.size - 1)
-                        for (k in searchStartSeg until searchEndSeg) {
-                            val midProj = projectPointOntoSegment(midPt.latLng, routePath[k], routePath[k + 1], k)
-                            if (midProj.crossTrackDistanceMeters < minMidDist) {
-                                minMidDist = midProj.crossTrackDistanceMeters
-                            }
-                        }
-                        if (minMidDist > MIDPOINT_TOLERANCE_METERS) {
-                            continue
-                        }
-                    }
-
-                    val deviation = sProj.crossTrackDistanceMeters + eProj.crossTrackDistanceMeters
-                    if (bestInterval == null || deviation < bestInterval.totalDeviation) {
-                        bestInterval = CandidateInterval(sProj, eProj, deviation)
-                    }
-                }
-            }
-
-            if (bestInterval != null) {
-                val s = bestInterval.startProj
-                val e = bestInterval.endProj
-                val startPathIdx = if (s.t >= 0.5) {
-                    (s.segmentIndex + 1).coerceAtMost(routePath.size - 1)
-                } else {
-                    s.segmentIndex
-                }
-                val endPathIdx = if (e.t >= 0.5) {
-                    (e.segmentIndex + 1).coerceAtMost(routePath.size - 1)
-                } else {
-                    e.segmentIndex
-                }
-
-                matched.add(
-                    MatchedRouteSegment(
-                        segment = candidate,
-                        startDistanceMeters = s.distanceAlongRouteMeters,
-                        endDistanceMeters = e.distanceAlongRouteMeters,
-                        startPathIndex = startPathIdx,
-                        endPathIndex = endPathIdx
-                    )
-                )
-            }
+            matchSingleCandidate(routePath, routeBbox, candidate, routeSportType)?.let { matched.add(it) }
         }
 
-        // Return sorted ascending by start distance along route
         return matched.sortedBy { it.startDistanceMeters }
     }
 
+    private fun computeExpandedBoundingBox(path: List<PathPoint>, marginMeters: Double): BoundingBox {
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLng = Double.POSITIVE_INFINITY
+        var maxLng = Double.NEGATIVE_INFINITY
+        for (pt in path) {
+            val lat = pt.latLng.latitude
+            val lng = pt.latLng.longitude
+            if (lat < minLat) minLat = lat
+            if (lat > maxLat) maxLat = lat
+            if (lng < minLng) minLng = lng
+            if (lng > maxLng) maxLng = lng
+        }
+        val polewardAbsLat = max(abs(minLat), abs(maxLat))
+        val deltaLat = marginMeters / METERS_PER_DEGREE_LAT
+        val cosLat = cos(Math.toRadians(polewardAbsLat)).coerceAtLeast(MIN_COS_LAT)
+        val deltaLng = marginMeters / (METERS_PER_DEGREE_LAT * cosLat)
+        return BoundingBox(
+            minLat = minLat - deltaLat,
+            maxLat = maxLat + deltaLat,
+            minLng = minLng - deltaLng,
+            maxLng = maxLng + deltaLng
+        )
+    }
+
+    private data class PreparedCandidate(
+        val startCandidates: List<PathProjection>,
+        val endCandidates: List<PathProjection>,
+        val segStartBearing: Double,
+        val segEndBearing: Double
+    )
+
+    private fun matchSingleCandidate(
+        routePath: List<PathPoint>,
+        routeBbox: BoundingBox,
+        candidate: SegmentWithPath,
+        routeSportType: BSportType
+    ): MatchedRouteSegment? {
+        val prepared = prepareCandidateForRoute(routePath, routeBbox, candidate, routeSportType)
+            ?: return null
+        val bestInterval = findBestForwardInterval(
+            routePath = routePath,
+            candidate = candidate,
+            startCandidates = prepared.startCandidates,
+            endCandidates = prepared.endCandidates,
+            segStartBearing = prepared.segStartBearing,
+            segEndBearing = prepared.segEndBearing
+        )
+        return bestInterval?.let { toMatchedRouteSegment(candidate, it, routePath.size) }
+    }
+
+    private fun prepareCandidateForRoute(
+        routePath: List<PathPoint>,
+        routeBbox: BoundingBox,
+        candidate: SegmentWithPath,
+        routeSportType: BSportType
+    ): PreparedCandidate? {
+        val candidatePath = candidate.path
+        val isEligible = candidatePath.size >= 2 &&
+            isSportCompatible(candidate.summary.bSportType, routeSportType) &&
+            routeBbox.contains(candidatePath.first().latLng) &&
+            routeBbox.contains(candidatePath.last().latLng)
+        if (!isEligible) return null
+
+        val startCandidates = findCandidateProjections(
+            candidatePath.first().latLng,
+            routePath,
+            CORRIDOR_TOLERANCE_METERS
+        )
+        val endCandidates = if (startCandidates.isNotEmpty()) {
+            findCandidateProjections(candidatePath.last().latLng, routePath, CORRIDOR_TOLERANCE_METERS)
+        } else {
+            emptyList()
+        }
+        val segStartBearing = if (startCandidates.isNotEmpty() && endCandidates.isNotEmpty()) {
+            computeTerminalBearing(candidatePath, fromStart = true)
+        } else {
+            null
+        }
+        val segEndBearing = if (segStartBearing != null) {
+            computeTerminalBearing(candidatePath, fromStart = false)
+        } else {
+            null
+        }
+        return if (segStartBearing != null && segEndBearing != null) {
+            PreparedCandidate(startCandidates, endCandidates, segStartBearing, segEndBearing)
+        } else {
+            null
+        }
+    }
+
+    private fun isSportCompatible(candidateSport: BSportType, routeSportType: BSportType): Boolean {
+        return candidateSport == BSportType.UNKNOWN ||
+            routeSportType == BSportType.UNKNOWN ||
+            candidateSport == routeSportType
+    }
+
+    private fun findBestForwardInterval(
+        routePath: List<PathPoint>,
+        candidate: SegmentWithPath,
+        startCandidates: List<PathProjection>,
+        endCandidates: List<PathProjection>,
+        segStartBearing: Double,
+        segEndBearing: Double
+    ): CandidateInterval? {
+        val candidatePath = candidate.path
+        val intrinsicDistance = if (candidate.summary.distance_raw > 0.0) {
+            candidate.summary.distance_raw
+        } else {
+            candidatePath.last().distance
+        }
+        val allowedSpanTolerance = if (intrinsicDistance > 0.0) {
+            max(MIN_SPAN_TOLERANCE_METERS, intrinsicDistance * SPAN_TOLERANCE_FRACTION)
+        } else {
+            Double.MAX_VALUE
+        }
+
+        var bestInterval: CandidateInterval? = null
+        for (sProj in startCandidates) {
+            if (normalizeBearingDiff(segStartBearing, sProj.segmentBearing) > MAX_BEARING_DELTA_DEGREES) {
+                continue
+            }
+            for (eProj in endCandidates) {
+                val interval = evaluateInterval(
+                    routePath = routePath,
+                    candidatePath = candidatePath,
+                    sProj = sProj,
+                    eProj = eProj,
+                    segEndBearing = segEndBearing,
+                    intrinsicDistance = intrinsicDistance,
+                    allowedSpanTolerance = allowedSpanTolerance
+                )
+                val isBetter = interval != null &&
+                    (bestInterval == null || interval.totalDeviation < bestInterval.totalDeviation)
+                if (isBetter) {
+                    bestInterval = interval
+                }
+            }
+        }
+        return bestInterval
+    }
+
+    private fun evaluateInterval(
+        routePath: List<PathPoint>,
+        candidatePath: List<PathPoint>,
+        sProj: PathProjection,
+        eProj: PathProjection,
+        segEndBearing: Double,
+        intrinsicDistance: Double,
+        allowedSpanTolerance: Double
+    ): CandidateInterval? {
+        val isForward = eProj.distanceAlongRouteMeters > sProj.distanceAlongRouteMeters
+        val endAligned = normalizeBearingDiff(segEndBearing, eProj.segmentBearing) <= MAX_BEARING_DELTA_DEGREES
+        val spanDistance = eProj.distanceAlongRouteMeters - sProj.distanceAlongRouteMeters
+        val spanConsistent = intrinsicDistance <= 0.0 || abs(spanDistance - intrinsicDistance) <= allowedSpanTolerance
+        if (!isForward || !endAligned || !spanConsistent) return null
+
+        val midpointOk = candidatePath.size < MIN_MIDPOINT_CHECK_SIZE ||
+            isMidpointWithinCorridor(routePath, candidatePath, sProj, eProj)
+        return if (midpointOk) {
+            val deviation = sProj.crossTrackDistanceMeters + eProj.crossTrackDistanceMeters
+            CandidateInterval(sProj, eProj, deviation)
+        } else {
+            null
+        }
+    }
+
+    private fun isMidpointWithinCorridor(
+        routePath: List<PathPoint>,
+        candidatePath: List<PathPoint>,
+        sProj: PathProjection,
+        eProj: PathProjection
+    ): Boolean {
+        val midPt = candidatePath[candidatePath.size / 2].latLng
+        var minMidDist = Double.MAX_VALUE
+        val searchStartSeg = sProj.segmentIndex
+        val searchEndSeg = (eProj.segmentIndex + 1).coerceAtMost(routePath.size - 1)
+        for (k in searchStartSeg until searchEndSeg) {
+            val dist = GeoMath.projectPointOntoSegment(midPt, routePath[k].latLng, routePath[k + 1].latLng)
+                .crossTrackDistanceMeters
+            if (dist < minMidDist) {
+                minMidDist = dist
+            }
+        }
+        return minMidDist <= MIDPOINT_TOLERANCE_METERS
+    }
+
+    private fun toMatchedRouteSegment(
+        candidate: SegmentWithPath,
+        interval: CandidateInterval,
+        routePathSize: Int
+    ): MatchedRouteSegment {
+        val s = interval.startProj
+        val e = interval.endProj
+        val maxIdx = routePathSize - 1
+        val startPathIdx = if (s.t >= PATH_INDEX_MIDPOINT_T) {
+            (s.segmentIndex + 1).coerceAtMost(maxIdx)
+        } else {
+            s.segmentIndex
+        }
+        val endPathIdx = if (e.t >= PATH_INDEX_MIDPOINT_T) {
+            (e.segmentIndex + 1).coerceAtMost(maxIdx)
+        } else {
+            e.segmentIndex
+        }
+        return MatchedRouteSegment(
+            segment = candidate,
+            startDistanceMeters = s.distanceAlongRouteMeters,
+            endDistanceMeters = e.distanceAlongRouteMeters,
+            startPathIndex = startPathIdx,
+            endPathIndex = endPathIdx
+        )
+    }
+
     /**
-     * Projects a coordinate onto the entire route polyline and returns candidate local-minimum
-     * projections within [maxTolerance] meters.
+     * Computes segment terminal bearing while skipping duplicate/coincident consecutive vertices
+     * so degenerate zero-length spans never yield a spurious `0°` North bearing (REQ-GEO-004.1).
+     */
+    internal fun computeTerminalBearing(path: List<PathPoint>, fromStart: Boolean): Double? {
+        if (path.size < 2) return null
+        val endpoints = if (fromStart) {
+            val anchor = path.first().latLng
+            (1 until path.size)
+                .map { path[it].latLng }
+                .firstOrNull { hasNonZeroSpan(anchor, it) }
+                ?.let { anchor to it }
+        } else {
+            val anchor = path.last().latLng
+            (path.size - 2 downTo 0)
+                .map { path[it].latLng }
+                .firstOrNull { hasNonZeroSpan(it, anchor) }
+                ?.let { it to anchor }
+        }
+        return endpoints?.let { (origin, target) ->
+            GeoUtils.calculateInitialBearing(
+                origin.latitude,
+                origin.longitude,
+                target.latitude,
+                target.longitude
+            )
+        }
+    }
+
+    private fun computeRouteSegmentBearing(routePath: List<PathPoint>, segmentIndex: Int): Double {
+        val p1 = routePath[segmentIndex].latLng
+        val p2 = routePath[segmentIndex + 1].latLng
+        val endpoints = when {
+            hasNonZeroSpan(p1, p2) -> p1 to p2
+            else -> ((segmentIndex + 2) until routePath.size)
+                .map { routePath[it].latLng }
+                .firstOrNull { hasNonZeroSpan(p1, it) }
+                ?.let { p1 to it }
+                ?: ((segmentIndex - 1) downTo 0)
+                    .map { routePath[it].latLng }
+                    .firstOrNull { hasNonZeroSpan(it, p2) }
+                    ?.let { it to p2 }
+        }
+        return endpoints?.let { (origin, target) ->
+            GeoUtils.calculateInitialBearing(origin.latitude, origin.longitude, target.latitude, target.longitude)
+        } ?: 0.0
+    }
+
+    private fun hasNonZeroSpan(p1: LatLng, p2: LatLng): Boolean {
+        return GeoUtils.haversineDistanceMeters(p1.latitude, p1.longitude, p2.latitude, p2.longitude) >=
+            MIN_BEARING_DISTANCE_METERS
+    }
+
+    /**
+     * Projects a coordinate onto the route polyline and returns candidate local-minimum projections
+     * within [maxTolerance] meters, deferring bearing computation strictly to surviving winners.
      */
     private fun findCandidateProjections(
         point: LatLng,
         routePath: List<PathPoint>,
         maxTolerance: Double
     ): List<PathProjection> {
-        val allProjections = mutableListOf<PathProjection>()
+        val rawHits = mutableListOf<PathProjection>()
         for (i in 0 until routePath.size - 1) {
-            val proj = projectPointOntoSegment(point, routePath[i], routePath[i + 1], i)
-            if (proj.crossTrackDistanceMeters <= maxTolerance) {
-                allProjections.add(proj)
+            val p1 = routePath[i]
+            val p2 = routePath[i + 1]
+            val segProj = GeoMath.projectPointOntoSegment(point, p1.latLng, p2.latLng)
+            if (segProj.crossTrackDistanceMeters <= maxTolerance) {
+                val segDist = (p2.distance - p1.distance).coerceAtLeast(0.0)
+                rawHits.add(
+                    PathProjection(
+                        distanceAlongRouteMeters = p1.distance + segProj.t * segDist,
+                        crossTrackDistanceMeters = segProj.crossTrackDistanceMeters,
+                        segmentIndex = i,
+                        t = segProj.t,
+                        segmentBearing = Double.NaN
+                    )
+                )
             }
         }
-        if (allProjections.isEmpty()) return emptyList()
+        if (rawHits.isEmpty()) return emptyList()
 
-        // Cluster contiguous segment indices and pick the local minimum within each cluster
         val clusters = mutableListOf<PathProjection>()
-        var currentBest = allProjections.first()
+        var currentBest = rawHits.first()
 
-        for (k in 1 until allProjections.size) {
-            val proj = allProjections[k]
-            if (proj.segmentIndex == allProjections[k - 1].segmentIndex + 1) {
+        for (k in 1 until rawHits.size) {
+            val proj = rawHits[k]
+            if (proj.segmentIndex == rawHits[k - 1].segmentIndex + 1) {
                 if (proj.crossTrackDistanceMeters < currentBest.crossTrackDistanceMeters) {
                     currentBest = proj
                 }
             } else {
-                clusters.add(currentBest)
+                clusters.add(withResolvedBearing(currentBest, routePath))
                 currentBest = proj
             }
         }
-        clusters.add(currentBest)
+        clusters.add(withResolvedBearing(currentBest, routePath))
         return clusters
     }
 
-    /**
-     * Projects a coordinate orthogonally onto an individual route polyline segment between [p1] and [p2]
-     * using canonical [GeoMath.projectPointOntoSegment] (REQ-GEO-003).
-     */
-    private fun projectPointOntoSegment(
-        point: LatLng,
-        p1: PathPoint,
-        p2: PathPoint,
-        segmentIndex: Int
-    ): PathProjection {
-        val segProj = GeoMath.projectPointOntoSegment(point, p1.latLng, p2.latLng)
-        val segDist = (p2.distance - p1.distance).coerceAtLeast(0.0)
-        val distAlong = p1.distance + segProj.t * segDist
-        val bearing = GeoUtils.calculateInitialBearing(
-            p1.latLng.latitude, p1.latLng.longitude,
-            p2.latLng.latitude, p2.latLng.longitude
-        )
-
-        return PathProjection(
-            distanceAlongRouteMeters = distAlong,
-            crossTrackDistanceMeters = segProj.crossTrackDistanceMeters,
-            segmentIndex = segmentIndex,
-            t = segProj.t,
-            segmentBearing = bearing
-        )
+    private fun withResolvedBearing(projection: PathProjection, routePath: List<PathPoint>): PathProjection {
+        val bearing = computeRouteSegmentBearing(routePath, projection.segmentIndex)
+        return projection.copy(segmentBearing = bearing)
     }
 
-    private fun normalizeBearingDiff(b1: Double, b2: Double): Double {
-        val diff = abs(b1 - b2)
-        return if (diff > 180.0) 360.0 - diff else diff
-    }
+    internal fun normalizeBearingDiff(b1: Double, b2: Double): Double =
+        GeoUtils.angularDifferenceDegrees(b1, b2)
 
     /**
      * Identifies which routes from [candidateRoutes] contain the target [segment] in the forward

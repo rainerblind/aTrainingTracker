@@ -1,8 +1,10 @@
 package com.atrainingtracker.trainingtracker.routes
 
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure geodesic calculation utilities for great-circle distance and initial azimuth bearing.
@@ -14,6 +16,15 @@ import kotlin.math.sin
 object GeoUtils {
 
     const val EARTH_RADIUS_METERS = 6371000.0
+
+    private const val FULL_CIRCLE_DEGREES = 360.0
+    private const val HALF_CIRCLE_DEGREES = 180.0
+    private const val SIGNED_DELTA_OFFSET_DEGREES = 540.0
+    private const val MIN_LATITUDE_DEGREES = -90.0
+    private const val MAX_LATITUDE_DEGREES = 90.0
+    private const val MIN_LONGITUDE_DEGREES = -180.0
+    private const val MAX_LONGITUDE_DEGREES = 180.0
+    private const val NULL_ISLAND_EPSILON_DEGREES = 1e-5
 
     /**
      * Calculates the great-circle geodesic distance in meters between two geographic coordinates
@@ -36,10 +47,14 @@ object GeoUtils {
     ): Double {
         val dLat = Math.toRadians(lat2 - lat1)
         val dLon = Math.toRadians(lon2 - lon1)
-        val a = sin(dLat / 2) * sin(dLat / 2) +
+        val sinHalfLat = sin(dLat / 2.0)
+        val sinHalfLon = sin(dLon / 2.0)
+        val a = (
+            sinHalfLat * sinHalfLat +
                 cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
-                sin(dLon / 2) * sin(dLon / 2)
-        val c = 2 * atan2(Math.sqrt(a), Math.sqrt(1 - a))
+                sinHalfLon * sinHalfLon
+            ).coerceIn(0.0, 1.0)
+        val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
         return earthRadiusMeters * c
     }
 
@@ -62,7 +77,24 @@ object GeoUtils {
         val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(deltaLambda)
         val theta = atan2(y, x)
 
-        return (Math.toDegrees(theta) + 360.0) % 360.0
+        return (Math.toDegrees(theta) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
+    }
+
+    /**
+     * Computes the unsigned smallest angular difference between two bearings in degrees `[0.0, 180.0]`.
+     */
+    fun angularDifferenceDegrees(angle1: Double, angle2: Double): Double {
+        val diff = abs((angle1 - angle2) % FULL_CIRCLE_DEGREES)
+        return if (diff > HALF_CIRCLE_DEGREES) FULL_CIRCLE_DEGREES - diff else diff
+    }
+
+    /**
+     * Computes the signed angle difference (`targetBearing - referenceBearing`) normalized to `[-180.0, 180.0]`.
+     */
+    fun signedAngleDeltaDegrees(targetBearing: Double, referenceBearing: Double): Double {
+        val wrapped = ((targetBearing - referenceBearing) % FULL_CIRCLE_DEGREES + SIGNED_DELTA_OFFSET_DEGREES) %
+            FULL_CIRCLE_DEGREES
+        return wrapped - HALF_CIRCLE_DEGREES
     }
 
     /**
@@ -81,11 +113,13 @@ object GeoUtils {
      */
     @JvmStatic
     fun isValidGpsCoordinate(latitude: Double?, longitude: Double?): Boolean {
-        if (latitude == null || longitude == null) return false
-        if (!latitude.isFinite() || !longitude.isFinite()) return false
-        if (latitude < -90.0 || latitude > 90.0) return false
-        if (longitude < -180.0 || longitude > 180.0) return false
-        if (Math.abs(latitude) < 1e-5 && Math.abs(longitude) < 1e-5) return false
-        return true
+        val valid = latitude != null &&
+            longitude != null &&
+            latitude.isFinite() &&
+            longitude.isFinite() &&
+            latitude in MIN_LATITUDE_DEGREES..MAX_LATITUDE_DEGREES &&
+            longitude in MIN_LONGITUDE_DEGREES..MAX_LONGITUDE_DEGREES &&
+            !(abs(latitude) < NULL_ISLAND_EPSILON_DEGREES && abs(longitude) < NULL_ISLAND_EPSILON_DEGREES)
+        return valid
     }
 }

@@ -22,7 +22,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.*
 import org.junit.Test
@@ -57,14 +58,34 @@ class RouteDivergenceDetectorTest {
     }
 
     @Test
+    @Tst("TST-NAV-045", "TST-GEO-004.1")
     fun pointAtDistance_interpolatesAccurately() {
         val path = listOf(
             pt(48.5000, 9.0000, 0.0),
             pt(48.5100, 9.0000, 1000.0)
         )
         val midPt = RouteDivergenceDetector.pointAtDistance(path, 500.0)
-        assertEquals(48.5050, midPt.latitude, 0.0001)
+        assertNotNull(midPt)
+        assertEquals(48.5050, midPt!!.latitude, 0.0001)
         assertEquals(9.0000, midPt.longitude, 0.0001)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun pointAtDistance_emptyPathReturnsNullNeverNullIsland() {
+        assertNull(RouteDivergenceDetector.pointAtDistance(emptyList(), 100.0))
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun pointAtDistance_binarySearchMatchesDenseMultiSegmentPath() {
+        val densePath = (0..1000).map { i ->
+            pt(48.5000 + i * 0.0001, 9.0000 + i * 0.00005, i * 10.0)
+        }
+        val query = RouteDivergenceDetector.pointAtDistance(densePath, 5435.0)
+        assertNotNull(query)
+        assertEquals(48.5000 + 543.5 * 0.0001, query!!.latitude, 1e-6)
+        assertEquals(9.0000 + 543.5 * 0.00005, query.longitude, 1e-6)
     }
 
     @Test

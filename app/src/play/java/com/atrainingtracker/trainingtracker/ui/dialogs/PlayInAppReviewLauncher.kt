@@ -41,15 +41,24 @@ internal object PlayInAppReviewLauncher {
 
     @Suppress("TooGenericExceptionCaught")
     fun launch(activity: Activity, onFallback: () -> Unit): Boolean {
+        if (activity.isFinishing || activity.isDestroyed) {
+            return false
+        }
         return try {
             val manager = reviewManagerFactory(activity)
             val request = manager.requestReviewFlow()
             request.addOnCompleteListener { task ->
+                if (activity.isFinishing || activity.isDestroyed) {
+                    return@addOnCompleteListener
+                }
                 if (task.isSuccessful) {
                     val reviewInfo = task.result
                     val launchStartTime = clockMillisProvider()
                     val flow = manager.launchReviewFlow(activity, reviewInfo)
                     flow.addOnCompleteListener {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            return@addOnCompleteListener
+                        }
                         val elapsed = clockMillisProvider() - launchStartTime
                         if (elapsed < IN_APP_REVIEW_FALLBACK_THRESHOLD_MS) {
                             onFallback()
@@ -60,8 +69,12 @@ internal object PlayInAppReviewLauncher {
                 }
             }
             true
-        } catch (t: Throwable) {
-            runCatching { Log.w(TAG, "Play In-App Review failed; falling back to store page", t) }
+        } catch (e: Exception) {
+            try {
+                Log.w(TAG, "Play In-App Review failed; falling back to store page", e)
+            } catch (_: Exception) {
+                // Plain JVM unit tests without Android Log stub
+            }
             false
         }
     }

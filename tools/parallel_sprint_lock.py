@@ -37,7 +37,20 @@ POLL_INTERVAL_SEC = 0.25
 CMD_TIMEOUT_EXIT_CODE = 124
 DEFAULT_WARM_VERIFY_WORKTREE = os.path.expanduser("~/.cache/att_wt_verify_warm")
 WARM_WORKTREE_ENV_VAR = "ATT_WARM_VERIFY_WORKTREE"
-WARM_CONFIG_SYMLINKS = ("local.properties", "secrets.properties", ".env.jira")
+WARM_CONFIG_SYMLINKS = (
+    "local.properties",
+    "secrets.properties",
+    ".env.jira",
+    ".env.jira.agent1",
+    ".env.jira.agent2",
+    ".env.jira.coordinator",
+    ".env.jira.qa",
+)
+SPRINT_LOCK_ENV_VAR = "ATT_SPRINT_LOCK_HELD"
+SPRINT_LOCK_OWNER_PID_ENV_VAR = "ATT_SPRINT_LOCK_OWNER_PID"
+SPRINT_LOCK_PATH_ENV_VAR = "ATT_SPRINT_LOCK_PATH"
+POST_SQUASH_COMPILE_TIMEOUT_SEC = 300.0
+DEFAULT_GIT_CMD_TIMEOUT_SEC = 120.0
 DEFAULT_REPO_WORKTREE_MARKERS = (
     "att_wt_verify_warm",
     "aTrainingTracker",
@@ -150,6 +163,98 @@ def _acquire_flock_non_main_thread(fd, lock_path, timeout_sec, poll_interval):
             time.sleep(min(sleep_step, remaining))
 
 
+def _normalize_lock_path(lock_path):
+    return os.path.realpath(os.path.abspath(str(lock_path)))
+
+
+def _same_lock_path(path_a, path_b):
+    return _normalize_lock_path(path_a) == _normalize_lock_path(path_b)
+
+
+def _is_ancestor_pid(target_pid):
+    """Returns True if target_pid (> 1) is an active ancestor of the current process."""
+    if not isinstance(target_pid, int) or target_pid <= 1:
+        return False
+    cur = os.getpid()
+    seen = set()
+    while cur > 1 and cur not in seen:
+        seen.add(cur)
+        try:
+            with open(f"/proc/{cur}/stat", "r", encoding="utf-8") as fh:
+                stat_txt = fh.read()
+            rparen = stat_txt.rfind(")")
+            if rparen < 0:
+                return False
+            fields = stat_txt[rparen + 2:].split()
+            ppid = int(fields[1])
+        except (OSError, ValueError, IndexError):
+            return False
+        if ppid == target_pid:
+            return True
+        cur = ppid
+    return False
+
+
+def _is_flock_held_externally(lock_path):
+    """Returns True if another process currently holds an exclusive flock on lock_path."""
+    if not os.path.exists(lock_path):
+        return False
+    try:
+        fd = os.open(lock_path, os.O_RDWR, 0o600)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+            return True
+        return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _is_reentrant_sprint_lock(lock_path):
+    """Allow re-entrancy only for the default lock bound to this PID or an active ancestor holding the flock."""
+    if not _same_lock_path(lock_path, DEFAULT_LOCK_FILE):
+        return False
+    if os.environ.get(SPRINT_LOCK_ENV_VAR) != "1":
+        return False
+    owner_raw = (os.environ.get(SPRINT_LOCK_OWNER_PID_ENV_VAR) or "").strip()
+    if not owner_raw:
+        return False
+    try:
+        owner_pid = int(owner_raw)
+    except ValueError:
+        return False
+    env_path = (os.environ.get(SPRINT_LOCK_PATH_ENV_VAR) or "").strip()
+    if env_path and not _same_lock_path(env_path, lock_path):
+        return False
+    if owner_pid == os.getpid():
+        return True
+    return _is_ancestor_pid(owner_pid) and _is_flock_held_externally(lock_path)
+
+
+def _audit_skip_merge_env(env_var, context_label):
+    """Fail closed unless non-empty ATT_SKIP_MERGE_REASON is provided, and emit an audit warning."""
+    reason = (os.environ.get("ATT_SKIP_MERGE_REASON") or "").strip()
+    if not reason:
+        raise RuntimeError(
+            f"Refusing unaudited {env_var}=1 bypass for {context_label}: "
+            f"set non-empty ATT_SKIP_MERGE_REASON to document the override (REQ-PRO-181.2)."
+        )
+    print(
+        f"[merge-ticket][AUDIT-BYPASS] {env_var}=1 active for {context_label} (reason={reason})",
+        file=sys.stderr,
+        flush=True,
+    )
+    return f"{env_var} ({reason})"
+
+
 @contextlib.contextmanager
 def sprint_lock(
     lock_path=DEFAULT_LOCK_FILE,
@@ -166,13 +271,20 @@ def sprint_lock(
     if lock_dir and not os.path.exists(lock_dir):
         os.makedirs(lock_dir, exist_ok=True)
 
-    if os.environ.get("ATT_SPRINT_LOCK_HELD") == "1" and lock_path == DEFAULT_LOCK_FILE:
+    if _is_reentrant_sprint_lock(lock_path):
         yield -1
         return
 
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except OSError:
+        pass
     acquired = False
-    prev_env = os.environ.get("ATT_SPRINT_LOCK_HELD")
+    is_default_lock = _same_lock_path(lock_path, DEFAULT_LOCK_FILE)
+    prev_env = os.environ.get(SPRINT_LOCK_ENV_VAR)
+    prev_pid_env = os.environ.get(SPRINT_LOCK_OWNER_PID_ENV_VAR)
+    prev_path_env = os.environ.get(SPRINT_LOCK_PATH_ENV_VAR)
 
     try:
         try:
@@ -203,15 +315,22 @@ def sprint_lock(
                 _acquire_flock_non_main_thread(fd, lock_path, timeout_sec, poll_interval)
             acquired = True
 
-        if lock_path == DEFAULT_LOCK_FILE:
-            os.environ["ATT_SPRINT_LOCK_HELD"] = "1"
+        if is_default_lock:
+            os.environ[SPRINT_LOCK_ENV_VAR] = "1"
+            os.environ[SPRINT_LOCK_OWNER_PID_ENV_VAR] = str(os.getpid())
+            os.environ[SPRINT_LOCK_PATH_ENV_VAR] = _normalize_lock_path(lock_path)
         yield fd
     finally:
-        if acquired and lock_path == DEFAULT_LOCK_FILE:
-            if prev_env is None:
-                os.environ.pop("ATT_SPRINT_LOCK_HELD", None)
-            else:
-                os.environ["ATT_SPRINT_LOCK_HELD"] = prev_env
+        if acquired and is_default_lock:
+            for env_key, prev_val in (
+                (SPRINT_LOCK_ENV_VAR, prev_env),
+                (SPRINT_LOCK_OWNER_PID_ENV_VAR, prev_pid_env),
+                (SPRINT_LOCK_PATH_ENV_VAR, prev_path_env),
+            ):
+                if prev_val is None:
+                    os.environ.pop(env_key, None)
+                else:
+                    os.environ[env_key] = prev_val
         if acquired:
             try:
                 fcntl.flock(fd, fcntl.LOCK_UN)
@@ -411,7 +530,7 @@ def is_lock_busy(lock_path=DEFAULT_LOCK_FILE):
     if not os.path.exists(lock_path):
         return False
     try:
-        fd = os.open(lock_path, os.O_RDWR, 0o666)
+        fd = os.open(lock_path, os.O_RDWR, 0o600)
     except OSError:
         return False
 
@@ -455,10 +574,10 @@ def run_locked(
                 guard_kotlin_compile_daemons()
 
 
-def git_cmd(args, cwd=None, check=True):
-    """Executes a git command with output capture and error checking."""
+def git_cmd(args, cwd=None, check=True, timeout=DEFAULT_GIT_CMD_TIMEOUT_SEC):
+    """Executes a git command with output capture, bounded timeout, and error checking."""
     cmd = ["git"] + args
-    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     if check and res.returncode != 0:
         err = res.stderr.strip() if res.stderr else res.stdout.strip()
         raise RuntimeError(f"Git command failed: {' '.join(cmd)}: {err}")
@@ -503,19 +622,19 @@ def guard_submodules(cwd):
         print(f"[merge-ticket] Detected symlink at {submodule_path}, removing symlink...", file=sys.stderr)
         try:
             os.unlink(submodule_path)
-            subprocess.run(["git", "checkout", "HEAD", "--", "ANT-Android-SDKs"], cwd=cwd, check=False)
+            subprocess.run(["git", "checkout", "HEAD", "--", "ANT-Android-SDKs"], cwd=cwd, check=False, timeout=60)
         except OSError:
             pass
 
 
 def guard_submodules_staged(cwd):
     """Unstages ANT-Android-SDKs if staged as a symlink (mode 120000)."""
-    res = subprocess.run(["git", "diff", "--cached", "--raw"], cwd=cwd, capture_output=True, text=True)
+    res = subprocess.run(["git", "diff", "--cached", "--raw"], cwd=cwd, capture_output=True, text=True, timeout=60)
     if res.returncode == 0:
         for line in res.stdout.splitlines():
             if "ANT-Android-SDKs" in line and "120000" in line:
                 print("[merge-ticket] Resetting staged symlink for ANT-Android-SDKs...", file=sys.stderr)
-                subprocess.run(["git", "reset", "HEAD", "--", "ANT-Android-SDKs"], cwd=cwd, check=False)
+                subprocess.run(["git", "reset", "HEAD", "--", "ANT-Android-SDKs"], cwd=cwd, check=False, timeout=60)
                 break
 
 
@@ -1031,7 +1150,7 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
     generated master indexes (docs/requirements.md, docs/tests.md) so --sync-indexes
     can deterministically recalculate them. Aborts on any other conflict.
     """
-    res = subprocess.run(["git", "rebase", sprint_ref], cwd=current_wt, capture_output=True, text=True)
+    res = subprocess.run(["git", "rebase", sprint_ref], cwd=current_wt, capture_output=True, text=True, timeout=120)
     if res.returncode == 0:
         return
 
@@ -1044,7 +1163,7 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
         conflicted = [line.strip() for line in unmerged_res.stdout.splitlines() if line.strip()]
         if not conflicted or not set(conflicted).issubset(allowed):
             err_msg = res.stderr.strip() or res.stdout.strip() or f"conflicted files: {conflicted}"
-            subprocess.run(["git", "rebase", "--abort"], cwd=current_wt, check=False)
+            subprocess.run(["git", "rebase", "--abort"], cwd=current_wt, check=False, timeout=60)
             raise RuntimeError(f"Rebase onto {sprint_ref} failed with non-index conflicts: {err_msg}")
 
         git_cmd(["checkout", "--ours", "--"] + conflicted, cwd=current_wt)
@@ -1055,6 +1174,7 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
             capture_output=True,
             text=True,
             env=env,
+            timeout=120,
         )
         if cont.returncode == 0:
             return
@@ -1068,6 +1188,7 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
                 capture_output=True,
                 text=True,
                 env=env,
+                timeout=120,
             )
             if skip.returncode == 0:
                 return
@@ -1075,7 +1196,7 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
         else:
             res = cont
 
-    subprocess.run(["git", "rebase", "--abort"], cwd=current_wt, check=False)
+    subprocess.run(["git", "rebase", "--abort"], cwd=current_wt, check=False, timeout=60)
     raise RuntimeError(f"Rebase onto {sprint_ref} exceeded max index conflict resolution iterations.")
 
 
@@ -1103,10 +1224,10 @@ def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=No
         )
     if verify_stage6_verdict is None:
         if os.environ.get("ATT_SKIP_MERGE_VERDICT_CHECK") == "1":
-            return
+            return _audit_skip_merge_env("ATT_SKIP_MERGE_VERDICT_CHECK", clean_key)
         has_env = os.path.exists(os.path.join(main_wt, ".env.jira")) or bool(os.environ.get("JIRA_API_TOKEN"))
         if not has_env:
-            return
+            return None
     if not re.match(r"^ATT-\d+$", clean_key or ""):
         raise RuntimeError(
             f"Refusing --merge-ticket with non-numeric Jira ticket key '{clean_key}' while Stage 6 verdict enforcement is active (C-04)."
@@ -1386,9 +1507,11 @@ def _validate_merge_commit_hygiene(staged_files, full_commit_msg, clean_key):
             f"Refusing --merge-ticket chore(...) commit '{first_line}' touching gated code/test/build path(s) "
             f"({', '.join(gated[:5])}) (REQ-PRO-151.2 / C-04)."
         )
-    if re.match(r"^ATT-\d+$", clean_key or "") and not re.search(r"\bATT-\d+\b", full_commit_msg or ""):
+    if re.match(r"^ATT-\d+$", clean_key or "") and not re.search(
+        rf"\b{re.escape(clean_key)}\b", full_commit_msg or "", re.IGNORECASE
+    ):
         return False, (
-            f"Refusing --merge-ticket commit summary '{first_line}' missing mandatory ATT-<N> ticket key (C-04)."
+            f"Refusing --merge-ticket commit summary '{first_line}' missing exact ticket key '{clean_key}' (REQ-PRO-181.2 / C-04)."
         )
     return True, ""
 
@@ -1669,15 +1792,20 @@ def _rollback_merge_ticket_state(
     Cleanly rolls back staged/squashed index and working-tree changes on compile smoke failure
     so sprint_ref, feature/<KEY>, and the worktree are never left in a broken or dirty state.
     """
-    subprocess.run(["git", "reset", "--hard", sprint_sha], cwd=current_wt, capture_output=True, text=True, check=False)
-    subprocess.run(["git", "clean", "-fd"], cwd=current_wt, capture_output=True, text=True, check=False)
+    subprocess.run(["git", "reset", "--hard", sprint_sha], cwd=current_wt, capture_output=True, text=True, check=False, timeout=60)
+    subprocess.run(["git", "clean", "-fd"], cwd=current_wt, capture_output=True, text=True, check=False, timeout=60)
     if orig_branch and orig_branch != "HEAD":
-        subprocess.run(["git", "checkout", orig_branch], cwd=current_wt, capture_output=True, text=True, check=False)
+        subprocess.run(["git", "checkout", orig_branch], cwd=current_wt, capture_output=True, text=True, check=False, timeout=60)
     if detached_feat_wt and existing_fb and not in_feature_wt:
-        subprocess.run(["git", "-C", detached_feat_wt, "checkout", existing_fb], capture_output=True, text=True, check=False)
+        subprocess.run(["git", "-C", detached_feat_wt, "checkout", existing_fb], capture_output=True, text=True, check=False, timeout=60)
 
 
-def _run_post_squash_compile_smoke_check(current_wt, main_wt, compile_smoke_check=None):
+def _run_post_squash_compile_smoke_check(
+    current_wt,
+    main_wt,
+    compile_smoke_check=None,
+    compile_timeout_sec=POST_SQUASH_COMPILE_TIMEOUT_SEC,
+):
     """
     Runs a fast incremental :app:compileDebugUnitTestKotlin smoke check on staged squashed changes
     whenever Kotlin/Java files changed (never --rerun-tasks, never -PstampGitHash=true).
@@ -1686,7 +1814,8 @@ def _run_post_squash_compile_smoke_check(current_wt, main_wt, compile_smoke_chec
     if compile_smoke_check is False:
         return True, "Post-squash compile smoke check skipped (explicitly disabled)."
     if compile_smoke_check is None and os.environ.get("ATT_SKIP_MERGE_COMPILE_CHECK") == "1":
-        return True, "Post-squash compile smoke check skipped (ATT_SKIP_MERGE_COMPILE_CHECK=1)."
+        bypass_audit = _audit_skip_merge_env("ATT_SKIP_MERGE_COMPILE_CHECK", current_wt)
+        return True, f"Post-squash compile smoke check skipped ({bypass_audit})."
 
     staged_files = _get_staged_files(current_wt)
     if not _has_kotlin_or_java_changes(staged_files):
@@ -1705,16 +1834,44 @@ def _run_post_squash_compile_smoke_check(current_wt, main_wt, compile_smoke_chec
             _ensure_warm_submodules(current_wt, main_wt)
 
     cmd = ["./gradlew", ":app:compileDebugUnitTestKotlin"]
+    eff_timeout = float(compile_timeout_sec) if compile_timeout_sec is not None else POST_SQUASH_COMPILE_TIMEOUT_SEC
     print(f"[merge-ticket] Running incremental post-squash compile smoke check: {' '.join(cmd)}", file=sys.stderr)
-    res = subprocess.run(cmd, cwd=current_wt, capture_output=True, text=True)
-    if res.returncode == 0:
+    proc = subprocess.Popen(
+        cmd,
+        cwd=current_wt,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    pgid = proc.pid
+    if hasattr(os, "getpgid"):
+        try:
+            pgid = os.getpgid(proc.pid)
+        except OSError:
+            pgid = proc.pid
+    try:
+        stdout_txt, stderr_txt = proc.communicate(timeout=eff_timeout)
+    except subprocess.TimeoutExpired:
+        _terminate_process_group(proc, pgid=pgid)
+        try:
+            proc.communicate(timeout=5)
+        except Exception:
+            pass
+        return (
+            False,
+            f"Post-squash :app:compileDebugUnitTestKotlin timed out after {eff_timeout:.0f}s; "
+            f"rolled back index/working tree cleanly.",
+        )
+    if proc.returncode == 0:
         return True, "Post-squash :app:compileDebugUnitTestKotlin smoke check passed."
 
-    combined = "\n".join(part.strip() for part in (res.stdout, res.stderr) if part and part.strip())
+    combined = "\n".join(part.strip() for part in (stdout_txt, stderr_txt) if part and part.strip())
     tail = "\n".join(combined.splitlines()[-25:]) if combined else "(no Gradle output captured)"
     return (
         False,
-        f"Post-squash :app:compileDebugUnitTestKotlin failed (exit={res.returncode}); "
+        f"Post-squash :app:compileDebugUnitTestKotlin failed (exit={proc.returncode}); "
         f"rolled back index/working tree cleanly.\n{tail}",
     )
 
@@ -1781,9 +1938,12 @@ def _merge_ticket_impl(
         raise RuntimeError(f"Local sprint branch '{sprint_ref}' does not exist.")
 
     # ATT-9519 / Finding C-05: Refuse squash-merge unless Stage 6 PASS verdict record exists in Jira
-    _verify_stage6_verdict_or_raise(
+    merge_bypasses = []
+    verdict_bypass = _verify_stage6_verdict_or_raise(
         clean_key, main_wt, verify_stage6_verdict=verify_stage6_verdict, current_wt=current_wt
     )
+    if verdict_bypass:
+        merge_bypasses.append(verdict_bypass)
 
     # ATT-9525 / ATT-10510: Auto-extract Stage 6 provenance from Jira and actor agentapi metadata
     resolved_role = (
@@ -1970,7 +2130,19 @@ def _merge_ticket_impl(
 
         if os.path.exists(gov_tool):
             print("[merge-ticket] Recalculating living documentation master indexes...", file=sys.stderr)
-            subprocess.run([sys.executable, gov_tool, "--sync-indexes"], cwd=current_wt, check=False)
+            sync_res = subprocess.run(
+                [sys.executable, gov_tool, "--sync-indexes"],
+                cwd=current_wt,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if sync_res.returncode != 0:
+                sync_err = (sync_res.stderr or sync_res.stdout or "").strip()
+                raise RuntimeError(
+                    f"Living-doc --sync-indexes failed (exit={sync_res.returncode}): {sync_err}"
+                )
 
         # Explicitly stage updated living-doc indexes/shards only (no blind git add -A)
         guard_submodules(current_wt)
@@ -2035,6 +2207,13 @@ def _merge_ticket_impl(
                 reviewer_vendor=resolved_rev_vendor,
                 human_approved=human_approved,
             )
+            if compile_smoke_check is None and os.environ.get("ATT_SKIP_MERGE_COMPILE_CHECK") == "1":
+                comp_reason = (os.environ.get("ATT_SKIP_MERGE_REASON") or "").strip()
+                if comp_reason:
+                    merge_bypasses.append(f"ATT_SKIP_MERGE_COMPILE_CHECK ({comp_reason})")
+            if merge_bypasses:
+                bypass_lines = "\n".join(f"Merge-Bypass: {b}" for b in merge_bypasses)
+                full_commit_msg = f"{full_commit_msg.rstrip()}\n{bypass_lines}"
             hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
                 _get_staged_files(current_wt), full_commit_msg, clean_key
             )
@@ -2450,8 +2629,8 @@ def prepare_warm_verify_worktree(ref="HEAD", warm_dir=None, cwd=None):
             raise RuntimeError(
                 f"Warm verify worktree '{warm_wt}' belongs to a different git repository."
             )
-        subprocess.run(["git", "-C", warm_wt, "rebase", "--abort"], capture_output=True)
-        subprocess.run(["git", "-C", warm_wt, "merge", "--abort"], capture_output=True)
+        subprocess.run(["git", "-C", warm_wt, "rebase", "--abort"], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", warm_wt, "merge", "--abort"], capture_output=True, timeout=60)
         guard_submodules(warm_wt)
         git_cmd(["checkout", "--detach", "--force", target_sha], cwd=warm_wt)
         # Clean untracked non-ignored files only (never -x, preserving app/build/, .gradle/, .kotlin/)

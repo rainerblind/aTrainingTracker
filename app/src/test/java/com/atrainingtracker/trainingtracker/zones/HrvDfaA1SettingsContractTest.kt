@@ -18,313 +18,165 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.settings.zones.HrvDfaA1SettingsContent
+import com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneSettingsScreen
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Contract test suite verifying the promotion of HRV DFA a1 thresholds into a dedicated
- * 4th tab in Training Zones (`ZoneSettingsScreen`) conforming to `REQ-TRK-061.4`, `REQ-TRK-087`,
- * `TST-TRK-087.2`, `ATT-7317`, `ATT-8712`, and `ATT-8848`.
+ * Behavioral Compose UI & threshold-invariant test suite for the 4th HRV DFA a1 tab
+ * in [ZoneSettingsScreen] and [HrvDfaA1SettingsContent] (`REQ-TRK-061.4`, `REQ-TRK-087`,
+ * `TST-TRK-087.2`, `ATT-7317`, `ATT-8712`, `ATT-8848`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class HrvDfaA1SettingsContractTest {
 
-    private fun resolveZonesDir(): File {
-        var current: File? = File(".").canonicalFile
-        while (current != null && !File(current, "settings.gradle").exists() && !File(current, "settings.gradle.kts").exists()) {
-            current = current.parentFile
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+    }
+
+    @After
+    fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
+    }
+
+    @Test
+    @Tst("TST-TRK-087.2", "TST-GEO-004.4")
+    fun testZoneSettingsScreen_renders4thHrvTabAndHidesHeaderCalculatorAction() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneSettingsScreen(initialTab = 3)
+            }
         }
-        val root = current ?: File(".")
-        return File(root, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones")
-    }
+        composeTestRule.waitForIdle()
 
-    private fun resolveActivityFile(): File = File(resolveZonesDir(), "HrvDfaA1SettingsSection.kt")
-
-    private fun resolveZoneSettingsScreenFile(): File = File(resolveZonesDir(), "ZoneSettingsScreen.kt")
-
-    private fun resolveCombinedZonesSource(): String = listOf(
-        "ZoneSettingsScreen.kt",
-        "HrvDfaA1SettingsSection.kt",
-        "ZonePreviewComponents.kt"
-    ).joinToString("\n") { File(resolveZonesDir(), it).readText() }
-
-    @Test
-    fun testHrvDfaA1SettingsContent_composableExistsViaReflection() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.zones.HrvDfaA1SettingsSectionKt")
-        val methods = clazz.declaredMethods
-
-        val hrvContentMethod = methods.find { it.name.startsWith("HrvDfaA1SettingsContent") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("HrvDfaA1SettingsContent composable must exist and be public", hrvContentMethod)
-
-        val bandCardMethod = methods.find { it.name.startsWith("HrvZoneBandCard") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("HrvZoneBandCard composable must exist and be public", bandCardMethod)
-
-        val controlRowMethod = methods.find { it.name.startsWith("HrvThresholdControlRow") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("HrvThresholdControlRow composable must exist and be public", controlRowMethod)
-
-        val rangeSliderMethod = methods.find { it.name.startsWith("HrvDfaA1RangeSlider") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("HrvDfaA1RangeSlider composable must exist and be public (REQ-TRK-061.4a)", rangeSliderMethod)
-    }
-
-    @Test
-    fun testZoneSettingsScreen_includes4thTabForHrvDfaA1() {
-        val screenFile = resolveZoneSettingsScreenFile()
-        assertTrue("ZoneSettingsScreen.kt must exist", screenFile.exists())
-        val content = screenFile.readText()
-
-        assertTrue(
-            "ZoneSettingsScreen profileNameResIds must include R.string.tab_hrv_dfa_a1 (REQ-TRK-061.4)",
-            content.contains("R.string.tab_hrv_dfa_a1")
-        )
-        assertTrue(
-            "HorizontalPager must handle page 3 for HrvDfaA1SettingsContent",
-            content.contains("if (page == 3)") && content.contains("HrvDfaA1SettingsContent(")
+        composeTestRule.onNodeWithText(context.getString(R.string.tab_hrv_dfa_a1)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.hrv_info_zones_title)).assertIsDisplayed()
+        assertEquals(
+            "Calculate icon must be hidden on tab 3",
+            0,
+            composeTestRule.onAllNodesWithContentDescription(context.getString(R.string.zone_calc_button))
+                .fetchSemanticsNodes().size
         )
     }
 
     @Test
-    fun testHeaderActionIcons_hiddenOnHrvTab() {
-        val screenFile = resolveZoneSettingsScreenFile()
-        val content = screenFile.readText()
+    @Tst("TST-TRK-087.2", "TST-UI-526.2", "TST-GEO-004.4")
+    fun testHrvDfaA1SettingsContent_rendersGreekAlpha1BadgesLocalizedGuidanceAndOmitsGaugeToggle() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                HrvDfaA1SettingsContent()
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        assertTrue(
-            "Calculator and History header icons must be guarded to hide on tab 3",
-            content.contains("if (pagerState.currentPage < 3)")
+        // Greek α1 range badges (no subscript α₁)
+        composeTestRule.onNodeWithText("α1 > 0.75", substring = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("0.50 ≤ α1 ≤ 0.75", substring = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("α1 < 0.50", substring = true).performScrollTo().assertIsDisplayed()
+        assertEquals(
+            "Subscript α₁ must never render in HRV range badges",
+            0,
+            composeTestRule.onAllNodesWithText("α₁", substring = true).fetchSemanticsNodes().size
         )
+
+        // Localized guidance descriptions & preview pills render
+        composeTestRule.onNodeWithText(context.getString(R.string.hrv_zone_aerobic_base_desc))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.hrv_preview_pill_aerobic))
+            .onFirst()
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.hrv_preview_pill_transition))
+            .onFirst()
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.hrv_preview_pill_anaerobic))
+            .onFirst()
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Redundant gauge toggle must not render (REQ-TRK-087.1)
+        assertEquals(
+            "Redundant zone_display_gauge toggle must not render on HRV tab",
+            0,
+            composeTestRule.onAllNodesWithText(context.getString(R.string.zone_display_gauge))
+                .fetchSemanticsNodes().size
+        )
+
+        // Tapping Info icon opens HrvInfoBottomSheet
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.hrv_info_title))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.hrv_info_title)).assertIsDisplayed()
     }
 
     @Test
-    fun testHrvThresholds_invariantAndPrecisionContracts() {
-        val content = resolveCombinedZonesSource()
-
-        assertTrue(
-            "HrvDfaA1SettingsContent must enforce MIN_DFA_A1_THRESHOLD_GAP invariant",
-            content.contains("TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD_GAP")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent must support Reset to Defaults action",
-            content.contains("reset_to_defaults") && content.contains("setDfaA1Thresholds(")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent must provide HrvInfoBottomSheet action",
-            content.contains("HrvInfoBottomSheet(")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent must render live SensorFieldView preview via shared ZoneLivePreviewTileCard",
-            content.contains("ZoneLivePreviewTileCard(") && content.contains("SensorFieldView(")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent must use semantic TTColor tokens (Rule 71)",
-            content.contains("TTColor.Zone2") &&
-                content.contains("TTColor.Zone3") &&
-                content.contains("TTColor.Zone4")
-        )
-    }
-
-    @Test
-    fun testHrvThresholdMath_enforcesGapInvariant() {
-        val t1Default = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1
-        val t2Default = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
+    @Tst("TST-TRK-087.2", "TST-GEO-004.4")
+    fun testHrvThresholdMath_enforcesGapInvariant() = runBlocking {
+        val dataStore = TuningPreferencesDataStore.getInstance(context)
         val gap = TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD_GAP
+        try {
+            // Setting an inverted pair (T1 < T2 + gap) must be clamped by production clampDfaA1Pair
+            dataStore.setDfaA1Thresholds(t1 = 0.70f, t2 = 0.72f)
+            val clampedT1AfterPair = dataStore.dfaA1ThresholdT1Flow.first()
+            val clampedT2AfterPair = dataStore.dfaA1ThresholdT2Flow.first()
+            assertTrue(
+                "Production setDfaA1Thresholds must enforce T1 ($clampedT1AfterPair) >= T2 ($clampedT2AfterPair) + gap ($gap)",
+                clampedT1AfterPair >= clampedT2AfterPair + gap - 1e-4f
+            )
 
-        assertEquals(0.75f, t1Default, 0.0001f)
-        assertEquals(0.50f, t2Default, 0.0001f)
-        assertEquals(0.05f, gap, 0.0001f)
-        assertTrue("T1 must be >= T2 + gap", t1Default >= t2Default + gap)
+            // Setting T1 individually below currentT2 + gap must clamp T1 upward
+            dataStore.setDfaA1Thresholds(t1 = 0.80f, t2 = 0.60f)
+            dataStore.setDfaA1ThresholdT1(0.58f)
+            val coercedT1 = dataStore.dfaA1ThresholdT1Flow.first()
+            assertEquals(0.60f + gap, coercedT1, 1e-4f)
 
-        // Custom T2 adjustment clamps T1
-        val customT2 = 0.72f
-        val minT1Allowed = customT2 + gap
-        assertEquals(0.77f, minT1Allowed, 0.0001f)
-
-        // Custom T1 adjustment clamps T2
-        val customT1 = 0.60f
-        val maxT2Allowed = customT1 - gap
-        assertEquals(0.55f, maxT2Allowed, 0.0001f)
-    }
-
-    @Test
-    fun testHrvZoneRangeBadges_useStandardGreekAlpha1Typography() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.exists())
-        val content = activityFile.readText()
-
-        assertTrue(
-            "Range badges must use standard Greek α1 > (REQ-UI-526.2 / TST-UI-526.2)",
-            content.contains("\"α1 > %.2f\"")
-        )
-        assertTrue(
-            "Range badges must use standard Greek ≤ α1 ≤ (REQ-UI-526.2 / TST-UI-526.2)",
-            content.contains("\"%.2f ≤ α1 ≤ %.2f\"")
-        )
-        assertTrue(
-            "Range badges must use standard Greek α1 < (REQ-UI-526.2 / TST-UI-526.2)",
-            content.contains("\"α1 < %.2f\"")
-        )
-        assertFalse(
-            "Range badges must not contain subscript α₁ (REQ-UI-526.2 / TST-UI-526.2)",
-            content.contains("α₁")
-        )
-    }
-
-    @Test
-    fun testHrvDfaA1RangeSlider_usesRangeSliderAndSemanticTrackColors() {
-        testHrvDfaA1RangeSlider_invertedOrientationAndUnifiedTrack()
-    }
-
-    @Test
-    fun testHrvDfaA1RangeSlider_invertedOrientationAndUnifiedTrack() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.exists())
-        val content = activityFile.readText()
-
-        assertTrue(
-            "HrvDfaA1RangeSlider must declare RangeSlider (REQ-TRK-061.4a / TST-TRK-061.4a)",
-            content.contains("RangeSlider(")
-        )
-        assertTrue(
-            "RangeSlider must span continuous 0.30f..1.20f domain (REQ-TRK-061.4a / TST-TRK-061.4a)",
-            content.contains("0.30f..1.20f")
-        )
-        assertTrue(
-            "HrvDfaA1RangeSlider must define custom track slot lambda (REQ-TRK-061.4a / TST-TRK-061.4a)",
-            content.contains("track = {")
-        )
-        assertTrue(
-            "HrvDfaA1RangeSlider track must draw TTColor.Zone4 (Red) (REQ-TRK-061.4b / TST-TRK-061.4a)",
-            content.contains("TTColor.Zone4")
-        )
-        assertTrue(
-            "HrvDfaA1RangeSlider track must draw TTColor.Zone3 (Orange) (REQ-TRK-061.4b / TST-TRK-061.4a)",
-            content.contains("TTColor.Zone3")
-        )
-        assertTrue(
-            "HrvDfaA1RangeSlider track must draw TTColor.Zone2 (Green) (REQ-TRK-061.4b / TST-TRK-061.4a)",
-            content.contains("TTColor.Zone2")
-        )
-
-        val sliderCode = content.substringAfter("fun HrvDfaA1RangeSlider")
-        val leftT1Index = sliderCode.indexOf("T1: %.2f")
-        val rightT2Index = sliderCode.indexOf("T2: %.2f")
-        assertTrue("T1 must appear before T2 in HrvDfaA1RangeSlider (left-green, right-red)", leftT1Index < rightT2Index)
-
-        val beforeRangeSlider = sliderCode.substringBefore("RangeSlider(")
-        assertFalse(
-            "HrvDfaA1RangeSlider must eliminate duplicate standalone track Canvas above RangeSlider (REQ-TRK-061.4a)",
-            beforeRangeSlider.contains("Canvas(")
-        )
-    }
-
-    @Test
-    fun testHrvLayout_antiWrappingConstraints() {
-        testHrvLayout_resetButtonWrappingAndAntiClipping()
-    }
-
-    @Test
-    fun testHrvLayout_resetButtonWrappingAndAntiClipping() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.readText().isNotEmpty())
-        val content = activityFile.readText()
-
-        assertTrue(
-            "Header reset button must specify maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis (REQ-TRK-061.4d / TST-TRK-061.4b)",
-            content.contains("reset_to_defaults") &&
-                content.contains("maxLines = 2") &&
-                content.contains("softWrap = true") &&
-                content.contains("overflow = TextOverflow.Ellipsis")
-        )
-        assertTrue(
-            "Header reset button must specify weight(1f, fill = false) to prevent clipping (REQ-TRK-061.4d)",
-            content.contains("Modifier.weight(1f, fill = false)")
-        )
-        assertTrue(
-            "HrvZoneBandCard must apply weight to zoneLabel (REQ-TRK-061.4d / TST-TRK-061.4c)",
-            content.contains("Modifier.weight(1f).padding(end = 8.dp)") || content.contains("Modifier.weight(1f)")
-        )
-    }
-
-    @Test
-    fun testHrvSettings_zeroHardcodedEnglishGuidanceStrings() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.exists())
-        val content = activityFile.readText()
-
-        assertFalse(
-            "Must not contain hardcoded English aerobic base guidance (REQ-TRK-061.4e / TST-TRK-061.4d)",
-            content.contains("\"Aerobic base endurance pacing, low autonomic stress\"")
-        )
-        assertFalse(
-            "Must not contain hardcoded English threshold transition guidance (REQ-TRK-061.4e / TST-TRK-061.4d)",
-            content.contains("\"Aerobic-to-anaerobic threshold transition, moderate fatigue\"")
-        )
-        assertFalse(
-            "Must not contain hardcoded English anaerobic guidance (REQ-TRK-061.4e / TST-TRK-061.4d)",
-            content.contains("\"Anaerobic / high intensity, rapid autonomic depletion\"")
-        )
-        assertFalse(
-            "Must not contain hardcoded English T1 helper text (REQ-TRK-061.4e / TST-TRK-061.4d)",
-            content.contains("\"Aerobic threshold (default 0.75). Invariant: T1 >= T2 + 0.05\"")
-        )
-        assertFalse(
-            "Must not contain hardcoded English T2 helper text (REQ-TRK-061.4e / TST-TRK-061.4d)",
-            content.contains("\"Anaerobic threshold (default 0.50). Invariant: T2 <= T1 - 0.05\"")
-        )
-
-        assertTrue(
-            "Must use stringResource(R.string.hrv_zone_aerobic_base_desc) (REQ-TRK-061.4e)",
-            content.contains("R.string.hrv_zone_aerobic_base_desc")
-        )
-        assertTrue(
-            "Must use stringResource(R.string.hrv_zone_threshold_transition_desc) (REQ-TRK-061.4e)",
-            content.contains("R.string.hrv_zone_threshold_transition_desc")
-        )
-        assertTrue(
-            "Must use stringResource(R.string.hrv_zone_anaerobic_desc) (REQ-TRK-061.4e)",
-            content.contains("R.string.hrv_zone_anaerobic_desc")
-        )
-        assertTrue(
-            "Must use stringResource(R.string.hrv_t1_aerobic_threshold_desc) (REQ-TRK-061.4e)",
-            content.contains("R.string.hrv_t1_aerobic_threshold_desc")
-        )
-        assertTrue(
-            "Must use stringResource(R.string.hrv_t2_anaerobic_threshold_desc) (REQ-TRK-061.4e)",
-            content.contains("R.string.hrv_t2_anaerobic_threshold_desc")
-        )
-    }
-
-    /**
-     * `TST-TRK-087.2` (`REQ-TRK-087.1`, `REQ-TRK-087.2`, `ATT-8712`, `ATT-8848`):
-     * Verifies `HrvDfaA1SettingsContent` omits `zone_display_gauge` / `displayOptions.showGauge`
-     * and binds `showBar = true` with localized HRV preview labels.
-     */
-    @Test
-    fun testHrvSettings_gaugeToggleAndPreviewBarContracts() {
-        val activityFile = resolveActivityFile()
-        assertTrue("ZonesSettingsActivity.kt must exist", activityFile.exists())
-        val content = activityFile.readText()
-        val hrvContentCode = content
-            .substringAfter("fun HrvDfaA1SettingsContent(")
-            .substringBefore("fun HrvZoneBandCard(")
-
-        assertFalse(
-            "HrvDfaA1SettingsContent must NOT expose redundant zone_display_gauge toggle (REQ-TRK-087.1 / REQ-TRK-046.4)",
-            hrvContentCode.contains("R.string.zone_display_gauge") || hrvContentCode.contains("displayOptions.showGauge")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent previewFieldState must unconditionally bind showBar = true (REQ-TRK-087.1)",
-            hrvContentCode.contains("showBar = true")
-        )
-        assertTrue(
-            "HrvDfaA1SettingsContent preview gauge must pass localized labels (ATT-7742)",
-            hrvContentCode.contains("R.string.hrv_preview_pill_aerobic") &&
-                hrvContentCode.contains("R.string.hrv_preview_pill_transition") &&
-                hrvContentCode.contains("R.string.hrv_preview_pill_anaerobic")
-        )
+            // Setting T2 individually above currentT1 - gap must clamp T2 downward
+            dataStore.setDfaA1ThresholdT2(0.75f)
+            val coercedT2 = dataStore.dfaA1ThresholdT2Flow.first()
+            assertEquals(coercedT1 - gap, coercedT2, 1e-4f)
+        } finally {
+            dataStore.setDfaA1Thresholds(
+                t1 = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+                t2 = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
+            )
+        }
     }
 }

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.location
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.location.Address
@@ -83,6 +85,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testQuantizeCoordinate_nearbyPointsShareSameCacheKey() {
         // Points ~200m apart in Schönaich should quantize to identical cell (~4.4 km step)
         val lat1 = 48.6580
@@ -101,6 +104,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testExtractMacroLocality_prefersLocalityOverSubAdmin() {
         val address = mockk<Address> {
             every { locality } returns "Schönaich"
@@ -112,6 +116,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testExtractMacroLocality_fallsBackToSubLocalityWhenLocalityEmpty() {
         val address = mockk<Address> {
             every { locality } returns ""
@@ -123,6 +128,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testExtractMacroLocality_fallsBackToSubAdminArea() {
         val address = mockk<Address> {
             every { locality } returns null
@@ -134,6 +140,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testPriority1_knownLocationMatchesWithin10Km_bypassesGeocoder() = runBlocking {
         // TST-PER-033.1: Priority 1 Known Location overrides Geocoder
         var geocoderCalled = false
@@ -149,6 +156,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testPriority2_geocoderResolvesMacroLocalityWhenNoKnownLocation() = runBlocking {
         // TST-PER-033.2: Priority 2 Geocoder macro-locality
         RegionNameResolver.knownLocationOverride = { _, _ -> null }
@@ -159,6 +167,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testPriority3_fallbackToGenericRegionWhenAllResolversFail() = runBlocking {
         // TST-PER-033.3: Priority 3 Localized Fallback
         RegionNameResolver.knownLocationOverride = { _, _ -> null }
@@ -172,6 +181,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testTwoTierCache_memoryCacheHitBypassesOverrides() = runBlocking {
         // TST-PER-033.4: In-memory cache hit
         var callCount = 0
@@ -192,6 +202,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testTwoTierCache_persistentSharedPreferencesHitBypassesOverrides() = runBlocking {
         // Seed SharedPreferences directly
         val center = LatLng(48.775, 9.182) // Stuttgart
@@ -207,6 +218,7 @@ class RegionNameResolverTest {
     }
 
     @Test
+    @Tst("TST-PER-033")
     fun testFindNearestKnownLocation_filtersOutPlaceholdersAndEnforces10KmRadius() {
         val mockManager = mockk<KnownLocationsDatabaseManager>()
         val mockLocValid = KnownLocationsDatabaseManager.MyLocation(

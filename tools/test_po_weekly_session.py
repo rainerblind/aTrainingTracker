@@ -572,5 +572,70 @@ class TestInteractivePoCommitHelper(unittest.TestCase):
             self.assertTrue(ok_eb, f"non-gated Interactive-PO commit must exempt missing manifest.json: {msgs_eb}")
 
 
+    @tst("TST-PRO-180.3")
+    def test_tst_pro_180_3_po_weekly_session_blocks_agents_generic_approvers_and_unconfirmed_cli(self):
+        """TST-PRO-180.3 / ATT-10278 (G-03): Block agent roles, JIRA_ACTOR, generic approvers, and unconfirmed CLI record-session/stamp-baseline."""
+        with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "reviews")
+
+            # 1. Agent roles rejected directly
+            for bad_role in ("agent1", "agent2", "qa"):
+                with self.assertRaises(ValueError):
+                    po_weekly_session.record_po_session(
+                        iso_week="2026-KW52", performed=True, baseline_sha=real_sha,
+                        minutes=30.0, approver="Rainer Blind (PO)", role=bad_role,
+                        po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                    )
+
+            # 2. JIRA_ACTOR agent env var rejected
+            with patch.dict(os.environ, {"JIRA_ACTOR": "agent1"}):
+                with self.assertRaises(ValueError):
+                    po_weekly_session.record_po_session(
+                        iso_week="2026-KW52", performed=True, baseline_sha=real_sha,
+                        minutes=30.0, approver="Rainer Blind (PO)",
+                        po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                    )
+
+            # 3. Generic placeholder approvers rejected (case-insensitive)
+            for generic in ("Human PO", "human po", "PO", "Product Owner", ""):
+                with self.assertRaises(ValueError):
+                    po_weekly_session.record_po_session(
+                        iso_week="2026-KW52", performed=True, baseline_sha=real_sha,
+                        minutes=30.0, approver=generic,
+                        po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                    )
+
+            # 4. CLI record-session and stamp-baseline require --confirm-human-po and exit 1 cleanly on rejection
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("JIRA_ACTOR", "ATT_HUMAN_PO_SESSION")}
+            with patch.dict(os.environ, clean_env, clear=True):
+                rc_no_confirm = po_weekly_session.main([
+                    "record-session", "--week", "2026-KW52", "--baseline-sha", real_sha,
+                    "--minutes", "30", "--approver", "Rainer Blind (PO)",
+                ])
+                self.assertEqual(rc_no_confirm, 1)
+                rc_stamp_no_confirm = po_weekly_session.main([
+                    "stamp-baseline", "--week", "2026-KW52", "--baseline-sha", real_sha,
+                    "--approver", "Rainer Blind (PO)", "--all",
+                ])
+                self.assertEqual(rc_stamp_no_confirm, 1)
+                rc_stamp_agent = po_weekly_session.main([
+                    "stamp-baseline", "--week", "2026-KW52", "--baseline-sha", real_sha,
+                    "--approver", "Rainer Blind (PO)", "--all", "--confirm-human-po", "--as", "agent1",
+                ])
+                self.assertEqual(rc_stamp_agent, 1)
+
+            # 5. --not-performed remains ungated for autonomous Ceremony 2 truthfulness logging
+            with patch("po_weekly_session.DEFAULT_PO_SESSIONS_PATH", jsonl), \
+                 patch("po_weekly_session.DEFAULT_REVIEWS_DIR", reviews), \
+                 patch("po_weekly_session.record_po_session", wraps=po_weekly_session.record_po_session) as spy_rec:
+                rec_np = po_weekly_session.record_po_session(
+                    iso_week="2026-KW52", performed=False, po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                )
+                self.assertEqual(rec_np["status"], "NOT_PERFORMED")
+                self.assertTrue(spy_rec.called)
+
+
 if __name__ == "__main__":
     unittest.main()

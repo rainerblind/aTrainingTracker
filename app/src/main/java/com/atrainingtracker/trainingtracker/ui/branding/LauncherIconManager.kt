@@ -31,6 +31,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,13 +71,14 @@ class LauncherIconManager @VisibleForTesting constructor(
     private val componentMutationLock = Any()
 
     @Synchronized
+    @Suppress("TooGenericExceptionCaught")
     fun init() {
         if (!isObserverRegistered) {
             try {
                 ProcessLifecycleOwner.get().lifecycle.addObserver(this)
                 isObserverRegistered = true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to register ProcessLifecycleOwner observer", t)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to register ProcessLifecycleOwner observer", e)
             }
         }
     }
@@ -144,6 +146,7 @@ class LauncherIconManager @VisibleForTesting constructor(
     fun applyLauncherIcon(targetVariant: LauncherIconVariant): Boolean =
         synchronized(componentMutationLock) { applyLauncherIconLocked(targetVariant) }
 
+    @Suppress("TooGenericExceptionCaught")
     private fun applyLauncherIconLocked(targetVariant: LauncherIconVariant): Boolean = try {
         val pm = context.packageManager
         val pkg = context.packageName
@@ -171,8 +174,10 @@ class LauncherIconManager @VisibleForTesting constructor(
             }
         }
         stateChanged
-    } catch (t: Throwable) {
-        Log.e(TAG, "Failed to update launcher icon component state", t)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to update launcher icon component state", e)
         false
     }
 
@@ -188,7 +193,7 @@ class LauncherIconManager @VisibleForTesting constructor(
         PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> {
             val info = try {
                 pm.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 null
             }
             if (info != null && !info.name.isNullOrEmpty()) info.enabled
@@ -202,9 +207,11 @@ class LauncherIconManager @VisibleForTesting constructor(
             ?: if (!isObserverRegistered) {
                 false
             } else {
-                runCatching {
+                try {
                     ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                }.getOrDefault(false)
+                } catch (_: Exception) {
+                    false
+                }
             }
 
     companion object {
@@ -249,7 +256,7 @@ class LauncherIconManager @VisibleForTesting constructor(
         internal fun defaultHasExternalActivityOnTaskStack(context: Context): Boolean {
             val am = try {
                 context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 null
             } ?: return false
             return try {
@@ -258,7 +265,7 @@ class LauncherIconManager @VisibleForTesting constructor(
                     val info = appTask.taskInfo ?: return@any false
                     info.numActivities > 1 || (info.topActivity != null && info.topActivity!!.packageName != ownPackage)
                 }
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 true
             }
         }

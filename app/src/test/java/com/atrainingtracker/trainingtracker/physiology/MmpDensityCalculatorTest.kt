@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +34,7 @@ import kotlin.math.abs
 class MmpDensityCalculatorTest {
 
     @Test
+    @Tst("TST-REV-024.1")
     fun steadyRide_producesExactMaxMedianAndSingleTightPeakBand() {
         // 30-minute steady ride at constant 220 W
         val samples = List<Double?>(1800) { 220.0 }
@@ -63,6 +66,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun bimodalIntervalWorkout_detectsTwoDistinctClustersAt5mBeneathMaxEnvelope() {
         // Criterion 1: 4×5 min intervals (320 W) alternating with 5 min recoveries (150 W) = 40 min (2400 s)
         val samples = ArrayList<Double?>(2400)
@@ -109,6 +113,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun coastingExclusion_normalizesPedalingClusterToPeakBrightnessDespite35PctZeroWatts() {
         // Criterion 2: 35% of 5s rolling windows are 0 W (coasting), 65% pedaling around 220 W
         val samples = ArrayList<Double?>(1000)
@@ -134,6 +139,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun prefixSumRollingMaxAndMedian_matchNaiveBruteForceExactly() {
         val samples = List<Double?>(400) { i ->
             when {
@@ -175,6 +181,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun edgeCases_emptyShortZeroNullAndSpikesReturnUnavailableSafely() {
         assertFalse(MmpDensityCalculator.computeSingleWorkoutDensity(emptyList()).isAvailable)
         assertFalse(MmpDensityCalculator.computeSingleWorkoutDensity(listOf(250.0, 260.0, 270.0, 280.0)).isAvailable)
@@ -191,6 +198,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun sharedLongitudinalKdeHelper_enforcesMinSamplesAndFindsModalCluster() {
         // Ready for ATT-9821: 10 workouts clustering around 240 W at 5m + 1 race peak at 340 W
         val samples5m = listOf(235.0, 238.0, 240.0, 241.0, 242.0, 239.0, 244.0, 236.0, 243.0, 240.0, 340.0)
@@ -225,6 +233,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun lookupAtDuration_interpolatesSmoothlyAndClampsOutOfBounds() {
         val samples = List<Double?>(600) { i -> if (i in 10..14) 500.0 else 200.0 }
         val grid = MmpDensityCalculator.computeSingleWorkoutDensity(samples)
@@ -247,6 +256,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun lookupAtDuration_snapZoneWithin3PercentLogDistanceReturnsExactAnchorValues_TST_SET_140_2() {
         val grid = MmpDensityCalculator.computeGridFromDurationSamples(
             samplesByDurationSec = mapOf(
@@ -284,6 +294,7 @@ class MmpDensityCalculatorTest {
     }
 
     @Test
+    @Tst("TST-REV-024.1")
     fun performanceBenchmark_threeHourRideCompletesWellUnder50ms() {
         // 3-hour ride = 10,800 1-Hz samples with mixed intervals and descents
         val samples = List<Double?>(10_800) { i ->

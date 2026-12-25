@@ -23,7 +23,7 @@ import android.text.format.DateFormat
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.geo.GeoMath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

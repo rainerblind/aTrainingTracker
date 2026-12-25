@@ -431,8 +431,15 @@ class TestEmulatorSessionLock(unittest.TestCase):
             self.assertIn("Lock-order inversion", str(ctx.exception))
 
     def test_reentrant_default_lock_when_env_set(self):
-        """Nested calls when ATT_EMULATOR_LOCK_HELD=1 must not self-deadlock."""
-        with patch.dict(os.environ, {"ATT_EMULATOR_LOCK_HELD": "1"}, clear=False):
+        """Nested calls when ATT_EMULATOR_LOCK_HELD=1 and owner PID matches must not self-deadlock."""
+        with patch.dict(
+            os.environ,
+            {
+                "ATT_EMULATOR_LOCK_HELD": "1",
+                "ATT_EMULATOR_LOCK_OWNER_PID": str(os.getpid()),
+            },
+            clear=False,
+        ):
             entered = False
             with agent_emulator.emulator_session_lock(lock_path=agent_emulator.DEFAULT_EMULATOR_LOCK, timeout_sec=0.1):
                 entered = True
@@ -1260,6 +1267,133 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
         self.assertEqual(len(force_stops), len(steps))
         self.assertEqual(len(am_starts), len(steps))
         self.assertTrue(all("-S" in c for c in am_starts))
+
+
+class TestAtt10279EmulatorLockHardening(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.1: PID-bound emulator lock re-entrancy, 0o600 mode, LOCK_UN guard & daemon env strip."""
+
+    @tst("TST-PRO-181.1")
+    def test_pid_bound_reentrancy_realpath_0600_and_default_path_scoping(self):
+        import stat
+        with tempfile.TemporaryDirectory() as tmpdir:
+            real_lock = os.path.join(tmpdir, "emu_default.lock")
+            link_lock = os.path.join(tmpdir, "emu_symlink.lock")
+            custom_lock = os.path.join(tmpdir, "custom.lock")
+            os.symlink(real_lock, link_lock)
+
+            # Custom temp lock must NOT export ATT_EMULATOR_LOCK_* env vars and must use 0o600 mode
+            with patch.dict(os.environ, {}, clear=False):
+                for k in agent_emulator.LOCK_ENV_VARS_TO_STRIP:
+                    os.environ.pop(k, None)
+                with agent_emulator.emulator_session_lock(lock_path=custom_lock, timeout_sec=1.0):
+                    self.assertNotIn("ATT_EMULATOR_LOCK_HELD", os.environ)
+                    self.assertNotIn("ATT_EMULATOR_LOCK_OWNER_PID", os.environ)
+                mode = stat.S_IMODE(os.stat(custom_lock).st_mode)
+                self.assertEqual(mode, 0o600)
+
+            # Hold real_lock in a separate process; bare ATT_EMULATOR_LOCK_HELD=1 or stale PID must NOT bypass flock
+            holder_code = (
+                "import fcntl, os, sys, time\n"
+                "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+                "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+                "print('READY', flush=True)\n"
+                "time.sleep(10)\n"
+            )
+            holder = subprocess.Popen(
+                [sys.executable, "-c", holder_code, real_lock],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "READY")
+                with patch.object(agent_emulator, "DEFAULT_EMULATOR_LOCK", real_lock):
+                    # Bare env var without owner PID must fail to bypass (TimeoutError)
+                    with patch.dict(os.environ, {"ATT_EMULATOR_LOCK_HELD": "1"}, clear=False):
+                        os.environ.pop("ATT_EMULATOR_LOCK_OWNER_PID", None)
+                        with self.assertRaises(TimeoutError):
+                            with agent_emulator.emulator_session_lock(lock_path=link_lock, timeout_sec=0.12, poll_interval_sec=0.04):
+                                pass
+                    # Stale/unrelated PID must fail to bypass (TimeoutError)
+                    with patch.dict(
+                        os.environ,
+                        {"ATT_EMULATOR_LOCK_HELD": "1", "ATT_EMULATOR_LOCK_OWNER_PID": "999999"},
+                        clear=False,
+                    ):
+                        with self.assertRaises(TimeoutError):
+                            with agent_emulator.emulator_session_lock(lock_path=link_lock, timeout_sec=0.12, poll_interval_sec=0.04):
+                                pass
+                    # Same PID + symlink realpath match IS re-entrant
+                    with patch.dict(
+                        os.environ,
+                        {
+                            "ATT_EMULATOR_LOCK_HELD": "1",
+                            "ATT_EMULATOR_LOCK_OWNER_PID": str(os.getpid()),
+                            "ATT_EMULATOR_LOCK_PATH": real_lock,
+                        },
+                        clear=False,
+                    ):
+                        entered = False
+                        with agent_emulator.emulator_session_lock(lock_path=link_lock, timeout_sec=0.12):
+                            entered = True
+                        self.assertTrue(entered)
+            finally:
+                holder.terminate()
+                holder.wait(timeout=5)
+                holder.stdout.close()
+                holder.stderr.close()
+
+    @tst("TST-PRO-181.1")
+    def test_failed_acquisition_skips_lock_un_and_detached_popen_strips_lock_env(self):
+        import errno
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_path = os.path.join(tmpdir, "emu_fail.lock")
+            flock_ops = []
+
+            def fake_flock(_fd, op):
+                flock_ops.append(op)
+                if op & fcntl.LOCK_EX:
+                    raise BlockingIOError(errno.EAGAIN, "busy")
+
+            with patch("agent_emulator.fcntl.flock", side_effect=fake_flock):
+                with self.assertRaises(TimeoutError):
+                    with agent_emulator.emulator_session_lock(
+                        lock_path=lock_path,
+                        timeout_sec=0.06,
+                        poll_interval_sec=0.02,
+                        telemetry_path=os.path.join(tmpdir, "tel.jsonl"),
+                    ):
+                        pass
+            self.assertNotIn(fcntl.LOCK_UN, flock_ops)
+
+        # Verify sanitized_daemon_env and ensure_emulator Popen strip ATT_*_LOCK_* env vars
+        dirty_env = {
+            "PATH": "/usr/bin",
+            "ATT_EMULATOR_LOCK_HELD": "1",
+            "ATT_EMULATOR_LOCK_OWNER_PID": "1234",
+            "ATT_EMULATOR_LOCK_PATH": "/tmp/att_emulator.lock",
+            "ATT_SPRINT_LOCK_HELD": "1",
+            "ATT_SPRINT_LOCK_OWNER_PID": "5678",
+            "ATT_SPRINT_LOCK_PATH": "/tmp/att_build_merge.lock",
+        }
+        cleaned = agent_emulator.sanitized_daemon_env(dirty_env)
+        for k in agent_emulator.LOCK_ENV_VARS_TO_STRIP:
+            self.assertNotIn(k, cleaned)
+        self.assertEqual(cleaned["PATH"], "/usr/bin")
+
+        with patch.dict(os.environ, dirty_env, clear=False), \
+             patch("agent_emulator.get_adb_devices", side_effect=[[], [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk")]]), \
+             patch("agent_emulator.find_emulator_binary", return_value="/mock/emulator"), \
+             patch("agent_emulator.get_available_avds", return_value=["Pixel_8_Android_15"]), \
+             patch("agent_emulator.is_boot_completed", return_value=True), \
+             patch("agent_emulator.tune_emulator_settings"), \
+             patch("agent_emulator.subprocess.Popen") as mock_popen:
+            serial = agent_emulator.ensure_emulator(seed=False, timeout_sec=5)
+        self.assertEqual(serial, "emulator-5554")
+        popen_env = mock_popen.call_args.kwargs.get("env") or {}
+        for k in agent_emulator.LOCK_ENV_VARS_TO_STRIP:
+            self.assertNotIn(k, popen_env)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.elevation
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.util.Log
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
@@ -81,6 +83,7 @@ class ElevationServiceTest {
      * Verifies 200 OK parsing, 5-decimal quantization, and Success result encapsulation.
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchElevation_nominalSuccess() {
         val request = Request.Builder().url("https://api.open-meteo.com/v1/elevation?latitude=48.13715&longitude=11.57612").build()
         val responseBody = """{"elevation": [312.5]}""".toResponseBody("application/json".toMediaTypeOrNull())
@@ -108,6 +111,7 @@ class ElevationServiceTest {
      * Verifies coordinate quantization to 5 decimal places (~1.1m precision).
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testCoordinateQuantization() {
         assertEquals(48.13715, ElevationService.quantizeCoordinate(48.13715123), 0.000001)
         assertEquals(48.13715, ElevationService.quantizeCoordinate(48.13715499), 0.000001)
@@ -120,6 +124,7 @@ class ElevationServiceTest {
      * Verifies Retry-After parsing and RateLimited result.
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchElevation_rateLimited429() {
         val request = Request.Builder().url("https://api.open-meteo.com/v1/elevation?latitude=48.13715&longitude=11.57612").build()
         val response = Response.Builder()
@@ -150,6 +155,7 @@ class ElevationServiceTest {
      * Verifies 503 trips the 5-minute circuit breaker.
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchElevation_serverError503_circuitBreaker() {
         val request = Request.Builder().url("https://api.open-meteo.com/v1/elevation?latitude=48.13715&longitude=11.57612").build()
         val response = Response.Builder()
@@ -179,6 +185,7 @@ class ElevationServiceTest {
      * Verifies socket timeout returns NetworkError.
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchElevation_timeoutOfflineFallback() {
         every { mockCall.execute() } throws SocketTimeoutException("Read timed out after 5000ms")
 
@@ -193,6 +200,7 @@ class ElevationServiceTest {
      * Verifies batch coordinate queries for legacy location healing.
      */
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchBatchElevations_nominalSuccess() {
         val request = Request.Builder().url("https://api.open-meteo.com/v1/elevation?latitude=48.13715,48.20000&longitude=11.57612,11.60000").build()
         val responseBody = """{"elevation": [312.5, 450.0]}""".toResponseBody("application/json".toMediaTypeOrNull())
@@ -220,6 +228,7 @@ class ElevationServiceTest {
     }
 
     @Test
+    @Tst("TST-DAT-008")
     fun testFetchBatchElevations_emptyList_returnsEmptyBatch() {
         val result = service.fetchBatchElevations(emptyList())
         assertTrue(result is ElevationResult.BatchSuccess)

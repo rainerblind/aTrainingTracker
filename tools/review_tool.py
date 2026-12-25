@@ -57,14 +57,17 @@ def ensure_reviews_env(repo_root=None):
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            timeout=30,
         )
         subprocess.run(
             ["git", "-C", str(reviews_dir), "config", "user.name", "Reviewer"],
             check=True,
+            timeout=30,
         )
         subprocess.run(
             ["git", "-C", str(reviews_dir), "config", "user.email", "reviewer@hoechstmass.local"],
             check=True,
+            timeout=30,
         )
 
     return reviews_dir
@@ -101,12 +104,14 @@ def stage_files(file_paths, open_editor=True, repo_root=None):
     subprocess.run(
         ["git", "-C", str(reviews_dir), "add", "."],
         check=True,
+        timeout=30,
     )
     commit_res = subprocess.run(
         ["git", "-C", str(reviews_dir), "commit", "-m", f"Baseline: {', '.join(staged_relative)}", "--allow-empty"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        timeout=30,
     )
 
     print(f"Staged {len(staged_relative)} file(s) into .reviews/:")
@@ -134,6 +139,7 @@ def stage_ticket(ticket_key, base_ref="develop", open_editor=True, repo_root=Non
             stderr=subprocess.PIPE,
             text=True,
             check=True,
+            timeout=30,
         )
         files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
     except Exception:
@@ -146,6 +152,7 @@ def stage_ticket(ticket_key, base_ref="develop", open_editor=True, repo_root=Non
             cwd=str(root),
             stdout=subprocess.PIPE,
             text=True,
+            timeout=30,
         )
         for line in status_res.stdout.splitlines():
             if len(line) > 3:
@@ -166,6 +173,7 @@ def get_diff(repo_root=None):
         ["git", "-C", str(reviews_dir), "diff"],
         stdout=subprocess.PIPE,
         text=True,
+        timeout=30,
     )
     return res.stdout
 
@@ -236,6 +244,7 @@ def apply_reviews(file_filter=None, repo_root=None, reload_editor=True):
         ["git", "-C", str(reviews_dir), "status", "--porcelain"],
         stdout=subprocess.PIPE,
         text=True,
+        timeout=30,
     )
     changed_files = []
     for line in status_res.stdout.splitlines():
@@ -259,11 +268,12 @@ def apply_reviews(file_filter=None, repo_root=None, reload_editor=True):
             applied.append(rel_path)
 
     # Commit synchronized state in .reviews/
-    subprocess.run(["git", "-C", str(reviews_dir), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(reviews_dir), "add", "."], check=True, timeout=30)
     subprocess.run(
         ["git", "-C", str(reviews_dir), "commit", "-m", f"Applied back: {', '.join(applied)}", "--allow-empty"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        timeout=30,
     )
 
     print(f"Successfully applied {len(applied)} file(s) from .reviews/ to workspace:")
@@ -284,7 +294,7 @@ def open_in_emacs(file_paths):
 
     abs_paths = [str(Path(fp).resolve()) for fp in file_paths]
     try:
-        subprocess.run([emacsclient, "-n"] + abs_paths, check=False)
+        subprocess.run([emacsclient, "-n"] + abs_paths, check=False, timeout=30)
         return True
     except Exception:
         return False
@@ -297,7 +307,7 @@ def reload_emacs_buffers():
         return False
     elisp = '(progn (mapc (lambda (b) (with-current-buffer b (when (and buffer-file-name (file-exists-p buffer-file-name)) (revert-buffer t t t)))) (buffer-list)) t)'
     try:
-        subprocess.run([emacsclient, "--eval", elisp], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        subprocess.run([emacsclient, "--eval", elisp], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=30)
         return True
     except Exception:
         return False
@@ -368,7 +378,7 @@ def main():
 
     elif args.command == "status":
         r = ensure_reviews_env()
-        subprocess.run(["git", "-C", str(r), "status"])
+        subprocess.run(["git", "-C", str(r), "status"], timeout=30)
 
 
 if __name__ == "__main__":

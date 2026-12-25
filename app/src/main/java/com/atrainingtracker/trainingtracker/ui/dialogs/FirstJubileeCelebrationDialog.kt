@@ -245,18 +245,16 @@ object FirstJubileeActionHelper {
      */
     @JvmStatic
     fun launchInAppReviewOrStore(context: Context) {
-        if (BuildConfig.DEBUG) {
-            // Google Play Core ReviewManager returns synthetic no-op tokens in debug/sideloaded builds.
-            // In debug builds, guarantee immediate visible feedback by directly opening the Play Store.
-            openPlayStorePage(context)
-            return
-        }
-
         val activity = context.findActivity()
-        if (activity != null && PlayInAppReviewLauncher.launch(activity) { openPlayStorePage(context) }) {
+        if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
             return
         }
-        openPlayStorePage(context)
+        val launchedInApp = !BuildConfig.DEBUG &&
+            activity != null &&
+            PlayInAppReviewLauncher.launch(activity) { openPlayStorePage(context) }
+        if (!launchedInApp) {
+            openPlayStorePage(context)
+        }
     }
 
     /**

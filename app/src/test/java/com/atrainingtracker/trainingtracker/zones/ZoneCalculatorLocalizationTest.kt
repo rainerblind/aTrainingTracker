@@ -18,33 +18,20 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.util.regex.Pattern
 
 /**
  * Localization audit test verifying 100% translation parity and format specifier token parity
- * across all 9 supported locales under REQ-UI-373.9.
- *
- * Covers [TST-UI-336.7].
+ * across all 9 supported locales under REQ-UI-373.9 (`TST-UI-336.7`, `TST-UI-341`).
  */
 // Linked test specs: TST-UI-341
 class ZoneCalculatorLocalizationTest {
-
-    private val locales = listOf(
-        "values",
-        "values-de",
-        "values-es",
-        "values-fr",
-        "values-it",
-        "values-ja",
-        "values-nl",
-        "values-pl",
-        "values-pt"
-    )
 
     private val expectedKeys = listOf(
         "zone_calc_button",
@@ -75,49 +62,31 @@ class ZoneCalculatorLocalizationTest {
 
     private val formatSpecifierPattern = Pattern.compile("%(\\d+\\$)?[\\d\\.]*[dfsu%]")
 
-    private fun readMergedLocaleStrings(projectRoot: File, locale: String): String {
-        val dir = File(projectRoot, "app/src/main/res/$locale")
-        assertTrue("Locale directory must exist for $locale", dir.exists() && dir.isDirectory)
-        val xmlFiles = dir.listFiles { f -> f.isFile && f.name.startsWith("strings") && f.name.endsWith(".xml") }
-            ?.sortedBy { it.name }
-            .orEmpty()
-        assertTrue("At least one strings*.xml must exist for locale $locale", xmlFiles.isNotEmpty())
-        return xmlFiles.joinToString("\n") { it.readText() }
-    }
-
     @Test
+    @Tst("TST-UI-341", "TST-GEO-004.4")
     fun testZoneCalculationStrings_existInAllNineLocales() {
-        val projectRoot = resolveProjectRoot()
-
-        for (locale in locales) {
-            val content = readMergedLocaleStrings(projectRoot, locale)
-
+        for (locale in LocalizationTestCache.LOCALES) {
+            val strings = LocalizationTestCache.getStrings(locale)
             for (key in expectedKeys) {
-                val value = extractStringValueOrNull(content, key)
+                val value = strings[key]
                 assertTrue("Locale $locale must define string '$key'", value != null)
-                assertFalse("Locale $locale string '$key' must not be empty", value!!.isEmpty())
+                assertFalse("Locale $locale string '$key' must not be empty", value!!.trim().isEmpty())
             }
         }
     }
 
     @Test
+    @Tst("TST-UI-341", "TST-GEO-004.4")
     fun testZoneCalculationStrings_formatSpecifierParityAcrossLocales() {
-        val projectRoot = resolveProjectRoot()
-
-        val baseContent = readMergedLocaleStrings(projectRoot, "values")
-
-        val baseTokensByKey = mutableMapOf<String, List<String>>()
-        for (key in expectedKeys) {
-            val value = extractStringValue(baseContent, key)
-            val tokens = extractTokens(value)
-            baseTokensByKey[key] = tokens
+        val baseStrings = LocalizationTestCache.getStrings("values")
+        val baseTokensByKey = expectedKeys.associateWith { key ->
+            extractTokens(baseStrings[key] ?: error("Base string '$key' not found"))
         }
 
-        for (locale in locales.filter { it != "values" }) {
-            val content = readMergedLocaleStrings(projectRoot, locale)
-
+        for (locale in LocalizationTestCache.LOCALES.filter { it != "values" }) {
+            val strings = LocalizationTestCache.getStrings(locale)
             for (key in expectedKeys) {
-                val value = extractStringValue(content, key)
+                val value = strings[key] ?: error("String '$key' not found in $locale")
                 val tokens = extractTokens(value)
                 val expectedTokens = baseTokensByKey[key] ?: emptyList()
 
@@ -126,8 +95,6 @@ class ZoneCalculatorLocalizationTest {
                     expectedTokens.size,
                     tokens.size
                 )
-
-                // If tokens use positional indexing (%1$d, %2$d), sort and verify exact match
                 assertEquals(
                     "Format tokens must match base string for key '$key' in locale $locale",
                     expectedTokens.sorted(),
@@ -137,16 +104,6 @@ class ZoneCalculatorLocalizationTest {
         }
     }
 
-    private fun extractStringValueOrNull(content: String, key: String): String? {
-        val regex = Regex("""<string\s+[^>]*name="${Regex.escape(key)}"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
-        return regex.find(content)?.groupValues?.get(1)?.trim()
-    }
-
-    private fun extractStringValue(content: String, key: String): String {
-        return extractStringValueOrNull(content, key)
-            ?: throw AssertionError("String '$key' not found")
-    }
-
     private fun extractTokens(text: String): List<String> {
         val matcher = formatSpecifierPattern.matcher(text)
         val tokens = mutableListOf<String>()
@@ -154,13 +111,5 @@ class ZoneCalculatorLocalizationTest {
             tokens.add(matcher.group())
         }
         return tokens
-    }
-
-    private fun resolveProjectRoot(): File {
-        var current: File? = File(".").canonicalFile
-        while (current != null && !File(current, "settings.gradle").exists() && !File(current, "settings.gradle.kts").exists()) {
-            current = current.parentFile
-        }
-        return current ?: File(".")
     }
 }

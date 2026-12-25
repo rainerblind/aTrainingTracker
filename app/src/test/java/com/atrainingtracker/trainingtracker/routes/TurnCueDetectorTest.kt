@@ -296,18 +296,14 @@ class TurnCueDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-030.4", "TST-GEO-004.4")
     fun testTurnCueDetector_deadCodeAndBuffersRetirementContract() {
-        val candidatePaths = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/routes/TurnCueDetector.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/routes/TurnCueDetector.kt")
-        )
-        val file = candidatePaths.firstOrNull { it.exists() }
-        assertTrue("TurnCueDetector.kt source file must exist", file != null && file.exists())
-        val source = file!!.readText()
+        val methodNames = TurnCueDetector::class.java.declaredMethods.map { it.name }.toSet()
+        val fieldNames = TurnCueDetector::class.java.declaredFields.map { it.name }.toSet()
 
-        assertTrue("smoothedBearings buffer must be removed", !source.contains("smoothedBearings"))
-        assertTrue("calcWindowBearing helper must be removed", !source.contains("calcWindowBearing"))
-        assertTrue("inBearings buffer must be removed", !source.contains("inBearings"))
+        assertTrue("calcWindowBearing helper must be removed", "calcWindowBearing" !in methodNames)
+        assertTrue("smoothedBearings buffer field must be removed", "smoothedBearings" !in fieldNames)
+        assertTrue("inBearings buffer field must be removed", "inBearings" !in fieldNames)
 
         // TurnCueDetectorConfig must retain smoothingRadiusMeters with default 2.5
         val config = TurnCueDetectorConfig()

@@ -10,6 +10,8 @@
 
 package com.atrainingtracker.trainingtracker.routes.parsers
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.tcx.parser.TcxParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,6 +24,7 @@ import java.io.ByteArrayInputStream
 class TcxLeadingWhitespaceSanitizationTest {
 
     @Test
+    @Tst("TST-MIG-046.2")
     fun testStripBomAndLeadingWhitespace_cleanStream() {
         val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TrainingCenterDatabase/>"
         val stream = ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8))
@@ -31,6 +34,7 @@ class TcxLeadingWhitespaceSanitizationTest {
     }
 
     @Test
+    @Tst("TST-MIG-046.2")
     fun testStripBomAndLeadingWhitespace_withBom() {
         val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TrainingCenterDatabase/>"
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + xml.toByteArray(Charsets.UTF_8)
@@ -41,6 +45,7 @@ class TcxLeadingWhitespaceSanitizationTest {
     }
 
     @Test
+    @Tst("TST-MIG-046.2")
     fun testStripBomAndLeadingWhitespace_withLeadingSpaces() {
         val spaces = "          " // 10 spaces as found in real Strava export 3131550008.tcx.gz
         val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TrainingCenterDatabase/>"
@@ -51,6 +56,7 @@ class TcxLeadingWhitespaceSanitizationTest {
     }
 
     @Test
+    @Tst("TST-MIG-046.2")
     fun testStripBomAndLeadingWhitespace_withBomAndMixedWhitespace() {
         val whitespace = " \t \r\n  "
         val xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TrainingCenterDatabase/>"
@@ -62,6 +68,7 @@ class TcxLeadingWhitespaceSanitizationTest {
     }
 
     @Test
+    @Tst("TST-MIG-046.2")
     fun testTcxParser_withLeadingWhitespace() {
         val leadingSpaces = "          "
         val tcxContent = """

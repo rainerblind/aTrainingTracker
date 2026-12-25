@@ -1018,12 +1018,10 @@ fun ATrainingTrackerApp(
         tuningDataStore = tuningDataStore
     )
 
-    // Material 3 First-Jubilee Celebration Dialog (REQ-REV-003, REQ-REV-004 / ATT-2308, ATT-5658)
+    // Material 3 First-Jubilee Celebration Dialog (REQ-REV-003, REQ-REV-004, REQ-STB-056.2 / ATT-10259)
     activity.firstJubileeCelebrationState?.let { jubileeData ->
-        val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
         val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
         val settingsDataStore = remember { SettingsDataStore.getInstance(context) }
-        val jubileeScope = rememberCoroutineScope()
 
         FirstJubileeCelebrationDialog(
             count = jubileeData.count,
@@ -1031,30 +1029,22 @@ fun ATrainingTrackerApp(
             supporterTier = effectiveTier,
             onRequestInAppReview = {
                 activity.firstJubileeCelebrationState = null
-                jubileeScope.launch {
-                    settingsDataStore.setHasShownFirstJubileePrompt(true)
-                }
+                persistFirstJubileeDismissal(scope, settingsDataStore)
                 FirstJubileeActionHelper.launchInAppReviewOrStore(activity)
             },
             onSendFeedbackEmail = {
                 activity.firstJubileeCelebrationState = null
-                jubileeScope.launch {
-                    settingsDataStore.setHasShownFirstJubileePrompt(true)
-                }
+                persistFirstJubileeDismissal(scope, settingsDataStore)
                 FirstJubileeActionHelper.launchFeedbackEmail(activity)
             },
             onNavigateToSupporter = {
                 activity.firstJubileeCelebrationState = null
-                jubileeScope.launch {
-                    settingsDataStore.setHasShownFirstJubileePrompt(true)
-                }
+                persistFirstJubileeDismissal(scope, settingsDataStore)
                 activity.navigateToDrawerItem(R.id.drawer_supporter)
             },
             onDismiss = {
                 activity.firstJubileeCelebrationState = null
-                jubileeScope.launch {
-                    settingsDataStore.setHasShownFirstJubileePrompt(true)
-                }
+                persistFirstJubileeDismissal(scope, settingsDataStore)
             }
         )
     }
@@ -1204,23 +1194,7 @@ internal fun AntAlertDialogsOverlay(
                 dependencyName = dialogState.dependencyName,
                 onGoToStore = {
                     activity.antDialogState = null
-                    val startStore = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("market://details?id=${dialogState.packageName}")
-                    ).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    try {
-                        context.startActivity(startStore)
-                    } catch (e: Exception) {
-                        val webIntent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=${dialogState.packageName}")
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(webIntent)
-                    }
+                    launchPlayStorePackageSafely(context, dialogState.packageName)
                 },
                 onDismiss = {
                     activity.antDialogState = null
@@ -1256,4 +1230,48 @@ internal fun hasActiveExternalModal(
         activity.showGpsDisabledDialog ||
         activity.showHealthConnectRationaleSheet
     return hasPostWorkoutOverlay || hasSystemOverlay || hasActivityDialog
+}
+
+/**
+ * Persists first-jubilee dismissal on the parent [scope] inside [NonCancellable] so removing
+ * `FirstJubileeCelebrationDialog` from composition never cancels the write (`REQ-STB-056.2`).
+ */
+internal fun persistFirstJubileeDismissal(
+    scope: CoroutineScope,
+    settingsDataStore: SettingsDataStore
+) {
+    scope.launch {
+        withContext(NonCancellable) {
+            try {
+                settingsDataStore.setHasShownFirstJubileePrompt(true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("ATrainingTrackerApp", "Failed to persist first jubilee dismissal: ${e.message}")
+            }
+        }
+    }
+}
+
+/**
+ * Launches the Play Store page for [packageName] (`market://` with `https://` fallback),
+ * catching launch exceptions on both attempts (`REQ-STB-056.2`).
+ */
+internal fun launchPlayStorePackageSafely(context: Context, packageName: String) {
+    val startStore = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(startStore)
+    } catch (_: Exception) {
+        val webUri = Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+        val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(webIntent)
+        } catch (e: Exception) {
+            Log.w("ATrainingTrackerApp", "Unable to open Play Store page for $packageName: ${e.message}")
+        }
+    }
 }

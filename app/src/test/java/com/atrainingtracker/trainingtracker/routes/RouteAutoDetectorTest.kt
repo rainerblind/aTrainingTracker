@@ -24,7 +24,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
@@ -244,6 +245,77 @@ class RouteAutoDetectorTest {
         assertEquals(lateralOffset, dDiag, 0.2)
         org.junit.Assert.assertTrue(kotlin.math.abs(dEw - dNs) / lateralOffset < 0.005)
         org.junit.Assert.assertTrue(kotlin.math.abs(dEw - dDiag) / lateralOffset < 0.005)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testEvaluateMatchingRoutes_ranksByTrueMinSegmentDistanceNotFirstMatchUnder50m() {
+        val userLat = 48.137000
+        val userLng = 11.576000
+        val degPerMeterLat = 1.0 / 111_000.0
+
+        val routeA = createSampleRoute(
+            id = 101L,
+            name = "Route A Closer Later Segment",
+            points = listOf(
+                LatLng(userLat + 35.0 * degPerMeterLat, userLng - 0.005),
+                LatLng(userLat + 35.0 * degPerMeterLat, userLng + 0.002),
+                LatLng(userLat + 2.0 * degPerMeterLat, userLng + 0.002),
+                LatLng(userLat + 2.0 * degPerMeterLat, userLng - 0.002)
+            )
+        )
+        val routeB = createSampleRoute(
+            id = 102L,
+            name = "Route B Steady 15m",
+            points = listOf(
+                LatLng(userLat - 15.0 * degPerMeterLat, userLng - 0.005),
+                LatLng(userLat - 15.0 * degPerMeterLat, userLng + 0.005)
+            )
+        )
+        val loc = createLocation(userLat, userLng, bearing = 0f, speed = 0f)
+
+        val matches = detector.evaluateMatchingRoutes(loc, listOf(routeB, routeA), currentlyActiveRouteId = null)
+        assertEquals(2, matches.size)
+        assertEquals("Route A (min dist 2m) must outrank Route B (15m)", 101L, matches[0].summary.id)
+        assertEquals(102L, matches[1].summary.id)
+    }
+
+    @Test
+    @Tst("TST-GEO-004.1")
+    fun testDismissals_monotonicClockExpiryPruningAndConcurrencySafety() {
+        var nowMs = 10_000L
+        val timedDetector = RouteAutoDetector(
+            dismissalCooldownMillis = 60_000L,
+            clockMillis = { nowMs }
+        )
+        val route = createSampleRoute(id = 55L)
+        val loc = createLocation(48.137160, 11.576130, bearing = 38f)
+
+        timedDetector.dismissRoute(55L)
+        assertEquals(1, timedDetector.activeDismissalCount())
+        assertNull(timedDetector.evaluate(loc, listOf(route), currentlyActiveRouteId = null))
+
+        nowMs += 60_000L
+        val recovered = timedDetector.evaluate(loc, listOf(route), currentlyActiveRouteId = null)
+        assertNotNull(recovered)
+        assertEquals(0, timedDetector.activeDismissalCount())
+
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val threads = (1..4).map { t ->
+            Thread {
+                try {
+                    for (i in 0 until 100) {
+                        timedDetector.dismissRoute((t * 100 + i).toLong(), nowMs + i)
+                        timedDetector.evaluateMatchingRoutes(loc, listOf(route), null, nowMs + i)
+                    }
+                } catch (e: Throwable) {
+                    errors.add(e)
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals("Zero concurrency exceptions expected: $errors", 0, errors.size)
     }
 }
 

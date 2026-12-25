@@ -49,6 +49,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
+import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRpeFeelSection
@@ -630,8 +631,20 @@ fun WorkoutSummary(
                 WorkoutSectionType.EXPORT_STATUS -> {
                     // 10. Export Status Section
                     if (preferences.showExportStatus) {
+                        val appContext = context.applicationContext ?: context
                         ExportStatus(
-                            exportStatuses = workoutData.exportStatuses
+                            exportStatuses = workoutData.exportStatuses,
+                            onRetryFailedExports = { group, failedDetails ->
+                                val failedFormats = failedDetails.mapNotNull { it.fileFormat }.distinct()
+                                if (failedFormats.isNotEmpty()) {
+                                    ExportManager.retryFailedExportsAsync(
+                                        appContext,
+                                        workoutData,
+                                        group.exportType,
+                                        failedFormats
+                                    )
+                                }
+                            }
                         )
                     }
                 }

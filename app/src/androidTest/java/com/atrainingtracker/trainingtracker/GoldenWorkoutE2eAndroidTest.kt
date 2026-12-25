@@ -18,24 +18,19 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.SystemClock
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -60,20 +55,10 @@ import org.junit.runner.RunWith
 class GoldenWorkoutE2eAndroidTest {
 
     @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     @Test
+    @Tst("TST-TST-005.1", "TST-PRO-183.1")
     fun goldenE2eWorkoutStartSamplePauseResumeStopListAndDetail_TST_TST_005_1() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -84,32 +69,34 @@ class GoldenWorkoutE2eAndroidTest {
         ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
             try {
                 // 1. Start active workout via production broadcast path
+                val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(appContext)
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_START_TRACKING).setPackage(appContext.packageName)
                 )
                 assertTrue(
-                    "TrackerService must enter active tracking with a positive workout ID",
-                    waitUntil(timeoutMs = 6_000L) {
+                    "TrackerService must enter active tracking with a newly created workout ID (> $maxExistingWorkoutId)",
+                    AndroidTestHarness.waitUntil(timeoutMs = 8_000L) {
                         TrainingApplication.isTracking() &&
                             TrackerService.isRunning() &&
-                            TrainingApplication.getActiveWorkoutID() > 0L
+                            TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
                     }
                 )
                 workoutId = TrainingApplication.getActiveWorkoutID()
-                assertTrue("Expected persisted active workout ID > 0", workoutId > 0L)
+                assertTrue("Expected newly persisted active workout ID > $maxExistingWorkoutId", workoutId > maxExistingWorkoutId)
 
-                // 2. Allow 1-Hz sampling to persist live samples (and supplement deterministic GPS/HR samples if table exists)
+                // 2. Await genuine 1-Hz TrackerService live sample persistence (fail-closed, zero synthetic fallback)
                 val fileBaseName = waitForFileBaseName(appContext, workoutId)
                 assertNotNull("Workout summary must persist fileBaseName", fileBaseName)
 
-                val samplesBeforePause = waitForSamplesOrAppendSimulated(
+                val samplesBeforePause = waitForLiveSamples(
                     context = appContext,
                     fileBaseName = fileBaseName!!,
                     minExpectedRows = 1,
-                    timeOffsetSec = 0
+                    timeoutMs = 15_000L
                 )
                 assertTrue(
-                    "Active workout must have >= 1 recorded sample before pause (actual=$samplesBeforePause)",
+                    "Live 1-Hz TrackerService recording must persist >= 1 sample before pause " +
+                        "(actual=$samplesBeforePause, tracking=${TrainingApplication.isTracking()}, service=${TrackerService.isRunning()})",
                     samplesBeforePause >= 1
                 )
 
@@ -119,37 +106,38 @@ class GoldenWorkoutE2eAndroidTest {
                 )
                 assertTrue(
                     "Tracking must transition to TrackingMode.PAUSED",
-                    waitUntil(timeoutMs = 4_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
                         TrainingApplication.getTrackingMode() == TrackingMode.PAUSED &&
                             TrainingApplication.isPaused()
                     }
                 )
-                SystemClock.sleep(350L)
+                instrumentation.waitForIdleSync()
                 assertEquals(
                     "Tracking must remain PAUSED until resumed",
                     TrackingMode.PAUSED,
                     TrainingApplication.getTrackingMode()
                 )
 
-                // 4. Resume tracking from paused and record additional sample(s)
+                // 4. Resume tracking from paused and await additional live 1-Hz sample(s)
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_RESUME_FROM_PAUSED).setPackage(appContext.packageName)
                 )
                 assertTrue(
                     "Tracking must resume to TrackingMode.TRACKING",
-                    waitUntil(timeoutMs = 4_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
                         TrainingApplication.getTrackingMode() == TrackingMode.TRACKING &&
                             !TrainingApplication.isPaused()
                     }
                 )
-                val samplesAfterResume = waitForSamplesOrAppendSimulated(
+                val samplesAfterResume = waitForLiveSamples(
                     context = appContext,
                     fileBaseName = fileBaseName,
                     minExpectedRows = samplesBeforePause + 1,
-                    timeOffsetSec = 30
+                    timeoutMs = 15_000L
                 )
                 assertTrue(
-                    "Resumed workout must record additional samples (before=$samplesBeforePause, after=$samplesAfterResume)",
+                    "Resumed live 1-Hz TrackerService recording must persist additional samples " +
+                        "(before=$samplesBeforePause, after=$samplesAfterResume, tracking=${TrainingApplication.isTracking()}, service=${TrackerService.isRunning()})",
                     samplesAfterResume > samplesBeforePause
                 )
 
@@ -159,7 +147,7 @@ class GoldenWorkoutE2eAndroidTest {
                 )
                 assertTrue(
                     "Tracking and post-processing must finalize cleanly after stop",
-                    waitUntil(timeoutMs = 10_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 10_000L) {
                         !TrainingApplication.isTracking() &&
                             !TrackerService.isRunning() &&
                             !WorkoutPostProcessingCoordinator.hasActiveWork()
@@ -169,7 +157,7 @@ class GoldenWorkoutE2eAndroidTest {
                 // 6. Verify persisted SQLite workout summary (`FINISHED = 1`) and sample rows
                 assertTrue(
                     "Persisted workout summary must be marked FINISHED = 1",
-                    waitUntil(timeoutMs = 5_000L) { isWorkoutFinishedInDb(appContext, workoutId) }
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) { isWorkoutFinishedInDb(appContext, workoutId) }
                 )
                 val finalSampleCount = countWorkoutSamples(appContext, fileBaseName)
                 assertTrue(
@@ -190,7 +178,7 @@ class GoldenWorkoutE2eAndroidTest {
                 var foundInWorkoutList = false
                 assertTrue(
                     "WorkoutSummariesViewModel must list persisted workout $workoutId",
-                    waitUntil(timeoutMs = 6_000L) {
+                    AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
                         scenario.onActivity { activity ->
                             val vm = ViewModelProvider(activity)[WorkoutSummariesViewModel::class.java]
                             foundInWorkoutList = vm.workouts.value.any { it.id == workoutId }
@@ -206,7 +194,17 @@ class GoldenWorkoutE2eAndroidTest {
                     nav!!.navigate(NavRoutes.workouts(workoutId = workoutId))
                 }
                 instrumentation.waitForIdleSync()
-                SystemClock.sleep(500L)
+                assertTrue(
+                    "NavController must reach Workout Detail destination",
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
+                        var onWorkoutsRoute = false
+                        scenario.onActivity { activity ->
+                            val route = activity.navController?.currentBackStackEntry?.destination?.route ?: ""
+                            onWorkoutsRoute = route.startsWith(NavRoutes.WORKOUTS)
+                        }
+                        onWorkoutsRoute
+                    }
+                )
 
                 scenario.onActivity { activity ->
                     assertFalse("Activity must stay alive on Workout Detail", activity.isFinishing)
@@ -225,35 +223,14 @@ class GoldenWorkoutE2eAndroidTest {
                     )
                 }
             } finally {
-                if (TrainingApplication.isTracking() || TrackerService.isRunning()) {
-                    appContext.sendBroadcast(
-                        Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(appContext.packageName)
-                    )
-                    waitUntil(timeoutMs = 6_000L) {
-                        !TrainingApplication.isTracking() &&
-                            !TrackerService.isRunning() &&
-                            !WorkoutPostProcessingCoordinator.hasActiveWork()
-                    }
-                }
-                if (workoutId > 0L) {
-                    WorkoutDeletionHelper(appContext).deleteWorkout(workoutId)
-                }
+                AndroidTestHarness.stopTrackingAndDeleteWorkout(appContext, workoutId)
             }
         }
     }
 
-    private fun waitUntil(timeoutMs: Long, pollMs: Long = 100L, predicate: () -> Boolean): Boolean {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (predicate()) return true
-            SystemClock.sleep(pollMs)
-        }
-        return predicate()
-    }
-
     private fun waitForFileBaseName(context: Context, workoutId: Long): String? {
         var baseName: String? = null
-        waitUntil(timeoutMs = 4_000L) {
+        AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
             baseName = queryFileBaseName(context, workoutId)
             !baseName.isNullOrBlank()
         }
@@ -290,45 +267,14 @@ class GoldenWorkoutE2eAndroidTest {
         }
     }
 
-    private fun waitForSamplesOrAppendSimulated(
+    private fun waitForLiveSamples(
         context: Context,
         fileBaseName: String,
         minExpectedRows: Int,
-        timeOffsetSec: Int
+        timeoutMs: Long
     ): Int {
-        // First wait up to 2.5s for live 1-Hz TrackerService samples
-        if (waitUntil(timeoutMs = 2_500L) { countWorkoutSamples(context, fileBaseName) >= minExpectedRows }) {
-            return countWorkoutSamples(context, fileBaseName)
-        }
-        // Fallback: insert deterministic simulated sample into the active workout's samples table
-        val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)
-        val table = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
-        val db = samplesMgr.database
-        val existingCols = queryTableColumns(db, table)
-        if (existingCols.isEmpty()) {
-            samplesMgr.createNewTable(
-                fileBaseName,
-                listOf(
-                    SensorType.TIME_TOTAL,
-                    SensorType.TIME_ACTIVE,
-                    SensorType.DISTANCE_m,
-                    SensorType.SPEED_mps,
-                    SensorType.LATITUDE,
-                    SensorType.LONGITUDE
-                )
-            )
-        }
-        val colsAfter = queryTableColumns(db, table)
-        val values = ContentValues().apply {
-            if (SensorType.TIME_TOTAL.name in colsAfter) put(SensorType.TIME_TOTAL.name, timeOffsetSec + 5)
-            if (SensorType.TIME_ACTIVE.name in colsAfter) put(SensorType.TIME_ACTIVE.name, timeOffsetSec + 5)
-            if (SensorType.DISTANCE_m.name in colsAfter) put(SensorType.DISTANCE_m.name, (timeOffsetSec + 5) * 4.5)
-            if (SensorType.SPEED_mps.name in colsAfter) put(SensorType.SPEED_mps.name, 4.5)
-            if (SensorType.LATITUDE.name in colsAfter) put(SensorType.LATITUDE.name, 48.1372 + timeOffsetSec * 0.0001)
-            if (SensorType.LONGITUDE.name in colsAfter) put(SensorType.LONGITUDE.name, 11.5761 + timeOffsetSec * 0.0001)
-        }
-        if (values.size() > 0) {
-            db.insert(table, null, values)
+        AndroidTestHarness.waitUntil(timeoutMs = timeoutMs, pollMs = 200L) {
+            countWorkoutSamples(context, fileBaseName) >= minExpectedRows
         }
         return countWorkoutSamples(context, fileBaseName)
     }

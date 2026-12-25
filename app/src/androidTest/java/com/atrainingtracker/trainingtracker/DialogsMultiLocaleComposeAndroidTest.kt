@@ -18,12 +18,10 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.app.LocaleManager
 import android.content.Context
 import android.os.Build
 import android.os.LocaleList
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatDelegate
@@ -47,8 +45,8 @@ import com.atrainingtracker.banalservice.ui.devices.PairingProtocolBottomSheet
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialog
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
@@ -89,23 +87,13 @@ class DialogsMultiLocaleComposeAndroidTest {
     }
 
     @get:Rule(order = 0)
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
 
     @get:Rule(order = 1)
     val composeRule = createEmptyComposeRule()
 
     @Test
+    @Tst("TST-TST-005.3", "TST-PRO-183.3")
     fun auditModalDialogsAndBottomSheetsInGermanAndPolish_TST_TST_005_3() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -172,7 +160,12 @@ class DialogsMultiLocaleComposeAndroidTest {
 
             for (localeTag in listOf("de", "pl")) {
                 applyApplicationLocale(appContext, localeTag)
-                SystemClock.sleep(300L)
+                assertTrue(
+                    "Application locale tag must resolve to $localeTag",
+                    AndroidTestHarness.waitUntil(timeoutMs = 4_000L) {
+                        readApplicationLocales(appContext).startsWith(localeTag)
+                    }
+                )
 
                 ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
                     var activeTarget by mutableStateOf(DialogTarget.PAIRING_PROTOCOL)
@@ -223,7 +216,6 @@ class DialogsMultiLocaleComposeAndroidTest {
                             ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
                         }
                         composeRule.waitForIdle()
-                        SystemClock.sleep(350L)
 
                         ComposeLayoutAuditHelper.assertComposeScreenHealthy(
                             composeRule = composeRule,
@@ -243,7 +235,7 @@ class DialogsMultiLocaleComposeAndroidTest {
         } finally {
             restoreApplicationLocales(appContext, previousLocales)
             if (seededWorkoutId > 0L) {
-                WorkoutDeletionHelper(appContext).deleteWorkout(seededWorkoutId)
+                AndroidTestHarness.deleteWorkoutAfterPostProcessing(appContext, seededWorkoutId)
             }
             if (seededDeviceId > 0L) {
                 devicesMgr.deleteDevice(seededDeviceId)

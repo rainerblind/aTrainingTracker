@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -154,6 +156,7 @@ class ZonesSettingsWPrimeDisplayTest {
     }
 
     @Test
+    @Tst("TST-UI-2783")
     fun powerZonesTab_hidesWPrimeDisplaySection_whenCriticalPowerDisabled() {
         val (vm, _) = createIsolatedViewModel(enableCriticalPower = false)
 
@@ -174,6 +177,7 @@ class ZonesSettingsWPrimeDisplayTest {
     }
 
     @Test
+    @Tst("TST-UI-2783")
     fun hrBikeTab_neverShowsWPrimeDisplaySection_evenWhenCriticalPowerEnabled() {
         val (vm, _) = createIsolatedViewModel(enableCriticalPower = true)
 
@@ -197,6 +201,7 @@ class ZonesSettingsWPrimeDisplayTest {
     }
 
     @Test
+    @Tst("TST-UI-2783")
     fun powerZonesTab_showsWPrimeDisplaySection_persistsTogglesAndApplyToAll_whenCriticalPowerEnabled() {
         val (vm, dataStore) = createIsolatedViewModel(enableCriticalPower = true)
         runBlocking(Dispatchers.IO) {
@@ -256,6 +261,7 @@ class ZonesSettingsWPrimeDisplayTest {
     }
 
     @Test
+    @Tst("TST-UI-2783")
     fun sensorFieldView_wPrimeBal_respectsSideBarsAndClearsOnStale() {
         val activeBattery = WPrimeBatteryMath.calculateBatteryState(
             remainingKj = 3.5,
@@ -343,6 +349,7 @@ class ZonesSettingsWPrimeDisplayTest {
      * Depleted Warning, Stale fallback).
      */
     @Test
+    @Tst("TST-UI-2783")
     @Config(sdk = [34], qualifiers = "de-rDE-w1280dp-h1400dp-xhdpi")
     fun captureWPrimeZoneDisplayAndCockpitPreview_LightDarkAmoled() {
         val sampleOpts = ZoneDisplayOptions(
@@ -479,6 +486,7 @@ class ZonesSettingsWPrimeDisplayTest {
     }
 
     @Test
+    @Tst("TST-UI-2783")
     fun wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color() {
         // ATT-9794 / REQ-UI-416.2 / REQ-UI-416.3 / TST-UI-379.3:
         // Verify rendered Light-mode pixels at 90% W'bal use canonical TTColor.Zone1 (#7FFF00),

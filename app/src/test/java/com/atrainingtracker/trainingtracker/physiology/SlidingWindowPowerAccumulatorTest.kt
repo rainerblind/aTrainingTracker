@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,6 +34,7 @@ import org.junit.Test
 class SlidingWindowPowerAccumulatorTest {
 
     @Test
+    @Tst("TST-TRK-058.1")
     fun emptyAccumulatorReturnsNullAverageAndPeak() {
         val accumulator = SlidingWindowPowerAccumulator(5)
         assertEquals(0, accumulator.count)
@@ -41,6 +44,7 @@ class SlidingWindowPowerAccumulatorTest {
     }
 
     @Test
+    @Tst("TST-TRK-058.1")
     fun growingWindowWarmupReturnsImmediateValidAverages_Rule40() {
         val accumulator = SlidingWindowPowerAccumulator(5)
 
@@ -78,6 +82,7 @@ class SlidingWindowPowerAccumulatorTest {
     }
 
     @Test
+    @Tst("TST-TRK-058.1")
     fun slidingWindowEvictionAndMonotonicPeakTracking() {
         val accumulator = SlidingWindowPowerAccumulator(5)
         // Add 5 samples: 200, 200, 200, 200, 200 -> avg = 200
@@ -99,6 +104,7 @@ class SlidingWindowPowerAccumulatorTest {
     }
 
     @Test
+    @Tst("TST-TRK-058.1")
     fun resetClearsAllState_Rule51() {
         val accumulator = SlidingWindowPowerAccumulator(60)
         repeat(30) { accumulator.addSample(300.0) }
@@ -114,6 +120,7 @@ class SlidingWindowPowerAccumulatorTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    @Tst("TST-TRK-058.1")
     fun invalidWindowSizeThrowsException() {
         SlidingWindowPowerAccumulator(0)
     }

@@ -30,7 +30,7 @@ import com.atrainingtracker.trainingtracker.tcx.model.TcxCoursePoint
 import com.atrainingtracker.trainingtracker.tcx.model.TcxCreator
 import com.atrainingtracker.trainingtracker.tcx.parser.TcxParser
 import com.atrainingtracker.trainingtracker.tcx.parser.TcxStreamListener
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import java.io.ByteArrayInputStream
 import java.io.InputStream

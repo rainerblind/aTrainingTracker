@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.245  
+**Version**: 1.0.255  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 174
+**Total Tests**: 179
 **Total Tests**: 169
 
 ---
@@ -2715,6 +2715,33 @@
 
 ---
 
+### TST-STB-056: **Launcher Icon Exception/Concurrency, App Shell Coroutine/Route Hardening & Off-Main UI I/O Suite (`ATT-10259`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-056` (`REQ-STB-056.1`–`REQ-STB-056.5`)
+- **Component**: `LauncherIconManager.kt`, `ATrainingTrackerApp.kt`, `NavRoutes.kt`, `FirstJubileeCelebrationDialog.kt`, `PlayInAppReviewLauncher.kt`, `SensorDiagnosticShareSheet.kt`, `WorkoutHeader.kt`, `SportTypesComposeHelpers.kt`, `ManualClusterScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `strings_export.xml`
+- **Jira**: `ATT-10259`
+- **Test Description**:
+  1. *Launcher Icon Concurrency Serialization & Narrowed Exception Safety (`TST-STB-056.1`, `LauncherIconManagerTest.kt`)*:
+     • Verify concurrent multi-thread invocations of `applyLauncherIcon()` and `applyDesiredLauncherIconForBackgroundStop()` serialize cleanly under `componentMutationLock` with zero overlapping `PackageManager` mutations and target-enable strictly before disabling other aliases.
+     • Verify non-fatal `Exception` (`SecurityException`/`RuntimeException`) returns `false` while fatal JVM `Error` (`AssertionError`) and `CancellationException` propagate unhandled out of `applyLauncherIcon()`. Tag `@Tst("TST-STB-056.1")`.
+  2. *Jubilee Parent-Scope `NonCancellable` Persistence & Guarded `AntAlertDialogsOverlay` Store Launch (`TST-STB-056.2`, `AppShellAndNavRoutesHardeningTest.kt`)*:
+     • Verify cancelling a child dialog scope or clearing `firstJubileeCelebrationState = null` immediately upon all 4 actions still completes `settingsDataStore.setHasShownFirstJubileePrompt(true)` via parent scope + `NonCancellable`.
+     • Verify `launchPlayStorePackageSafely(context, packageName)` tries `market://` first, falls back to `https://play.google.com/...`, and catches `ActivityNotFoundException` on both intents without crashing. Tag `@Tst("TST-STB-056.2")`.
+  3. *`NavRoutes` Query Encoding, Drawer Mapping & `PlayInAppReviewLauncher` Activity Lifecycle Guard (`TST-STB-056.3`, `AppShellAndNavRoutesHardeningTest.kt`, `NavRoutesZoneTest.kt`, `PlayInAppReviewLauncherTest.kt`)*:
+     • Verify `NavRoutes.supporter(planId, pushed)`, `NavRoutes.trainingZones(initialTab, promptReason, pushed)`, and `NavRoutes.athleteProfile(tab)` percent-encode `&`, `=`, `?`, `#`, `/`, and spaces into `%26`, `%3D`, `%3F`, `%23`, `%2F`, `%20` in plain JVM tests while preserving clean tokens (`hr_paired`, `pwr_paired`, `hrv`), and verify `toDrawerItemId()` maps `SPORTING_JOURNEY` (and `?pushed=true`) to `R.id.drawer_periods` and `HRV_TEST` to `R.id.drawer_training_zones`.
+     • Verify `PlayInAppReviewLauncher.launch(activity, onFallback)` skips `launchReviewFlow()` and `onFallback()` when `activity.isFinishing` or `activity.isDestroyed` is `true` both before requesting and asynchronously when `requestReviewFlow()` completes. Tag `@Tst("TST-STB-056.3")`.
+  4. *`SensorDiagnosticShareSheet` `try/catch/finally`, Share Failure Recovery & 9-Language Parity (`TST-STB-056.4`, `SensorDiagnosticShareSheetHardeningTest.kt`, `TranslationParityTest.kt`)*:
+     • Verify `isPackaging` always resets to `false` in `finally` on success, packaging failure, unexpected exception, and coroutine cancellation (with `CancellationException` re-thrown).
+     • Verify `FileProvider.getUriForFile` (`IllegalArgumentException`) and `startActivity(chooser)` (`ActivityNotFoundException`) failures are caught, emit localized `diagnostic_bundle_share_failed` Toast, do NOT invoke `onDismiss()`, and verify `diagnostic_bundle_create_failed` / `diagnostic_bundle_create_failed_generic` / `diagnostic_bundle_share_failed` pass `TranslationParityTest` across all 9 locales. Tag `@Tst("TST-STB-056.4")`.
+  5. *Off-Main `WorkoutHeader` Sidecar Check & `rememberSportTypesList` Async IO + Caller Hydration (`TST-STB-056.5`, `WorkoutHeaderSidecarOffMainTest.kt`, `SportTypesComposeHelpersTest.kt`)*:
+     • Verify `WorkoutHeader` invokes `PolarRawTelemetryPruner.hasSidecar` strictly on `ioDispatcher` (never Main thread) when the overflow menu opens and renders the diagnostic menu item once `true` resolves.
+     • Verify `rememberSportTypesList` executes `SportTypesRepository` queries strictly off the Main thread on initial load and on `sportTypesChanged` recomposition, and verify `ManualClusterScreen` / `EditWorkoutClusterIdentityDialog` hydrate `selectedSportName` as soon as the async list emits. Tag `@Tst("TST-STB-056.5")`.
+- **Verification Evidence**: Verified (`ATT-10259`, `75/75 PASS` across 10 Tier-1 unit/Robolectric/Compose/contract suites — `LauncherIconManagerTest` `15/15`, `AppShellAndNavRoutesHardeningTest` `4/4`, `NavRoutesZoneTest` `5/5`, `PlayInAppReviewLauncherTest` `5/5`, `FirstJubileeCelebrationDialogTest` `10/10`, `SensorDiagnosticShareSheetHardeningTest` `3/3`, `WorkoutHeaderSidecarOffMainTest` `2/2`, `SportTypesComposeHelpersTest` `3/3`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `16/16` — plus `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke `0` crashes). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10259/`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3203,10 +3230,96 @@
 
 ---
 
+### TST-PRO-180: **ASPICE Governance Gate Hardening — Role Separation, Worktree `.env.jira`/`auto_gate` & Hardware/PO Evidence Integrity Suite (`ATT-10278`, Findings `G-01`/`G-02`/`G-03`, Folded `ATT-10435`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-180` (`REQ-PRO-180.1`, `REQ-PRO-180.2`, `REQ-PRO-180.3`, `REQ-PRO-180.4`)
+- **Component**: `tools/jira_util.py`, `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/extract_pixel_field_evidence.py`, `tools/po_weekly_session.py`, `tools/run_sys4_apk_integration.py`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`, `tools/test_retro_rollup.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_extract_pixel_field_evidence.py`, `tools/test_po_weekly_session.py`, `tools/test_sys4_apk_integration.py`
+- **Jira**: `ATT-10278`
+- **Test Description**:
+  1. *G-01 Role Separation, Fail-Closed Transitions & Credential Isolation (`TST-PRO-180.1`, `tools/test_jira_accounts.py`, `tools/test_jira_util.py`, `tools/test_retro_rollup.py`)*:
+     • Verify `gate_verdict()`, `final_review_verdict()`, and their CLI entrypoints reject `agent1`, `coordinator`, and `qa` with non-zero `SystemExit`; verify `transition_issue()` exits `1` on unavailable transitions, uses explicit `force=False` (not `sys.argv`), and blocks `Feature`/`Verbesserung` moving to `Final Review (Human)` without Stage 6 PASS/ESCALATED; verify `submit_stage()` blocks `agent1` `--bypass-authorship`; AST-verify zero role-accepting functions in `tools/jira_util.py` call bare `get_config()` and zero `except BaseException:` handlers remain. Tag `@tst("TST-PRO-180.1")`.
+  2. *G-02 Worktree `.env.jira*`, `auto_gate` Bundle Enforcement, Scoped `--skip-tripwires` & Baseline Base (`TST-PRO-180.2`, `tools/test_jira_accounts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`)*:
+     • Verify `resolve_jira_env_paths()` and `auto_gate.resolve_jira_risk_tier()` discover primary-repo `.env.jira*` via `--git-common-dir` from a linked worktree (while still skipping cleanly offline when absent); verify `auto_gate` runs `check_tier_against_jira()` on `--write-bundle` and fails closed on `--write-bundle`/`--advance-jira` + `--skip-detekt` with modified `.kt` files; AST-verify `repo_root` propagation across all `verify_governance()` checks and verify `skip_tripwires=True` still runs the 11 non-tripwire gates; verify `baseline_manager._resolve_governance_status` omits `--base-ref HEAD` by default. Tag `@tst("TST-PRO-180.2")`.
+  3. *G-03 Hardware, PO Approval & SYS.4 Evidence Integrity (`TST-PRO-180.3`, `tools/test_extract_pixel_field_evidence.py`, `tools/test_po_weekly_session.py`, `tools/test_sys4_apk_integration.py`)*:
+     • Verify `extract_pixel_field_evidence.py` exits `1` on 0 ADB sessions, rejects `--mock` without `--dry-run`, omits hardcoded `< 0.2%`/`zero NaN`/`HTTP 201`/`BP2A.250305.002` claims, and closes `sqlite3.Connection` on exception; verify `po_weekly_session.py` rejects `agent1`/`agent2`/`qa`, `JIRA_ACTOR`, generic `"Human PO"`, and unconfirmed CLI `record-session`/`stamp-baseline` without `--confirm-human-po`; verify `run_sys4_apk_integration.py` rejects physical serials and requires `--commit-sha` + `--logcat-file` in `--from-xml` mode. Tag `@tst("TST-PRO-180.3")`.
+  4. *Folded `ATT-10435` Weekly ASPICE Audit Template & `jira_util.py` LoC Ceiling (`TST-PRO-180.4`, `tools/test_jira_accounts.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `ensure_weekly_aspice_audit_ticket()` emits `--weekly`, `<YYYY-MM-DD>_dual_vendor_aspice_audit.md`, `REQ-PRO-146` Monday PO cadence note, and `tier="tier-c"`, and assert `wc -l tools/jira_util.py <= 13,540` with `0` new non-test `tools/*.py` scripts and `verify_requirement_governance.py` exit `0`. Tag `@tst("TST-PRO-180.4")`.
+
+---
+
+### TST-PRO-181: **Tooling Concurrency, Flock/Lock Safety, HTTP/Subprocess Timeouts, Atomic JSONL & CEST Timezone Hardening Suite (`ATT-10279`, Findings `G-04`/`G-05`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-181` (`REQ-PRO-181.1`, `REQ-PRO-181.2`, `REQ-PRO-181.3`, `REQ-PRO-181.4`)
+- **Component**: `tools/parallel_sprint_lock.py`, `tools/agent_emulator.py`, `tools/jira_util.py`, `tools/run_multi_os_emulator_sweep.py`, `tools/baseline_manager.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/review_tool.py`, `tools/test_flock_serialization.py`, `tools/test_parallel_sprint_lock.py`, `tools/test_agent_emulator.py`, `tools/test_run_multi_os_emulator_sweep.py`, `tools/test_jira_util.py`, `tools/test_jira_datacenter.py`, `tools/test_baseline_manager.py`, `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10279`
+- **Test Description**:
+  1. *G-04 PID-Bound Lock Re-Entrancy, `0o600` Lock Permissions & Daemon Isolation (`TST-PRO-181.1`, dedicated `TestAtt10279*` classes in `tools/test_flock_serialization.py`, `tools/test_agent_emulator.py`, `tools/test_run_multi_os_emulator_sweep.py`, `tools/test_jira_util.py`)*:
+     • Verify `sprint_lock()` and `emulator_session_lock()` compare resolved `os.path.realpath`, scope `ATT_*_LOCK_HELD`/`OWNER_PID`/`PATH` exports strictly to default lock paths, reject bare/stale/unrelated owner-PID env vars while allowing same-PID and active-ancestor live-flock re-entrancy (preserving `./gradlew:212` `ATT_SPRINT_LOCK_HELD=1` for synchronous children), verify shared `agent_emulator.sanitized_daemon_env()` strips `ATT_*_LOCK_*` at BOTH `agent_emulator.py:690` and `run_multi_os_emulator_sweep.py:596`, verify `0o600` mode on all 3 lock files, and verify `agent_emulator.py` skips `flock(LOCK_UN)` when `acquired_at is None`. Tag `@tst("TST-PRO-181.1")`.
+  2. *G-04 Merge Smoke Safety, Audited Overrides & Emulator Sweep Lock (`TST-PRO-181.2`, dedicated `TestAtt10279*` classes in `tools/test_parallel_sprint_lock.py`, `tools/test_run_multi_os_emulator_sweep.py`)*:
+     • Verify post-squash compile smoke passes `timeout=`, `stdin=DEVNULL`, and `start_new_session=True` with process-group teardown on timeout; verify `--sync-indexes` uses bounded `timeout=` and fails closed on non-zero exit; verify `.env.jira.{agent1,agent2,coordinator,qa}` in `WARM_CONFIG_SYMLINKS`; verify `ATT_SKIP_MERGE_*` fails closed without `ATT_SKIP_MERGE_REASON` and emits an audited stderr warning + `Merge-Bypass:` trailer when provided; verify squash commit message check enforces exact `\b<clean_key>\b`; verify `run_sweep()` acquires `emulator_session_lock` and CLI supports `--no-strict-multi-screen`. Tag `@tst("TST-PRO-181.2")`.
+  3. *G-05 HTTP/Subprocess Timeouts, Bearer-Safe Sanitized Attachments & TLS Warning (`TST-PRO-181.3`, dedicated `TestAtt10279*` classes in `tools/test_jira_util.py`, `tools/test_jira_datacenter.py`, `tools/test_baseline_manager.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify bounded `timeout=` on both `jira_util.py` `urlopen()` calls; verify `upload_attachment()` uses `get_headers()` auth (Bearer PAT + Basic), sanitizes CRLF/quote filenames in `Content-Disposition`, and redacts tokens in error logs/exceptions via `sanitize_secrets()`; verify `get_ssl_context()` warns to `stderr` when `JIRA_SSL_VERIFY=false`; verify `baseline_manager.py` `adb install -r` bounded `timeout=` + `TimeoutExpired` handling; AST-verify `0` unbounded `subprocess.{run,check_output,call}` calls across all 8 tools (`140` sites, incl. `76` in `verify_requirement_governance.py` and `>= 120s` in `parallel_sprint_lock.git_cmd`) and `wc -l tools/jira_util.py <= 13,540` with `0` new non-test `tools/*.py` scripts. Tag `@tst("TST-PRO-181.3")`.
+  4. *G-05 Atomic JSONL Persistence, Corrupt-Line Safety & DST-Aware CEST / Single-Source Vendor Map (`TST-PRO-181.4`, dedicated `TestAtt10279*` classes in `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `record_sprint_metrics()` and `refresh_human_acceptance_rates()` write via temp-file + `os.fsync` + `os.replace`, leave original file intact on simulated write crash, warn to `stderr`, and preserve malformed raw JSONL lines; verify `method_scorecard.aggregate_process_metrics()` (`:253`) warns to `stderr` and skips corrupt lines without crashing while `verify_requirement_governance.py:2464` `--check-metrics` stays strict; verify `collect_git_metrics()` emits `+01:00` for CET winter weeks and `+02:00` for CEST summer weeks via `ZoneInfo("Europe/Berlin")` and `method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS is jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS` across both import paths. Tag `@tst("TST-PRO-181.4")`.
+
+---
+
+### TST-PRO-182: **Kover-Instrumented & Parallel-Fork Unit Test Isolation, WAL Pragma Resilience & Coordinator Drain Suite (`ATT-10493`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-PRO-182` (`REQ-PRO-182.1`, `REQ-PRO-182.2`, `REQ-PRO-182.3`)
+- **Component**: `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinator.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/devices/hrv/RrArtifactFilterPerformanceEquivalenceTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinatorTest.kt`
+- **Jira**: `ATT-10493`
+- **Test Description**:
+  1. *Robolectric SQLite WAL Isolation & Retry (`TST-PRO-182.1`, `MeasuredNfrBenchmarkTest.kt`)*:
+     • Verify `MeasuredNfrBenchmarkTest` uses `Application::class` isolation, closes tracked open DBs via `OpenDatabaseTracker` in `cleanupAllDatabases()`, retries transient `SQLiteDatabaseLockedException` on `PRAGMA journal_mode=WAL` (`enableWalWithRetry`) with `PRAGMA busy_timeout=5000`, and passes both `TST-NFR-003` and `TST-NFR-010` normally and with `-PenableKover=true`. Tag `@Tst("TST-PRO-182.1")`.
+  2. *Instrumentation-Aware Latency Benchmark Calibration (`TST-PRO-182.2`, `RrArtifactFilterPerformanceEquivalenceTest.kt`, `ExtendedRtsOdometrySmootherTest.kt`)*:
+     • Verify `RrArtifactFilterPerformanceEquivalenceTest` and `ExtendedRtsOdometrySmootherTest` pass under both normal and `-PenableKover=true` runs using instrumentation detection and multi-sample median latency while retaining strict `< 250 ms` and `< 1000 ms` uninstrumented budgets and all bit-exact equivalence / concurrency / output assertions. Tag `@Tst("TST-PRO-182.2")`.
+  3. *Deterministic `supervisorJob` Child Cancellation & Drain (`TST-PRO-182.3`, `WorkoutPostProcessingCoordinatorTest.kt`)*:
+     • Verify `WorkoutPostProcessingCoordinator.resetForTesting()` deterministically cancels and drains active/in-flight `supervisorJob` children before returning so subsequent tests observe zero leaked coroutines or stale override invocations, and verify `testFaultIsolation_stageExceptionContinuesPipelineClearsActiveStateAndPostsWarning_tstTrk091_1` passes cleanly normally and with `-PenableKover=true`. Tag `@Tst("TST-PRO-182.3")`.
+
+---
+
+### TST-PRO-183: **Non-Vacuous `androidTest/` Verification, Clean Device Hygiene & `@Tst` Traceability Suite (`ATT-10283`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Integration, On-Device Manual
+- **Requirement(s)**: `REQ-PRO-183` (`REQ-PRO-183.1`, `REQ-PRO-183.2`, `REQ-PRO-183.3`)
+- **Component**: `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AndroidTestHarness.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/testing/Tst.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/GoldenWorkoutE2eAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/MultiLocaleUiSweepAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ActivityLifecycleResilienceAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/AppSmokeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ComposeLayoutAuditHelper.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/DialogsMultiLocaleComposeAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDevicePolarBackupAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/PolarRetrySyncBannerAndroidTest.kt`, `app/src/androidTest/java/com/atrainingtracker/trainingtracker/ui/aftermath/SwimWorkoutAdjustCardAndroidTest.kt`
+- **Jira**: `ATT-10283`
+- **Test Description**:
+  1. *Fail-Closed E2E Live Sample Persistence (`TST-PRO-183.1`, `GoldenWorkoutE2eAndroidTest.kt`)*:
+     • Run `GoldenWorkoutE2eAndroidTest` on `emulator-5554` and verify `TrackerService` live 1-Hz sampling creates and populates real workout sample rows before pause and after resume within bounded `waitUntil` polling without any synthetic SQLite table/row fallback. Tag `@Tst("TST-PRO-183.1")`.
+  2. *Fail-Closed Multi-Locale Sweep, Tab, Tuning Category & Locale Checks (`TST-PRO-183.2`, `DeepSubscreensMultiLocaleComposeAndroidTest.kt`, `MultiLocaleUiSweepAndroidTest.kt`, `ActivityLifecycleResilienceAndroidTest.kt`)*:
+     • Verify `DeepSubscreensMultiLocaleComposeAndroidTest` explicitly fails if the Map & Graphs tab or any of the 4 Advanced Tuning categories is missing; verify `MultiLocaleUiSweepAndroidTest` invokes `ComposeLayoutAuditHelper.assertComposeScreenHealthy(...)` across drawer/Offline Maps destinations and asserts `TrackingMode.PAUSED` after `REQUEST_PAUSE_TRACKING`; verify `ActivityLifecycleResilienceAndroidTest` asserts `configuration.locales[0].language == "de"`. Tag `@Tst("TST-PRO-183.2")`.
+  3. *Instrumented Harness Hygiene, Bitmap Lifecycle, Teardown & `@Tst` Traceability (`TST-PRO-183.3`, all `androidTest/` files)*:
+     • Verify zero `/sdcard/Pictures/` writes and zero empty `catch` blocks across `androidTest/`, `try/finally` null-checked `Bitmap.recycle()`, bounded `waitUntil`/idling waits replacing fixed sleeps, real Compose semantics & callback checks on `EditDevicePolarBackupAndroidTest`, `PolarRetrySyncBannerAndroidTest`, and `SwimWorkoutAdjustCardAndroidTest`, `WorkoutPostProcessingCoordinator.hasActiveWork()` drain before workout deletion, elevation cache & `auth_credentials_prefs.xml` cleanup in `SystemInterfaceIntegrationAndroidTest`, shared `GrantPermissionRule` helper, and `@Tst(...)` on 100% of `@Test` methods across Play and Opensource debug `androidTest` builds. Tag `@Tst("TST-PRO-183.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.255` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `TST-PRO-183` (`TST-PRO-183.1`–`.3`, `@Tst`-linked across all 10 `app/src/androidTest/` test classes / `18/18` `@Test` methods) to `[Verified]` after dual-flavor `androidTest` Kotlin compilation PASS, `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` `/sdcard/Pictures/ATT-*.png` pollution), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
+| `1.0.254` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `TST-PRO-183` (`TST-PRO-183.1`–`.3`) covering fail-closed E2E live 1-Hz sampling, strict UI sweep / tuning categories / pause / locale checks, `/sdcard/Pictures/` & Bitmap leak remediation, bounded waits, Compose semantics assertions, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` coverage across `app/src/androidTest/`. |
+| `1.0.253` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-linked across 6 unit/Compose suites + `TranslationParityTest` + `ArchitectureConformanceContractTest`) to `[Verified]` after `75/75` Tier-1 tests PASS, `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10259/`). |
+| `1.0.252` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Added `[Planned]` `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-targeted across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`, `TranslationParityTest`) covering `G-04`/`G-05`/`G-06` fixes. |
+| `1.0.251` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `TST-PRO-182` (`TST-PRO-182.1`–`.3`, `@Tst`-linked in `MeasuredNfrBenchmarkTest`, `RrArtifactFilterPerformanceEquivalenceTest`, `ExtendedRtsOdometrySmootherTest`, `WorkoutPostProcessingCoordinatorTest`) to `[Verified]` after `96/96` normal and `94/94` `-PenableKover=true` (`testPlayDebugUnitTest.ic`) targeted unit/contract test runs passed with `0` failures. |
+| `1.0.250` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Added `[Planned]` `TST-PRO-182` (`TST-PRO-182.1`–`.3`) covering `MeasuredNfrBenchmarkTest` Robolectric WAL retry/isolation, `RrArtifactFilterPerformanceEquivalenceTest` & `ExtendedRtsOdometrySmootherTest` instrumentation-aware benchmark calibration, and `WorkoutPostProcessingCoordinator.resetForTesting()` deterministic `supervisorJob` child drain under normal and `-PenableKover=true` runs. |
+| `1.0.249` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `TST-PRO-181` (`TST-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |
+| `1.0.248` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Added `[Planned]` `TST-PRO-181` (`TST-PRO-181.1`–`.4`, Findings `G-04`/`G-05`) specifying dedicated `TestAtt10279*` test classes (`ATT-9515 AC 2`) covering PID-bound default-path `flock` re-entrancy & `0o600` lock modes, shared `sanitized_daemon_env()` (`agent_emulator.py:690` + `run_multi_os_emulator_sweep.py:596`), PTY/timeout-safe post-squash smoke check & audited `ATT_SKIP_MERGE_*` overrides, `run_multi_os_emulator_sweep.py` lock + `--no-strict-multi-screen`, bounded HTTP/`140` subprocess timeouts (`76` in `verify_requirement_governance.py`) & Bearer-safe sanitized `upload_attachment()`, atomic `process_metrics.jsonl` writes + `method_scorecard.py:253` corrupt-line warn/skip, and `ZoneInfo("Europe/Berlin")` DST bounds + dual-path single-source `KNOWN_STAGE6_PLAN_MODEL_VENDORS`. |
+| `1.0.247` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `TST-PRO-180` (`TST-PRO-180.1`–`.4`, `@tst`-linked across 7 Python test suites) to `[Verified]` after `616/616` targeted Python unit tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `verify_requirement_governance.py` PASS. |
+| `1.0.246` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Added `[Planned]` `TST-PRO-180` (`TST-PRO-180.1`–`.4`, Findings `G-01`/`G-02`/`G-03` + folded `ATT-10435`) covering role separation, fail-closed transitions & `get_config(role=role)`, worktree `--git-common-dir` `.env.jira*` & `auto_gate`/`--skip-tripwires`/`baseline_manager`, hardware/PO/SYS.4 evidence integrity, and weekly ASPICE audit template parity + `jira_util.py <= 13,540` LoC ceiling. |
 | `1.0.245` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Promoted `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `@tst`-linked in `tools/test_retro_rollup.py`) to `[Verified]` after `test_retro_rollup.py` (`7/7`), `test_jira_util.py`, `test_jira_accounts.py`, and `ATT-10536` backfill + idempotency checks passed. |
 | `1.0.244` | 2026-12-25 | Lane 2 Author (`ATT-10791`, `--as agent1`) | `ATT-10791` | Added `[Planned]` `TST-PRO-179` (`TST-PRO-179.1`–`.4`, `Q51-04`) covering `post-weekly-rollup` role/4-section extraction & stub supersession, `close-retro` Coordinator authorship & section-body enforcement, `cmd_move` `Final Review (Human)` `agent1` guard, and `ATT-10614` backfill + LoC ceiling verification. |
 | `1.0.243` | 2026-12-25 | Lane 2 Author (`ATT-10789`, `--as agent1`) | `ATT-10789` | Promoted `TST-PRO-178` (`TST-PRO-178.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_story_points.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after `213/213` Python unit tests PASS across all 4 suites (`0` fail, `0` err, `0` skip) and governance checks PASS. |

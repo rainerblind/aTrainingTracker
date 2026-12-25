@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.geo
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.ClimbDeduplicator
 import com.atrainingtracker.trainingtracker.database.RouteSource
@@ -88,6 +90,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testSingleCanonicalPolylineProjectionExists_TST_GEO_003() {
         val duplicatePresent = try {
             Class.forName("com.atrainingtracker.trainingtracker.routes.PolylineProjection")
@@ -111,6 +114,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testCosLatIsotropyAt50North_eastWestNorthSouthAndDiagonalWithin0_5Percent_TST_GEO_003() {
         val origin = LatLng(50.0, 9.0)
         val offsetMeters = 80.0
@@ -239,6 +243,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testHighLatitude65NorthDiagonalAccuracy_TST_GEO_003() {
         val origin = LatLng(65.0, 25.0)
         val offsetMeters = 100.0
@@ -260,6 +265,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testEdgeCases_emptySingleDegenerateAndNearPolar_TST_GEO_003() {
         assertNull(GeoMath.projectOntoPolyline(emptyList(), LatLng(50.0, 9.0)))
 
@@ -286,6 +292,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testNonFiniteInputs_neverPoisonSegmentPolylineOrElevationGain_TST_GEO_003() {
         val origin = LatLng(50.0, 9.0)
         val end = offsetPoint(origin, northMeters = 0.0, eastMeters = 1000.0)
@@ -335,6 +342,7 @@ class GeoMathTest {
     }
 
     @Test
+    @Tst("TST-GEO-003")
     fun testUnifiedElevationGainHysteresis_andTcxGpxParity_TST_GEO_003() {
         // Noise below 2.0 m hysteresis produces 0.0 m gain
         val jitterOnly = listOf(100.0, 101.5, 100.2, 101.9, 100.1, 101.0, null, Double.NaN, Double.POSITIVE_INFINITY)

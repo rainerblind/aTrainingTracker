@@ -248,8 +248,8 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @return List of LapData objects, or empty list if no laps found.
      */
     @NonNull
-    public java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData> getLaps(long workoutId) {
-        java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData> laps = new java.util.ArrayList<>();
+    public java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData> getLaps(long workoutId) {
+        java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData> laps = new java.util.ArrayList<>();
         SQLiteDatabase db = getDatabase();
         try (Cursor cursor = db.query(
                 Laps.TABLE,
@@ -287,7 +287,7 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                     String name = nameIdx != -1 && !cursor.isNull(nameIdx) ? cursor.getString(nameIdx) : null;
                     String desc = descIdx != -1 && !cursor.isNull(descIdx) ? cursor.getString(descIdx) : null;
 
-                    laps.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
+                    laps.add(new com.atrainingtracker.trainingtracker.domain.laps.LapData(
                             id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
                             getNullableDouble(cursor, avgVoIdx),
                             getNullableDouble(cursor, avgGctIdx),
@@ -315,8 +315,8 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @return Map of workoutId to list of LapData objects.
      */
     @NonNull
-    public java.util.Map<Long, java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData>> getLapsForWorkouts(@NonNull java.util.List<Long> workoutIds) {
-        java.util.Map<Long, java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData>> result = new java.util.HashMap<>();
+    public java.util.Map<Long, java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData>> getLapsForWorkouts(@NonNull java.util.List<Long> workoutIds) {
+        java.util.Map<Long, java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData>> result = new java.util.HashMap<>();
         if (workoutIds.isEmpty()) {
             return result;
         }
@@ -369,12 +369,12 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
                         String name = nameIdx != -1 && !cursor.isNull(nameIdx) ? cursor.getString(nameIdx) : null;
                         String desc = descIdx != -1 && !cursor.isNull(descIdx) ? cursor.getString(descIdx) : null;
 
-                        java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData> list = result.get(wId);
+                        java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData> list = result.get(wId);
                         if (list == null) {
                             list = new java.util.ArrayList<>();
                             result.put(wId, list);
                         }
-                        list.add(new com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
+                        list.add(new com.atrainingtracker.trainingtracker.domain.laps.LapData(
                                 id, wId, lapNr, timeStart, timeTotal, distTotal, speedAvg, name, desc,
                                 getNullableDouble(cursor, avgVoIdx),
                                 getNullableDouble(cursor, avgGctIdx),
@@ -423,13 +423,13 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
      * @param workoutId The ID of the workout.
      * @param recalculatedLaps The list of updated LapData objects.
      */
-    public void replaceCroppedLaps(long workoutId, @NonNull java.util.List<com.atrainingtracker.trainingtracker.ui.aftermath.LapData> recalculatedLaps) {
+    public void replaceCroppedLaps(long workoutId, @NonNull java.util.List<com.atrainingtracker.trainingtracker.domain.laps.LapData> recalculatedLaps) {
         SQLiteDatabase db = getDatabase();
         db.beginTransaction();
         try {
             db.delete(Laps.TABLE, Laps.WORKOUT_ID + " = ?", new String[]{String.valueOf(workoutId)});
             long newLapNr = 1;
-            for (com.atrainingtracker.trainingtracker.ui.aftermath.LapData lap : recalculatedLaps) {
+            for (com.atrainingtracker.trainingtracker.domain.laps.LapData lap : recalculatedLaps) {
                 // Reject zero-duration/zero-distance phantom laps (REQ-TRK-002 / ATT-896)
                 if (lap.getTimeTotalS() <= 0 && lap.getDistanceTotalM() <= 0.0) {
                     continue;

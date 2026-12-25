@@ -417,30 +417,10 @@ data class LocationMarker(
 )
 
 /**
- * Data class to encapsulate a single point in a track with optional synchronized telemetry.
- * (REQ-UI-201 / ATT-1391)
+ * Compatibility typealias pointing to canonical [com.atrainingtracker.trainingtracker.geo.PathPoint]
+ * (REQ-UI-201, REQ-GEO-004.2 / ATT-10231).
  */
-data class PathPoint @JvmOverloads constructor(
-    val distance: Double,
-    val latLng: LatLng,
-    val altitude: Double? = null,
-    val timeSec: Long = 0L,
-    val hr: Int? = null,
-    val power: Int? = null,
-    val speedMps: Double? = null,
-    val slope: Double? = null,
-    val wPrimeBalKj: Double? = null,
-    val hrvDfaA1: Double? = null,
-    val hrvRmssd: Double? = null,
-    val hrvArtifactRate: Double? = null,
-    val cadence: Int? = null,
-    val verticalOscillationCm: Double? = null,
-    val groundContactTimeMs: Double? = null,
-    val stepLengthM: Double? = null,
-    val verticalRatioPct: Double? = null,
-    val groundContactBalancePct: Double? = null,
-    val temperatureC: Double? = null
-)
+typealias PathPoint = com.atrainingtracker.trainingtracker.geo.PathPoint
 
 /**
  * Individual telemetry charts eligible for persisted per-chart visibility toggles inside the

@@ -26,17 +26,22 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkContinuation
 import androidx.work.WorkManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executor
 
 /**
  * Unit tests verifying ExportManager unique work enqueueing, dual tagging, invalidation cancellation,
@@ -92,6 +97,8 @@ class ExportManagerTest {
 
     @After
     fun tearDown() {
+        ExportManager.setRetryExecutorForTesting(null)
+        HealthConnectManager.syncWorkoutAsyncDelegate = null
         unmockkAll()
     }
 
@@ -248,6 +255,100 @@ class ExportManagerTest {
                 verify { mockRepo.updateExportStatus(any(), fileBaseName, null, format) }
             }
             verify { ExportStatusChangedBroadcaster.broadcastExportStatusChanged(mockContext, fileBaseName) }
+        } finally {
+            tempFilesDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-060.1")
+    fun testRetryFailedExports_scopedWorkNames_dedup_rawSensor_healthConnect_andFailureIsolation() {
+        val fileBaseName = "2026-12-25_13-00-00"
+        val workoutData = mockk<WorkoutData>(relaxed = true)
+        every { workoutData.fileBaseName } returns fileBaseName
+
+        // 1. Export-type-scoped unique work names prevent sibling queue collisions
+        val dropboxName = ExportManager.getRetryUniqueWorkName(fileBaseName, ExportType.DROPBOX, FileFormat.GPX)
+        val gdriveName = ExportManager.getRetryUniqueWorkName(fileBaseName, ExportType.GOOGLE_DRIVE, FileFormat.GPX)
+        assertEquals("export_retry_${fileBaseName}_DROPBOX_GPX", dropboxName)
+        assertNotEquals(dropboxName, gdriveName)
+        assertNotEquals(dropboxName, ExportManager.getUniqueWorkName(fileBaseName, FileFormat.GPX))
+
+        val tempFilesDir = Files.createTempDirectory("att_10258_retry").toFile()
+        try {
+            every { mockContext.filesDir } returns tempFilesDir
+            every { mockContinuation.then(any<OneTimeWorkRequest>()) } returns mockContinuation
+
+            // Create existing local GPX file, leave TCX missing
+            val gpxDir = File(tempFilesDir, FileFormat.GPX.dirName).apply { mkdirs() }
+            File(gpxDir, fileBaseName + FileFormat.GPX.fileEnding).writeText("<gpx/>")
+
+            every { mockRepo.getExportStatus(ExportInfo(fileBaseName, FileFormat.GPX, ExportType.FILE)) } returns ExportStatus.FINISHED_SUCCESS
+            every { mockRepo.getExportStatus(ExportInfo(fileBaseName, FileFormat.TCX, ExportType.FILE)) } returns ExportStatus.FINISHED_SUCCESS
+            every { mockRepo.getExportStatus(ExportInfo(fileBaseName, FileFormat.RAW_SENSOR, ExportType.FILE)) } returns ExportStatus.FINISHED_SUCCESS
+
+            // 2. Dropbox GPX with duplicate format + existing local file -> deduplicates & skips redundant FILE reset
+            exportManager.retryFailedExports(workoutData, ExportType.DROPBOX, listOf(FileFormat.GPX, FileFormat.GPX))
+            verify(exactly = 1) {
+                mockWorkManager.beginUniqueWork(dropboxName, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
+            }
+            verify(exactly = 0) {
+                mockRepo.updateExportStatus(any(), ExportInfo(fileBaseName, FileFormat.GPX, ExportType.FILE))
+            }
+            verify(exactly = 1) {
+                mockRepo.updateExportStatus(any(), ExportInfo(fileBaseName, FileFormat.GPX, ExportType.DROPBOX))
+            }
+
+            // 3. Google Drive TCX where local derived file is missing -> chains fileWork -> uploadWork
+            val gdriveTcxName = ExportManager.getRetryUniqueWorkName(fileBaseName, ExportType.GOOGLE_DRIVE, FileFormat.TCX)
+            exportManager.retryFailedExports(workoutData, ExportType.GOOGLE_DRIVE, listOf(FileFormat.TCX))
+            verify(exactly = 1) {
+                mockWorkManager.beginUniqueWork(gdriveTcxName, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
+            }
+            verify(exactly = 1) { mockContinuation.then(any<OneTimeWorkRequest>()) }
+            verify(exactly = 1) {
+                mockRepo.updateExportStatus(any(), ExportInfo(fileBaseName, FileFormat.TCX, ExportType.FILE))
+            }
+
+            // 4. Dropbox RAW_SENSOR (isDerivedExportFile == false) trusts FINISHED_SUCCESS without single-file path check
+            val dropboxRawName = ExportManager.getRetryUniqueWorkName(fileBaseName, ExportType.DROPBOX, FileFormat.RAW_SENSOR)
+            exportManager.retryFailedExports(workoutData, ExportType.DROPBOX, listOf(FileFormat.RAW_SENSOR))
+            verify(exactly = 1) {
+                mockWorkManager.beginUniqueWork(dropboxRawName, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
+            }
+            verify(exactly = 0) {
+                mockRepo.updateExportStatus(any(), ExportInfo(fileBaseName, FileFormat.RAW_SENSOR, ExportType.FILE))
+            }
+
+            // 5. Health Connect routes to HealthConnectManager.syncWorkoutAsync(..., forceSync = true)
+            var hcSyncCalls = 0
+            var hcForceSync = false
+            HealthConnectManager.syncWorkoutAsyncDelegate = { _, wd, force ->
+                if (wd === workoutData) {
+                    hcSyncCalls += 1
+                    hcForceSync = force
+                }
+            }
+            exportManager.retryFailedExports(workoutData, ExportType.COMMUNITY, listOf(FileFormat.HEALTH_CONNECT))
+            assertEquals("HealthConnectManager.syncWorkoutAsync must be invoked once", 1, hcSyncCalls)
+            assertTrue("HealthConnectManager.syncWorkoutAsync must pass force = true", hcForceSync)
+
+            // 6. WorkManager unavailable fallback updates strictly (exportType, format) — never exportType = null
+            every { TrainingApplication.isWorkManagerAvailable() } returns false
+            exportManager.retryFailedExports(workoutData, ExportType.GOOGLE_DRIVE, listOf(FileFormat.FIT))
+            verify(exactly = 1) {
+                mockRepo.updateExportStatus(any(), ExportInfo(fileBaseName, FileFormat.FIT, ExportType.GOOGLE_DRIVE))
+            }
+            verify(exactly = 0) { mockRepo.updateExportStatus(any(), fileBaseName, null, FileFormat.FIT) }
+
+            // 7. retryFailedExportsAsync dispatches via background executor
+            var executorInvoked = false
+            ExportManager.setRetryExecutorForTesting(Executor { command ->
+                executorInvoked = true
+                command.run()
+            })
+            ExportManager.retryFailedExportsAsync(mockContext, workoutData, ExportType.COMMUNITY, listOf(FileFormat.HEALTH_CONNECT))
+            assertTrue("retryFailedExportsAsync must dispatch through background executor", executorInvoked)
         } finally {
             tempFilesDir.deleteRecursively()
         }

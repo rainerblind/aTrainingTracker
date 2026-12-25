@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -28,6 +30,7 @@ import kotlin.math.exp
 class PowerHrDynamicsCalculatorTest {
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testSyntheticStepResponseIdentification() {
         val n = 3600 // 1 hour at 1 Hz
         val trueTau = 35.0
@@ -70,6 +73,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testCardiacDriftIdentification() {
         val n = 3600 // 1 hour
         val startTau = 30.0
@@ -103,6 +107,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testInsufficientDurationRejection() {
         // Less than 20 minutes (1,199 samples)
         val shortP = List(1199) { 200.0 }
@@ -111,6 +116,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testNullOrEmptyInputHandling() {
         assertNull(PowerHrDynamicsCalculator.calculate(null, emptyList()))
         assertNull(PowerHrDynamicsCalculator.calculate(emptyList(), null))
@@ -118,6 +124,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testZeroPowerVarianceRejection() {
         // Completely constant power (zero variance)
         val constP = List(1800) { 200.0 }
@@ -126,6 +133,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTrajectorySimulation() {
         val power = doubleArrayOf(100.0, 200.0, 200.0, 200.0, 100.0)
         val trajectory = PowerHrDynamicsCalculator.simulateTrajectory(
@@ -144,6 +152,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTimestampAwareTrajectorySimulationMatchesContinuousTimeModel() {
         val tau = 30.0
         val hr0 = 70.0
@@ -181,6 +190,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTimestampAwareSimulationClampsIntervals() {
         val tau = 20.0
         val hr0 = 80.0
@@ -204,6 +214,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testTimestampAwareDoubleArrayOverload() {
         val power = doubleArrayOf(150.0, 250.0, 300.0)
         val timestamps = longArrayOf(10L, 15L, 25L)
@@ -234,6 +245,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testFilterWarmUpContinuity() {
         val tau = 40.0
         val hr0 = 80.0
@@ -264,6 +276,7 @@ class PowerHrDynamicsCalculatorTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testPhysiologicalPlausibilityGates() {
         val n = 3600
         val validPower = List(n) { if ((it / 300) % 2 == 0) 150.0 else 250.0 }

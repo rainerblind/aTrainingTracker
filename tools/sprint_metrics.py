@@ -1868,42 +1868,89 @@ def calculate_spc_limits(history, current_metrics=None):
     }
 
 
+def _atomic_write_jsonl(target, raw_lines):
+    """Atomically persists JSONL lines via same-dir temp file + flush + os.fsync + os.replace (REQ-PRO-181.4)."""
+    import tempfile
+
+    target_path = Path(target)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(target_path.parent),
+            prefix=f".{target_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tf:
+            tmp_path = tf.name
+            for line in raw_lines:
+                tf.write(line if line.endswith("\n") else line + "\n")
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, str(target_path))
+        tmp_path = None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def _read_jsonl_entries_preserving_corrupt(target):
+    """
+    Reads JSONL entries, warning to stderr on malformed lines and preserving them as
+    (is_valid, payload_or_raw_line) tuples so rewrites never silently drop data (REQ-PRO-181.4).
+    """
+    entries = []
+    if not target.exists():
+        return entries
+    with open(target, "r", encoding="utf-8") as f:
+        for lineno, line in enumerate(f, 1):
+            line_str = line.strip()
+            if not line_str:
+                continue
+            try:
+                entries.append((True, json.loads(line_str)))
+            except json.JSONDecodeError as exc:
+                print(
+                    f"Warning: Malformed JSONL line {lineno} in {target} ({exc}); preserving raw line.",
+                    file=sys.stderr,
+                )
+                entries.append((False, line_str))
+    return entries
+
+
 def record_sprint_metrics(metrics_dict, filepath=DEFAULT_METRICS_PATH, repo_root=None):
     """
     Idempotently appends or updates the sprint metrics record in JSON Lines format.
     If a record with the same sprint_id or sprint_name exists, it is updated.
+    Writes atomically (temp-file + fsync + os.replace) and warns/preserves malformed lines.
     """
     target = Path(repo_root) / filepath if repo_root else Path(filepath)
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    records = []
-    if target.exists():
-        with open(target, "r", encoding="utf-8") as f:
-            for line in f:
-                line_str = line.strip()
-                if not line_str:
-                    continue
-                try:
-                    records.append(json.loads(line_str))
-                except json.JSONDecodeError:
-                    continue
-
+    entries = _read_jsonl_entries_preserving_corrupt(target)
     s_id = metrics_dict.get("sprint_id")
     s_name = metrics_dict.get("sprint_name")
 
     updated = False
-    for idx, r in enumerate(records):
-        if (s_id and r.get("sprint_id") == s_id) or (s_name and r.get("sprint_name") == s_name):
-            records[idx] = metrics_dict
+    for idx, (is_valid, item) in enumerate(entries):
+        if is_valid and ((s_id and item.get("sprint_id") == s_id) or (s_name and item.get("sprint_name") == s_name)):
+            entries[idx] = (True, metrics_dict)
             updated = True
             break
 
     if not updated:
-        records.append(metrics_dict)
+        entries.append((True, metrics_dict))
 
-    with open(target, "w", encoding="utf-8") as f:
-        for r in records:
-            f.write(json.dumps(r, sort_keys=True) + "\n")
+    serialized = [
+        json.dumps(item, sort_keys=True) if is_valid else item
+        for is_valid, item in entries
+    ]
+    _atomic_write_jsonl(target, serialized)
 
     action = "Updated" if updated else "Recorded"
     print(f"{action} metrics for Sprint '{s_name}' (ID: {s_id}) in {target}.")
@@ -1917,20 +1964,24 @@ def record_sprint_metrics(metrics_dict, filepath=DEFAULT_METRICS_PATH, repo_root
 
 
 def load_historical_metrics(filepath=DEFAULT_METRICS_PATH, repo_root=None):
-    """Loads all historical metrics from the JSONL file."""
+    """Loads all valid historical metrics from the JSONL file, warning on malformed lines."""
     target = Path(repo_root) / filepath if repo_root else Path(filepath)
     if not target.exists():
         return []
 
     records = []
     with open(target, "r", encoding="utf-8") as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             line_str = line.strip()
             if not line_str:
                 continue
             try:
                 records.append(json.loads(line_str))
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as exc:
+                print(
+                    f"Warning: Skipping malformed JSONL line {lineno} in {target} ({exc}).",
+                    file=sys.stderr,
+                )
                 continue
     return records
 
@@ -1956,7 +2007,8 @@ def refresh_human_acceptance_rates(
     if not target.exists():
         return []
 
-    records = load_historical_metrics(filepath=filepath, repo_root=repo_root)
+    entries = _read_jsonl_entries_preserving_corrupt(target)
+    records = [item for is_valid, item in entries if is_valid]
     if not records:
         return []
 
@@ -2039,9 +2091,11 @@ def refresh_human_acceptance_rates(
         })
 
     if updated_summary:
-        with open(target, "w", encoding="utf-8") as f:
-            for r in records:
-                f.write(json.dumps(r, sort_keys=True) + "\n")
+        serialized = [
+            json.dumps(item, sort_keys=True) if is_valid else item
+            for is_valid, item in entries
+        ]
+        _atomic_write_jsonl(target, serialized)
 
     return updated_summary
 

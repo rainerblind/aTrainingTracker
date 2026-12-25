@@ -18,8 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 
 /**
  * Pure mathematical engine for calculating physiological training zone boundaries
@@ -53,6 +51,25 @@ object ZoneCalculationMath {
     const val MIN_KARVONEN_RESERVE = 20
     const val ZONE_7_POWER_CEILING = 2500
 
+    private const val COGGAN_Z1_FRACTION = 0.55
+    private const val COGGAN_Z2_FRACTION = 0.75
+    private const val COGGAN_Z3_FRACTION = 0.90
+    private const val COGGAN_Z4_FRACTION = 1.05
+    private const val COGGAN_Z5_FRACTION = 1.20
+    private const val COGGAN_Z6_FRACTION = 1.50
+
+    private const val HR_MAX_Z1_FRACTION = 0.59
+    private const val HR_MAX_Z2_FRACTION = 0.69
+    private const val HR_MAX_Z3_FRACTION = 0.79
+    private const val HR_MAX_Z4_FRACTION = 0.89
+
+    private const val THRESHOLD_Z1_HRR_FRACTION = 0.70
+    private const val THRESHOLD_Z1_FALLBACK_FRACTION = 0.85
+
+    private const val LTHR_Z1_FRACTION = 0.81
+    private const val LTHR_Z2_FRACTION = 0.89
+    private const val LTHR_Z3_FRACTION = 0.93
+
     /**
      * Calculates 7 Coggan cycling power zone boundaries from Functional Threshold Power (FTP, in Watts).
      *
@@ -72,12 +89,12 @@ object ZoneCalculationMath {
     fun calculateCogganPowerZones(ftp: Int): PowerZoneThresholds {
         require(ftp in MIN_FTP..MAX_FTP) { "FTP ($ftp W) must be in [$MIN_FTP, $MAX_FTP]" }
 
-        var z1 = Math.round(0.55 * ftp).toInt()
-        var z2 = Math.round(0.75 * ftp).toInt()
-        var z3 = Math.round(0.90 * ftp).toInt()
-        var z4 = Math.round(1.05 * ftp).toInt()
-        var z5 = Math.round(1.20 * ftp).toInt()
-        var z6 = Math.round(1.50 * ftp).toInt()
+        var z1 = Math.round(COGGAN_Z1_FRACTION * ftp).toInt()
+        var z2 = Math.round(COGGAN_Z2_FRACTION * ftp).toInt()
+        var z3 = Math.round(COGGAN_Z3_FRACTION * ftp).toInt()
+        var z4 = Math.round(COGGAN_Z4_FRACTION * ftp).toInt()
+        var z5 = Math.round(COGGAN_Z5_FRACTION * ftp).toInt()
+        var z6 = Math.round(COGGAN_Z6_FRACTION * ftp).toInt()
 
         // Monotonic ascending boundary rationalization (Zn >= Zn-1 + 1)
         if (z2 <= z1) z2 = z1 + 1
@@ -102,57 +119,26 @@ object ZoneCalculationMath {
 
     /**
      * Calculates 5 heart rate zone cutoffs using standard percentage of maximum heart rate (% of HRmax).
-     *
-     * Cutoffs:
-     * - Zone 1: <= 59% HRmax
-     * - Zone 2: <= 69% HRmax
-     * - Zone 3: <= 79% HRmax
-     * - Zone 4: <= 89% HRmax
-     * - Zone 5: > Z4, up to HRmax.
-     *
-     * @param hrMax Maximum Heart Rate in bpm (must be in [80, 240]).
-     * @return [HeartRateZoneThresholds] containing strictly ascending cutoffs Z1..Z4.
      */
     fun calculateHeartRateZonesMax(hrMax: Int): HeartRateZoneThresholds {
         require(hrMax in MIN_HR_MAX..MAX_HR_MAX) { "HRmax ($hrMax bpm) must be in [$MIN_HR_MAX, $MAX_HR_MAX]" }
 
-        var z1 = Math.round(0.59 * hrMax).toInt()
-        var z2 = Math.round(0.69 * hrMax).toInt()
-        var z3 = Math.round(0.79 * hrMax).toInt()
-        var z4 = Math.round(0.89 * hrMax).toInt()
+        var z1 = Math.round(HR_MAX_Z1_FRACTION * hrMax).toInt()
+        var z2 = Math.round(HR_MAX_Z2_FRACTION * hrMax).toInt()
+        var z3 = Math.round(HR_MAX_Z3_FRACTION * hrMax).toInt()
+        var z4 = Math.round(HR_MAX_Z4_FRACTION * hrMax).toInt()
 
-        // Monotonic rationalization
         if (z2 <= z1) z2 = z1 + 1
         if (z3 <= z2) z3 = z2 + 1
         if (z4 <= z3) z4 = z3 + 1
 
         require(z4 < hrMax) { "Zone 4 cutoff ($z4 bpm) must be strictly less than HRmax ($hrMax bpm)" }
 
-        return HeartRateZoneThresholds(
-            z1Max = z1,
-            z2Max = z2,
-            z3Max = z3,
-            z4Max = z4
-        )
+        return HeartRateZoneThresholds(z1Max = z1, z2Max = z2, z3Max = z3, z4Max = z4)
     }
 
     /**
      * Calculates 5 heart rate zone cutoffs using the Karvonen formula (Heart Rate Reserve).
-     *
-     * Formula:
-     * Target HR = round(HRrest + intensity% * (HRmax - HRrest))
-     *
-     * Cutoffs:
-     * - Zone 1: <= round(HRrest + 0.59 * HRR)
-     * - Zone 2: <= round(HRrest + 0.69 * HRR)
-     * - Zone 3: <= round(HRrest + 0.79 * HRR)
-     * - Zone 4: <= round(HRrest + 0.89 * HRR)
-     * - Zone 5: > Z4, up to HRmax.
-     *
-     * @param hrMax Maximum Heart Rate in bpm (must be in [80, 240]).
-     * @param hrRest Resting Heart Rate in bpm (must be in [30, 120]).
-     * @return [HeartRateZoneThresholds] containing strictly ascending cutoffs Z1..Z4.
-     * @throws IllegalArgumentException if bounds are violated, HRmax <= HRrest, or HRR < 20 bpm.
      */
     fun calculateKarvonenHeartRateZones(hrMax: Int, hrRest: Int): HeartRateZoneThresholds {
         require(hrMax in MIN_HR_MAX..MAX_HR_MAX) { "HRmax ($hrMax bpm) must be in [$MIN_HR_MAX, $MAX_HR_MAX]" }
@@ -164,42 +150,22 @@ object ZoneCalculationMath {
             "Heart Rate Reserve ($hrr bpm) must be at least $MIN_KARVONEN_RESERVE bpm"
         }
 
-        var z1 = Math.round(hrRest + 0.59 * hrr).toInt()
-        var z2 = Math.round(hrRest + 0.69 * hrr).toInt()
-        var z3 = Math.round(hrRest + 0.79 * hrr).toInt()
-        var z4 = Math.round(hrRest + 0.89 * hrr).toInt()
+        var z1 = Math.round(hrRest + HR_MAX_Z1_FRACTION * hrr).toInt()
+        var z2 = Math.round(hrRest + HR_MAX_Z2_FRACTION * hrr).toInt()
+        var z3 = Math.round(hrRest + HR_MAX_Z3_FRACTION * hrr).toInt()
+        var z4 = Math.round(hrRest + HR_MAX_Z4_FRACTION * hrr).toInt()
 
-        // Monotonic rationalization
         if (z2 <= z1) z2 = z1 + 1
         if (z3 <= z2) z3 = z2 + 1
         if (z4 <= z3) z4 = z3 + 1
 
         require(z4 < hrMax) { "Zone 4 cutoff ($z4 bpm) must be strictly less than HRmax ($hrMax bpm)" }
 
-        return HeartRateZoneThresholds(
-            z1Max = z1,
-            z2Max = z2,
-            z3Max = z3,
-            z4Max = z4
-        )
+        return HeartRateZoneThresholds(z1Max = z1, z2Max = z2, z3Max = z3, z4Max = z4)
     }
 
     /**
      * Calculates 5 heart rate zone cutoffs anchored to physiological thresholds HRVT1 and HRVT2 (REQ-PER-037.7).
-     *
-     * Invariants:
-     * - Zone 2 ceiling (Aerobic threshold) anchors strictly at [hrvt1].
-     * - Zone 4 ceiling (Anaerobic threshold / LTHR) anchors strictly at [hrvt2].
-     * - Zone 3 ceiling (Tempo) is the midpoint: round((hrvt1 + hrvt2) / 2.0).
-     * - Zone 1 ceiling (Active Recovery): if hrRest is valid and hrRest < hrvt1,
-     *   round(hrRest + 0.70 * (hrvt1 - hrRest)), otherwise round(0.85 * hrvt1).
-     * - Monotonic ascending rationalization ensures: z1Max < z2Max < z3Max < z4Max (< hrMax).
-     *
-     * @param hrvt1 Estimated HRVT1 heart rate in bpm (must be in [MIN_HR_MAX, MAX_HR_MAX]).
-     * @param hrvt2 Estimated HRVT2 heart rate in bpm (must be in [MIN_HR_MAX, MAX_HR_MAX]).
-     * @param hrMax Configured maximum heart rate in bpm (optional; must be > hrvt2 if present).
-     * @param hrRest Configured resting heart rate in bpm (optional).
-     * @return [HeartRateZoneThresholds] containing strictly ascending cutoffs Z1..Z4.
      */
     fun calculateThresholdAnchoredHeartRateZones(
         hrvt1: Int,
@@ -207,6 +173,34 @@ object ZoneCalculationMath {
         hrMax: Int? = null,
         hrRest: Int? = null
     ): HeartRateZoneThresholds {
+        validateThresholdInputs(hrvt1, hrvt2, hrMax)
+
+        var z2 = hrvt1
+        var z4 = hrvt2
+        var z3 = Math.round((hrvt1 + hrvt2) / 2.0).toInt()
+
+        var z1 = if (hrRest != null && hrRest in MIN_HR_REST..MAX_HR_REST && hrRest < hrvt1) {
+            Math.round(hrRest + THRESHOLD_Z1_HRR_FRACTION * (hrvt1 - hrRest)).toInt()
+        } else {
+            Math.round(THRESHOLD_Z1_FALLBACK_FRACTION * hrvt1).toInt()
+        }
+
+        if (z1 >= z2) z1 = z2 - 1
+        if (z3 <= z2) z3 = z2 + 1
+        if (z3 >= z4) z3 = z4 - 1
+        if (z4 <= z3) z4 = z3 + 1
+
+        require(isStrictlyAscending(z1, z2, z3, z4)) {
+            "Unable to form strictly ascending threshold-anchored zones for HRVT1=$hrvt1, HRVT2=$hrvt2"
+        }
+        if (hrMax != null) {
+            require(z4 < hrMax) { "Zone 4 cutoff ($z4 bpm) must be strictly less than HRmax ($hrMax bpm)" }
+        }
+
+        return HeartRateZoneThresholds(z1Max = z1, z2Max = z2, z3Max = z3, z4Max = z4)
+    }
+
+    private fun validateThresholdInputs(hrvt1: Int, hrvt2: Int, hrMax: Int?) {
         require(hrvt1 in MIN_LT1_HR..MAX_LT1_HR) {
             "HRVT1 ($hrvt1 bpm) must be in [$MIN_LT1_HR, $MAX_LT1_HR]"
         }
@@ -224,52 +218,41 @@ object ZoneCalculationMath {
                 "HRmax ($hrMax bpm) must be strictly greater than HRVT2 ($hrvt2 bpm)"
             }
         }
-
-        var z2 = hrvt1
-        var z4 = hrvt2
-        var z3 = Math.round((hrvt1 + hrvt2) / 2.0).toInt()
-
-        var z1 = if (hrRest != null && hrRest in MIN_HR_REST..MAX_HR_REST && hrRest < hrvt1) {
-            Math.round(hrRest + 0.70 * (hrvt1 - hrRest)).toInt()
-        } else {
-            Math.round(0.85 * hrvt1).toInt()
-        }
-
-        // Monotonic rationalization
-        if (z1 >= z2) z1 = z2 - 1
-        if (z3 <= z2) z3 = z2 + 1
-        if (z3 >= z4) z3 = z4 - 1
-        if (z4 <= z3) z4 = z3 + 1
-
-        require(z1 > 0 && z1 < z2 && z2 < z3 && z3 < z4) {
-            "Unable to form strictly ascending threshold-anchored zones for HRVT1=$hrvt1, HRVT2=$hrvt2"
-        }
-        if (hrMax != null) {
-            require(z4 < hrMax) { "Zone 4 cutoff ($z4 bpm) must be strictly less than HRmax ($hrMax bpm)" }
-        }
-
-        return HeartRateZoneThresholds(
-            z1Max = z1,
-            z2Max = z2,
-            z3Max = z3,
-            z4Max = z4
-        )
     }
 
     /**
      * Calculates 5 heart rate zone cutoffs anchored to Lactate Threshold Heart Rate (LTHR / LT2)
-     * using standard Friel/Coggan percentages (`REQ-SET-136.3`):
-     * - Zone 1 (Recovery): <= 81% LTHR
-     * - Zone 2 (Aerobic): <= 89% LTHR
-     * - Zone 3 (Tempo): <= 93% LTHR
-     * - Zone 4 (Sub-Threshold / Threshold): <= 100% LTHR
-     * - Zone 5 (VO2max / Supra-Threshold): > LTHR (up to optional [hrMax]).
+     * using standard Friel/Coggan percentages (`REQ-SET-136.3`).
      */
     fun calculateLthrAnchoredHeartRateZones(
         lthr: Int,
         hrMax: Int? = null,
         hrRest: Int? = null
     ): HeartRateZoneThresholds {
+        validateLthrInputs(lthr, hrMax, hrRest)
+
+        var z1 = Math.round(LTHR_Z1_FRACTION * lthr).toInt()
+        if (hrRest != null && z1 <= hrRest) {
+            z1 = hrRest + 1
+        }
+        var z2 = Math.round(LTHR_Z2_FRACTION * lthr).toInt()
+        var z3 = Math.round(LTHR_Z3_FRACTION * lthr).toInt()
+        val z4 = lthr
+
+        if (z2 <= z1) z2 = z1 + 1
+        if (z3 <= z2) z3 = z2 + 1
+        if (z3 >= z4) z3 = z4 - 1
+        if (z2 >= z3) z2 = z3 - 1
+        if (z1 >= z2) z1 = z2 - 1
+
+        require(isStrictlyAscending(z1, z2, z3, z4)) {
+            "Unable to form monotonic LTHR zones for LTHR=$lthr"
+        }
+
+        return HeartRateZoneThresholds(z1Max = z1, z2Max = z2, z3Max = z3, z4Max = z4)
+    }
+
+    private fun validateLthrInputs(lthr: Int, hrMax: Int?, hrRest: Int?) {
         require(lthr in MIN_LTHR..MAX_LTHR) {
             "LTHR ($lthr bpm) must be in [$MIN_LTHR, $MAX_LTHR]"
         }
@@ -289,30 +272,8 @@ object ZoneCalculationMath {
                 "HRrest ($hrRest bpm) must be strictly less than LTHR ($lthr bpm)"
             }
         }
-
-        var z1 = Math.round(0.81 * lthr).toInt()
-        if (hrRest != null && z1 <= hrRest) {
-            z1 = hrRest + 1
-        }
-        var z2 = Math.round(0.89 * lthr).toInt()
-        var z3 = Math.round(0.93 * lthr).toInt()
-        val z4 = lthr
-
-        if (z2 <= z1) z2 = z1 + 1
-        if (z3 <= z2) z3 = z2 + 1
-        if (z3 >= z4) z3 = z4 - 1
-        if (z2 >= z3) z2 = z3 - 1
-        if (z1 >= z2) z1 = z2 - 1
-
-        require(z1 > 0 && z1 < z2 && z2 < z3 && z3 < z4) {
-            "Unable to form monotonic LTHR zones for LTHR=$lthr"
-        }
-
-        return HeartRateZoneThresholds(
-            z1Max = z1,
-            z2Max = z2,
-            z3Max = z3,
-            z4Max = z4
-        )
     }
+
+    private fun isStrictlyAscending(z1: Int, z2: Int, z3: Int, z4: Int): Boolean =
+        z1 > 0 && z1 < z2 && z2 < z3 && z3 < z4
 }

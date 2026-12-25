@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "6cb804c32da275ef24a6e8b5dce78106b1fd76bb",
+  "files": {
+    "android_test_junit_summary.json": "bed1f8fbd16a7cb9fd28f429c24888e2447f50d638422caea51ed834e31ed225",
+    "evidence_summary.json": "6bbef75c57f1c183ddf75777b796b9fb402af3d54a2be9e3425f3221aafcc041",
+    "junit_summary.json": "3dd9b2ea82a4dfd5743cf2f8af8a232764a48c4fabff74f8807d167c90e8e681"
+  },
+  "generated_by": {
+    "script_sha256": "3e54c2a030b1d560856d6f4b2015febfc5ed018ac65fb9568def6ec55cc43da2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "cd6c56accb14a03460abfe13f6efca915b4dbbf3",
+  "integrated_source_tree_sha": "c635f5260dbec8fe03067e74a831d082b33f2f17af0cbc79fb4d360821eb3c55",
+  "integrated_sprint": "sprint/2026-12-25_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "6cb804c32da275ef24a6e8b5dce78106b1fd76bb",
+  "run_started_utc": "2026-12-25T19:27:12.504234+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10283"
+}

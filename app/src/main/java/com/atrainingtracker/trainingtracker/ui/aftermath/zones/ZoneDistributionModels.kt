@@ -21,28 +21,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.zones
 import androidx.compose.ui.graphics.Color
 
 /**
- * Upper heart rate bounds for Zones 1 through 4.
- * Zone 5 corresponds to HR > z4Max.
+ * Compatibility typealiases pointing to canonical zone threshold models in
+ * `com.atrainingtracker.trainingtracker.zones` (REQ-GEO-004.2 / ATT-10231).
  */
-data class HeartRateZoneThresholds(
-    val z1Max: Int,
-    val z2Max: Int,
-    val z3Max: Int,
-    val z4Max: Int
-)
-
-/**
- * Upper cycling power bounds in Watts for Zones 1 through 6.
- * Zone 7 corresponds to Power > z6Max (Neuromuscular Sprint Power).
- */
-data class PowerZoneThresholds(
-    val z1Max: Int,
-    val z2Max: Int,
-    val z3Max: Int,
-    val z4Max: Int,
-    val z5Max: Int,
-    val z6Max: Int
-)
+typealias HeartRateZoneThresholds = com.atrainingtracker.trainingtracker.zones.HeartRateZoneThresholds
+typealias PowerZoneThresholds = com.atrainingtracker.trainingtracker.zones.PowerZoneThresholds
 
 /**
  * Timestamped sensor sample used for distribution calculation.

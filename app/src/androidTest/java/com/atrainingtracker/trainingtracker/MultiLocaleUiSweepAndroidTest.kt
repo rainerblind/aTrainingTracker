@@ -18,20 +18,19 @@
 
 package com.atrainingtracker.trainingtracker
 
-import android.Manifest
 import android.content.Intent
-import android.os.Build
-import android.os.SystemClock
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
-import com.atrainingtracker.trainingtracker.database.WorkoutDeletionHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -42,27 +41,20 @@ import org.junit.runner.RunWith
 /**
  * Deterministic multi-screen navigation and tracking click-through instrumented verification
  * executed per OS/AVD and per active locale during the Multi-OS & 9-Language Emulator Sweep
- * (REQ-PRO-135.5, TST-PRO-135.5, ATT-8222; extended under REQ-TST-005.3, TST-TST-005.3, ATT-9922).
+ * (REQ-PRO-135.5, TST-PRO-135.5, ATT-8222; extended under REQ-TST-005.3, TST-TST-005.3, ATT-9922;
+ * hardened under REQ-PRO-183.2, ATT-10283).
  */
-// Linked test specs: TST-PRO-135, TST-PRO-135.5, TST-TST-005, TST-TST-005.3
 @RunWith(AndroidJUnit4::class)
 class MultiLocaleUiSweepAndroidTest {
 
-    @get:Rule
-    val permissionRule: GrantPermissionRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
-        )
-    } else {
-        GrantPermissionRule.grant(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-    }
+    @get:Rule(order = 0)
+    val permissionRule: GrantPermissionRule = AndroidTestHarness.createDefaultPermissionRule()
+
+    @get:Rule(order = 1)
+    val composeRule = createEmptyComposeRule()
 
     @Test
+    @Tst("TST-PRO-135.5", "TST-TST-005.3", "TST-PRO-183.2")
     fun sweepCoreScreensAndTrackingLifecycle_withoutCrashing_TST_PRO_135_5() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val appContext = instrumentation.targetContext
@@ -93,52 +85,98 @@ class MultiLocaleUiSweepAndroidTest {
 
         ActivityScenario.launch(MainActivityWithNavigation::class.java).use { scenario ->
             for (drawerId in drawerScreens) {
+                var statusBarTopPx = 0
                 scenario.onActivity { activity ->
                     assertFalse("Activity must stay alive before navigating", activity.isFinishing)
                     activity.navigateToDrawerItem(drawerId)
+                    statusBarTopPx = ComposeLayoutAuditHelper.resolveStatusBarTopPx(activity)
                 }
-                instrumentation.waitForIdleSync()
-                SystemClock.sleep(250L)
+                composeRule.waitUntil(timeoutMillis = 5_000L) {
+                    ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+                }
+                composeRule.waitForIdle()
                 scenario.onActivity { activity ->
                     assertFalse("Activity must remain healthy after navigating to $drawerId", activity.isFinishing)
+                }
+                ComposeLayoutAuditHelper.assertComposeScreenHealthy(
+                    composeRule = composeRule,
+                    screenLabel = "SweepDrawer[$drawerId]",
+                    statusBarTopPx = statusBarTopPx
+                )
+                if (NavRoutes.toSettingsBottomSheetType(drawerId) != null) {
+                    scenario.onActivity { activity ->
+                        activity.onBackPressedDispatcher.onBackPressed()
+                    }
+                    composeRule.waitForIdle()
                 }
             }
 
             // Exercise pushed Offline Maps route and return cleanly to Start Tracking
+            var offlineMapsStatusBarPx = 0
             scenario.onActivity { activity ->
                 activity.navController?.navigate(NavRoutes.OFFLINE_MAPS)
+                offlineMapsStatusBarPx = ComposeLayoutAuditHelper.resolveStatusBarTopPx(activity)
             }
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(250L)
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+            }
+            composeRule.waitForIdle()
             scenario.onActivity { activity ->
                 assertFalse("Activity must remain healthy on Offline Maps", activity.isFinishing)
-                activity.navigateToDrawerItem(R.id.drawer_start_tracking)
             }
-            instrumentation.waitForIdleSync()
-            SystemClock.sleep(250L)
+            ComposeLayoutAuditHelper.assertComposeScreenHealthy(
+                composeRule = composeRule,
+                screenLabel = "SweepRoute[OfflineMaps]",
+                statusBarTopPx = offlineMapsStatusBarPx
+            )
+
+            var startTrackingStatusBarPx = 0
+            scenario.onActivity { activity ->
+                activity.navigateToDrawerItem(R.id.drawer_start_tracking)
+                startTrackingStatusBarPx = ComposeLayoutAuditHelper.resolveStatusBarTopPx(activity)
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+            }
+            composeRule.waitForIdle()
+            ComposeLayoutAuditHelper.assertComposeScreenHealthy(
+                composeRule = composeRule,
+                screenLabel = "SweepDrawer[StartTrackingReturn]",
+                statusBarTopPx = startTrackingStatusBarPx
+            )
 
             // Exercise non-destructive Start -> Pause -> Stop tracking lifecycle
             var syntheticWorkoutId = -1L
             try {
+                val maxExistingWorkoutId = AndroidTestHarness.queryMaxWorkoutId(appContext)
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_START_TRACKING).setPackage(appContext.packageName)
                 )
-                val startDeadline = SystemClock.uptimeMillis() + 3000L
-                while (SystemClock.uptimeMillis() < startDeadline &&
-                    !TrainingApplication.isTracking() && !TrackerService.isRunning()
-                ) {
-                    SystemClock.sleep(100L)
-                }
-                syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
                 assertTrue(
-                    "Tracking must start during sweep",
-                    TrainingApplication.isTracking() || TrackerService.isRunning()
+                    "Tracking must start with a newly created workout ID during sweep",
+                    AndroidTestHarness.waitUntil(timeoutMs = 6_000L) {
+                        TrainingApplication.isTracking() &&
+                            TrackerService.isRunning() &&
+                            TrainingApplication.getActiveWorkoutID() > maxExistingWorkoutId
+                    }
                 )
+                syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
 
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_PAUSE_TRACKING).setPackage(appContext.packageName)
                 )
-                SystemClock.sleep(200L)
+                assertTrue(
+                    "Tracking must transition to TrackingMode.PAUSED after REQUEST_PAUSE_TRACKING",
+                    AndroidTestHarness.waitUntil(timeoutMs = 5_000L) {
+                        TrainingApplication.getTrackingMode() == TrackingMode.PAUSED &&
+                            TrainingApplication.isPaused()
+                    }
+                )
+                assertEquals(
+                    "TrackingMode must equal TrackingMode.PAUSED",
+                    TrackingMode.PAUSED,
+                    TrainingApplication.getTrackingMode()
+                )
                 if (syntheticWorkoutId <= 0L) {
                     syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
                 }
@@ -146,20 +184,17 @@ class MultiLocaleUiSweepAndroidTest {
                 appContext.sendBroadcast(
                     Intent(TrainingApplication.REQUEST_STOP_TRACKING).setPackage(appContext.packageName)
                 )
-                val stopDeadline = SystemClock.uptimeMillis() + 3000L
-                while (SystemClock.uptimeMillis() < stopDeadline &&
-                    (TrainingApplication.isTracking() || TrackerService.isRunning() || WorkoutPostProcessingCoordinator.hasActiveWork())
-                ) {
-                    if (syntheticWorkoutId <= 0L) {
-                        syntheticWorkoutId = TrainingApplication.getActiveWorkoutID()
+                assertTrue(
+                    "Tracking and post-processing must stop cleanly",
+                    AndroidTestHarness.waitUntil(timeoutMs = 8_000L) {
+                        !TrainingApplication.isTracking() &&
+                            !TrackerService.isRunning() &&
+                            !WorkoutPostProcessingCoordinator.hasActiveWork()
                     }
-                    SystemClock.sleep(100L)
-                }
+                )
                 assertFalse("Tracking must stop cleanly", TrainingApplication.isTracking())
             } finally {
-                if (syntheticWorkoutId > 0L) {
-                    WorkoutDeletionHelper(appContext).deleteWorkout(syntheticWorkoutId)
-                }
+                AndroidTestHarness.stopTrackingAndDeleteWorkout(appContext, syntheticWorkoutId)
             }
         }
     }

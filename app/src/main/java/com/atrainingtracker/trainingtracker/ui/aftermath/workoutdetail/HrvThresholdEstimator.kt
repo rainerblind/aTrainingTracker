@@ -24,23 +24,11 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import kotlin.math.abs
 
 /**
- * Protocol provenance for post-workout HRV threshold analysis (REQ-PER-036.1, REQ-PER-036.5).
+ * Compatibility typealiases pointing to canonical HRV threshold enums in
+ * `com.atrainingtracker.trainingtracker.zones` (REQ-PER-036, REQ-GEO-004.2 / ATT-10231).
  */
-enum class HrvProtocolType {
-    FREE_WORKOUT,
-    GUIDED_STEP,
-    GUIDED_RAMP
-}
-
-/**
- * Three-tier statistical confidence classification for estimated thresholds (REQ-PER-036.4).
- */
-enum class ThresholdConfidence {
-    HIGH,
-    MEDIUM,
-    LOW,
-    INSUFFICIENT_SPAN
-}
+typealias HrvProtocolType = com.atrainingtracker.trainingtracker.zones.HrvProtocolType
+typealias ThresholdConfidence = com.atrainingtracker.trainingtracker.zones.ThresholdConfidence
 
 /**
  * Decimated 60-second window sample or step average used for decorrelated regression (REQ-PER-036.2).

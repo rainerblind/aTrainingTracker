@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -89,6 +91,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testScheduleWhenWorkManagerUnavailableReturnsSafely() {
         every { TrainingApplication.isWorkManagerAvailable() } returns false
 
@@ -101,6 +104,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testScheduleWhenStravaDisconnectedCancelsWork() {
         every { TrainingApplication.getStravaAccessToken() } returns null
 
@@ -115,6 +119,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testScheduleWhenConnectedEnqueuesPeriodicWorkWith1DayInterval() {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
 
@@ -143,6 +148,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenStravaDisconnectedPrunesTTLAndReturnsSuccessWithoutSync() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns null
 
@@ -155,6 +161,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenConnectedInvokesSyncAndReturnsSuccess() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         coEvery { mockRoutesRepository.syncRoutesFromStrava() } returns true
@@ -168,6 +175,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenSyncReturnsFalseReturnsRetry() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         coEvery { mockRoutesRepository.syncRoutesFromStrava() } returns false
@@ -181,6 +189,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenExceptionThrownReturnsRetry() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         coEvery { mockRoutesRepository.syncRoutesFromStrava() } throws IOException("Strava API unreachable")
@@ -194,6 +203,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testScheduleWhenAutomatedSyncDisabledCancelsWork() {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         every { TrainingApplication.isAutomatedStravaRoutesSyncEnabled() } returns false
@@ -205,6 +215,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testScheduleRespectsCustomIntervalDays() {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         every { TrainingApplication.isAutomatedStravaRoutesSyncEnabled() } returns true
@@ -233,6 +244,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenAutomatedSyncDisabledReturnsSuccessWithoutSyncing() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         every { TrainingApplication.isAutomatedStravaRoutesSyncEnabled() } returns false
@@ -246,6 +258,7 @@ class StravaRoutesSyncWorkerTest {
     }
 
     @Test
+    @Tst("TST-EXP-009")
     fun testDoWorkWhenTokenRefreshReturnsNullReturnsSuccessWithoutSyncing() = runBlocking {
         every { TrainingApplication.getStravaAccessToken() } returns "valid_test_token"
         every { TrainingApplication.isAutomatedStravaRoutesSyncEnabled() } returns true

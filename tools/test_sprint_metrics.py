@@ -2002,5 +2002,79 @@ class TestAtt10307SprintMetricsBeifangAndContinuousPoReviews(unittest.TestCase):
         self.assertEqual(reloaded["quality_gates"]["continuous_po_reviews"]["individually_reviewed_tickets_count"], 5)
 
 
+class TestAtt10279AtomicJsonlPersistence(unittest.TestCase):
+    """ATT-10279 / TST-PRO-181.4: Atomic temp-file + fsync + os.replace JSONL rewrites & corrupt-line preservation."""
+
+    @tst("TST-PRO-181.4")
+    def test_record_and_refresh_atomic_fsync_replace_warn_and_preserve_corrupt_lines(self):
+        import io
+        import json
+        from pathlib import Path
+        from unittest.mock import patch
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            metrics_path = os.path.join(tmpdir, "process_metrics.jsonl")
+            corrupt_line = "{corrupt-jsonl-line-must-not-be-silently-dropped"
+            rec1 = {"sprint_id": 601, "sprint_name": "2026-12-24_03_Nacht", "quality_gates": {}}
+            with open(metrics_path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec1) + "\n" + corrupt_line + "\n")
+
+            fsync_calls = []
+            replace_calls = []
+            real_fsync = os.fsync
+            real_replace = os.replace
+
+            def spy_fsync(fd):
+                fsync_calls.append(fd)
+                return real_fsync(fd)
+
+            def spy_replace(src, dst):
+                replace_calls.append((src, dst))
+                return real_replace(src, dst)
+
+            stderr_buf = io.StringIO()
+            rec2 = {"sprint_id": 602, "sprint_name": "2026-12-25_01_Früh", "quality_gates": {}}
+            with patch("sprint_metrics.os.fsync", side_effect=spy_fsync), \
+                 patch("sprint_metrics.os.replace", side_effect=spy_replace), \
+                 patch("sys.stderr", stderr_buf):
+                sm.record_sprint_metrics(rec2, filepath=metrics_path)
+
+            self.assertEqual(len(fsync_calls), 1)
+            self.assertEqual(len(replace_calls), 1)
+            self.assertIn("Warning: Malformed JSONL line 2", stderr_buf.getvalue())
+            raw_after = Path(metrics_path).read_text(encoding="utf-8").splitlines()
+            self.assertIn(corrupt_line, raw_after)
+            self.assertEqual(len(raw_after), 3)
+
+            # refresh_human_acceptance_rates also preserves corrupt lines atomically
+            def fake_fetch(_sid, _sname):
+                return [{
+                    "key": "ATT-9001",
+                    "fields": {"issuetype": {"name": "Bug", "subtask": False}, "status": {"name": "Erledigt"}},
+                }]
+
+            stderr_ref = io.StringIO()
+            with patch("sprint_metrics.os.fsync", side_effect=spy_fsync), \
+                 patch("sprint_metrics.os.replace", side_effect=spy_replace), \
+                 patch("sys.stderr", stderr_ref):
+                updated = sm.refresh_human_acceptance_rates(fake_fetch, filepath=metrics_path)
+            self.assertEqual(len(updated), 2)
+            self.assertEqual(len(fsync_calls), 2)
+            self.assertEqual(len(replace_calls), 2)
+            self.assertIn("Warning: Malformed JSONL line 2", stderr_ref.getvalue())
+            raw_ref = Path(metrics_path).read_text(encoding="utf-8").splitlines()
+            self.assertIn(corrupt_line, raw_ref)
+
+            # Simulated crash during fsync leaves original file intact and cleans up temp file
+            before_crash = Path(metrics_path).read_text(encoding="utf-8")
+            with patch("sprint_metrics.os.fsync", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    sm.record_sprint_metrics({"sprint_id": 603, "sprint_name": "2026-12-25_02_Spät"}, filepath=metrics_path)
+            self.assertEqual(Path(metrics_path).read_text(encoding="utf-8"), before_crash)
+            leftovers = [n for n in os.listdir(tmpdir) if n.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+
+
 if __name__ == "__main__":
     unittest.main()

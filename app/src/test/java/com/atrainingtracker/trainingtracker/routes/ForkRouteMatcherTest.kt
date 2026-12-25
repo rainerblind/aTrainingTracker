@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
@@ -46,6 +48,7 @@ class ForkRouteMatcherTest {
     )
 
     @Test
+    @Tst("TST-MAP-043")
     fun projectOntoPolyline_calculatesAccurateDistanceAndCrossTrack() {
         val path = listOf(
             pt(48.5000, 9.0000, 0.0),
@@ -64,6 +67,7 @@ class ForkRouteMatcherTest {
     }
 
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_sharedDepartureCorridor_returnsMatchingRoutes() {
         // Two routes sharing first 1000m going North from 48.5000, 9.0000
         val sharedPath = listOf(
@@ -87,6 +91,7 @@ class ForkRouteMatcherTest {
     }
 
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_divergedOrReverseRoute_filtersOutRoute() {
         // Route 3 goes South instead of North
         val southRoutePath = listOf(
@@ -102,6 +107,7 @@ class ForkRouteMatcherTest {
     }
 
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_insufficientSharedPrefix_returnsEmpty() {
         // Route only shares 100m
         val shortRoutePath = listOf(
@@ -121,6 +127,7 @@ class ForkRouteMatcherTest {
      * TST-MAP-040.1: Spatial bounding box rejection (O(1)).
      */
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_spatialBoundingBoxRejection_discardsDistantRouteInO1() {
         // Distant route in Stuttgart (latitude 48.7758, longitude 9.1829), > 30km away
         val distantPath = listOf(
@@ -163,6 +170,7 @@ class ForkRouteMatcherTest {
      * TST-MAP-040.2: Sport-type pre-filtering.
      */
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_sportTypePreFiltering_filtersIncompatibleSport() {
         val sharedPath = listOf(
             pt(48.5000, 9.0000, 0.0),
@@ -211,6 +219,7 @@ class ForkRouteMatcherTest {
      * TST-MAP-043: Active selected route filtering in ForkRouteMatcher (REQ-MAP-041).
      */
     @Test
+    @Tst("TST-MAP-043")
     fun findCandidates_requireSelected_filtersOutUnselectedRoutes() {
         val sharedPath = listOf(
             pt(48.5000, 9.0000, 0.0),

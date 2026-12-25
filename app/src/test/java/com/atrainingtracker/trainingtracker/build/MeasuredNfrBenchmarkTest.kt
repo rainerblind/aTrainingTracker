@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import android.app.Application
 import android.app.Notification
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattService
@@ -27,6 +28,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.ServiceConnection
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseLockedException
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorManager
@@ -59,8 +62,13 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.ProxySensor
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.OpenDatabaseTracker
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
@@ -132,7 +140,7 @@ import kotlin.math.sin
 @OptIn(ExperimentalCoroutinesApi::class)
 @Suppress("LargeClass", "LongMethod", "CyclomaticComplexMethod", "ExplicitGarbageCollectionCall")
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class MeasuredNfrBenchmarkTest {
 
     companion object {
@@ -462,6 +470,18 @@ class MeasuredNfrBenchmarkTest {
         resetDbManagerSingleton(WorkoutSummariesDatabaseManager::class.java)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         com.atrainingtracker.trainingtracker.database.LapsDatabaseManager.resetForTesting(null)
+        resetDbManagerSingleton(WorkoutClusterDatabaseManager::class.java)
+        resetDbManagerSingleton(RoutesDatabaseManager::class.java)
+        resetDbManagerSingleton(KnownLocationsDatabaseManager::class.java)
+        resetDbManagerSingleton(ClimbsDatabaseManager::class.java)
+        OpenDatabaseTracker.getOpenDatabases().forEach { db ->
+            try {
+                if (db.isOpen) {
+                    db.close()
+                }
+            } catch (_: Throwable) {
+            }
+        }
         listOf(
             "WorkoutSummaries.db",
             "WorkoutSamples.db",
@@ -472,8 +492,26 @@ class MeasuredNfrBenchmarkTest {
             "Equipment.db",
             "KnownLocations.db",
             "WorkoutCluster.db",
+            "Routes.db",
             "Climbs.db"
         ).forEach { context.deleteDatabase(it) }
+    }
+
+    internal fun enableWalWithRetry(db: SQLiteDatabase, maxAttempts: Int = 6) {
+        var lastBusy: SQLiteDatabaseLockedException? = null
+        for (attempt in 0 until maxAttempts) {
+            try {
+                db.rawQuery("PRAGMA busy_timeout=5000", null).use { it.moveToFirst() }
+                db.rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
+                return
+            } catch (e: SQLiteDatabaseLockedException) {
+                lastBusy = e
+                if (attempt + 1 < maxAttempts) {
+                    Thread.sleep(25L * (attempt + 1))
+                }
+            }
+        }
+        throw lastBusy ?: IllegalStateException("Failed to enable WAL journal mode")
     }
 
     private fun buildTestableTrackerService(
@@ -792,10 +830,8 @@ class MeasuredNfrBenchmarkTest {
     @Tst("TST-NFR-003")
     fun testNfr003_periodicTickLatency_measuredBelow50Ms() {
         val sensorMap = mutableMapOf<SensorType, SensorData<*>>()
-        WorkoutSummariesDatabaseManager.getInstance(context).database
-            .rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
-        WorkoutSamplesDatabaseManager.getInstance(context).database
-            .rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
+        enableWalWithRetry(WorkoutSummariesDatabaseManager.getInstance(context).database)
+        enableWalWithRetry(WorkoutSamplesDatabaseManager.getInstance(context).database)
         val service = buildTestableTrackerService(sensorMap)
         try {
             val startIntent = Intent(context, TrackerService::class.java).apply {
@@ -1356,10 +1392,8 @@ class MeasuredNfrBenchmarkTest {
     @Test
     @Tst("TST-NFR-010")
     fun testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms() {
-        WorkoutSummariesDatabaseManager.getInstance(context).database
-            .rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
-        WorkoutSamplesDatabaseManager.getInstance(context).database
-            .rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
+        enableWalWithRetry(WorkoutSummariesDatabaseManager.getInstance(context).database)
+        enableWalWithRetry(WorkoutSamplesDatabaseManager.getInstance(context).database)
 
         val sensorMap = mutableMapOf<SensorType, SensorData<*>>()
         val service = buildTestableTrackerService(sensorMap)

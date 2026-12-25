@@ -152,7 +152,7 @@ def has_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
 def get_head_sha(repo_root=REPO_ROOT):
     try:
         return subprocess.check_output(
-            ["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+            ["git", "-C", repo_root, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL, timeout=30
         ).strip()
     except Exception:
         return "UNKNOWN"
@@ -175,6 +175,7 @@ def resolve_integrated_commit_for_head(repo_root=REPO_ROOT, commit_sha=None):
             ["git", "-C", repo_root, "rev-parse", "--abbrev-ref", "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
     except Exception:
         return None
@@ -193,7 +194,7 @@ def discover_changed_files(repo_root=REPO_ROOT, base_ref="develop"):
         ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
     ):
         try:
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
+            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=60)
             for line in out.splitlines():
                 if line.strip():
                     changed.add(line.strip())
@@ -1349,6 +1350,7 @@ def _get_base_commit_timestamp(repo_root=REPO_ROOT, base_ref="develop"):
             ["git", "-C", repo_root, "merge-base", base_ref, "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         if not mb:
             return None
@@ -1356,6 +1358,7 @@ def _get_base_commit_timestamp(repo_root=REPO_ROOT, base_ref="develop"):
             ["git", "-C", repo_root, "log", "-1", "--format=%ct", mb],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         return float(out) if out else None
     except Exception:
@@ -2287,6 +2290,7 @@ def _discover_dirty_working_tree_files(repo_root=REPO_ROOT):
             ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         )
         for line in out.splitlines():
             if line.strip():
@@ -2567,6 +2571,7 @@ def _get_head_commit_timestamp(repo_root=REPO_ROOT):
             ["git", "-C", repo_root, "log", "-1", "--format=%ct", "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            timeout=30,
         ).strip()
         return float(out) if out else None
     except Exception:
@@ -3860,25 +3865,30 @@ def run_static_analysis_baseline_check(repo_root=REPO_ROOT, base_ref="develop"):
 
 def resolve_jira_risk_tier(ticket_key, repo_root=REPO_ROOT, role="agent1"):
     """
-    ATT-10125 (C49-05): Query Jira customfield_10206 / labels for the ticket's authoritative risk tier.
+    ATT-10125 (C49-05) / ATT-10278 (G-02): Query Jira customfield_10206 / labels for the ticket's authoritative risk tier.
+    Resolves .env.jira* in repo_root or primary worktree via --git-common-dir fallback.
     Returns (tier_or_None, source_or_None, note_or_None).
     Skips cleanly without calling sys.exit(1) when .env.jira* / JIRA_API_TOKEN are absent (CI/offline tests).
     """
-    has_env = (
-        os.path.isfile(os.path.join(repo_root, ".env.jira"))
-        or (bool(role) and os.path.isfile(os.path.join(repo_root, f".env.jira.{role}")))
-        or bool(os.environ.get("JIRA_API_TOKEN") or os.environ.get("JIRA_TOKEN"))
-    )
-    if not has_env:
-        return None, None, "Jira risk-tier cross-check skipped (offline/no Jira config)."
-
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import jira_util
 
+    base_env, role_env = jira_util.resolve_jira_env_paths(repo_root=repo_root, role=role)
+    has_env = (
+        os.path.isfile(base_env)
+        or (bool(role_env) and os.path.isfile(role_env))
+        or bool(os.environ.get("JIRA_API_TOKEN") or os.environ.get("JIRA_TOKEN"))
+    )
+    if not has_env:
+        return None, None, "Jira risk-tier cross-check skipped (offline/no Jira config)."
+
     try:
-        config = jira_util.get_config(role=role)
+        try:
+            config = jira_util.get_config(role=role, repo_root=repo_root)
+        except TypeError:
+            config = jira_util.get_config(role=role)
         base_url = (config.get("JIRA_URL") or "").rstrip("/")
         url = f"{base_url}/rest/api/2/issue/{ticket_key}?fields=labels,{jira_util.RISK_TIER_FIELD_ID}"
         issue = jira_util.jira_request(url, role=role)
@@ -3998,10 +4008,10 @@ def run_automated_gates(
 
     checks = []
 
-    # 0. Jira Risk-Tier Cross-Check when --advance-jira or explicit jira_tier is set (ATT-10125, C49-05)
+    # 0. Jira Risk-Tier Cross-Check when --write-bundle, --advance-jira, or explicit jira_tier is set (ATT-10125 / ATT-10278)
     tier_mismatch_blocked = False
     resolved_jira_tier = None
-    if advance_jira or jira_tier is not None:
+    if write_bundle or advance_jira or jira_tier is not None:
         tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = check_tier_against_jira(
             claimed_tier=tier,
             ticket_key=ticket_key,
@@ -4179,18 +4189,37 @@ def run_automated_gates(
     elif run_detekt:
         detekt_res = run_detekt_check(files, repo_root=repo_root)
     else:
-        detekt_res = {
-            "passed": True,
-            "skipped": True,
-            "modified_kt_files": [],
-            "findings": [],
-            "ignored_unmodified_findings": 0,
-            "failure_kind": None,
-            "infra_failure": False,
-            "infra_reason": None,
-            "infra_diagnostics": None,
-            "details": "Skipped (--skip-detekt).",
-        }
+        modified_kt = [f for f in files if f.endswith(".kt")]
+        if require_test_evidence and modified_kt:
+            flag_label = "--write-bundle" if write_bundle else "--advance-jira"
+            detekt_res = {
+                "passed": False,
+                "skipped": True,
+                "modified_kt_files": modified_kt,
+                "findings": [],
+                "ignored_unmodified_findings": 0,
+                "failure_kind": "skip_detekt_blocked",
+                "infra_failure": False,
+                "infra_reason": None,
+                "infra_diagnostics": None,
+                "details": (
+                    f"BLOCKED: {flag_label} --skip-detekt is prohibited when Kotlin (.kt) files changed "
+                    f"({len(modified_kt)} file(s): {', '.join(modified_kt[:3])}) (ATT-10278 / G-02)."
+                ),
+            }
+        else:
+            detekt_res = {
+                "passed": True,
+                "skipped": True,
+                "modified_kt_files": [],
+                "findings": [],
+                "ignored_unmodified_findings": 0,
+                "failure_kind": None,
+                "infra_failure": False,
+                "infra_reason": None,
+                "infra_diagnostics": None,
+                "details": "Skipped (--skip-detekt).",
+            }
     detekt_chk = {
         "name": "detekt_diff",
         "passed": detekt_res["passed"],

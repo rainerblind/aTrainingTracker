@@ -92,6 +92,9 @@ class ExportStatusDataProviderTest {
         val fitDetail = groupData.details.firstOrNull { it.formatName == "String_${FileFormat.FIT.uiNameId}" }
         assertNotNull("FIT detail must be synthesized when absent from legacy database rows", fitDetail)
         assertEquals("FIT status must be UNWANTED", "String_${ExportStatus.UNWANTED.uiNameId}", fitDetail?.status)
+        assertEquals("Typed FIT exportStatus must be UNWANTED", ExportStatus.UNWANTED, fitDetail?.exportStatus)
+        assertEquals("Typed FIT fileFormat must be FIT", FileFormat.FIT, fitDetail?.fileFormat)
+        assertEquals("Group exportType must be FILE", ExportType.FILE, groupData.exportType)
 
         // Verify order corresponds to ExportType.FILE.exportToFileFormats
         val expectedFormatOrder = ExportType.FILE.exportToFileFormats.map { "String_${it.uiNameId}" }

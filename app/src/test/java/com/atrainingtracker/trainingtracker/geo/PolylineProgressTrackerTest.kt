@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.geo
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.SphericalUtil
@@ -41,6 +43,7 @@ class PolylineProgressTrackerTest {
     )
 
     @Test
+    @Tst("TST-GEO-001")
     fun testCrossProduct() {
         val a = LatLng(0.0, 0.0)
         val b = LatLng(1.0, 0.0)
@@ -56,6 +59,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testCreateStartGateAndFinishGate() {
         val startGate = PolylineProgressTracker.createGate(samplePath, isStartGate = true, gateThresholdMeters = 50.0, sampleOffset = 1)
         assertNotNull(startGate)
@@ -69,6 +73,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testForwardStartGateCrossingDetection() {
         val startGate = PolylineProgressTracker.createGate(samplePath, isStartGate = true, gateThresholdMeters = 50.0, sampleOffset = 1)!!
 
@@ -96,6 +101,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testReverseStartGateCrossingRejection() {
         val startGate = PolylineProgressTracker.createGate(samplePath, isStartGate = true, gateThresholdMeters = 50.0, sampleOffset = 1)!!
 
@@ -118,6 +124,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testParallelPassWithoutSignFlipRejection() {
         val startGate = PolylineProgressTracker.createGate(samplePath, isStartGate = true, gateThresholdMeters = 50.0, sampleOffset = 1)!!
 
@@ -140,6 +147,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testGateCrossingOutsideDistanceThresholdRejection() {
         val startGate = PolylineProgressTracker.createGate(samplePath, isStartGate = true, gateThresholdMeters = 30.0, sampleOffset = 1)!!
 
@@ -158,6 +166,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testFinishGateCrossingDetection() {
         val finishGate = PolylineProgressTracker.createGate(samplePath, isStartGate = false, gateThresholdMeters = 50.0, sampleOffset = 1)!!
 
@@ -184,6 +193,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testOrthogonalSegmentProjectionExactMidpoint() {
         // Point halfway between samplePath[0] (47.0) and samplePath[1] (47.002)
         val midLocation = LatLng(47.001, 10.0)
@@ -199,6 +209,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testOrthogonalSegmentProjectionWithLateralOffset() {
         // Lateral offset 0.0003 deg longitude (~22m at lat 47)
         val offsetLocation = LatLng(47.001, 10.0003)
@@ -212,6 +223,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testSinglePointPolylineProjection() {
         val singleList = listOf(samplePath.first())
         val proj = PolylineProgressTracker.projectLocation(singleList, LatLng(47.001, 10.0))
@@ -223,6 +235,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testBlendedRemainingDistanceConvergence() {
         val totalDistance = 1000.0
 
@@ -256,6 +269,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testHeadingAlignment() {
         assertTrue(PolylineProgressTracker.isHeadingAligned(0.0, 30.0, 45.0))
         assertTrue(PolylineProgressTracker.isHeadingAligned(350.0, 10.0, 45.0)) // Wrap-around 20 deg diff
@@ -264,6 +278,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testEquirectangularProjectionOnDiagonalSegmentAt50N() {
         // TST-GEO-002.1: At 50N, verify diagonal segment orthogonal projection parameter t
         // is immune to longitudinal scaling distortion under lateral offset.
@@ -289,6 +304,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testGateOrthogonalityAt50N() {
         // TST-GEO-002.2: Verify virtual gate endpoints form true physical 90-degree angle
         // to diagonal track vector at 50 degrees North.
@@ -309,6 +325,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testOutAndBackWindowedSegmentContinuityUnderLateralJitter() {
         // TST-GEO-002.3: On an out-and-back course with overlapping outbound and return legs,
         // windowed forward search maintains outbound segment continuity under lateral GPS jitter.
@@ -345,6 +362,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testCorridorExceedanceFallsBackToGlobalSearch() {
         // TST-GEO-002.4: When lateral distance exceeds maxCorridorMeters (50m),
         // tracker falls back to global search for off-route recovery and route rejoin.
@@ -373,6 +391,7 @@ class PolylineProgressTrackerTest {
     }
 
     @Test
+    @Tst("TST-GEO-001")
     fun testStatelessCallerBackwardCompatibility() {
         // TST-GEO-002.5: Calling projectLocation without lastSegmentIndex performs global search
         val midLocation = LatLng(47.005, 10.0)

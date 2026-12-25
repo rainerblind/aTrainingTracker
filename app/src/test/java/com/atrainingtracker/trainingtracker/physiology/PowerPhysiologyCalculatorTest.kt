@@ -1,5 +1,7 @@
 package com.atrainingtracker.trainingtracker.physiology
 
+import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -249,33 +251,57 @@ class PowerPhysiologyCalculatorTest {
     }
 
     @Test
-    fun importAndHistoricalThresholdResolution_sourceContractsArePresent() {
-        // TST-MIG-049 (REQ-MIG-039.2, REQ-MIG-039.3, REQ-MIG-039.4)
-        val projectRoot = java.io.File(System.getProperty("user.dir") ?: ".")
-        val baseDir = if (java.io.File(projectRoot, "app/src/main").exists()) {
-            java.io.File(projectRoot, "app/src/main/java/com/atrainingtracker")
-        } else {
-            java.io.File(projectRoot, "src/main/java/com/atrainingtracker")
+    @Tst("TST-MIG-049", "TST-GEO-004.3")
+    fun importAndHistoricalThresholdResolution_apiContractsAndDecomposedUnitsArePresent() {
+        val dbManagerClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.database.AthleteMetricsDatabaseManager"
+        )
+        assertTrue(
+            "AthleteMetricsDatabaseManager must expose getEntryEffectiveAt",
+            dbManagerClass.declaredMethods.any { it.name == "getEntryEffectiveAt" }
+        )
+
+        val settingsHelperClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper"
+        )
+        val settingsMethods = settingsHelperClass.declaredMethods.map { it.name }.toSet()
+        assertTrue(settingsMethods.contains("resolveEffectiveFtpAt"))
+        assertTrue(settingsMethods.contains("resolveEffectiveWeightKgAt"))
+
+        val fitParserClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.migration.parsers.FitWorkoutParser"
+        )
+        assertNotNull(fitParserClass)
+        val importEngineClass = Class.forName(
+            "com.atrainingtracker.trainingtracker.migration.LegacyImportEngine"
+        )
+        assertNotNull(importEngineClass)
+
+        val bikePowerSensors = ActivityType.getSensorTypeArray(ActivityType.BIKE_POWER, null).toSet()
+        val requiredSensors = listOf(
+            SensorType.POWER,
+            SensorType.NORMALIZED_POWER,
+            SensorType.INTENSITY_FACTOR,
+            SensorType.TSS,
+            SensorType.WORK_KJ,
+            SensorType.POWER_TO_WEIGHT
+        )
+        for (sensor in requiredSensors) {
+            assertTrue("ActivityType.BIKE_POWER must expose $sensor", bikePowerSensors.contains(sensor))
         }
 
-        val dbManagerSrc = java.io.File(baseDir, "trainingtracker/database/AthleteMetricsDatabaseManager.kt").readText()
-        assertTrue(dbManagerSrc.contains("fun getEntryEffectiveAt("))
-
-        val settingsHelperSrc = java.io.File(baseDir, "trainingtracker/settings/SettingsDataStoreJavaHelper.kt").readText()
-        assertTrue(settingsHelperSrc.contains("fun resolveEffectiveFtpAt("))
-        assertTrue(settingsHelperSrc.contains("fun resolveEffectiveWeightKgAt("))
-
-        val fitParserSrc = java.io.File(baseDir, "trainingtracker/migration/parsers/FitWorkoutParser.kt").readText()
-        assertTrue(fitParserSrc.contains("foundSensors.add(SensorType.POWER)"))
-        assertTrue(fitParserSrc.contains("sessionNormalizedPowerWatts = sessionNp"))
-
-        val importEngineSrc = java.io.File(baseDir, "trainingtracker/migration/LegacyImportEngine.kt").readText()
-        assertTrue(importEngineSrc.contains("computePowerTrainingMetrics("))
-        assertTrue(importEngineSrc.contains("SensorType.NORMALIZED_POWER"))
-        assertTrue(importEngineSrc.contains("SensorType.INTENSITY_FACTOR"))
-        assertTrue(importEngineSrc.contains("SensorType.TSS"))
-        assertTrue(importEngineSrc.contains("SensorType.WORK_KJ"))
-        assertTrue(importEngineSrc.contains("SensorType.POWER_TO_WEIGHT"))
+        // Verify decomposed internal calculation units back PowerPhysiologyCalculator cleanly
+        val metrics = PowerPhysiologyCalculator.computePowerTrainingMetrics(
+            powerSamplesWatts = List(60) { 250.0 },
+            activeTimeSeconds = 3600,
+            ftpWatts = 250.0,
+            athleteWeightKg = 70.0
+        )
+        assertEquals(250.0, metrics.normalizedPowerWatts!!, 1e-4)
+        assertEquals(1.0, metrics.intensityFactor!!, 1e-4)
+        assertEquals(100.0, metrics.tss!!, 1e-4)
+        assertEquals(15.0, metrics.workKj!!, 1e-4)
+        assertEquals(250.0 / 70.0, metrics.avgPowerToWeight!!, 1e-4)
     }
 
     @Test

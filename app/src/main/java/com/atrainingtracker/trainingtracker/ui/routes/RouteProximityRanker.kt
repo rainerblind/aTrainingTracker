@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.routes
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.routes.RouteAutoDetector
+import com.atrainingtracker.trainingtracker.routes.RouteSportMatcher
 import com.google.android.gms.maps.model.LatLng
 
 private const val DEFAULT_FILTER_RADIUS_METERS = 1000.0f
@@ -33,12 +34,8 @@ object RouteProximityRanker {
     /**
      * Checks if a route's sport type is compatible with the active sport discipline (REQ-UI-310 / ATT-2668).
      */
-    fun matchesSport(routeSport: BSportType, activeSport: BSportType?): Boolean {
-        if (activeSport == null || activeSport == BSportType.UNKNOWN || activeSport == BSportType.CONFLICT) {
-            return true
-        }
-        return routeSport == activeSport || routeSport == BSportType.UNKNOWN
-    }
+    fun matchesSport(routeSport: BSportType, activeSport: BSportType?): Boolean =
+        RouteSportMatcher.matchesSport(routeSport, activeSport)
 
     /**
      * Filters routes strictly within [radiusMeters] from [currentLocation], matching [activeSport],

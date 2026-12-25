@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager.MyLocation
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
@@ -34,6 +36,7 @@ import org.junit.Test
 class HomeLocationResolverTest {
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_withDesignatedHomeLocation_returnsDesignatedLocation() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         val loc1 = MyLocation(1L, 48.5, 9.2, "Gasthaus Hirsch", 350.0, 200, 50, false, ElevationSource.LEGACY_RAW, false)
@@ -50,6 +53,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_withoutDesignatedHome_eliminatesSubstringFalsePositives_returnsHighestHitCount() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         val loc1 = MyLocation(1L, 48.5, 9.2, "Rathausplatz", 350.0, 200, 5, false, ElevationSource.LEGACY_RAW, false)
@@ -65,6 +69,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_withoutDesignatedHome_returnsLocationWithHighestHitCount() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         val loc1 = MyLocation(10L, 48.5, 9.2, "Start Spot A", 350.0, 200, 4)
@@ -80,6 +85,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_withoutDesignatedHome_whenHitCountsAreZero_fallsBackToFirstLocation() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         val loc1 = MyLocation(100L, 48.5, 9.2, "First Fallback", 350.0, 200, 0)
@@ -94,6 +100,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_withEmptyDatabase_returnsNull() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         every { manager.allLocations } returns emptyList()
@@ -103,6 +110,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHome_whenExceptionThrown_returnsNullSafely() {
         val manager = mockk<KnownLocationsDatabaseManager>()
         every { manager.allLocations } throws RuntimeException("DB locked")
@@ -115,6 +123,7 @@ class HomeLocationResolverTest {
      * TST-MAP-038.1: Unit tests for resolveHomeLocationId hierarchy.
      */
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHomeLocationId_withExplicitHome_returnsExplicitId() {
         val loc1 = MyLocation(10L, 48.5, 9.2, "Spot A", 300.0, 200, 100, false, ElevationSource.LEGACY_RAW, false)
         val loc2 = MyLocation(20L, 48.6, 9.3, "Spot B (Home)", 400.0, 200, 2, true, ElevationSource.MANUAL_USER, true)
@@ -125,6 +134,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHomeLocationId_withoutExplicitHome_returnsHighestHitCountId() {
         val loc1 = MyLocation(10L, 48.5, 9.2, "Spot A", 300.0, 200, 15)
         val loc2 = MyLocation(20L, 48.6, 9.3, "Spot B", 400.0, 200, 85)
@@ -135,6 +145,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHomeLocationId_withoutExplicitHome_whenAllHitCountsZero_returnsFirstId() {
         val loc1 = MyLocation(101L, 48.5, 9.2, "Spot First", 300.0, 200, 0)
         val loc2 = MyLocation(102L, 48.6, 9.3, "Spot Second", 400.0, 200, 0)
@@ -144,6 +155,7 @@ class HomeLocationResolverTest {
     }
 
     @Test
+    @Tst("TST-MAP-038.1")
     fun resolveHomeLocationId_withEmptyList_returnsNull() {
         val resolvedId = HomeLocationResolver.resolveHomeLocationId(emptyList())
         assertNull(resolvedId)

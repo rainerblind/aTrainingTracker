@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -698,11 +699,12 @@ fun EditWorkoutClusterIdentityDialog(
     val sportTypesList = rememberSportTypesList()
     val sportNames = remember(sportTypesList) { sportTypesList.map { it.name } }
 
-    var selectedSportName by remember {
-        mutableStateOf(
-            sportTypesList.find { it.id == cluster.probableSportId }?.name
-                ?: sportNames.firstOrNull().orEmpty()
-        )
+    val resolveSport = {
+        sportTypesList.find { it.id == cluster.probableSportId }?.name ?: sportNames.firstOrNull().orEmpty()
+    }
+    var selectedSportName by remember { mutableStateOf(resolveSport()) }
+    LaunchedEffect(sportTypesList) {
+        if (selectedSportName.isEmpty() && sportTypesList.isNotEmpty()) selectedSportName = resolveSport()
     }
 
     AppModalBottomSheet(

@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
@@ -121,6 +123,7 @@ class RouteClimbsRepositoryTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testRouteWithPath_defaultClimbsIsEmpty() {
         val summary = createSummary(1L)
         val route = RouteWithPath(summary = summary, path = createPath())
@@ -128,6 +131,7 @@ class RouteClimbsRepositoryTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testToMapRoute_propagatesClimbsToMapRoute() {
         val summary = createSummary(1L)
         val climb = createTestClimb(1L)
@@ -141,6 +145,7 @@ class RouteClimbsRepositoryTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testRoutesRepository_enrichesRouteFromClimbsDatabase() = runTest {
         val summary = createSummary(42L)
         val path = createPath()
@@ -161,6 +166,7 @@ class RouteClimbsRepositoryTest {
     }
 
     @Test
+    @Tst("TST-GEO-004.4")
     fun testRoutesRepository_fallbackOnTheFlyDetectionWhenDatabaseReturnsEmpty() = runTest {
         val summary = createSummary(99L)
         // Sustained climb: 2000m length, 150m gain = 7.5% grade (exceeds min 500m, 20m, 3%)

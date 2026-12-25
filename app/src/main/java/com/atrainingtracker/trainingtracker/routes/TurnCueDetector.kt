@@ -19,11 +19,9 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * Configuration parameters for geometric turn cue synthesis (REQ-MAP-028 / ATT-3494).
@@ -61,6 +59,32 @@ object TurnCueDetector {
 
     private const val HALF_CIRCLE_DEGREES = 180.0
     private const val FULL_CIRCLE_DEGREES = 360.0
+    private const val HALF_CIRCLE_FLOAT = 180f
+    private const val FULL_CIRCLE_FLOAT = 360f
+    private const val DEDUP_EPSILON_METERS = 1e-4f
+    private const val WINDOW_EPSILON_METERS = 1e-4
+    private const val SEGMENT_LEN_EPSILON = 1e-6
+    private const val SPIKE_CORRIDOR_TOLERANCE_DEG = 15.0f
+    private const val SHORT_UTURN_CONFIRM_DEG = 70.0f
+    private const val SHORT_CORNER_PRIORITY_DEG = 40.0f
+    private const val LONG_CURVE_THRESHOLD_DEG = 50.0f
+    private const val LONG_CURVE_SHORT_CONFIRM_DEG = 15.0f
+    private const val PEAK_DELTA_TOLERANCE_DEG = 0.5f
+    private const val DEPARTURE_PIN_MIN_DELTA_DEG = 60.0f
+    private const val JITTER_CHORD_HALF_SPAN_METERS = 20.0
+    private const val JITTER_MIN_PERP_DISP_METERS = 3.5f
+    private const val DEFAULT_LEGACY_MIN_SEPARATION_METERS = 30.0
+
+    private data class GeometryBuffers(
+        val distances: DoubleArray,
+        val rawBearings: FloatArray
+    )
+
+    private data class ClusterSpan(
+        val startIdx: Int,
+        val endIdx: Int,
+        val maxDelta: Float
+    )
 
     /**
      * Extracts existing turn waypoints from [route] or synthesizes them from [route.path] geometry.
@@ -102,7 +126,12 @@ object TurnCueDetector {
         for (i in 1 until coordinates.size) {
             val p1 = coordinates[i - 1]
             val p2 = coordinates[i]
-            val d = RouteAutoDetector.computeDistanceMeters(p1.latitude, p1.longitude, p2.latitude, p2.longitude).toDouble()
+            val d = RouteAutoDetector.computeDistanceMeters(
+                p1.latitude,
+                p1.longitude,
+                p2.latitude,
+                p2.longitude
+            ).toDouble()
             cumDist += d
             path.add(PathPoint(distance = cumDist, latLng = p2, altitude = 0.0))
         }
@@ -117,315 +146,389 @@ object TurnCueDetector {
         path: List<PathPoint>,
         config: TurnCueDetectorConfig = TurnCueDetectorConfig()
     ): List<TurnCue> {
-        if (path.size < config.minPointsCount) return emptyList()
+        val sanitized = prepareSanitizedPath(path, config) ?: return emptyList()
+        val buffers = computeGeometryBuffers(sanitized)
+        val totalDistance = buffers.distances.last()
+        return if (totalDistance < config.minRouteLengthMeters) {
+            emptyList()
+        } else {
+            val deltaArray = computeMultiScaleDeltas(sanitized, buffers, totalDistance, config)
+            resolveClustersToCues(sanitized, buffers.distances, deltaArray, totalDistance, config)
+        }
+    }
 
-        // 1. Pre-filtering: Duplicate point elimination (delta s < 10^-4 m)
+    private fun prepareSanitizedPath(path: List<PathPoint>, config: TurnCueDetectorConfig): List<PathPoint>? {
+        val deduplicated = if (path.size >= config.minPointsCount) deduplicatePath(path) else null
+        val sanitized = if (deduplicated != null && deduplicated.size >= config.minPointsCount) {
+            rejectMultipathSpikes(deduplicated, config)
+        } else {
+            null
+        }
+        return sanitized?.takeIf { it.size >= config.minPointsCount }
+    }
+
+    private fun deduplicatePath(path: List<PathPoint>): List<PathPoint> {
         val deduplicated = ArrayList<PathPoint>(path.size)
         deduplicated.add(path[0])
         for (i in 1 until path.size) {
             val prev = deduplicated.last()
             val curr = path[i]
             val d = RouteAutoDetector.computeDistanceMeters(
-                prev.latLng.latitude, prev.latLng.longitude,
-                curr.latLng.latitude, curr.latLng.longitude
+                prev.latLng.latitude,
+                prev.latLng.longitude,
+                curr.latLng.latitude,
+                curr.latLng.longitude
             )
-            if (d >= 1e-4f) {
+            if (d >= DEDUP_EPSILON_METERS) {
                 deduplicated.add(curr)
             }
         }
-        if (deduplicated.size < config.minPointsCount) return emptyList()
+        return deduplicated
+    }
 
-        // 2. Pre-filtering: Single-pass multipath rebound spike rejection
+    private fun rejectMultipathSpikes(
+        deduplicated: List<PathPoint>,
+        config: TurnCueDetectorConfig
+    ): List<PathPoint> {
         val sanitized = ArrayList<PathPoint>(deduplicated.size)
         sanitized.add(deduplicated[0])
-        var sIdx = 1
-        while (sIdx < deduplicated.size - 1) {
+        for (sIdx in 1 until deduplicated.size - 1) {
             val prev = sanitized.last()
             val curr = deduplicated[sIdx]
             val next = deduplicated[sIdx + 1]
-
-            val d1 = RouteAutoDetector.computeDistanceMeters(
-                prev.latLng.latitude, prev.latLng.longitude,
-                curr.latLng.latitude, curr.latLng.longitude
-            )
-            val d2 = RouteAutoDetector.computeDistanceMeters(
-                curr.latLng.latitude, curr.latLng.longitude,
-                next.latLng.latitude, next.latLng.longitude
-            )
-
-            if (d1 < config.spikeMaxLegMeters && d2 < config.spikeMaxLegMeters) {
-                val bIn = RouteAutoDetector.computeBearing(prev.latLng, curr.latLng)
-                val bOut = RouteAutoDetector.computeBearing(curr.latLng, next.latLng)
-                val spikeDelta = abs(computeSignedAngleDelta(bIn, bOut))
-                if (spikeDelta >= config.spikeDeflectionThresholdDeg) {
-                    val bCorridor = RouteAutoDetector.computeBearing(prev.latLng, next.latLng)
-                    val corridorDelta = abs(computeSignedAngleDelta(bIn, bCorridor))
-                    if (corridorDelta <= 15.0f) {
-                        // Multipath spike detected, omit curr
-                        sIdx++
-                        continue
-                    }
-                }
+            if (!isMultipathSpike(prev.latLng, curr.latLng, next.latLng, config)) {
+                sanitized.add(curr)
             }
-            sanitized.add(curr)
-            sIdx++
         }
         if (deduplicated.size > 1) {
             sanitized.add(deduplicated.last())
         }
-        if (sanitized.size < config.minPointsCount) return emptyList()
+        return sanitized
+    }
 
-        // 3. Pre-allocated flat primitive buffers & spherical geodesics
+    private fun isMultipathSpike(
+        prev: LatLng,
+        curr: LatLng,
+        next: LatLng,
+        config: TurnCueDetectorConfig
+    ): Boolean {
+        val d1 = RouteAutoDetector.computeDistanceMeters(prev.latitude, prev.longitude, curr.latitude, curr.longitude)
+        val d2 = RouteAutoDetector.computeDistanceMeters(curr.latitude, curr.longitude, next.latitude, next.longitude)
+        if (d1 >= config.spikeMaxLegMeters || d2 >= config.spikeMaxLegMeters) return false
+
+        val bIn = RouteAutoDetector.computeBearing(prev, curr)
+        val bOut = RouteAutoDetector.computeBearing(curr, next)
+        val spikeDelta = abs(computeSignedAngleDelta(bIn, bOut))
+        val bCorridor = RouteAutoDetector.computeBearing(prev, next)
+        return spikeDelta >= config.spikeDeflectionThresholdDeg &&
+            abs(computeSignedAngleDelta(bIn, bCorridor)) <= SPIKE_CORRIDOR_TOLERANCE_DEG
+    }
+
+    private fun computeGeometryBuffers(sanitized: List<PathPoint>): GeometryBuffers {
         val m = sanitized.size
         val distances = DoubleArray(m)
         val rawBearings = FloatArray(m - 1)
-
         distances[0] = 0.0
         for (k in 0 until m - 1) {
             val p1 = sanitized[k].latLng
             val p2 = sanitized[k + 1].latLng
             val segLen = RouteAutoDetector.computeDistanceMeters(
-                p1.latitude, p1.longitude,
-                p2.latitude, p2.longitude
+                p1.latitude,
+                p1.longitude,
+                p2.latitude,
+                p2.longitude
             ).toDouble()
             distances[k + 1] = distances[k] + segLen
-            rawBearings[k] = RouteAutoDetector.computeBearing(
-                p1.latitude, p1.longitude,
-                p2.latitude, p2.longitude
-            )
+            rawBearings[k] = RouteAutoDetector.computeBearing(p1.latitude, p1.longitude, p2.latitude, p2.longitude)
         }
+        return GeometryBuffers(distances, rawBearings)
+    }
 
-        val totalDistance = distances[m - 1]
-        if (totalDistance < config.minRouteLengthMeters) {
-            return emptyList()
-        }
-
-        // 4. Multi-scale lookaround chords with monotonic pointers & continuous boundary interpolation
+    private fun computeMultiScaleDeltas(
+        sanitized: List<PathPoint>,
+        buffers: GeometryBuffers,
+        totalDistance: Double,
+        config: TurnCueDetectorConfig
+    ): FloatArray {
+        val m = sanitized.size
         val deltaArray = FloatArray(m)
-
-        var prevShort = 0
-        var nextShort = 0
-        var prevLong = 0
-        var nextLong = 0
+        val shortPointers = IntArray(2)
+        val longPointers = IntArray(2)
 
         for (i in 1 until m - 1) {
-            val dCur = distances[i]
-            val curLat = sanitized[i].latLng.latitude
-            val curLon = sanitized[i].latLng.longitude
+            val dCur = buffers.distances[i]
             val isDepartureZone = dCur <= config.startDepartureWindowMeters
+            val deltaShort = computeWindowDelta(
+                sanitized = sanitized,
+                buffers = buffers,
+                index = i,
+                windowMeters = config.shortWindowMeters,
+                totalDistance = totalDistance,
+                isDepartureZone = isDepartureZone,
+                pointers = shortPointers
+            )
+            val deltaLong = computeWindowDelta(
+                sanitized = sanitized,
+                buffers = buffers,
+                index = i,
+                windowMeters = config.longWindowMeters,
+                totalDistance = totalDistance,
+                isDepartureZone = isDepartureZone,
+                pointers = longPointers
+            )
+            deltaArray[i] = selectMultiScaleDelta(deltaShort, deltaLong, isDepartureZone, config)
+        }
+        return deltaArray
+    }
 
-            // --- Short Window (W = config.shortWindowMeters) ---
-            val dInShort = maxOf(0.0, dCur - config.shortWindowMeters)
-            while (prevShort < i - 1 && distances[prevShort + 1] <= dInShort) {
-                prevShort++
-            }
-            val bInShort = if (isDepartureZone || prevShort + 1 == i || (dCur - dInShort) <= 1e-4) {
-                rawBearings[maxOf(0, i - 1)]
-            } else {
-                val p0 = sanitized[prevShort].latLng
-                val p1 = sanitized[prevShort + 1].latLng
-                val segLen = distances[prevShort + 1] - distances[prevShort]
-                if (segLen > config.shortWindowMeters) {
-                    val t = if (segLen > 1e-6) ((dInShort - distances[prevShort]) / segLen).coerceIn(0.0, 1.0) else 0.0
-                    val latIn = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonIn = interpolateLongitude(p0.longitude, p1.longitude, t)
-                    RouteAutoDetector.computeBearing(latIn, lonIn, curLat, curLon)
-                } else {
-                    RouteAutoDetector.computeBearing(p0.latitude, p0.longitude, curLat, curLon)
-                }
-            }
+    @Suppress("LongParameterList")
+    private fun computeWindowDelta(
+        sanitized: List<PathPoint>,
+        buffers: GeometryBuffers,
+        index: Int,
+        windowMeters: Double,
+        totalDistance: Double,
+        isDepartureZone: Boolean,
+        pointers: IntArray
+    ): Float {
+        val m = sanitized.size
+        val distances = buffers.distances
+        val rawBearings = buffers.rawBearings
+        val dCur = distances[index]
+        val curLat = sanitized[index].latLng.latitude
+        val curLon = sanitized[index].latLng.longitude
 
-            val dOutShort = minOf(totalDistance, dCur + config.shortWindowMeters)
-            if (nextShort < i + 1) nextShort = i + 1
-            while (nextShort < m - 1 && distances[nextShort] < dOutShort) {
-                nextShort++
-            }
-            val bOutShort = if (nextShort == i + 1 || (dOutShort - dCur) <= 1e-4) {
-                rawBearings[minOf(m - 2, i)]
-            } else {
-                val p0 = sanitized[nextShort - 1].latLng
-                val p1 = sanitized[nextShort].latLng
-                val segLen = distances[nextShort] - distances[nextShort - 1]
-                if (segLen > config.shortWindowMeters) {
-                    val t = if (segLen > 1e-6) ((dOutShort - distances[nextShort - 1]) / segLen).coerceIn(0.0, 1.0) else 0.0
-                    val latOut = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonOut = interpolateLongitude(p0.longitude, p1.longitude, t)
-                    RouteAutoDetector.computeBearing(curLat, curLon, latOut, lonOut)
-                } else {
-                    RouteAutoDetector.computeBearing(curLat, curLon, p1.latitude, p1.longitude)
-                }
-            }
-            val deltaShort = computeSignedAngleDelta(bInShort, bOutShort)
-
-            // --- Long Window (W = config.longWindowMeters) ---
-            val dInLong = maxOf(0.0, dCur - config.longWindowMeters)
-            while (prevLong < i - 1 && distances[prevLong + 1] <= dInLong) {
-                prevLong++
-            }
-            val bInLong = if (isDepartureZone || prevLong + 1 == i || (dCur - dInLong) <= 1e-4) {
-                rawBearings[maxOf(0, i - 1)]
-            } else {
-                val p0 = sanitized[prevLong].latLng
-                val p1 = sanitized[prevLong + 1].latLng
-                val segLen = distances[prevLong + 1] - distances[prevLong]
-                if (segLen > config.longWindowMeters) {
-                    val t = if (segLen > 1e-6) ((dInLong - distances[prevLong]) / segLen).coerceIn(0.0, 1.0) else 0.0
-                    val latIn = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonIn = interpolateLongitude(p0.longitude, p1.longitude, t)
-                    RouteAutoDetector.computeBearing(latIn, lonIn, curLat, curLon)
-                } else {
-                    RouteAutoDetector.computeBearing(p0.latitude, p0.longitude, curLat, curLon)
-                }
-            }
-
-            val dOutLong = minOf(totalDistance, dCur + config.longWindowMeters)
-            if (nextLong < i + 1) nextLong = i + 1
-            while (nextLong < m - 1 && distances[nextLong] < dOutLong) {
-                nextLong++
-            }
-            val bOutLong = if (nextLong == i + 1 || (dOutLong - dCur) <= 1e-4) {
-                rawBearings[minOf(m - 2, i)]
-            } else {
-                val p0 = sanitized[nextLong - 1].latLng
-                val p1 = sanitized[nextLong].latLng
-                val segLen = distances[nextLong] - distances[nextLong - 1]
-                if (segLen > config.longWindowMeters) {
-                    val t = if (segLen > 1e-6) ((dOutLong - distances[nextLong - 1]) / segLen).coerceIn(0.0, 1.0) else 0.0
-                    val latOut = p0.latitude + t * (p1.latitude - p0.latitude)
-                    val lonOut = interpolateLongitude(p0.longitude, p1.longitude, t)
-                    RouteAutoDetector.computeBearing(curLat, curLon, latOut, lonOut)
-                } else {
-                    RouteAutoDetector.computeBearing(curLat, curLon, p1.latitude, p1.longitude)
-                }
-            }
-            val deltaLong = computeSignedAngleDelta(bInLong, bOutLong)
-
-            // Multi-scale selection: Local corners take precedence, long window for sweeping curves
-            deltaArray[i] = when {
-                isDepartureZone -> if (abs(deltaShort) >= config.thresholdRegularDeg) deltaShort else 0.0f
-                abs(deltaLong) >= config.thresholdUTurnDeg && abs(deltaShort) >= 70.0f -> deltaLong
-                abs(deltaShort) >= 40.0f -> deltaShort
-                abs(deltaLong) >= 50.0f && abs(deltaShort) >= 15.0f -> deltaLong
-                abs(deltaShort) >= config.thresholdSlightDeg -> deltaShort
-                else -> 0.0f
-            }
+        val dIn = maxOf(0.0, dCur - windowMeters)
+        while (pointers[0] < index - 1 && distances[pointers[0] + 1] <= dIn) {
+            pointers[0]++
+        }
+        val prevIdx = pointers[0]
+        val bIn = if (isDepartureZone || prevIdx + 1 == index || (dCur - dIn) <= WINDOW_EPSILON_METERS) {
+            rawBearings[maxOf(0, index - 1)]
+        } else {
+            computeIncomingChordBearing(sanitized, distances, prevIdx, dIn, windowMeters, curLat, curLon)
         }
 
-        // 6. Contiguous cluster apex localization & conflict resolution
+        val dOut = minOf(totalDistance, dCur + windowMeters)
+        if (pointers[1] < index + 1) pointers[1] = index + 1
+        while (pointers[1] < m - 1 && distances[pointers[1]] < dOut) {
+            pointers[1]++
+        }
+        val nextIdx = pointers[1]
+        val bOut = if (nextIdx == index + 1 || (dOut - dCur) <= WINDOW_EPSILON_METERS) {
+            rawBearings[minOf(m - 2, index)]
+        } else {
+            computeOutgoingChordBearing(sanitized, distances, nextIdx, dOut, windowMeters, curLat, curLon)
+        }
+        return computeSignedAngleDelta(bIn, bOut)
+    }
+
+    @Suppress("LongParameterList")
+    private fun computeIncomingChordBearing(
+        sanitized: List<PathPoint>,
+        distances: DoubleArray,
+        prevIdx: Int,
+        dIn: Double,
+        windowMeters: Double,
+        curLat: Double,
+        curLon: Double
+    ): Float {
+        val p0 = sanitized[prevIdx].latLng
+        val p1 = sanitized[prevIdx + 1].latLng
+        val segLen = distances[prevIdx + 1] - distances[prevIdx]
+        return if (segLen > windowMeters) {
+            val t = if (segLen > SEGMENT_LEN_EPSILON) ((dIn - distances[prevIdx]) / segLen).coerceIn(0.0, 1.0) else 0.0
+            val latIn = p0.latitude + t * (p1.latitude - p0.latitude)
+            val lonIn = interpolateLongitude(p0.longitude, p1.longitude, t)
+            RouteAutoDetector.computeBearing(latIn, lonIn, curLat, curLon)
+        } else {
+            RouteAutoDetector.computeBearing(p0.latitude, p0.longitude, curLat, curLon)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun computeOutgoingChordBearing(
+        sanitized: List<PathPoint>,
+        distances: DoubleArray,
+        nextIdx: Int,
+        dOut: Double,
+        windowMeters: Double,
+        curLat: Double,
+        curLon: Double
+    ): Float {
+        val p0 = sanitized[nextIdx - 1].latLng
+        val p1 = sanitized[nextIdx].latLng
+        val segLen = distances[nextIdx] - distances[nextIdx - 1]
+        return if (segLen > windowMeters) {
+            val t = if (segLen > SEGMENT_LEN_EPSILON) {
+                ((dOut - distances[nextIdx - 1]) / segLen).coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
+            val latOut = p0.latitude + t * (p1.latitude - p0.latitude)
+            val lonOut = interpolateLongitude(p0.longitude, p1.longitude, t)
+            RouteAutoDetector.computeBearing(curLat, curLon, latOut, lonOut)
+        } else {
+            RouteAutoDetector.computeBearing(curLat, curLon, p1.latitude, p1.longitude)
+        }
+    }
+
+    private fun selectMultiScaleDelta(
+        deltaShort: Float,
+        deltaLong: Float,
+        isDepartureZone: Boolean,
+        config: TurnCueDetectorConfig
+    ): Float = when {
+        isDepartureZone -> if (abs(deltaShort) >= config.thresholdRegularDeg) deltaShort else 0.0f
+        abs(deltaLong) >= config.thresholdUTurnDeg && abs(deltaShort) >= SHORT_UTURN_CONFIRM_DEG -> deltaLong
+        abs(deltaShort) >= SHORT_CORNER_PRIORITY_DEG -> deltaShort
+        abs(deltaLong) >= LONG_CURVE_THRESHOLD_DEG && abs(deltaShort) >= LONG_CURVE_SHORT_CONFIRM_DEG -> deltaLong
+        abs(deltaShort) >= config.thresholdSlightDeg -> deltaShort
+        else -> 0.0f
+    }
+
+    private fun resolveClustersToCues(
+        sanitized: List<PathPoint>,
+        distances: DoubleArray,
+        deltaArray: FloatArray,
+        totalDistance: Double,
+        config: TurnCueDetectorConfig
+    ): List<TurnCue> {
+        val m = sanitized.size
         val cues = ArrayList<TurnCue>()
         var lastDelta = 0.0f
         val finishLimit = totalDistance - config.finishWindowMeters
         var i = 1
 
         while (i < m - 1 && distances[i] <= finishLimit) {
-            val d0 = deltaArray[i]
-            if (abs(d0) >= config.thresholdSlightDeg) {
-                val maneuverSign = if (d0 >= 0f) 1 else -1
+            if (abs(deltaArray[i]) < config.thresholdSlightDeg) {
+                i++
+                continue
+            }
 
-                var clusterStart = i
-                var clusterEnd = i
-                var maxDelta = d0
+            val cluster = scanContiguousCluster(i, m, distances, deltaArray, finishLimit, config)
+            val iApex = locateClusterApex(cluster, deltaArray)
+            val isDeparture = distances[iApex] <= config.startDepartureWindowMeters &&
+                abs(cluster.maxDelta) >= DEPARTURE_PIN_MIN_DELTA_DEG
 
-                var scan = i + 1
-                while (scan < m - 1 && distances[scan] <= finishLimit) {
-                    val dScan = deltaArray[scan]
-                    if (abs(dScan) >= config.thresholdSlightDeg) {
-                        val sSign = if (dScan >= 0f) 1 else -1
-                        if (sSign == maneuverSign) {
-                            clusterEnd = scan
-                            if (abs(dScan) > abs(maxDelta)) {
-                                maxDelta = dScan
-                            }
-                            scan++
-                            continue
-                        }
-                    }
-                    break
-                }
-
-                // Locate apex vertex with peak delta & midpoint tie-breaking
-                var peakStart = clusterStart
-                var peakEnd = clusterStart
-                val peakAbs = abs(maxDelta)
-
-                for (cIdx in clusterStart..clusterEnd) {
-                    val absD = abs(deltaArray[cIdx])
-                    if (absD >= peakAbs - 0.5f) {
-                        if (peakStart == clusterStart && cIdx > clusterStart && abs(deltaArray[clusterStart]) < peakAbs - 0.5f) {
-                            peakStart = cIdx
-                        }
-                        peakEnd = cIdx
-                    }
-                }
-
-                val iApex = peakStart + (peakEnd - peakStart) / 2
-
-                // Departure window clamping: turns within [0, 10m] are pinned to 0.0m
-                val isDeparture = distances[iApex] <= config.startDepartureWindowMeters && abs(maxDelta) >= 60.0f
-
-                // Perpendicular displacement jitter guard (filters lateral GPS jitter <= 3.5m)
-                if (!isDeparture) {
-                    var prevIdx = iApex
-                    while (prevIdx > 0 && distances[iApex] - distances[prevIdx] < 20.0) {
-                        prevIdx--
-                    }
-                    var nextIdx = iApex
-                    while (nextIdx < m - 1 && distances[nextIdx] - distances[iApex] < 20.0) {
-                        nextIdx++
-                    }
-                    val h = RouteAutoDetector.distanceToSegmentMeters(
-                        sanitized[iApex].latLng.latitude, sanitized[iApex].latLng.longitude,
-                        sanitized[prevIdx].latLng, sanitized[nextIdx].latLng
-                    )
-                    if (h < 3.5f) {
-                        i = clusterEnd + 1
-                        continue
-                    }
-                }
-
+            if (isDeparture || passesJitterDisplacementGuard(sanitized, distances, iApex)) {
                 val candidateDist = if (isDeparture) 0.0 else distances[iApex]
                 val candidateLatLng = if (isDeparture) sanitized.first().latLng else sanitized[iApex].latLng
-
-                val candidateDirection = classifyTurn(maxDelta, config)
                 val candidateCue = TurnCue(
                     id = iApex.toLong(),
                     latLng = candidateLatLng,
                     distanceFromStart = candidateDist,
-                    direction = candidateDirection
+                    direction = classifyTurn(cluster.maxDelta, config)
                 )
+                lastDelta = appendOrMergeCue(cues, candidateCue, cluster.maxDelta, lastDelta, config)
+            }
+            i = cluster.endIdx + 1
+        }
+        return cues
+    }
 
-                // Junction-aware conflict resolution
-                if (cues.isNotEmpty()) {
-                    val lastCue = cues.last()
-                    val distDiff = candidateDist - lastCue.distanceFromStart
+    @Suppress("LongParameterList")
+    private fun scanContiguousCluster(
+        startIdx: Int,
+        m: Int,
+        distances: DoubleArray,
+        deltaArray: FloatArray,
+        finishLimit: Double,
+        config: TurnCueDetectorConfig
+    ): ClusterSpan {
+        val d0 = deltaArray[startIdx]
+        val maneuverSign = if (d0 >= 0f) 1 else -1
+        var clusterEnd = startIdx
+        var maxDelta = d0
+        var scan = startIdx + 1
 
-                    if (distDiff < config.minSeparationMeters - 1.0) {
-                        val isOppositeDirection = (maxDelta * lastDelta < 0.0f)
-                        if (isOppositeDirection && distDiff >= config.minChicaneSeparationMeters) {
-                            cues.add(candidateCue)
-                            lastDelta = maxDelta
-                        } else if (!isOppositeDirection && abs(maxDelta) >= abs(lastDelta) + config.hysteresisBufferDeg) {
-                            val targetDist = if (abs(candidateDist - lastCue.distanceFromStart) >= config.apexMinSpatialShiftMeters) candidateDist else lastCue.distanceFromStart
-                            val targetLatLng = if (abs(candidateDist - lastCue.distanceFromStart) >= config.apexMinSpatialShiftMeters) candidateLatLng else lastCue.latLng
-                            cues[cues.size - 1] = candidateCue.copy(distanceFromStart = targetDist, latLng = targetLatLng)
-                            lastDelta = maxDelta
-                        }
-                    } else {
-                        cues.add(candidateCue)
-                        lastDelta = maxDelta
-                    }
-                } else {
-                    cues.add(candidateCue)
-                    lastDelta = maxDelta
+        while (scan < m - 1 && distances[scan] <= finishLimit) {
+            val dScan = deltaArray[scan]
+            val sameDirection = abs(dScan) >= config.thresholdSlightDeg &&
+                ((dScan >= 0f && maneuverSign > 0) || (dScan < 0f && maneuverSign < 0))
+            if (!sameDirection) break
+            clusterEnd = scan
+            if (abs(dScan) > abs(maxDelta)) maxDelta = dScan
+            scan++
+        }
+        return ClusterSpan(startIdx, clusterEnd, maxDelta)
+    }
+
+    private fun locateClusterApex(cluster: ClusterSpan, deltaArray: FloatArray): Int {
+        var peakStart = cluster.startIdx
+        var peakEnd = cluster.startIdx
+        val peakThreshold = abs(cluster.maxDelta) - PEAK_DELTA_TOLERANCE_DEG
+
+        for (cIdx in cluster.startIdx..cluster.endIdx) {
+            if (abs(deltaArray[cIdx]) >= peakThreshold) {
+                val shouldAdvancePeakStart = peakStart == cluster.startIdx &&
+                    cIdx > cluster.startIdx &&
+                    abs(deltaArray[cluster.startIdx]) < peakThreshold
+                if (shouldAdvancePeakStart) {
+                    peakStart = cIdx
                 }
-
-                i = clusterEnd + 1
-            } else {
-                i++
+                peakEnd = cIdx
             }
         }
+        return peakStart + (peakEnd - peakStart) / 2
+    }
 
-        return cues
+    private fun passesJitterDisplacementGuard(
+        sanitized: List<PathPoint>,
+        distances: DoubleArray,
+        iApex: Int
+    ): Boolean {
+        val m = sanitized.size
+        var prevIdx = iApex
+        while (prevIdx > 0 && distances[iApex] - distances[prevIdx] < JITTER_CHORD_HALF_SPAN_METERS) {
+            prevIdx--
+        }
+        var nextIdx = iApex
+        while (nextIdx < m - 1 && distances[nextIdx] - distances[iApex] < JITTER_CHORD_HALF_SPAN_METERS) {
+            nextIdx++
+        }
+        val h = RouteAutoDetector.distanceToSegmentMeters(
+            sanitized[iApex].latLng.latitude,
+            sanitized[iApex].latLng.longitude,
+            sanitized[prevIdx].latLng,
+            sanitized[nextIdx].latLng
+        )
+        return h >= JITTER_MIN_PERP_DISP_METERS
+    }
+
+    private fun appendOrMergeCue(
+        cues: MutableList<TurnCue>,
+        candidateCue: TurnCue,
+        maxDelta: Float,
+        lastDelta: Float,
+        config: TurnCueDetectorConfig
+    ): Float {
+        if (cues.isEmpty()) {
+            cues.add(candidateCue)
+            return maxDelta
+        }
+        val lastCue = cues.last()
+        val distDiff = candidateCue.distanceFromStart - lastCue.distanceFromStart
+        val isOppositeDirection = (maxDelta * lastDelta < 0.0f)
+        return when {
+            distDiff >= config.minSeparationMeters - 1.0 -> {
+                cues.add(candidateCue)
+                maxDelta
+            }
+            isOppositeDirection && distDiff >= config.minChicaneSeparationMeters -> {
+                cues.add(candidateCue)
+                maxDelta
+            }
+            !isOppositeDirection && abs(maxDelta) >= abs(lastDelta) + config.hysteresisBufferDeg -> {
+                val shiftEnough = abs(candidateCue.distanceFromStart - lastCue.distanceFromStart) >=
+                    config.apexMinSpatialShiftMeters
+                val targetDist = if (shiftEnough) candidateCue.distanceFromStart else lastCue.distanceFromStart
+                val targetLatLng = if (shiftEnough) candidateCue.latLng else lastCue.latLng
+                cues[cues.size - 1] = candidateCue.copy(distanceFromStart = targetDist, latLng = targetLatLng)
+                maxDelta
+            }
+            else -> lastDelta
+        }
     }
 
     /**
@@ -434,7 +537,7 @@ object TurnCueDetector {
     fun detectGeometricCues(
         path: List<PathPoint>,
         minAngle: Float,
-        minSeparationMeters: Double = 30.0
+        minSeparationMeters: Double = DEFAULT_LEGACY_MIN_SEPARATION_METERS
     ): List<TurnCue> = detectGeometricCues(
         path,
         TurnCueDetectorConfig(
@@ -469,9 +572,9 @@ object TurnCueDetector {
      */
     fun computeSignedAngleDelta(bearingFrom: Float, bearingTo: Float): Float {
         if (!bearingFrom.isFinite() || !bearingTo.isFinite()) return 0f
-        var diff = (bearingTo - bearingFrom) % 360f
-        if (diff > 180f) diff -= 360f
-        if (diff <= -180f) diff += 360f
+        var diff = (bearingTo - bearingFrom) % FULL_CIRCLE_FLOAT
+        if (diff > HALF_CIRCLE_FLOAT) diff -= FULL_CIRCLE_FLOAT
+        if (diff <= -HALF_CIRCLE_FLOAT) diff += FULL_CIRCLE_FLOAT
         return diff
     }
 
