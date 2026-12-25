@@ -38,6 +38,7 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -659,5 +660,57 @@ class HealthConnectHrvImporterTest {
         assertEquals("Own-package HRV must be ignored so RMSSD reflects external wearable only", 52.0, imported!!.rmssdMs!!, 1e-3)
         assertEquals("Own-package RHR must be ignored so RHR reflects external wearable only", 48, imported.restingHrBpm)
         assertTrue(imported.notes?.contains("com.ouraring.oura") == true)
+    }
+
+    @Tst("TST-SET-156.3")
+    @Test
+    fun importHrvRange_rethrowsCancellationException_andHealthConnectManagerRethrowsCancellation_tstSet156_3() = runBlocking {
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockPermController.getGrantedPermissions() } throws CancellationException("cancelled-perm")
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        coEvery { mockClient.permissionController } returns mockPermController
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var managerRethrew = false
+        try {
+            HealthConnectManager.hasAllPermissions(context)
+        } catch (_: CancellationException) {
+            managerRethrew = true
+        }
+        assertTrue("HealthConnectManager.hasAllPermissions must rethrow CancellationException", managerRethrew)
+
+        // Now grant permissions, throw CancellationException during readRecords -> must propagate
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)
+        )
+        coEvery { mockClient.readRecords(any<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>>()) } throws
+            CancellationException("cancelled-read")
+
+        val start = Instant.now().minusSeconds(3600)
+        val end = Instant.now()
+        var importerRethrew = false
+        try {
+            HealthConnectHrvImporter.importHrvRange(
+                context,
+                start,
+                end,
+                repository = repository,
+                clientOverride = mockClient
+            )
+        } catch (_: CancellationException) {
+            importerRethrew = true
+        }
+        assertTrue("HealthConnectHrvImporter.importHrvRange must rethrow CancellationException", importerRethrew)
+
+        // Verify launchRecentHrvBackfill returns a non-null Job when delegate is absent and completes cleanly
+        TrainingApplication.setHealthConnectHrvImportEnabled(false)
+        HealthConnectHrvImporter.resetForTesting()
+        val job = HealthConnectHrvImporter.launchRecentHrvBackfill(context, daysBack = 60)
+        assertNotNull("launchRecentHrvBackfill must return a trackable Job", job)
+        job!!.join()
+        assertTrue("Non-UI backfill Job must complete cleanly", job.isCompleted)
     }
 }

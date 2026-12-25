@@ -22,8 +22,15 @@ import android.text.format.DateFormat
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -37,8 +44,12 @@ import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.migration.BackupWorker
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudDisconnectConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudProviderSettingsContent
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
 
 /**
@@ -66,8 +77,9 @@ fun GoogleDriveSettingsDialog(
         return
     }
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val coroutineScope = rememberCoroutineScope()
-    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    val prefs = remember(appContext) { PreferenceManager.getDefaultSharedPreferences(appContext) }
 
     var isConnected by remember {
         mutableStateOf(
@@ -90,6 +102,7 @@ fun GoogleDriveSettingsDialog(
     }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessageResId by remember { mutableStateOf<Int?>(null) }
+    var showDisconnectConfirmation by remember { mutableStateOf(false) }
 
     val signInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -103,9 +116,12 @@ fun GoogleDriveSettingsDialog(
                 accountEmail = email
                 isLoading = false
                 try {
-                    ExportManager.recoverStuckGoogleDriveExports(context)
-                } catch (t: Throwable) {
-                    Log.w("GoogleDriveSettings", "Failed recovering stuck exports on sign-in", t)
+                    withContext(Dispatchers.IO) {
+                        ExportManager.recoverStuckGoogleDriveExports(appContext)
+                    }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.w("GoogleDriveSettings", "Failed recovering stuck exports on sign-in", e)
                 }
             }.onFailure { ex ->
                 isLoading = false
@@ -143,14 +159,15 @@ fun GoogleDriveSettingsDialog(
                     TrainingApplication.setUploadWorkoutsToGoogleDrive(uploadWorkouts)
                     TrainingApplication.setUploadBackupToGoogleDrive(uploadBackup)
                     TrainingApplication.setUploadToGoogleDriveOnlyOnWifi(wifiOnly)
-                    prefs.edit().putString("backup_interval_days", backupIntervalDays).apply()
-                    BackupWorker.schedule(context)
-                    if (isConnected) {
-                        try {
-                            ExportManager.recoverStuckGoogleDriveExports(context)
-                        } catch (t: Throwable) {
-                            Log.w("GoogleDriveSettings", "Failed recovering stuck exports on save", t)
+                    prefs.edit().apply {
+                        putString("backup_interval_days", backupIntervalDays)
+                        if (isConnected && uploadBackup) {
+                            putBoolean("automated_backups", true)
                         }
+                    }.apply()
+                    BackupWorker.schedule(appContext)
+                    if (isConnected) {
+                        ExportManager.recoverStuckGoogleDriveExportsAsync(appContext)
                     }
                     onDismiss()
                 },
@@ -177,14 +194,7 @@ fun GoogleDriveSettingsDialog(
                         }
                     },
                     onDisconnectClick = {
-                        coroutineScope.launch {
-                            isLoading = true
-                            errorMessageResId = null
-                            GoogleDriveAuthManager.disconnect(context)
-                            isConnected = false
-                            accountEmail = null
-                            isLoading = false
-                        }
+                        showDisconnectConfirmation = true
                     }
                 )
             },
@@ -202,6 +212,33 @@ fun GoogleDriveSettingsDialog(
             lastSyncText = lastSyncText,
             lastBackupText = lastBackupText
         )
+
+        if (showDisconnectConfirmation) {
+            CloudDisconnectConfirmationDialog(
+                title = stringResource(R.string.google_drive_disconnect_dialog_title),
+                message = stringResource(R.string.google_drive_disconnect_dialog_message),
+                onConfirm = {
+                    showDisconnectConfirmation = false
+                    coroutineScope.launch {
+                        isLoading = true
+                        errorMessageResId = null
+                        try {
+                            GoogleDriveAuthManager.disconnect(appContext)
+                            isConnected = false
+                            accountEmail = null
+                            BackupWorker.schedule(appContext)
+                        } catch (e: Exception) {
+                            e.rethrowIfCancellation()
+                            Log.w("GoogleDriveSettings", "Failed disconnecting Google Drive", e)
+                            errorMessageResId = GoogleDriveAuthErrorResolver.resolveErrorMessageResId(e)
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                },
+                onDismiss = { showDisconnectConfirmation = false }
+            )
+        }
     }
 }
 

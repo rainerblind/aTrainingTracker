@@ -19,9 +19,17 @@
 package com.atrainingtracker.trainingtracker.migration
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.preference.PreferenceManager
-import androidx.work.*
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import java.util.concurrent.TimeUnit
 
@@ -34,7 +42,7 @@ class BackupWorker(
         Log.i(TAG, "Starting periodic automated backup...")
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-        val automatedEnabled = prefs.getBoolean("automated_backups", true)
+        val automatedEnabled = isAutomatedBackupActive(prefs)
 
         if (!automatedEnabled) {
             Log.d(TAG, "Automated backups disabled. Skipping.")
@@ -81,12 +89,28 @@ class BackupWorker(
             return BackupOrchestrator.formatTargets(targets)
         }
 
-        fun buildConstraints(context: Context): Constraints {
-            val dropboxBackupEnabled = TrainingApplication.uploadToDropbox() &&
+        internal fun isDropboxBackupActive(): Boolean {
+            return TrainingApplication.uploadToDropbox() &&
                 TrainingApplication.uploadBackupToDropbox() &&
                 TrainingApplication.readDropboxCredential() != null
-            val googleDriveBackupEnabled = TrainingApplication.uploadToGoogleDrive() &&
+        }
+
+        internal fun isGoogleDriveBackupActive(): Boolean {
+            return TrainingApplication.uploadToGoogleDrive() &&
                 TrainingApplication.uploadBackupToGoogleDrive()
+        }
+
+        internal fun hasActiveCloudBackup(): Boolean {
+            return isDropboxBackupActive() || isGoogleDriveBackupActive()
+        }
+
+        internal fun isAutomatedBackupActive(prefs: SharedPreferences): Boolean {
+            return prefs.getBoolean("automated_backups", true) || hasActiveCloudBackup()
+        }
+
+        fun buildConstraints(context: Context): Constraints {
+            val dropboxBackupEnabled = isDropboxBackupActive()
+            val googleDriveBackupEnabled = isGoogleDriveBackupActive()
 
             val cloudBackupEnabled = dropboxBackupEnabled || googleDriveBackupEnabled
             val requiresWifi = (dropboxBackupEnabled && TrainingApplication.uploadToDropboxOnlyOnWifi()) ||
@@ -112,7 +136,7 @@ class BackupWorker(
                 }
 
                 val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-                val automatedEnabled = prefs.getBoolean("automated_backups", true)
+                val automatedEnabled = isAutomatedBackupActive(prefs)
                 val intervalDays = parseIntervalDays(prefs.getString("backup_interval_days", "1"))
 
                 // ATT-3472: One-time queue sanitization to break legacy REPLACE loop for existing installations

@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
@@ -68,6 +69,7 @@ object GoogleDriveAuthManager {
                 ?: return Result.failure(IllegalStateException("Google Sign-In returned null account"))
             acquireBearerToken(context, account).map { account.email ?: account.account?.name }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Result.failure(e)
         }
     }
@@ -106,6 +108,7 @@ object GoogleDriveAuthManager {
                 Log.d(TAG, "Successfully acquired and stored Google Drive Bearer token for $email")
                 Result.success(token)
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.e(TAG, "Failed to acquire Google Drive Bearer token", e)
                 Result.failure(e)
             }
@@ -182,6 +185,7 @@ object GoogleDriveAuthManager {
                     try {
                         GoogleAuthUtil.clearToken(context, token)
                     } catch (e: Exception) {
+                        e.rethrowIfCancellation()
                         Log.w(TAG, "Failed to clear GoogleAuthUtil token on disconnect", e)
                     }
                 }
@@ -189,6 +193,7 @@ object GoogleDriveAuthManager {
                 client.signOut()
                 client.revokeAccess()
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Exception during Google Sign-In disconnect", e)
             } finally {
                 TrainingApplication.deleteGoogleDriveCredential()

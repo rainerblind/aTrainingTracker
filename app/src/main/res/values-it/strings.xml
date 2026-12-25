@@ -1040,6 +1040,11 @@
     <string name="strava_disconnect_dialog_title">Disconnettersi da Strava?</string>
     <string name="strava_disconnect_dialog_message">La disconnessione eliminerà tutti i dati sincronizzati da Strava da questo dispositivo:\n\n• Segmenti speciali e tempi\n• Percorsi Strava\n• Collegamenti dell\'attrezzatura a Strava\n• Stato di caricamento su Strava degli allenamenti passati\n\nI tuoi allenamenti registrati (riepiloghi, tracce GPS, dati dei sensori) non verranno eliminati.</string>
     <string name="strava_disconnect_dialog_confirm">Disconnetti</string>
+    <string name="cloud_disconnect_dialog_confirm">Disconnetti</string>
+    <string name="dropbox_disconnect_dialog_title">Disconnettersi da Dropbox?</string>
+    <string name="dropbox_disconnect_dialog_message">La disconnessione revocherà l\'accesso a Dropbox su questo dispositivo e interromperà i caricamenti e i backup automatici su Dropbox. I file esistenti su Dropbox e i tuoi allenamenti locali non verranno eliminati.</string>
+    <string name="google_drive_disconnect_dialog_title">Disconnettersi da Google Drive?</string>
+    <string name="google_drive_disconnect_dialog_message">La disconnessione scollegherà Google Drive da questo dispositivo e interromperà i caricamenti e i backup automatici su Google Drive. I file esistenti su Google Drive e i tuoi allenamenti locali non verranno eliminati.</string>
     <string name="strava_overall_rank_description">Rango globale #%1$d</string>
     <string name="no_upload">- Nessun caricamento -</string>
     <string name="source_device">Sorgente</string>

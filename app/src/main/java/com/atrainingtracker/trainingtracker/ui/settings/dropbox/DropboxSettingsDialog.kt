@@ -24,8 +24,14 @@ import android.content.ContextWrapper
 import android.text.format.DateFormat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,6 +46,7 @@ import com.atrainingtracker.trainingtracker.migration.BackupWorker
 import com.atrainingtracker.trainingtracker.migration.DropboxBackupManager
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudDisconnectConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudProviderSettingsContent
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.dropbox.core.DbxRequestConfig
@@ -76,8 +83,9 @@ fun DropboxSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val coroutineScope = rememberCoroutineScope()
-    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    val prefs = remember(appContext) { PreferenceManager.getDefaultSharedPreferences(appContext) }
 
     var isConnected by remember {
         mutableStateOf(TrainingApplication.uploadToDropbox() && TrainingApplication.readDropboxCredential() != null)
@@ -97,6 +105,8 @@ fun DropboxSettingsDialog(
     var backupIntervalDays by remember {
         mutableStateOf(prefs.getString("backup_interval_days", "1") ?: "1")
     }
+    var isLoading by remember { mutableStateOf(false) }
+    var showDisconnectConfirmation by remember { mutableStateOf(false) }
 
     // Capture OAuth return when resuming after browser authorization redirect
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -125,23 +135,18 @@ fun DropboxSettingsDialog(
         }
     }
 
-    val lastSyncTimestamp = TrainingApplication.getDropboxLastSyncTimestamp()
-    val lastSyncText = if (lastSyncTimestamp > 0) {
-        val dateStr = DateFormat.getMediumDateFormat(context).format(Date(lastSyncTimestamp))
-        val timeStr = DateFormat.getTimeFormat(context).format(Date(lastSyncTimestamp))
-        stringResource(R.string.google_drive_last_sync, "$dateStr $timeStr")
-    } else {
-        stringResource(R.string.google_drive_never_synced)
-    }
-
-    val lastBackupTimestamp = prefs.getLong("last_backup_timestamp", 0L)
-    val lastBackupText = if (lastBackupTimestamp > 0L) {
-        val dateStr = DateFormat.getMediumDateFormat(context).format(Date(lastBackupTimestamp))
-        val timeStr = DateFormat.getTimeFormat(context).format(Date(lastBackupTimestamp))
-        stringResource(R.string.last_backup, "$dateStr $timeStr")
-    } else {
-        stringResource(R.string.last_backup_never)
-    }
+    val lastSyncText = formatDropboxTimestamp(
+        context = context,
+        timestamp = TrainingApplication.getDropboxLastSyncTimestamp(),
+        formattedResId = R.string.google_drive_last_sync,
+        neverResId = R.string.google_drive_never_synced
+    )
+    val lastBackupText = formatDropboxTimestamp(
+        context = context,
+        timestamp = prefs.getLong("last_backup_timestamp", 0L),
+        formattedResId = R.string.last_backup,
+        neverResId = R.string.last_backup_never
+    )
 
     AppBottomSheetContent(
         title = stringResource(R.string.Dropbox),
@@ -154,11 +159,13 @@ fun DropboxSettingsDialog(
                     TrainingApplication.setUploadWorkoutsToDropbox(uploadWorkouts)
                     TrainingApplication.setUploadBackupToDropbox(uploadBackup)
                     TrainingApplication.setUploadToDropboxOnlyOnWifi(wifiOnly)
-                    prefs.edit()
-                        .putString("backup_interval_days", backupIntervalDays)
-                        .putBoolean("automated_backups", uploadBackup)
-                        .apply()
-                    BackupWorker.schedule(context)
+                    prefs.edit().apply {
+                        putString("backup_interval_days", backupIntervalDays)
+                        if (isConnected && uploadBackup) {
+                            putBoolean("automated_backups", true)
+                        }
+                    }.apply()
+                    BackupWorker.schedule(appContext)
                     onDismiss()
                 },
                 onCancel = onDismiss,
@@ -168,6 +175,7 @@ fun DropboxSettingsDialog(
     ) {
         CloudProviderSettingsContent(
             isConnected = isConnected,
+            isLoading = isLoading,
             header = {
                 DropboxConnectionHeader(
                     isConnected = isConnected,
@@ -182,11 +190,7 @@ fun DropboxSettingsDialog(
                         }
                     },
                     onDisconnectClick = {
-                        TrainingApplication.deleteDropboxCredential()
-                        TrainingApplication.setUploadToDropbox(false)
-                        TrainingApplication.setDropboxAccountEmail(null)
-                        isConnected = false
-                        accountEmail = null
+                        showDisconnectConfirmation = true
                     }
                 )
             },
@@ -204,5 +208,47 @@ fun DropboxSettingsDialog(
             lastSyncText = lastSyncText,
             lastBackupText = lastBackupText
         )
+
+        if (showDisconnectConfirmation) {
+            CloudDisconnectConfirmationDialog(
+                title = stringResource(R.string.dropbox_disconnect_dialog_title),
+                message = stringResource(R.string.dropbox_disconnect_dialog_message),
+                onConfirm = {
+                    showDisconnectConfirmation = false
+                    isLoading = true
+                    try {
+                        revokeDropboxConnection(appContext)
+                        isConnected = false
+                        accountEmail = null
+                    } finally {
+                        isLoading = false
+                    }
+                },
+                onDismiss = { showDisconnectConfirmation = false }
+            )
+        }
+    }
+}
+
+private fun revokeDropboxConnection(appContext: Context) {
+    TrainingApplication.deleteDropboxCredential()
+    TrainingApplication.setUploadToDropbox(false)
+    TrainingApplication.setDropboxAccountEmail(null)
+    BackupWorker.schedule(appContext)
+}
+
+@Composable
+private fun formatDropboxTimestamp(
+    context: Context,
+    timestamp: Long,
+    formattedResId: Int,
+    neverResId: Int
+): String {
+    return if (timestamp > 0L) {
+        val dateStr = DateFormat.getMediumDateFormat(context).format(Date(timestamp))
+        val timeStr = DateFormat.getTimeFormat(context).format(Date(timestamp))
+        stringResource(formattedResId, "$dateStr $timeStr")
+    } else {
+        stringResource(neverResId)
     }
 }

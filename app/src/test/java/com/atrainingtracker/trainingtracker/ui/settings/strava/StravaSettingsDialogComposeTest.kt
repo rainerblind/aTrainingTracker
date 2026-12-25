@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.strava
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
@@ -42,12 +44,17 @@ import com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorker
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.segments.StravaSegmentsSyncWorker
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -174,5 +181,91 @@ class StravaSettingsDialogComposeTest {
 
         assertTrue("Dismiss must be invoked on Cancel", dismissed)
         assertFalse("downloadStravaPhotos must remain false after Cancel", StravaPhotoPreferences.isDownloadEnabled(context))
+    }
+
+    @Tst("TST-SET-156.4")
+    @Test
+    fun stravaSettingsDialog_disconnectedSaveSkipsPeriodicWorkerScheduling_connectedSaveSchedulesAllThree_tstSet156_4() {
+        // 1. Disconnected state: tapping Save must invoke ZERO Strava periodic worker schedules
+        AuthCredentialsStore.clearStravaCredentials(context)
+
+        var dismissed = false
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                StravaSettingsDialog(onDismiss = { dismissed = true })
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.save))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        assertTrue(dismissed)
+        verify(exactly = 0) { StravaSegmentsSyncWorker.schedule(any()) }
+        verify(exactly = 0) { StravaRoutesSyncWorker.schedule(any()) }
+        verify(exactly = 0) { StravaEquipmentSyncWorker.schedule(any()) }
+    }
+
+    @Tst("TST-SET-156.4")
+    @Test
+    fun stravaSettingsDialog_connectedSaveSchedulesAllThreeWorkersWithAppContext_tstSet156_4() {
+        var dismissed = false
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                StravaSettingsDialog(onDismiss = { dismissed = true })
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.save))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        assertTrue(dismissed)
+        verify(exactly = 1) { StravaSegmentsSyncWorker.schedule(match { it !is Activity }) }
+        verify(exactly = 1) { StravaRoutesSyncWorker.schedule(match { it !is Activity }) }
+        verify(exactly = 1) { StravaEquipmentSyncWorker.schedule(match { it !is Activity }) }
+    }
+
+    @Tst("TST-SET-156.4")
+    @Test
+    fun stravaSettingsDialog_hydratesRepositoriesOffMainThread_tstSet156_4() {
+        val segmentsHydrated = CountDownLatch(1)
+        val routesHydrated = CountDownLatch(1)
+        val segmentsOffMain = AtomicBoolean(false)
+        val routesOffMain = AtomicBoolean(false)
+
+        val mockSegmentsRepo = mockk<SegmentsRepository>(relaxed = true)
+        every { mockSegmentsRepo.isSyncing } returns MutableStateFlow(false)
+        val mockRoutesRepo = mockk<RoutesRepository>(relaxed = true)
+        every { mockRoutesRepo.isSyncing } returns MutableStateFlow(false)
+
+        mockkObject(SegmentsRepository.Companion)
+        every { SegmentsRepository.getInstance(any()) } answers {
+            segmentsOffMain.set(Looper.myLooper() != Looper.getMainLooper())
+            segmentsHydrated.countDown()
+            mockSegmentsRepo
+        }
+        mockkObject(RoutesRepository.Companion)
+        every { RoutesRepository.getInstance(any()) } answers {
+            routesOffMain.set(Looper.myLooper() != Looper.getMainLooper())
+            routesHydrated.countDown()
+            mockRoutesRepo
+        }
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                StravaSettingsDialog(onDismiss = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("SegmentsRepository must hydrate asynchronously", segmentsHydrated.await(5, TimeUnit.SECONDS))
+        assertTrue("RoutesRepository must hydrate asynchronously", routesHydrated.await(5, TimeUnit.SECONDS))
+        assertTrue("SegmentsRepository.getInstance must run off Main Thread", segmentsOffMain.get())
+        assertTrue("RoutesRepository.getInstance must run off Main Thread", routesOffMain.get())
     }
 }

@@ -1110,6 +1110,11 @@
     <string name="strava_disconnect_dialog_title">Strava-Verbindung trennen?</string>
     <string name="strava_disconnect_dialog_message">Beim Trennen der Verbindung werden alle mit Strava synchronisierten Daten von diesem Gerät gelöscht:\n\n• Mit Stern markierte Segmente und Segmentzeiten\n• Strava-Routen\n• Ausrüstungsverknüpfungen mit Strava\n• Strava-Upload-Status vergangener Workouts\n\nDeine aufgezeichneten Trainingseinheiten (Zusammenfassungen, GPS-Strecken, Sensordaten) bleiben vollständig erhalten.</string>
     <string name="strava_disconnect_dialog_confirm">Trennen</string>
+    <string name="cloud_disconnect_dialog_confirm">Trennen</string>
+    <string name="dropbox_disconnect_dialog_title">Von Dropbox trennen?</string>
+    <string name="dropbox_disconnect_dialog_message">Durch das Trennen wird der Dropbox-Zugriff auf diesem Gerät widerrufen und automatische Dropbox-Uploads sowie -Backups werden gestoppt. Vorhandene Dateien in Dropbox und deine lokalen Workouts werden nicht gelöscht.</string>
+    <string name="google_drive_disconnect_dialog_title">Von Google Drive trennen?</string>
+    <string name="google_drive_disconnect_dialog_message">Durch das Trennen wird die Google-Drive-Verbindung auf diesem Gerät aufgehoben und automatische Google-Drive-Uploads sowie -Backups werden gestoppt. Vorhandene Dateien in Google Drive und deine lokalen Workouts werden nicht gelöscht.</string>
     <string name="strava_overall_rank_description">Gesamtrang #%1$d</string>
     <string name="source_device">Quelle</string>
     <string name="source_active_backups">Aktive Backups</string>

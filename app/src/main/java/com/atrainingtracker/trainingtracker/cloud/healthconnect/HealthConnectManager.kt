@@ -46,6 +46,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -145,6 +146,7 @@ object HealthConnectManager {
             val granted = client.permissionController.getGrantedPermissions()
             REQUIRED_PERMISSIONS.all { it in granted }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error checking Health Connect permissions: ${e.message}")
             false
         }
@@ -160,6 +162,7 @@ object HealthConnectManager {
             val granted = client.permissionController.getGrantedPermissions()
             HealthPermission.getWritePermission(ExerciseSessionRecord::class) in granted
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error checking exercise write permission: ${e.message}")
             false
         }
@@ -176,6 +179,7 @@ object HealthConnectManager {
             val granted = client.permissionController.getGrantedPermissions()
             HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error checking Health Connect HRV read permissions: ${e.message}")
             false
         }
@@ -191,6 +195,7 @@ object HealthConnectManager {
             val granted = getClient(context).permissionController.getGrantedPermissions()
             granted.intersect(MORNING_CHECK_WRITE_PERMISSIONS)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error checking Morning Check write permissions: ${e.message}")
             emptySet()
         }
@@ -315,6 +320,7 @@ object HealthConnectManager {
 
             Result.success(Unit)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Failed to sync workout to Health Connect: ${e.message}", e)
             if (hasFileBaseName && exportRepo != null) {
                 val failureValues = ContentValues().apply {
@@ -371,6 +377,7 @@ object HealthConnectManager {
                 sourcePackageName = sourcePkg
             )
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Failed to read SleepSessionRecord from Health Connect: ${e.message}")
             null
         }
@@ -390,10 +397,12 @@ object HealthConnectManager {
         try {
             client.insertRecords(records)
         } catch (insertEx: Exception) {
+            insertEx.rethrowIfCancellation()
             // Attempt update fallback for idempotent deduplication
             try {
                 client.updateRecords(records)
             } catch (updateEx: Exception) {
+                updateEx.rethrowIfCancellation()
                 Log.w(TAG, "Update fallback failed after insert failure: ${updateEx.message}")
                 throw insertEx
             }

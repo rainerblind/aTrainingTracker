@@ -1040,6 +1040,11 @@
     <string name="strava_disconnect_dialog_title">Verbinding met Strava verbreken?</string>
     <string name="strava_disconnect_dialog_message">Het verbreken van de verbinding verwijdert alle van Strava gesynchroniseerde gegevens van dit apparaat:\n\n• Favoriete segmenten en segmenttijden\n• Strava-routes\n• Uitrustingskoppelingen met Strava\n• Strava-uploadstatus van eerdere workouts\n\nJe opgenomen workouts (samenvattingen, gps-sporen, sensorgegevens) worden niet verwijderd.</string>
     <string name="strava_disconnect_dialog_confirm">Verbreken</string>
+    <string name="cloud_disconnect_dialog_confirm">Verbreken</string>
+    <string name="dropbox_disconnect_dialog_title">Verbinding met Dropbox verbreken?</string>
+    <string name="dropbox_disconnect_dialog_message">Door de verbinding te verbreken wordt de Dropbox-toegang op dit apparaat ingetrokken en worden automatische Dropbox-uploads en -back-ups gestopt. Bestaande bestanden in Dropbox en je lokale workouts worden niet verwijderd.</string>
+    <string name="google_drive_disconnect_dialog_title">Verbinding met Google Drive verbreken?</string>
+    <string name="google_drive_disconnect_dialog_message">Door de verbinding te verbreken wordt Google Drive op dit apparaat afgemeld en worden automatische Google Drive-uploads en -back-ups gestopt. Bestaande bestanden in Google Drive en je lokale workouts worden niet verwijderd.</string>
     <string name="strava_overall_rank_description">Algemene rang #%1$d</string>
     <string name="no_upload">- Geen upload -</string>
     <string name="source_device">Bron</string>

@@ -18,13 +18,36 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.strava
 
-import android.app.Application
 import android.content.SharedPreferences
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -41,9 +64,8 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaAuthRepository
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaAuthState
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaDataPurgeManager
-import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaDeauthorizationThread
-import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSyncWorker
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaPhotoPreferences
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -53,6 +75,10 @@ import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.segments.StravaSegmentsSyncWorker
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Bottom sheet composable for configuring Strava integration, synchronizations, and selective upload settings.
@@ -72,7 +98,9 @@ fun StravaSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val prefs = remember { PreferenceManager.getDefaultSharedPreferences(context) }
+    val appContext = remember(context) { context.applicationContext ?: context }
+    val coroutineScope = rememberCoroutineScope()
+    val prefs = remember(appContext) { PreferenceManager.getDefaultSharedPreferences(appContext) }
 
     var isConnected by remember { mutableStateOf(TrainingApplication.getStravaAccessToken() != null) }
     val authState by StravaAuthRepository.getInstance().authState.collectAsState()
@@ -87,10 +115,18 @@ fun StravaSettingsDialog(
         mutableStateOf(TrainingApplication.getLastUpdateTimeOfStravaSegments())
     }
     val isEquipmentSyncing by EquipmentRepository.isSyncing.collectAsState()
-    val segmentsRepo = remember { SegmentsRepository.getInstance(context) }
-    val isSegmentsSyncing by segmentsRepo.isSyncing.collectAsState()
-    val routesRepo = remember { RoutesRepository.getInstance(context) }
-    val isRoutesSyncing by routesRepo.isSyncing.collectAsState()
+    var segmentsRepo by remember { mutableStateOf<SegmentsRepository?>(null) }
+    var routesRepo by remember { mutableStateOf<RoutesRepository?>(null) }
+    LaunchedEffect(appContext) {
+        val (resolvedSegments, resolvedRoutes) = withContext(Dispatchers.IO) {
+            SegmentsRepository.getInstance(appContext) to RoutesRepository.getInstance(appContext)
+        }
+        segmentsRepo = resolvedSegments
+        routesRepo = resolvedRoutes
+    }
+    val idleSyncFlow = remember { MutableStateFlow(false) }
+    val isSegmentsSyncing by (segmentsRepo?.isSyncing ?: idleSyncFlow).collectAsState()
+    val isRoutesSyncing by (routesRepo?.isSyncing ?: idleSyncFlow).collectAsState()
 
     var uploadGps by remember {
         mutableStateOf(prefs.getBoolean("uploadStravaGPS", true))
@@ -145,18 +181,22 @@ fun StravaSettingsDialog(
     LaunchedEffect(authState) {
         if (authState is StravaAuthState.Success) {
             if (!isEquipmentSyncing) {
-                StravaEquipmentSynchronizeThread(context).start()
+                StravaEquipmentSynchronizeThread(appContext).start()
             }
 
-            val repository = SegmentsRepository.getInstance(context)
-            repository.syncSegmentsAsync(BSportType.UNKNOWN)
+            val resolvedSegments = segmentsRepo ?: withContext(Dispatchers.IO) {
+                SegmentsRepository.getInstance(appContext)
+            }.also { segmentsRepo = it }
+            resolvedSegments.syncSegmentsAsync(BSportType.UNKNOWN)
 
-            val routesRepo = RoutesRepository.getInstance(context)
-            routesRepo.syncRoutesFromStravaAsync()
+            val resolvedRoutes = routesRepo ?: withContext(Dispatchers.IO) {
+                RoutesRepository.getInstance(appContext)
+            }.also { routesRepo = it }
+            resolvedRoutes.syncRoutesFromStravaAsync()
 
-            StravaSegmentsSyncWorker.schedule(context)
-            StravaRoutesSyncWorker.schedule(context)
-            StravaEquipmentSyncWorker.schedule(context)
+            StravaSegmentsSyncWorker.schedule(appContext)
+            StravaRoutesSyncWorker.schedule(appContext)
+            StravaEquipmentSyncWorker.schedule(appContext)
 
             StravaAuthRepository.getInstance().resetState()
             isConnected = true
@@ -180,9 +220,11 @@ fun StravaSettingsDialog(
                         .putBoolean("uploadStravaRadarSummary", uploadRadarSummary)
                         .putBoolean(StravaPhotoPreferences.SP_DOWNLOAD_STRAVA_PHOTOS, downloadStravaPhotos)
                         .apply()
-                    StravaSegmentsSyncWorker.schedule(context)
-                    StravaRoutesSyncWorker.schedule(context)
-                    StravaEquipmentSyncWorker.schedule(context)
+                    if (isConnected) {
+                        StravaSegmentsSyncWorker.schedule(appContext)
+                        StravaRoutesSyncWorker.schedule(appContext)
+                        StravaEquipmentSyncWorker.schedule(appContext)
+                    }
                     onDismiss()
                 },
                 onCancel = onDismiss,
@@ -223,7 +265,7 @@ fun StravaSettingsDialog(
                         AppDialogActions.DestructiveConfirmButton(
                             onClick = {
                                 showDisconnectConfirmation = false
-                                StravaDataPurgeManager.purgeAllStravaData(context, alsoRevokeRemote = true) {
+                                StravaDataPurgeManager.purgeAllStravaData(appContext, alsoRevokeRemote = true) {
                                     isConnected = false
                                 }
                                 isConnected = false
@@ -259,7 +301,7 @@ fun StravaSettingsDialog(
                         isSyncing = isEquipmentSyncing,
                         onClick = {
                             if (!isEquipmentSyncing) {
-                                StravaEquipmentSynchronizeThread(context).start()
+                                StravaEquipmentSynchronizeThread(appContext).start()
                             }
                         }
                     )
@@ -274,7 +316,18 @@ fun StravaSettingsDialog(
                         isSyncing = isRoutesSyncing,
                         onClick = {
                             if (!isRoutesSyncing) {
-                                routesRepo.syncRoutesFromStravaAsync()
+                                val repo = routesRepo
+                                if (repo != null) {
+                                    repo.syncRoutesFromStravaAsync()
+                                } else {
+                                    coroutineScope.launch {
+                                        val hydrated = withContext(Dispatchers.IO) {
+                                            RoutesRepository.getInstance(appContext)
+                                        }
+                                        routesRepo = hydrated
+                                        hydrated.syncRoutesFromStravaAsync()
+                                    }
+                                }
                             }
                         }
                     )
@@ -289,7 +342,18 @@ fun StravaSettingsDialog(
                         isSyncing = isSegmentsSyncing,
                         onClick = {
                             if (!isSegmentsSyncing) {
-                                segmentsRepo.syncSegmentsAsync(BSportType.UNKNOWN)
+                                val repo = segmentsRepo
+                                if (repo != null) {
+                                    repo.syncSegmentsAsync(BSportType.UNKNOWN)
+                                } else {
+                                    coroutineScope.launch {
+                                        val hydrated = withContext(Dispatchers.IO) {
+                                            SegmentsRepository.getInstance(appContext)
+                                        }
+                                        segmentsRepo = hydrated
+                                        hydrated.syncSegmentsAsync(BSportType.UNKNOWN)
+                                    }
+                                }
                             }
                         }
                     )

@@ -31,7 +31,13 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -53,6 +59,39 @@ import kotlin.math.roundToInt
 object HealthConnectHrvImporter {
 
     private const val TAG = "HealthConnectHrvImport"
+    private const val DEFAULT_BACKFILL_DAYS = 60
+
+    private val backfillExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught exception during Health Connect HRV backfill", throwable)
+    }
+
+    private val backfillScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backfillExceptionHandler)
+
+    @VisibleForTesting
+    var backfillAsyncDelegate: ((Context, Int) -> Job?)? = null
+
+    @VisibleForTesting
+    fun resetForTesting() {
+        backfillAsyncDelegate = null
+    }
+
+    /**
+     * Launches a recent Health Connect HRV backfill on an application-lifetime background scope
+     * (`Dispatchers.IO`) so UI dialog dismissal never cancels an in-flight backfill (`REQ-SET-156.3`).
+     *
+     * @return The launched [Job] for deterministic testing or cancellation inspection.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun launchRecentHrvBackfill(context: Context, daysBack: Int = DEFAULT_BACKFILL_DAYS): Job? {
+        val appContext = context.applicationContext ?: context
+        backfillAsyncDelegate?.let { delegate ->
+            return delegate.invoke(appContext, daysBack)
+        }
+        return backfillScope.launch {
+            importRecentHrv(appContext, daysBack = daysBack)
+        }
+    }
 
     /**
      * Determines waking date attribution for nocturnal sleep records (`REQ-PER-031.2`).
@@ -167,6 +206,7 @@ object HealthConnectHrvImporter {
                 } while (rhrPageToken != null)
                 records
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Could not read RestingHeartRateRecord from Health Connect: ${e.message}")
                 emptyList()
             }
@@ -274,6 +314,7 @@ object HealthConnectHrvImporter {
             Log.i(TAG, "Successfully ingested $insertedCount overnight HRV readiness entries from Health Connect")
             Result.success(insertedCount)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error importing Health Connect HRV records: ${e.message}", e)
             Result.failure(e)
         }

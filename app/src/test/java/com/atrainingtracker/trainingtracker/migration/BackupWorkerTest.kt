@@ -26,6 +26,7 @@ import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dropbox.core.oauth.DbxCredential
 import io.mockk.*
 import kotlinx.coroutines.runBlocking
@@ -293,5 +294,61 @@ class BackupWorkerTest {
         assertNotNull(BackupWorker::class.java)
         val scheduleMethod = BackupWorker.Companion::class.java.declaredMethods.find { it.name == "schedule" }
         assertNotNull("BackupWorker.Companion must declare schedule()", scheduleMethod)
+    }
+
+    @Tst("TST-SET-156.1")
+    @Test
+    fun testIsAutomatedBackupActive_derivesFromLocalMasterOrConnectedCloudBackup_tstSet156_1() {
+        // Local-only disabled, no cloud -> inactive
+        every { mockPrefs.getBoolean("automated_backups", true) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_DROPBOX, false) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_GOOGLE_DRIVE, false) } returns false
+        assertTrue(!BackupWorker.isAutomatedBackupActive(mockPrefs))
+
+        // Local-only enabled, no cloud -> active (REQ-MIG-036 preserved)
+        every { mockPrefs.getBoolean("automated_backups", true) } returns true
+        assertTrue(BackupWorker.isAutomatedBackupActive(mockPrefs))
+
+        // Legacy clobber (automated_backups = false), Google Drive backup enabled -> active
+        every { mockPrefs.getBoolean("automated_backups", true) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_GOOGLE_DRIVE, false) } returns true
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_BACKUP_TO_GOOGLE_DRIVE, true) } returns true
+        assertTrue(BackupWorker.isAutomatedBackupActive(mockPrefs))
+
+        // Google Drive backup off, Dropbox connected with credential & backup enabled -> active
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_BACKUP_TO_GOOGLE_DRIVE, true) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_DROPBOX, false) } returns true
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_BACKUP_TO_DROPBOX, true) } returns true
+        every { TrainingApplication.readDropboxCredential() } returns mockk<DbxCredential>(relaxed = true)
+        assertTrue(BackupWorker.isAutomatedBackupActive(mockPrefs))
+
+        // Dropbox connected without credential -> inactive
+        every { TrainingApplication.readDropboxCredential() } returns null
+        assertTrue(!BackupWorker.isAutomatedBackupActive(mockPrefs))
+    }
+
+    @Tst("TST-SET-156.1")
+    @Test
+    fun testDoWork_whenLegacyAutomatedBackupsFalseButGoogleDriveActive_executesCloudBackup_tstSet156_1() = runBlocking {
+        every { mockPrefs.getBoolean("automated_backups", true) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_DROPBOX, false) } returns false
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_TO_GOOGLE_DRIVE, false) } returns true
+        every { mockPrefs.getBoolean(TrainingApplication.SP_UPLOAD_BACKUP_TO_GOOGLE_DRIVE, true) } returns true
+
+        val dummyBackupFile = tempFolder.newFile("test_gd_self_heal.attbackup")
+        mockkObject(BackupManager)
+        val mockLock = mockk<BackupManager.BackupLock>(relaxed = true)
+        every { BackupManager.acquireLock(any()) } returns mockLock
+        every { BackupManager.createBackup(any()) } returns dummyBackupFile
+
+        mockkObject(GoogleDriveBackupManager)
+        coEvery { GoogleDriveBackupManager.uploadBackup(any(), dummyBackupFile) } returns true
+
+        val worker = BackupWorker(mockContext, mockParams)
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { GoogleDriveBackupManager.uploadBackup(any(), dummyBackupFile) }
+        verify { mockEditor.putString("last_backup_status", "SUCCESS") }
     }
 }
