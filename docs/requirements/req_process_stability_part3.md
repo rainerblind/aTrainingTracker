@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.127  
+**Version**: 1.0.129  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 60
+**Total Requirements**: 61
 **Total Requirements**: 52
 
 ---
@@ -642,6 +642,37 @@
   • *Given* the user returns to aTrainingTracker (`onStart()`/`onResume()`) and exits cleanly to the Home screen (`numActivities == 1`, app-owned `topActivity`, `!isTracking()`), *When* `ProcessLifecycleOwner.onStop()` fires, *Then* `LauncherIconManager` enables the target alias (`MainActivityPioneer`) strictly before disabling `MainActivityStandard` with `DONT_KILL_APP` (and performs `0` IPC calls if already matching via `COMPONENT_ENABLED_STATE_DEFAULT`).
   • *Given* an app reinstall where Android Auto Backup restores default `SharedPreferences` and finished workouts while runtime permissions are revoked, *When* the user taps Start or the Background Reliability card, *Then* `device_local_permission_state` reports `false`, neither surface treats location as permanently denied, and both invoke Android's native runtime fine-location dialog first.
 - **Invariants**: `9` manifest `<activity-alias>` entries unchanged; `MainActivityWithNavigation.kt <= 1,450 / 1,500` LoC; zero Main-thread Binder IPC in `LauncherIconManager.onStop()`; zero `ProFeatureManager`/`DataStore` instantiation in plain JVM tests (`docs/coding_standards.md` §5.5); `0` SQLite or UI string changes.
+
+---
+
+### REQ-STB-056: Launcher Icon Exception Safety, App Shell Coroutine/Route Hardening & Off-Main UI I/O (`ATT-10259`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-056`
+- **System Requirement(s)**: Derived (SW-only) — Hardens Android launcher-alias exception boundaries, Compose navigation shell coroutine persistence and route encoding, Play In-App Review Activity lifecycle checks, diagnostic share sheet error handling, and Main-thread I/O offloading within existing `SYSREQ-TRK-005` and `SYSREQ-DEX-001` boundaries without altering hardware sensors, RF protocols, manifest permissions, or foreground services.
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `LauncherIconManager.kt`, `ATrainingTrackerApp.kt`, `NavRoutes.kt`, `FirstJubileeCelebrationDialog.kt`, `PlayInAppReviewLauncher.kt`, `SensorDiagnosticShareSheet.kt`, `WorkoutHeader.kt`, `SportTypesComposeHelpers.kt`, `ManualClusterScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `strings_export.xml`
+- **Localization Parity**: `9/9 locales` (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) for `diagnostic_bundle_create_failed`, `diagnostic_bundle_create_failed_generic`, and `diagnostic_bundle_share_failed` in `strings_export.xml`
+- **Rationale**: Holistic audit (`ATT-10178`, `G-04`/`G-05`/`G-06`) identified broad `Throwable` catching in `LauncherIconManager`, a child-scope cancellation race preventing First-Jubilee dismissal persistence in `ATrainingTrackerApp`, an uncaught web-intent fallback in `AntAlertDialogsOverlay`, raw query-parameter interpolation and missing `SPORTING_JOURNEY`/`HRV_TEST` mappings in `NavRoutes`, an unguarded destroyed-Activity race in Play In-App Review launch, uncaught `FileProvider`/`startActivity` crashes with stuck `isPackaging` and hardcoded English errors in `SensorDiagnosticShareSheet`, and synchronous Main-thread filesystem/SQLite I/O during composition in `WorkoutHeader` and `SportTypesComposeHelpers` (`REQ-NFR-018`).
+- **Description**:
+  1. *Synchronized Enable-Before-Disable & Narrowed Exception Safety (`REQ-STB-056.1`)*: `LauncherIconManager` SHALL serialize launcher alias mutations under its synchronization lock, enabling the target alias strictly before disabling other effectively enabled aliases, while catching only non-fatal `Exception` failures and propagating `CancellationException` and JVM `Error` subclasses untouched.
+  2. *Parent-Scoped Non-Cancellable Jubilee Persistence & Guarded Store Fallback (`REQ-STB-056.2`)*: `ATrainingTrackerApp` SHALL persist the first-jubilee prompt dismissal flag on the parent composition coroutine scope inside a non-cancellable context across all four dialog actions while guarding the web Play Store fallback launch in `AntAlertDialogsOverlay` against launch exceptions.
+  3. *Percent-Encoded Navigation Query Parameters, Complete Drawer Mapping & Lifecycle-Safe In-App Review (`REQ-STB-056.3`)*: `NavRoutes` and `PlayInAppReviewLauncher` SHALL percent-encode string query parameters (`planId`, `promptReason`, `tab`) via UTF-8 RFC 3986 encoding, map `SPORTING_JOURNEY` (`R.id.drawer_periods`) and `HRV_TEST` (`R.id.drawer_training_zones`) in `toDrawerItemId()`, and abort Play In-App Review launch or store fallback whenever the host `Activity` is finishing or destroyed.
+  4. *Exception-Safe Diagnostic Bundle Packaging/Sharing & 9-Language Error Localization (`REQ-STB-056.4`)*: `SensorDiagnosticShareSheet` SHALL reset `isPackaging` in a `finally` block (re-throwing `CancellationException`), guard `FileProvider.getUriForFile` and share chooser dispatch against exceptions, and surface localized 9-language error Toasts without dismissing the sheet on failure.
+  5. *Off-Main Sidecar Discovery & Sport-Type Loading With Async Selection Hydration (`REQ-STB-056.5`)*: `WorkoutHeader` and `SportTypesComposeHelpers` SHALL execute sidecar availability checks and sport-type database queries asynchronously off the main UI thread while `ManualClusterScreen` and `EditWorkoutClusterIdentityDialog` hydrate their initial selected sport name as soon as the asynchronous list loads.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Hardens `[Verified]` `REQ-STB-055`, `REQ-REV-003`, `REQ-BLD-004.3`, `REQ-UI-159`, `REQ-UI-374.3`, `REQ-SET-088.5`, `REQ-SPT-001`, `REQ-EXP-044`, `REQ-SET-134.3`, and `REQ-NFR-018` via net-new `REQ-STB-056` (`.1`–`.5`).
+  - *Historical Origin & Commit Trace*: `890bc493` (`ATT-10635`), `ec53ebe0` (`ATT-10819`), `ATT-9065`, `ATT-8020`, `ATT-9835`, `ATT-7527`.
+  - *Root Reason for Existing Formulation*: `LauncherIconManager` caught `Throwable` to tolerate relaxed mocks; `rememberSportTypesList` and `WorkoutHeader.hasSidecar` used synchronous `remember` assuming negligible local query latency; `NavRoutes` assumed alphanumeric internal tokens.
+  - *Preservation of Core Invariants*: Preserves all `REQ-STB-055` task-stack/external-detour/dual-flavor launcher invariants, `REQ-BLD-004.3` Play/OpenSource flavor separation, `ATT-10826` Pioneer trial guard, `REQ-SET-134.3` live `sportTypesChanged` recomposition, `REQ-EXP-044` GPS privacy toggle, and `<= 1,500` LoC ceiling on `ATrainingTrackerApp.kt` and `WorkoutHeader.kt`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* concurrent `applyLauncherIcon` / background-stop mutations or a fatal JVM `Error`, *When* `LauncherIconManager` executes, *Then* mutations serialize with target-enable strictly before disabling others, `Exception` returns `false`, and `Error`/`CancellationException` propagates.
+  • *Given* the First-Jubilee dialog is dismissed via any of its 4 actions, *When* `firstJubileeCelebrationState` is cleared to `null`, *Then* `setHasShownFirstJubileePrompt(true)` completes on the parent scope inside `NonCancellable`, and `AntAlertDialogsOverlay` survives both `market://` and `https://` `ActivityNotFoundException` without crashing.
+  • *Given* `NavRoutes` parameters containing `&`, `=`, `?`, `#`, `/`, or spaces, *When* building `supporter`, `trainingZones`, or `athleteProfile` routes, *Then* query values are percent-encoded (`%26`, `%3D`, `%20`, etc.), `toDrawerItemId()` resolves `SPORTING_JOURNEY -> R.id.drawer_periods` and `HRV_TEST -> R.id.drawer_training_zones`, and `PlayInAppReviewLauncher` performs `0` `launchReviewFlow`/`onFallback` calls when `activity.isFinishing || activity.isDestroyed`.
+  • *Given* diagnostic bundle creation or `FileProvider`/`startActivity` fails or cancels in `SensorDiagnosticShareSheet`, *When* the user taps Share, *Then* `isPackaging` always resets to `false`, a localized Toast in all 9 locales is shown for errors, and the sheet stays open for retry without crashing.
+  • *Given* `WorkoutHeader` opens its overflow menu or `ManualClusterScreen`/`EditWorkoutClusterIdentityDialog` composes, *When* checking sidecar availability or loading sport types, *Then* zero disk/SQLite calls occur on the Main Thread, both complete on `Dispatchers.IO`, and callers hydrate their default sport selection upon load.
+- **Invariants**: `ATrainingTrackerApp.kt <= 1,280 / 1,500` LoC; `WorkoutHeader.kt <= 1,120 / 1,500` LoC; zero `android.net.Uri.encode` plain-JVM crashes (`§5.1`); `TranslationParityTest` `100%` PASS across all 9 locales; zero SQLite schema changes.
 
 ---
 
@@ -1659,6 +1690,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.129` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `REQ-STB-056` (`REQ-STB-056.1`–`.5`, `@Tst`-linked across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`) to `[Verified]` after `75/75` Tier-1 targeted tests PASS across 10 suites (incl. `TranslationParityTest` & `ArchitectureConformanceContractTest`), `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, 2 PNGs verified), and `auto_gate.py --write-bundle` PASS. |
+| `1.0.128` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Added `[Planned]` `REQ-STB-056` (`REQ-STB-056.1`–`.5`, `ATT-10178` Findings `G-04`/`G-05`/`G-06`) hardening `LauncherIconManager` exception boundaries & concurrency, `ATrainingTrackerApp` Jubilee parent-scope `NonCancellable` persistence & guarded `webIntent`, `NavRoutes` UTF-8 query encoding & `SPORTING_JOURNEY`/`HRV_TEST` drawer mapping, `PlayInAppReviewLauncher` Activity lifecycle guard, `SensorDiagnosticShareSheet` `try/catch/finally` + 9-language error Toasts, and off-Main `Dispatchers.IO` `WorkoutHeader`/`SportTypesComposeHelpers` loading with caller selection hydration. |
 | `1.0.127` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `REQ-PRO-182` (`REQ-PRO-182.1`–`.3`) to `[Verified]` after `96/96` normal targeted/contract tests and `94/94` `-PenableKover=true` tests (`MeasuredNfrBenchmarkTest` `12/12`, `RrArtifactFilterPerformanceEquivalenceTest` `3/3`, `ExtendedRtsOdometrySmootherTest` `36/36`, `WorkoutPostProcessingCoordinatorTest` `14/14` + adjacent suites) passed with `0` failures and `0` compiler warnings on modified files. |
 | `1.0.126` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Added `[Planned]` `REQ-PRO-182` (`REQ-PRO-182.1`–`.3`, single-`SHALL` Q2 atomic) for KW50 Kover/parallel-fork test stabilization: `MeasuredNfrBenchmarkTest` Robolectric `Application::class` & WAL pragma retry isolation, instrumentation-aware median latency calibration in `RrArtifactFilterPerformanceEquivalenceTest` & `ExtendedRtsOdometrySmootherTest`, and deterministic `supervisorJob` cancel+join drain in `WorkoutPostProcessingCoordinator.resetForTesting()`. |
 | `1.0.125` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `REQ-PRO-181` (`REQ-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `0` unbounded `subprocess.*`/`urlopen` calls across all 10 audited tools (`140` subprocess + `2` urlopen hardened), `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |

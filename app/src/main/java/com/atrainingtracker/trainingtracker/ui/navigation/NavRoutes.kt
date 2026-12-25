@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 /**
  * Types of settings modal bottom sheets hosted in the single-activity architecture (REQ-UI-159).
@@ -95,11 +97,15 @@ object NavRoutes {
     fun sportingJourney(pushed: Boolean = true): String =
         if (pushed) "$SPORTING_JOURNEY?$ARG_PUSHED=true" else SPORTING_JOURNEY
 
+    private fun encodeQueryParam(value: String): String =
+        URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
     /**
-     * Builds a navigation route to the Supporter screen, optionally pre-selecting a base plan (REQ-SET-088.5).
+     * Builds a navigation route to the Supporter screen, optionally pre-selecting a base plan
+     * (REQ-SET-088.5, REQ-STB-056.3).
      */
     fun supporter(planId: String? = null, pushed: Boolean = false): String {
-        val base = if (planId != null) "$SUPPORTER?$ARG_PLAN_ID=$planId" else SUPPORTER
+        val base = if (planId != null) "$SUPPORTER?$ARG_PLAN_ID=${encodeQueryParam(planId)}" else SUPPORTER
         return if (pushed) {
             if (base.contains("?")) "$base&$ARG_PUSHED=true" else "$base?$ARG_PUSHED=true"
         } else {
@@ -137,7 +143,7 @@ object NavRoutes {
      */
     fun trainingZones(initialTab: Int = 0, promptReason: String? = null, pushed: Boolean = false): String {
         val base = if (initialTab != 0 || promptReason != null) {
-            val reasonParam = promptReason?.let { "&promptReason=$it" } ?: ""
+            val reasonParam = promptReason?.let { "&promptReason=${encodeQueryParam(it)}" } ?: ""
             "training_zones?$ARG_INITIAL_TAB=$initialTab$reasonParam"
         } else {
             TRAINING_ZONES
@@ -162,7 +168,11 @@ object NavRoutes {
      */
     fun athleteProfile(tab: String? = null): String {
         val normalizedTab = tab?.trim()?.takeIf { it.isNotEmpty() }
-        return if (normalizedTab != null) "$ATHLETE_PROFILE?$ARG_TAB=$normalizedTab" else ATHLETE_PROFILE
+        return if (normalizedTab != null) {
+            "$ATHLETE_PROFILE?$ARG_TAB=${encodeQueryParam(normalizedTab)}"
+        } else {
+            ATHLETE_PROFILE
+        }
     }
 
     /**
@@ -230,7 +240,7 @@ object NavRoutes {
         START_TRACKING -> R.id.drawer_start_tracking
         WORKOUTS -> R.id.drawer_workouts
         RACES_EPICS -> R.id.drawer_races_epics
-        PERIODS -> R.id.drawer_periods
+        PERIODS, SPORTING_JOURNEY -> R.id.drawer_periods
         MORNING_HRV -> R.id.drawer_morning_hrv
         MAP -> R.id.drawer_map
         OFFLINE_MAPS -> R.id.drawer_offline_maps
@@ -244,7 +254,7 @@ object NavRoutes {
         SHOES -> R.id.drawer_shoes
         SPORT_TYPES -> R.id.drawer_sport_types
         AUTO_PAUSE -> R.id.drawer_auto_pause
-        TRAINING_ZONES -> R.id.drawer_training_zones
+        TRAINING_ZONES, HRV_TEST -> R.id.drawer_training_zones
         ATHLETE_PROFILE -> R.id.drawer_athlete_profile
         BACKUP_RESTORE -> R.id.drawer_backup_restore
         ADVANCED_SETTINGS -> R.id.drawer_advanced_tuning

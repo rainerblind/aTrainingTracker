@@ -101,6 +101,11 @@ fun ManualClusterScreen(
 
     var name by remember { mutableStateOf("") }
     var selectedSportName by remember { mutableStateOf(sportNames.firstOrNull() ?: "") }
+    LaunchedEffect(sportTypesList) {
+        if (selectedSportName.isEmpty() && sportTypesList.isNotEmpty()) {
+            selectedSportName = sportTypesList.first().name
+        }
+    }
     var distanceStr by remember { mutableStateOf("") }
 
     // Locale-aware double parsing (SCRUM-230)

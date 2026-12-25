@@ -19,4 +19,7 @@
     <string name="gc_subsport_auto_hint_format">Automatique : %1$s</string>
     <string name="gc_subsport_optional_hint">Optionnel — remplace la balise SubSport automatique</string>
     <string name="gc_subsport_clear">Effacer SubSport</string>
+    <string name="diagnostic_bundle_create_failed">Échec de la création du pack de diagnostic : %1$s</string>
+    <string name="diagnostic_bundle_create_failed_generic">Échec de la création du pack de diagnostic.</string>
+    <string name="diagnostic_bundle_share_failed">Impossible de partager le pack de diagnostic.</string>
 </resources>

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.251  
+**Version**: 1.0.253  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 177
+**Total Tests**: 178
 **Total Tests**: 169
 
 ---
@@ -2715,6 +2715,33 @@
 
 ---
 
+### TST-STB-056: **Launcher Icon Exception/Concurrency, App Shell Coroutine/Route Hardening & Off-Main UI I/O Suite (`ATT-10259`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-056` (`REQ-STB-056.1`–`REQ-STB-056.5`)
+- **Component**: `LauncherIconManager.kt`, `ATrainingTrackerApp.kt`, `NavRoutes.kt`, `FirstJubileeCelebrationDialog.kt`, `PlayInAppReviewLauncher.kt`, `SensorDiagnosticShareSheet.kt`, `WorkoutHeader.kt`, `SportTypesComposeHelpers.kt`, `ManualClusterScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `strings_export.xml`
+- **Jira**: `ATT-10259`
+- **Test Description**:
+  1. *Launcher Icon Concurrency Serialization & Narrowed Exception Safety (`TST-STB-056.1`, `LauncherIconManagerTest.kt`)*:
+     • Verify concurrent multi-thread invocations of `applyLauncherIcon()` and `applyDesiredLauncherIconForBackgroundStop()` serialize cleanly under `componentMutationLock` with zero overlapping `PackageManager` mutations and target-enable strictly before disabling other aliases.
+     • Verify non-fatal `Exception` (`SecurityException`/`RuntimeException`) returns `false` while fatal JVM `Error` (`AssertionError`) and `CancellationException` propagate unhandled out of `applyLauncherIcon()`. Tag `@Tst("TST-STB-056.1")`.
+  2. *Jubilee Parent-Scope `NonCancellable` Persistence & Guarded `AntAlertDialogsOverlay` Store Launch (`TST-STB-056.2`, `AppShellAndNavRoutesHardeningTest.kt`)*:
+     • Verify cancelling a child dialog scope or clearing `firstJubileeCelebrationState = null` immediately upon all 4 actions still completes `settingsDataStore.setHasShownFirstJubileePrompt(true)` via parent scope + `NonCancellable`.
+     • Verify `launchPlayStorePackageSafely(context, packageName)` tries `market://` first, falls back to `https://play.google.com/...`, and catches `ActivityNotFoundException` on both intents without crashing. Tag `@Tst("TST-STB-056.2")`.
+  3. *`NavRoutes` Query Encoding, Drawer Mapping & `PlayInAppReviewLauncher` Activity Lifecycle Guard (`TST-STB-056.3`, `AppShellAndNavRoutesHardeningTest.kt`, `NavRoutesZoneTest.kt`, `PlayInAppReviewLauncherTest.kt`)*:
+     • Verify `NavRoutes.supporter(planId, pushed)`, `NavRoutes.trainingZones(initialTab, promptReason, pushed)`, and `NavRoutes.athleteProfile(tab)` percent-encode `&`, `=`, `?`, `#`, `/`, and spaces into `%26`, `%3D`, `%3F`, `%23`, `%2F`, `%20` in plain JVM tests while preserving clean tokens (`hr_paired`, `pwr_paired`, `hrv`), and verify `toDrawerItemId()` maps `SPORTING_JOURNEY` (and `?pushed=true`) to `R.id.drawer_periods` and `HRV_TEST` to `R.id.drawer_training_zones`.
+     • Verify `PlayInAppReviewLauncher.launch(activity, onFallback)` skips `launchReviewFlow()` and `onFallback()` when `activity.isFinishing` or `activity.isDestroyed` is `true` both before requesting and asynchronously when `requestReviewFlow()` completes. Tag `@Tst("TST-STB-056.3")`.
+  4. *`SensorDiagnosticShareSheet` `try/catch/finally`, Share Failure Recovery & 9-Language Parity (`TST-STB-056.4`, `SensorDiagnosticShareSheetHardeningTest.kt`, `TranslationParityTest.kt`)*:
+     • Verify `isPackaging` always resets to `false` in `finally` on success, packaging failure, unexpected exception, and coroutine cancellation (with `CancellationException` re-thrown).
+     • Verify `FileProvider.getUriForFile` (`IllegalArgumentException`) and `startActivity(chooser)` (`ActivityNotFoundException`) failures are caught, emit localized `diagnostic_bundle_share_failed` Toast, do NOT invoke `onDismiss()`, and verify `diagnostic_bundle_create_failed` / `diagnostic_bundle_create_failed_generic` / `diagnostic_bundle_share_failed` pass `TranslationParityTest` across all 9 locales. Tag `@Tst("TST-STB-056.4")`.
+  5. *Off-Main `WorkoutHeader` Sidecar Check & `rememberSportTypesList` Async IO + Caller Hydration (`TST-STB-056.5`, `WorkoutHeaderSidecarOffMainTest.kt`, `SportTypesComposeHelpersTest.kt`)*:
+     • Verify `WorkoutHeader` invokes `PolarRawTelemetryPruner.hasSidecar` strictly on `ioDispatcher` (never Main thread) when the overflow menu opens and renders the diagnostic menu item once `true` resolves.
+     • Verify `rememberSportTypesList` executes `SportTypesRepository` queries strictly off the Main thread on initial load and on `sportTypesChanged` recomposition, and verify `ManualClusterScreen` / `EditWorkoutClusterIdentityDialog` hydrate `selectedSportName` as soon as the async list emits. Tag `@Tst("TST-STB-056.5")`.
+- **Verification Evidence**: Verified (`ATT-10259`, `75/75 PASS` across 10 Tier-1 unit/Robolectric/Compose/contract suites — `LauncherIconManagerTest` `15/15`, `AppShellAndNavRoutesHardeningTest` `4/4`, `NavRoutesZoneTest` `5/5`, `PlayInAppReviewLauncherTest` `5/5`, `FirstJubileeCelebrationDialogTest` `10/10`, `SensorDiagnosticShareSheetHardeningTest` `3/3`, `WorkoutHeaderSidecarOffMainTest` `2/2`, `SportTypesComposeHelpersTest` `3/3`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `16/16` — plus `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke `0` crashes). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10259/`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3265,6 +3292,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.253` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-linked across 6 unit/Compose suites + `TranslationParityTest` + `ArchitectureConformanceContractTest`) to `[Verified]` after `75/75` Tier-1 tests PASS, `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10259/`). |
+| `1.0.252` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Added `[Planned]` `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-targeted across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`, `TranslationParityTest`) covering `G-04`/`G-05`/`G-06` fixes. |
 | `1.0.251` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `TST-PRO-182` (`TST-PRO-182.1`–`.3`, `@Tst`-linked in `MeasuredNfrBenchmarkTest`, `RrArtifactFilterPerformanceEquivalenceTest`, `ExtendedRtsOdometrySmootherTest`, `WorkoutPostProcessingCoordinatorTest`) to `[Verified]` after `96/96` normal and `94/94` `-PenableKover=true` (`testPlayDebugUnitTest.ic`) targeted unit/contract test runs passed with `0` failures. |
 | `1.0.250` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Added `[Planned]` `TST-PRO-182` (`TST-PRO-182.1`–`.3`) covering `MeasuredNfrBenchmarkTest` Robolectric WAL retry/isolation, `RrArtifactFilterPerformanceEquivalenceTest` & `ExtendedRtsOdometrySmootherTest` instrumentation-aware benchmark calibration, and `WorkoutPostProcessingCoordinator.resetForTesting()` deterministic `supervisorJob` child drain under normal and `-PenableKover=true` runs. |
 | `1.0.249` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `TST-PRO-181` (`TST-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |

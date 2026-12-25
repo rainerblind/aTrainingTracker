@@ -19,4 +19,7 @@
     <string name="gc_subsport_auto_hint_format">Automatycznie: %1$s</string>
     <string name="gc_subsport_optional_hint">Opcjonalnie — nadpisuje automatyczny tag SubSport</string>
     <string name="gc_subsport_clear">Wyczyść SubSport</string>
+    <string name="diagnostic_bundle_create_failed">Nie udało się utworzyć pakietu diagnostycznego: %1$s</string>
+    <string name="diagnostic_bundle_create_failed_generic">Nie udało się utworzyć pakietu diagnostycznego.</string>
+    <string name="diagnostic_bundle_share_failed">Nie udało się udostępnić pakietu diagnostycznego.</string>
 </resources>

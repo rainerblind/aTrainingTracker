@@ -28,6 +28,7 @@ import com.google.android.play.core.review.ReviewManagerFactory
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +49,10 @@ class PlayInAppReviewLauncherTest {
     @Tst("TST-BLD-004.3")
     @Test
     fun launch_rapidReviewFlowCompletionInvokesFallback_tstBld004_3() {
-        val activity = mockk<Activity>()
+        val activity = mockk<Activity> {
+            every { isFinishing } returns false
+            every { isDestroyed } returns false
+        }
         val reviewInfo = mockk<ReviewInfo>()
         val requestListener = slot<OnCompleteListener<ReviewInfo>>()
         val flowListener = slot<OnCompleteListener<Void>>()
@@ -81,7 +85,10 @@ class PlayInAppReviewLauncherTest {
     @Tst("TST-BLD-004.3")
     @Test
     fun launch_normalReviewFlowDurationSkipsFallback_tstBld004_3() {
-        val activity = mockk<Activity>()
+        val activity = mockk<Activity> {
+            every { isFinishing } returns false
+            every { isDestroyed } returns false
+        }
         val reviewInfo = mockk<ReviewInfo>()
         val requestListener = slot<OnCompleteListener<ReviewInfo>>()
         val flowListener = slot<OnCompleteListener<Void>>()
@@ -112,7 +119,10 @@ class PlayInAppReviewLauncherTest {
     @Tst("TST-BLD-004.3")
     @Test
     fun launch_failedRequestOrExceptionFallsBackSafely_tstBld004_3() {
-        val activity = mockk<Activity>()
+        val activity = mockk<Activity> {
+            every { isFinishing } returns false
+            every { isDestroyed } returns false
+        }
         val requestListener = slot<OnCompleteListener<ReviewInfo>>()
         val failedTask = mockk<Task<ReviewInfo>> {
             every { isSuccessful } returns false
@@ -129,5 +139,88 @@ class PlayInAppReviewLauncherTest {
 
         PlayInAppReviewLauncher.reviewManagerFactory = { throw IllegalStateException("Play Core unavailable") }
         assertFalse(PlayInAppReviewLauncher.launch(activity) { fallbackCount++ })
+    }
+
+    @Tst("TST-STB-056.3")
+    @Test
+    fun launch_abortsWithoutLaunchingReviewOrFallbackWhenActivityFinishingOrDestroyed_tstStb056_3() {
+        // 1. Synchronous guard: finishing or destroyed before requestReviewFlow()
+        val finishingActivity = mockk<Activity> {
+            every { isFinishing } returns true
+            every { isDestroyed } returns false
+        }
+        val destroyedActivity = mockk<Activity> {
+            every { isFinishing } returns false
+            every { isDestroyed } returns true
+        }
+        var factoryCalls = 0
+        PlayInAppReviewLauncher.reviewManagerFactory = {
+            factoryCalls++
+            mockk(relaxed = true)
+        }
+        var fallbackCount = 0
+        assertFalse(PlayInAppReviewLauncher.launch(finishingActivity) { fallbackCount++ })
+        assertFalse(PlayInAppReviewLauncher.launch(destroyedActivity) { fallbackCount++ })
+        assertEquals(0, factoryCalls)
+        assertEquals(0, fallbackCount)
+
+        // 2. Async guard: Activity finishes while requestReviewFlow() is in flight
+        var isFinishingState = false
+        var isDestroyedState = false
+        val asyncActivity = mockk<Activity> {
+            every { isFinishing } answers { isFinishingState }
+            every { isDestroyed } answers { isDestroyedState }
+        }
+        val reviewInfo = mockk<ReviewInfo>()
+        val requestListener = slot<OnCompleteListener<ReviewInfo>>()
+        val requestTask = mockk<Task<ReviewInfo>> {
+            every { isSuccessful } returns true
+            every { result } returns reviewInfo
+            every { addOnCompleteListener(capture(requestListener)) } returns this
+        }
+        val manager = mockk<ReviewManager> {
+            every { requestReviewFlow() } returns requestTask
+        }
+        PlayInAppReviewLauncher.reviewManagerFactory = { manager }
+
+        assertTrue(PlayInAppReviewLauncher.launch(asyncActivity) { fallbackCount++ })
+        isFinishingState = true
+        requestListener.captured.onComplete(requestTask)
+        verify(exactly = 0) { manager.launchReviewFlow(any(), any()) }
+        assertEquals(0, fallbackCount)
+
+        // 3. Async guard: Activity destroyed before flow completion listener fires
+        isFinishingState = false
+        val flowListener = slot<OnCompleteListener<Void>>()
+        val flowTask = mockk<Task<Void>> {
+            every { addOnCompleteListener(capture(flowListener)) } returns this
+        }
+        every { manager.launchReviewFlow(asyncActivity, reviewInfo) } returns flowTask
+        var nowMs = 1_000L
+        PlayInAppReviewLauncher.clockMillisProvider = { nowMs }
+
+        assertTrue(PlayInAppReviewLauncher.launch(asyncActivity) { fallbackCount++ })
+        requestListener.captured.onComplete(requestTask)
+        isDestroyedState = true
+        nowMs += 10L
+        flowListener.captured.onComplete(flowTask)
+        assertEquals(0, fallbackCount)
+    }
+
+    @Tst("TST-STB-056.3")
+    @Test
+    fun launch_propagatesFatalJvmError_tstStb056_3() {
+        val activity = mockk<Activity> {
+            every { isFinishing } returns false
+            every { isDestroyed } returns false
+        }
+        PlayInAppReviewLauncher.reviewManagerFactory = { throw AssertionError("fatal error") }
+        var errorPropagated = false
+        try {
+            PlayInAppReviewLauncher.launch(activity) {}
+        } catch (_: AssertionError) {
+            errorPropagated = true
+        }
+        assertTrue("Fatal JVM Error must not be swallowed", errorPropagated)
     }
 }

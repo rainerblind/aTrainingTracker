@@ -10,6 +10,9 @@
     <string name="diagnostic_symptom_notes_placeholder">Describe any sensor dropouts, spikes, or issues observed…</string>
     <string name="diagnostic_share_button">Share Diagnostic Bundle</string>
     <string name="diagnostic_bundle_packaging">Packaging diagnostic bundle…</string>
+    <string name="diagnostic_bundle_create_failed">Failed to create diagnostic bundle: %1$s</string>
+    <string name="diagnostic_bundle_create_failed_generic">Failed to create diagnostic bundle.</string>
+    <string name="diagnostic_bundle_share_failed">Unable to share diagnostic bundle.</string>
     <string name="diagnostic_no_sidecar_warning">No raw sensor sidecar recording available for this workout.</string>
     <string name="strava_activity_photos_section">Activity Photos</string>
     <string name="strava_download_photos_title">Download Strava photos</string>

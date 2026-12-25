@@ -161,7 +161,8 @@ class HardcodedStringsAndUnitsContractTest {
         val workoutClusters = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersScreen.kt")
         assertTrue("WorkoutClustersScreen must use back resource", workoutClusters.contains("R.string.back"))
 
-        val heatmap = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapScreen.kt")
+        val heatmap = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapScreen.kt") +
+            loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapHeaderAndDashboard.kt")
         assertTrue("WorkoutClusterHeatmapScreen must use close resource", heatmap.contains("R.string.close"))
     }
 }

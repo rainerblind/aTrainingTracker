@@ -18,29 +18,40 @@
 
 package com.atrainingtracker.trainingtracker.ui.common
 
+import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.clusters.EditWorkoutClusterIdentityDialog
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Behavioral Compose UI test for [rememberSportTypesList] verifying immediate recomposition
- * when [SportTypesRepository.sportTypesChanged] emits (`REQ-SET-134.3`, `TST-SET-134.3`).
+ * Behavioral Compose UI tests for [rememberSportTypesList] verifying off-Main `Dispatchers.IO`
+ * execution, concurrent `sportTypesChanged` recomposition, and caller selection hydration
+ * (`REQ-SET-134.3`, `TST-SET-134.3`, `REQ-STB-056.5`, `TST-STB-056.5`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -64,11 +75,18 @@ class SportTypesComposeHelpersTest {
     }
 
     @Test
-    fun testRememberSportTypesList_recomposesImmediatelyOnSportTypesChanged_TST_SET_134_3() {
-        every { mockRepo.sportTypesList } returns listOf(
-            SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
-            SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE)
-        )
+    @Tst("TST-STB-056.5")
+    fun testRememberSportTypesList_recomposesImmediatelyOffMainOnSportTypesChanged_TST_SET_134_3() {
+        val ranOnMainThread = AtomicBoolean(false)
+        every { mockRepo.sportTypesList } answers {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                ranOnMainThread.set(true)
+            }
+            listOf(
+                SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
+                SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE)
+            )
+        }
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -81,17 +99,107 @@ class SportTypesComposeHelpersTest {
             }
         }
 
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText("Bike").fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithText("Bike").assertIsDisplayed()
         composeTestRule.onNodeWithText("Swimming").assertDoesNotExist()
 
-        every { mockRepo.sportTypesList } returns listOf(
-            SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
-            SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE),
-            SimpleSportTypeInfo(6L, "Swimming", BSportType.UNKNOWN)
-        )
+        every { mockRepo.sportTypesList } answers {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                ranOnMainThread.set(true)
+            }
+            listOf(
+                SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
+                SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE),
+                SimpleSportTypeInfo(6L, "Swimming", BSportType.UNKNOWN)
+            )
+        }
         SportTypesRepository.notifySportTypesChanged()
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText("Swimming").fetchSemanticsNodes().isNotEmpty()
+        }
 
         composeTestRule.onNodeWithText("Swimming").assertIsDisplayed()
+        assertFalse("rememberSportTypesList must NEVER query SQLite on the Android Main Thread", ranOnMainThread.get())
+    }
+
+    @Test
+    @Tst("TST-STB-056.5")
+    fun testRememberSportTypesList_capturesEmissionDuringInitialLoad_tstStb056_5() {
+        val initialLoadStarted = CountDownLatch(1)
+        val allowInitialFinish = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+
+        every { mockRepo.sportTypesList } answers {
+            if (calls.getAndIncrement() == 0) {
+                initialLoadStarted.countDown()
+                allowInitialFinish.await(3, TimeUnit.SECONDS)
+                listOf(SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN))
+            } else {
+                listOf(
+                    SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
+                    SimpleSportTypeInfo(4L, "Gravel Bike", BSportType.BIKE)
+                )
+            }
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                val sportTypes = rememberSportTypesList()
+                Column {
+                    sportTypes.forEach { item -> Text(text = item.name) }
+                }
+            }
+        }
+
+        // Fire notifySportTypesChanged() BEFORE the initial off-Main query finishes to prove
+        // the replay=0 SharedFlow event is NOT dropped during initial IO!
+        org.junit.Assert.assertTrue(initialLoadStarted.await(3, TimeUnit.SECONDS))
+        SportTypesRepository.notifySportTypesChanged()
+        allowInitialFinish.countDown()
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText("Gravel Bike").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Gravel Bike").assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-STB-056.5")
+    fun testEditWorkoutClusterIdentityDialog_hydratesProbableSportAfterAsyncLoad_tstStb056_5() {
+        every { mockRepo.sportTypesList } returns listOf(
+            SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN),
+            SimpleSportTypeInfo(4L, "Gravel Bike", BSportType.BIKE)
+        )
+
+        val cluster = WorkoutCluster(
+            id = 7L,
+            name = "Morning Loop",
+            probableSportId = 4L,
+            startLat = 48.0,
+            startLng = 11.0,
+            endLat = 48.0,
+            endLng = 11.0,
+            maxDispLat = 48.1,
+            maxDispLng = 11.1,
+            refDistance = 25_000.0,
+            hitCount = 5
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                EditWorkoutClusterIdentityDialog(
+                    cluster = cluster,
+                    onConfirm = { _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText("Gravel Bike").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Gravel Bike").assertIsDisplayed()
     }
 }

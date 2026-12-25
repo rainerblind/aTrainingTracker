@@ -19,4 +19,7 @@
     <string name="gc_subsport_auto_hint_format">Automatisch: %1$s</string>
     <string name="gc_subsport_optional_hint">Optioneel — overschrijft automatische SubSport-tag</string>
     <string name="gc_subsport_clear">SubSport wissen</string>
+    <string name="diagnostic_bundle_create_failed">Kan diagnosepakket niet maken: %1$s</string>
+    <string name="diagnostic_bundle_create_failed_generic">Kan diagnosepakket niet maken.</string>
+    <string name="diagnostic_bundle_share_failed">Kan diagnosepakket niet delen.</string>
 </resources>

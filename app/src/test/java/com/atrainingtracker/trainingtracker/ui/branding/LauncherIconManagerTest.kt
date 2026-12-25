@@ -31,6 +31,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -44,6 +45,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)
@@ -584,5 +591,95 @@ class LauncherIconManagerTest {
                 any()
             )
         }
+    }
+
+    @Test
+    @Tst("TST-STB-056.1")
+    fun testApplyLauncherIcon_serializesConcurrentMutationsUnderLock_tstStb056_1() {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockPm.getComponentEnabledSetting(any()) } returns PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val callIndex = AtomicInteger(0)
+
+        every { mockPm.setComponentEnabledSetting(any(), any(), any()) } answers {
+            val active = inFlight.incrementAndGet()
+            maxInFlight.accumulateAndGet(active, Math::max)
+            if (callIndex.getAndIncrement() == 0) {
+                firstEntered.countDown()
+                releaseFirst.await(2, TimeUnit.SECONDS)
+            }
+            inFlight.decrementAndGet()
+        }
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        val failure = AtomicReference<Throwable?>(null)
+        val t1 = thread {
+            runCatching { manager.applyLauncherIcon(LauncherIconVariant.GOLD) }.onFailure { failure.compareAndSet(null, it) }
+        }
+        assertTrue("First thread should enter PM mutation", firstEntered.await(2, TimeUnit.SECONDS))
+        val t2 = thread {
+            runCatching { manager.applyLauncherIcon(LauncherIconVariant.DIAMOND) }.onFailure { failure.compareAndSet(null, it) }
+        }
+        Thread.sleep(50)
+        releaseFirst.countDown()
+        t1.join(3_000)
+        t2.join(3_000)
+
+        assertEquals("Unexpected thread failure: ${failure.get()}", null, failure.get())
+        assertEquals("Concurrent PM mutations must be strictly serialized", 1, maxInFlight.get())
+    }
+
+    @Test
+    @Tst("TST-STB-056.1")
+    fun testApplyLauncherIcon_propagatesFatalErrorAndCancellationWhileCatchingException_tstStb056_1() {
+        val mockPm = mockk<PackageManager>(relaxed = true)
+        val mockContext = mockk<Context>()
+        every { mockContext.packageManager } returns mockPm
+        every { mockContext.packageName } returns "com.atrainingtracker"
+
+        val manager = LauncherIconManager(
+            context = mockContext,
+            proFeatureManager = mockk(relaxed = true),
+            coroutineScope = testScope,
+            ioDispatcher = testDispatcher,
+            isTrackingProvider = { false },
+            defaultManifestVariantProvider = { LauncherIconVariant.STANDARD }
+        )
+
+        every { mockPm.getComponentEnabledSetting(any()) } throws SecurityException("non-fatal PM error")
+        assertFalse("Non-fatal Exception should return false", manager.applyLauncherIcon(LauncherIconVariant.GOLD))
+
+        every { mockPm.getComponentEnabledSetting(any()) } throws CancellationException("cancelled")
+        var cancellationPropagated = false
+        try {
+            manager.applyLauncherIcon(LauncherIconVariant.GOLD)
+        } catch (_: CancellationException) {
+            cancellationPropagated = true
+        }
+        assertTrue("CancellationException must propagate untouched", cancellationPropagated)
+
+        every { mockPm.getComponentEnabledSetting(any()) } throws AssertionError("fatal JVM error")
+        var errorPropagated = false
+        try {
+            manager.applyLauncherIcon(LauncherIconVariant.GOLD)
+        } catch (_: AssertionError) {
+            errorPropagated = true
+        }
+        assertTrue("Fatal JVM Error must propagate untouched", errorPropagated)
     }
 }

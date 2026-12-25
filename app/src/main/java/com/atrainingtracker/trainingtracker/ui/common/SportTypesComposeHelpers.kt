@@ -21,30 +21,47 @@ package com.atrainingtracker.trainingtracker.ui.common
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withContext
 
 /**
- * Observes [SportTypesRepository.sportTypesChanged] so Compose sport-type pickers recompute
- * immediately after Swimming activation or any external `SportType.db` mutation (REQ-SET-134.3).
+ * Loads sport types asynchronously on [ioDispatcher] and observes [SportTypesRepository.sportTypesChanged]
+ * concurrently so Compose sport-type pickers never block the Main Thread (`REQ-NFR-018`, `REQ-STB-056.5`)
+ * and recompute immediately after Swimming activation or any external `SportType.db` mutation (`REQ-SET-134.3`).
  */
 @Composable
-fun rememberSportTypesList(bSportType: BSportType? = BSportType.UNKNOWN): List<SimpleSportTypeInfo> {
+fun rememberSportTypesList(
+    bSportType: BSportType? = BSportType.UNKNOWN,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+): List<SimpleSportTypeInfo> {
     val context = LocalContext.current
-    val revision by produceState(initialValue = 0) {
-        SportTypesRepository.sportTypesChanged.collect {
-            value++
-        }
+    val appContext = context.applicationContext ?: context
+    val sportTypes by produceState<List<SimpleSportTypeInfo>>(
+        initialValue = emptyList(),
+        key1 = appContext,
+        key2 = bSportType,
+        key3 = ioDispatcher
+    ) {
+        merge(flowOf(Unit), SportTypesRepository.sportTypesChanged)
+            .conflate()
+            .collect {
+                value = withContext(ioDispatcher) {
+                    val repository = SportTypesRepository.getInstance(appContext)
+                    if (bSportType == BSportType.UNKNOWN) {
+                        repository.sportTypesList
+                    } else {
+                        repository.getSportTypes(bSportType)
+                    }
+                }
+            }
     }
-    return remember(context, bSportType, revision) {
-        val repository = SportTypesRepository.getInstance(context)
-        if (bSportType == BSportType.UNKNOWN) {
-            repository.sportTypesList
-        } else {
-            repository.getSportTypes(bSportType)
-        }
-    }
+    return sportTypes
 }

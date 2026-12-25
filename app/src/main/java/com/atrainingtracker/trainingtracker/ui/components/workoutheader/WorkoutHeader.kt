@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.components.workoutheader
 
 import android.content.res.Configuration
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +72,13 @@ import com.atrainingtracker.trainingtracker.ui.dialogs.SensorDiagnosticShareShee
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@VisibleForTesting internal var workoutHeaderSidecarDispatcher: CoroutineDispatcher = Dispatchers.IO
+@VisibleForTesting internal var workoutHeaderSidecarChecker: (android.content.Context, String?) -> Boolean =
+    { ctx, baseName -> PolarRawTelemetryPruner.hasSidecar(ctx, baseName) }
 
 /**
  * Test tags for [WorkoutHeader] action buttons, special distinction badges, and global-vs-unit visual grouping (`REQ-UI-2786`, `REQ-REV-018`).
@@ -339,8 +348,12 @@ fun WorkoutHeader(
                                 )
                             }
 
-                            val hasSidecar = remember(data.fileBaseName) {
-                                PolarRawTelemetryPruner.hasSidecar(context, data.fileBaseName)
+                            val appContext = context.applicationContext ?: context
+                            val hasSidecar by produceState(false, appContext, data.fileBaseName) {
+                                val baseName = data.fileBaseName
+                                value = !baseName.isNullOrBlank() && withContext(workoutHeaderSidecarDispatcher) {
+                                    workoutHeaderSidecarChecker(appContext, baseName)
+                                }
                             }
                             if (hasSidecar) {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
