@@ -1684,6 +1684,13 @@
     <string name="tuning_default_format">Standard: %1$s</string>
     <string name="reset_to_defaults">Auf Werkseinstellungen zurücksetzen</string>
     <string name="reset_to_defaults_success">Abstimmungseinstellungen auf Werkseinstellungen zurückgesetzt.</string>
+    <string name="tuning_reset_defaults_dialog_title">Experteneinstellungen zurücksetzen?</string>
+    <string name="tuning_reset_defaults_dialog_message">Alle Experteneinstellungen, Trainingskarten, Detail-Tabs, Radar- und Sensorsuche-Einstellungen werden auf Werkseinstellungen zurückgesetzt. Deine Workouts und gekoppelten Sensoren werden nicht gelöscht.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Auto-Pause-Einstellungen zurücksetzen?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Die Auto-Pause-Einstellungen für %1$s werden auf Werkseinstellungen zurückgesetzt.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">HRV-Schwellenwerte zurücksetzen?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Deine angepassten HRV-DFA-α1-Schwellenwerte (T1 und T2) werden auf Werkseinstellungen (0,75 / 0,50) zurückgesetzt.</string>
+    <string name="reset_defaults_dialog_confirm">Zurücksetzen</string>
     <string name="tuning_cat_sensor_search">Sensorsuche &amp; Verhalten</string>
     <string name="tuning_sensor_search_subtitle">%1$d Suchrunden, %2$s Autosuche</string>
     <string name="tuning_sensor_search_active">Aktive</string>

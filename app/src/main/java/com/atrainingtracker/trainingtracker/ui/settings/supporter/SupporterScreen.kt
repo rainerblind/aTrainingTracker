@@ -53,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +87,7 @@ fun SupporterScreen(
     preSelectedPlanId: String? = null
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val settingsDataStore = remember { SettingsDataStore.getInstance(context) }
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
@@ -133,7 +135,8 @@ fun SupporterScreen(
             },
             onSelectPlan = { plan ->
                 handlePlanSelection(
-                    context, plan, settingsDataStore, effectiveTier, isPioneerForTrial, billingOfferProvider
+                    context, plan, settingsDataStore, effectiveTier, isPioneerForTrial, billingOfferProvider,
+                    coroutineScope = coroutineScope
                 )
             }
         )

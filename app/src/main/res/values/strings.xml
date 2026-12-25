@@ -1798,6 +1798,13 @@
     <string name="tuning_default_format">Default: %1$s</string>
     <string name="reset_to_defaults">Reset to Defaults</string>
     <string name="reset_to_defaults_success">Tuning preferences restored to factory defaults.</string>
+    <string name="tuning_reset_defaults_dialog_title">Reset Expert Settings?</string>
+    <string name="tuning_reset_defaults_dialog_message">All Expert Settings, workout cards, detail tabs, radar, and sensor search settings will be restored to factory defaults. Your workouts and paired sensors will not be deleted.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Reset Auto-Pause Settings?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Auto-Pause settings for %1$s will be restored to factory defaults.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Reset HRV Thresholds?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Your custom HRV DFA α1 thresholds (T1 and T2) will be restored to factory defaults (0.75 / 0.50).</string>
+    <string name="reset_defaults_dialog_confirm">Reset</string>
     <string name="tuning_cat_sensor_search">Sensor Search &amp; Triggers</string>
     <string name="tuning_sensor_search_subtitle">%1$d search rounds, %2$s auto-search</string>
     <string name="tuning_sensor_search_active">Active</string>

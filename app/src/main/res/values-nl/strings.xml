@@ -1595,6 +1595,13 @@
     <string name="tuning_default_format">Standaard: %1$s</string>
     <string name="reset_to_defaults">Fabrieksinstellingen herstellen</string>
     <string name="reset_to_defaults_success">Afstemmingsinstellingen hersteld naar fabrieksinstellingen.</string>
+    <string name="tuning_reset_defaults_dialog_title">Geavanceerde instellingen herstellen?</string>
+    <string name="tuning_reset_defaults_dialog_message">Alle geavanceerde instellingen, trainingskaarten, detailtabbladen, radar- en sensorzoekinstellingen worden hersteld naar de fabrieksinstellingen. Je trainingen en gekoppelde sensoren worden niet verwijderd.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Auto-pauze herstellen?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">De auto-pauze-instellingen voor %1$s worden hersteld naar de fabrieksinstellingen.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">HRV-drempelwaarden herstellen?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Je aangepaste HRV DFA α1-drempelwaarden (T1 en T2) worden hersteld naar de fabrieksinstellingen (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Herstellen</string>
     <string name="tuning_cat_sensor_search">Sensorzoekopdracht en triggers</string>
     <string name="tuning_sensor_search_subtitle">%1$d zoekrondes, %2$s automatisch zoeken</string>
     <string name="tuning_sensor_search_active">Actief</string>

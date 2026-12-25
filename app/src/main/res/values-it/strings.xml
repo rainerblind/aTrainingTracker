@@ -1595,6 +1595,13 @@
     <string name="tuning_default_format">Predefinito: %1$s</string>
     <string name="reset_to_defaults">Ripristina impostazioni predefinite</string>
     <string name="reset_to_defaults_success">Impostazioni di regolazione ripristinate ai valori di fabbrica.</string>
+    <string name="tuning_reset_defaults_dialog_title">Ripristinare le impostazioni avanzate?</string>
+    <string name="tuning_reset_defaults_dialog_message">Tutte le impostazioni avanzate, schede allenamento, schede dettagli, radar e ricerca sensori verranno ripristinate ai valori di fabbrica. I tuoi allenamenti e i sensori associati non verranno eliminati.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Ripristinare la pausa automatica?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Le impostazioni di pausa automatica per %1$s verranno ripristinate ai valori di fabbrica.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Ripristinare le soglie HRV?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Le tue soglie HRV DFA α1 personalizzate (T1 e T2) verranno ripristinate ai valori di fabbrica (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Ripristina</string>
     <string name="tuning_cat_sensor_search">Ricerca sensori e trigger</string>
     <string name="tuning_sensor_search_subtitle">%1$d turni di ricerca, %2$s ricerca automatica</string>
     <string name="tuning_sensor_search_active">Attiva</string>

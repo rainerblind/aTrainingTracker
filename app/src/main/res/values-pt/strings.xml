@@ -1595,6 +1595,13 @@
     <string name="tuning_default_format">Padrão: %1$s</string>
     <string name="reset_to_defaults">Restaurar padrões</string>
     <string name="reset_to_defaults_success">Configurações de ajuste restauradas para os padrões de fábrica.</string>
+    <string name="tuning_reset_defaults_dialog_title">Restaurar configurações avançadas?</string>
+    <string name="tuning_reset_defaults_dialog_message">Todas as configurações avançadas, cartões de treino, abas de detalhes, radar e busca de sensores serão restaurados para os padrões de fábrica. Seus treinos e sensores pareados não serão excluídos.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">Restaurar configurações de pausa automática?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">As configurações de pausa automática para %1$s serão restauradas para os padrões de fábrica.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">Restaurar limiares de VFC?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Seus limiares personalizados de VFC DFA α1 (T1 e T2) serão restaurados para os padrões de fábrica (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Restaurar</string>
     <string name="tuning_cat_sensor_search">Busca de sensores e gatilhos</string>
     <string name="tuning_sensor_search_subtitle">%1$d rodadas de busca, %2$s busca automática</string>
     <string name="tuning_sensor_search_active">Ativa</string>

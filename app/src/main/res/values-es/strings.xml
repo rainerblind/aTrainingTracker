@@ -1599,6 +1599,13 @@
     <string name="tuning_default_format">Predeterminado: %1$s</string>
     <string name="reset_to_defaults">Restablecer valores predeterminados</string>
     <string name="reset_to_defaults_success">Ajustes restablecidos a los valores predeterminados de fábrica.</string>
+    <string name="tuning_reset_defaults_dialog_title">¿Restablecer ajustes avanzados?</string>
+    <string name="tuning_reset_defaults_dialog_message">Todos los ajustes avanzados, tarjetas de entrenamiento, pestañas de detalles, radar y búsqueda de sensores se restablecerán a los valores predeterminados de fábrica. Tus entrenamientos y sensores vinculados no se eliminarán.</string>
+    <string name="auto_pause_reset_defaults_dialog_title">¿Restablecer ajustes de autopausa?</string>
+    <string name="auto_pause_reset_defaults_dialog_message">Los ajustes de autopausa para %1$s se restablecerán a los valores predeterminados de fábrica.</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">¿Restablecer umbrales de VFC?</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">Tus umbrales personalizados de VFC DFA α1 (T1 y T2) se restablecerán a los valores predeterminados de fábrica (0,75 / 0,50).</string>
+    <string name="reset_defaults_dialog_confirm">Restablecer</string>
     <string name="tuning_cat_sensor_search">Búsqueda de sensores y activadores</string>
     <string name="tuning_sensor_search_subtitle">%1$d rondas de búsqueda, %2$s búsqueda automática</string>
     <string name="tuning_sensor_search_active">Activa</string>

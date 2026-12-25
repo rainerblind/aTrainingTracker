@@ -248,6 +248,9 @@ class AdvancedTuningAccordionTest {
 
         // All 8 legacy cards true, showRpeAndFeel false
         val fullCardPrefs = WorkoutCardSectionPreferences(
+            showDetails = false,
+            showExportStatus = false,
+            showPhotos = false,
             showDescription = true,
             showExtrema = true,
             showLaps = true,
@@ -274,6 +277,9 @@ class AdvancedTuningAccordionTest {
 
         // Custom subset: 3 cards
         val subsetCardPrefs = WorkoutCardSectionPreferences(
+            showDetails = false,
+            showExportStatus = false,
+            showPhotos = false,
             showDescription = true,
             showExtrema = false,
             showLaps = true,
@@ -313,6 +319,9 @@ class AdvancedTuningAccordionTest {
         }
 
         val cardPrefs = WorkoutCardSectionPreferences(
+            showDetails = false,
+            showExportStatus = false,
+            showPhotos = false,
             showDescription = true,
             showExtrema = false,
             showLaps = true,
@@ -705,6 +714,70 @@ class AdvancedTuningAccordionTest {
                 context = mockContext
             )
         )
+        // Custom yard pool lengths convert accurately instead of hardcoding 25 yd (REQ-SET-157.4 / TST-SET-157.4)
+        assertEquals(
+            "Active, 50 yd pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = true,
+                poolLengthMeters = 45.72f,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS,
+                context = mockContext
+            )
+        )
+        assertEquals(
+            "Active, 33 yd pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = true,
+                poolLengthMeters = 30.1752f,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS,
+                context = mockContext
+            )
+        )
+        // Non-finite, non-positive, and overflow meters fall back safely to default 25 m
+        assertEquals(
+            "Inactive, 25 m pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = false,
+                poolLengthMeters = Float.NaN,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS,
+                context = mockContext
+            )
+        )
+        assertEquals(
+            "Inactive, 25 m pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = false,
+                poolLengthMeters = -10f,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS,
+                context = mockContext
+            )
+        )
+        assertEquals(
+            "Inactive, 25 m pool",
+            TuningSubtitleFormatter.formatSwimmingSubtitle(
+                isSwimActivated = false,
+                poolLengthMeters = Float.POSITIVE_INFINITY,
+                poolLengthUnit = com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS,
+                context = mockContext
+            )
+        )
+        // 14-flag single-source-of-truth includes showHrv (REQ-SET-157.4 / TST-SET-157.4)
+        val allOff = WorkoutCardSectionPreferences(
+            showRpeAndFeel = false, showDetails = false, showDescription = false, showExtrema = false,
+            showLaps = false, showStrava = false, showMapPreview = false, showElevationProfile = false,
+            showTelemetryCharts = false, showZoneAnalysis = false, showGradeDistribution = false,
+            showHrv = false, showExportStatus = false, showPhotos = false
+        )
+        assertEquals(0, TuningSubtitleFormatter.countActiveWorkoutCardSections(allOff))
+        assertEquals(1, TuningSubtitleFormatter.countActiveWorkoutCardSections(allOff.copy(showHrv = true)))
+        assertEquals(14, TuningSubtitleFormatter.countActiveWorkoutCardSections(
+            allOff.copy(
+                showRpeAndFeel = true, showDetails = true, showDescription = true, showExtrema = true,
+                showLaps = true, showStrava = true, showMapPreview = true, showElevationProfile = true,
+                showTelemetryCharts = true, showZoneAnalysis = true, showGradeDistribution = true,
+                showHrv = true, showExportStatus = true, showPhotos = true
+            )
+        ))
 
         assertEquals(
             com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PoolLengthPreset.M_25,

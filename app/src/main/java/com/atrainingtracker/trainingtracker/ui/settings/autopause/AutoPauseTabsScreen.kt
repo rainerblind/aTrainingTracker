@@ -51,8 +51,11 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +72,7 @@ import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.components.core.FactoryResetConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -104,6 +108,7 @@ fun AutoPauseTabsScreen(
     }
 
     val pagerState = rememberPagerState(pageCount = { tabs.size })
+    var pendingResetSport by rememberSaveable { mutableStateOf<BSportType?>(null) }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -136,13 +141,7 @@ fun AutoPauseTabsScreen(
                         )
                         IconButton(
                             onClick = {
-                                val currentSport = tabs[pagerState.currentPage].sportType
-                                viewModel.resetToDefaults(currentSport)
-                                Toast.makeText(
-                                    context,
-                                    R.string.reset_to_defaults_success,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                pendingResetSport = tabs[pagerState.currentPage].sportType
                             }
                         ) {
                             Icon(
@@ -281,6 +280,28 @@ fun AutoPauseTabsScreen(
                 }
             }
         }
+    }
+
+    pendingResetSport?.let { sportToReset ->
+        val sportTitleRes = tabs.firstOrNull { it.sportType == sportToReset }?.titleRes
+            ?: R.string.tuning_auto_pause_other_title
+        FactoryResetConfirmationDialog(
+            title = stringResource(R.string.auto_pause_reset_defaults_dialog_title),
+            message = stringResource(
+                R.string.auto_pause_reset_defaults_dialog_message,
+                stringResource(sportTitleRes)
+            ),
+            onConfirm = {
+                pendingResetSport = null
+                viewModel.resetToDefaults(sportToReset)
+                Toast.makeText(
+                    context,
+                    R.string.reset_to_defaults_success,
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { pendingResetSport = null }
+        )
     }
 }
 

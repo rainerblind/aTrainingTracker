@@ -1575,6 +1575,13 @@
     <string name="tuning_default_format">デフォルト: %1$s</string>
     <string name="reset_to_defaults">デフォルトに戻す</string>
     <string name="reset_to_defaults_success">チューニング設定が工場出荷時のデフォルトに戻りました。</string>
+    <string name="tuning_reset_defaults_dialog_title">詳細設定をリセットしますか？</string>
+    <string name="tuning_reset_defaults_dialog_message">すべての詳細設定、ワークアウトカード、詳細タブ、レーダー、センサー検索設定が工場出荷時の初期値に戻ります。ワークアウト履歴やペアリング済みセンサーは削除されません。</string>
+    <string name="auto_pause_reset_defaults_dialog_title">オートポーズ設定をリセットしますか？</string>
+    <string name="auto_pause_reset_defaults_dialog_message">%1$sのオートポーズ設定が工場出荷時の初期値に戻ります。</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_title">HRVしきい値をリセットしますか？</string>
+    <string name="hrv_dfa_a1_reset_defaults_dialog_message">カスタムのHRV DFA α1しきい値（T1・T2）が工場出荷時の初期値（0.75 / 0.50）に戻ります。</string>
+    <string name="reset_defaults_dialog_confirm">リセット</string>
     <string name="tuning_cat_sensor_search">センサー検索とトリガー</string>
     <string name="tuning_sensor_search_subtitle">%1$d回の検索ラウンド、%2$s自動検索</string>
     <string name="tuning_sensor_search_active">有効</string>

@@ -739,7 +739,12 @@ fun WPrimeZoneDisplaySection(
             viewSize = ViewSize.NORMAL,
             label = stringResource(R.string.w_prime_bal_short),
             filterDescription = "",
-            value = String.format(LocalConfiguration.current.locales[0], "%.1f", previewRemainingKj),
+            value = String.format(
+                com.atrainingtracker.trainingtracker.ui.settings.AppLanguageSettingsHelper
+                    .resolvePrimaryLocale(LocalConfiguration.current),
+                "%.1f",
+                previewRemainingKj
+            ),
             units = "kJ",
             zoneColor = previewBatteryState.batteryColor,
             zoneDisplayOptions = displayOptions,

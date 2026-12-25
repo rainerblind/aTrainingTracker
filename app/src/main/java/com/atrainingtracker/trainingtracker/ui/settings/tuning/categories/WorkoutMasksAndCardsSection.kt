@@ -51,6 +51,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.rememberReorderDragStat
 import com.atrainingtracker.trainingtracker.ui.aftermath.reorderableRowElevation
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapDisplayMode
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSubtitleFormatter
 import kotlinx.coroutines.launch
 
 private data class MatrixFeatureRow(
@@ -126,6 +127,7 @@ private fun ZoneDisplayModeSelector(
  * Encapsulates the collapsible summary cards reorder list, domain-scoped zone display mode selectors,
  * and the workout detail tabs configuration launcher.
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun WorkoutMasksAndCardsSection(
     workoutCardPrefs: WorkoutCardSectionPreferences,
@@ -134,7 +136,9 @@ fun WorkoutMasksAndCardsSection(
     onWorkoutDetailPrefsChange: (WorkoutDetailPreferences) -> Unit = {},
     workoutSectionsOrder: List<WorkoutSectionType> = WorkoutSectionType.DEFAULT_ORDER,
     onWorkoutSectionsOrderChange: (List<WorkoutSectionType>) -> Unit = {},
-    detailTabs: List<WorkoutDetailTabConfig>? = null
+    detailTabs: List<WorkoutDetailTabConfig>? = null,
+    onDetailTabsChange: ((List<WorkoutDetailTabConfig>) -> Unit)? = null,
+    onResetDetailTabs: (() -> Unit)? = null
 ) {
     val resolvedOrder = remember(workoutSectionsOrder) {
         val present = workoutSectionsOrder.distinct()
@@ -145,11 +149,7 @@ fun WorkoutMasksAndCardsSection(
     var isSummaryListExpanded by remember { mutableStateOf(false) }
 
     val activeCardCount = remember(workoutCardPrefs) {
-        listOf(
-            workoutCardPrefs.showDetails, workoutCardPrefs.showDescription, workoutCardPrefs.showExtrema, workoutCardPrefs.showLaps, workoutCardPrefs.showStrava,
-            workoutCardPrefs.showMapPreview, workoutCardPrefs.showElevationProfile, workoutCardPrefs.showTelemetryCharts,
-            workoutCardPrefs.showZoneAnalysis, workoutCardPrefs.showGradeDistribution, workoutCardPrefs.showExportStatus, workoutCardPrefs.showPhotos, workoutCardPrefs.showRpeAndFeel
-        ).count { it }
+        TuningSubtitleFormatter.countActiveWorkoutCardSections(workoutCardPrefs)
     }
 
     fun moveSection(index: Int, targetIndex: Int) {
@@ -343,11 +343,15 @@ fun WorkoutMasksAndCardsSection(
             color = MaterialTheme.colorScheme.primary
         )
 
-        // Workout Detail Tabs Configuration Launcher (REQ-UI-408 / REQ-UI-414.2)
+        // Workout Detail Tabs Configuration Launcher (REQ-UI-408 / REQ-UI-414.2 / REQ-SET-157.2)
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val prefMgr = remember(context) { MyPreferenceManager.getInstance(context) }
-        val resolvedDetailTabs = detailTabs ?: prefMgr.workoutDetailTabsOrderFlow.collectAsState(initial = remember(prefMgr) { prefMgr.getWorkoutDetailTabs() }).value
+        val appCtx = remember(context) { context.applicationContext ?: context }
+        val isStagedTabsMode = detailTabs != null && onDetailTabsChange != null
+        val prefMgr = if (isStagedTabsMode) null else remember(appCtx) { MyPreferenceManager.getInstance(appCtx) }
+        val resolvedDetailTabs = detailTabs ?: requireNotNull(prefMgr).let { mgr ->
+            mgr.workoutDetailTabsOrderFlow.collectAsState(initial = remember(mgr) { mgr.getWorkoutDetailTabs() }).value
+        }
         var showTabsConfigSheet by remember { mutableStateOf(false) }
 
         OutlinedButton(
@@ -362,8 +366,24 @@ fun WorkoutMasksAndCardsSection(
         if (showTabsConfigSheet) {
             WorkoutDetailTabsConfigSheet(
                 tabs = resolvedDetailTabs,
-                onTabsChange = { updated -> scope.launch { prefMgr.setWorkoutDetailTabs(updated) } },
-                onResetDefaults = { scope.launch { prefMgr.resetWorkoutDetailTabs() } },
+                onTabsChange = { updated ->
+                    if (onDetailTabsChange != null) {
+                        onDetailTabsChange(updated)
+                    } else {
+                        scope.launch {
+                            (prefMgr ?: MyPreferenceManager.getInstance(appCtx)).setWorkoutDetailTabs(updated)
+                        }
+                    }
+                },
+                onResetDefaults = {
+                    when {
+                        onResetDetailTabs != null -> onResetDetailTabs()
+                        onDetailTabsChange != null -> onDetailTabsChange(WorkoutDetailTabConfig.DEFAULT_TABS)
+                        else -> scope.launch {
+                            (prefMgr ?: MyPreferenceManager.getInstance(appCtx)).resetWorkoutDetailTabs()
+                        }
+                    }
+                },
                 onDismiss = { showTabsConfigSheet = false }
             )
         }

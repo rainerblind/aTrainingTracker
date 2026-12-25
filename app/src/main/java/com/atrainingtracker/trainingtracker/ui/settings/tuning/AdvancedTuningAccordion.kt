@@ -87,6 +87,21 @@ enum class TuningSection {
  */
 object TuningSubtitleFormatter {
 
+    private const val METERS_PER_YARD = 0.9144
+    private const val MAX_FORMATTABLE_POOL_LENGTH_METERS = 10_000f
+
+    /**
+     * Single source of truth counting active summary card sections across all 14
+     * [WorkoutSectionType] flags (including `showHrv`, `REQ-SET-157.4`).
+     */
+    fun countActiveWorkoutCardSections(cardPrefs: WorkoutCardSectionPreferences): Int = listOf(
+        cardPrefs.showRpeAndFeel, cardPrefs.showDetails, cardPrefs.showDescription,
+        cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava,
+        cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts,
+        cardPrefs.showZoneAnalysis, cardPrefs.showGradeDistribution, cardPrefs.showHrv,
+        cardPrefs.showExportStatus, cardPrefs.showPhotos
+    ).count { it }
+
     fun formatCockpitSubtitle(
         family: CockpitFontFamily, weight: CockpitFontWeight, variant: SensorFieldVariant, context: Context
     ): String = "${context.getString(family.getDisplayNameRes())}, ${context.getString(weight.getDisplayNameRes())} · ${context.getString(variant.titleResId)}"
@@ -182,7 +197,7 @@ object TuningSubtitleFormatter {
     fun formatWorkoutMatrixSubtitle(
         cardPrefs: WorkoutCardSectionPreferences, detailPrefs: WorkoutDetailPreferences, context: Context
     ): String {
-        val listCount = listOf(cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava, cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis, cardPrefs.showRpeAndFeel).count { it }
+        val listCount = countActiveWorkoutCardSections(cardPrefs)
         val detailCount = listOf(detailPrefs.showDescription, detailPrefs.showExtrema, detailPrefs.showLaps, detailPrefs.showStrava, detailPrefs.showMap, detailPrefs.showElevationProfile, detailPrefs.showTelemetryCharts, detailPrefs.showZoneAnalysis).count { it }
         return context.getString(R.string.tuning_summary_matrix_format, listCount, detailCount)
     }
@@ -195,13 +210,7 @@ object TuningSubtitleFormatter {
         detailTabs: List<WorkoutDetailTabConfig>,
         context: Context
     ): String {
-        val listCount = listOf(
-            cardPrefs.showRpeAndFeel, cardPrefs.showDetails, cardPrefs.showDescription,
-            cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava,
-            cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts,
-            cardPrefs.showZoneAnalysis, cardPrefs.showGradeDistribution, cardPrefs.showHrv,
-            cardPrefs.showExportStatus, cardPrefs.showPhotos
-        ).count { it }
+        val listCount = countActiveWorkoutCardSections(cardPrefs)
         val listTotal = WorkoutSectionType.entries.size
         val tabCount = detailTabs.size
         val detailSectionCount = WorkoutDetailTabConfig.countDistinctSections(detailTabs)
@@ -217,7 +226,7 @@ object TuningSubtitleFormatter {
     }
 
     fun formatWorkoutMasksSubtitle(cardPrefs: WorkoutCardSectionPreferences, context: Context): String {
-        val activeCards = listOf(cardPrefs.showDescription, cardPrefs.showExtrema, cardPrefs.showLaps, cardPrefs.showStrava, cardPrefs.showMapPreview, cardPrefs.showElevationProfile, cardPrefs.showTelemetryCharts, cardPrefs.showZoneAnalysis, cardPrefs.showRpeAndFeel).count { it }
+        val activeCards = countActiveWorkoutCardSections(cardPrefs)
         return context.getString(R.string.tuning_summary_masks_cards_format, activeCards)
     }
 
@@ -298,7 +307,7 @@ object TuningSubtitleFormatter {
         )
 
     /**
-     * Formats Swimming & Pool activation and default pool length subtitle (REQ-SET-107.3).
+     * Formats Swimming & Pool activation and default pool length subtitle (`REQ-SET-107.3`, `REQ-SET-157.4`).
      */
     fun formatSwimmingSubtitle(
         isSwimActivated: Boolean,
@@ -306,10 +315,20 @@ object TuningSubtitleFormatter {
         poolLengthUnit: com.atrainingtracker.trainingtracker.settings.PoolLengthUnit,
         context: Context
     ): String {
-        val poolStr = if (poolLengthUnit == com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS) {
-            context.getString(R.string.tuning_swim_pool_preset_25yd)
+        val safeMeters = if (
+            poolLengthMeters.isFinite() &&
+            poolLengthMeters > 0f &&
+            poolLengthMeters <= MAX_FORMATTABLE_POOL_LENGTH_METERS
+        ) {
+            poolLengthMeters
         } else {
-            "${poolLengthMeters.roundToInt()} m"
+            TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS
+        }
+        val poolStr = if (poolLengthUnit == com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.YARDS) {
+            val yards = (safeMeters.toDouble() / METERS_PER_YARD).roundToInt().coerceAtLeast(1)
+            "$yards yd"
+        } else {
+            "${safeMeters.roundToInt().coerceAtLeast(1)} m"
         }
         return if (isSwimActivated) {
             context.getString(R.string.tuning_swim_subtitle_active, poolStr)

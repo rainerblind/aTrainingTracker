@@ -57,6 +57,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.ui.components.core.FactoryResetConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsToggleList
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvInfoBottomSheet
@@ -103,6 +104,7 @@ fun HrvDfaA1SettingsContent(
     )
 
     var showInfoSheet by rememberSaveable { mutableStateOf(false) }
+    var showResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val displayOptions by appSettingsDataStore.hrvZoneDisplayOptionsFlow.collectAsState(
         initial = appSettingsDataStore.getHrvZoneDisplayOptionsSync()
@@ -201,14 +203,7 @@ fun HrvDfaA1SettingsContent(
             )
 
             TextButton(
-                onClick = {
-                    scope.launch {
-                        dataStore.setDfaA1Thresholds(
-                            TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
-                            TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
-                        )
-                    }
-                },
+                onClick = { showResetConfirmDialog = true },
                 modifier = Modifier.weight(1f, fill = false),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -411,6 +406,23 @@ fun HrvDfaA1SettingsContent(
             onDismissRequest = { showInfoSheet = false },
             dfaA1ThresholdT1 = t1,
             dfaA1ThresholdT2 = t2
+        )
+    }
+
+    if (showResetConfirmDialog) {
+        FactoryResetConfirmationDialog(
+            title = stringResource(R.string.hrv_dfa_a1_reset_defaults_dialog_title),
+            message = stringResource(R.string.hrv_dfa_a1_reset_defaults_dialog_message),
+            onConfirm = {
+                showResetConfirmDialog = false
+                scope.launch {
+                    dataStore.setDfaA1Thresholds(
+                        TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+                        TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2
+                    )
+                }
+            },
+            onDismiss = { showResetConfirmDialog = false }
         )
     }
 }
