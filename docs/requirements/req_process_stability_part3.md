@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.114  
+**Version**: 1.0.115  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,8 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 53
+**Total Requirements**: 54
+**Total Requirements**: 52
 
 ---
 
@@ -1464,6 +1465,28 @@
 
 ---
 
+### REQ-PRO-174: Höchstmaß IEC 62304 MedTech Engineering Profile, ASPICE Crosswalk & Safety Class Mapping (`ATT-10844`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-174`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/engineering/medtech/iec62304_profile.md`, `tools/verify_requirement_governance.py`, `.agents/skills/stage1-analysis/SKILL.md`, `.agents/skills/stage2-req-test-spec/SKILL.md`, `.agents/skills/stage3-impl-plan/SKILL.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - Process governance docs, skill hooks & tests only`
+- **Rationale**: *Höchstmaß* already covers most of IEC 62304 via ASPICE 4.0 V-model stages, traceability, and Stage 6 Cold Reviews; ahead of Polar H10/H12 130 Hz ECG & Breathing Frequency (`ATT-10352`), an opt-in lean MedTech engineering profile under `ATT-10843` formalizes the IEC 62304 crosswalk, safety class mapping, DSP architectural segregation, and non-medical regulatory guardrail with zero Python script bloat (`ATT-10406`).
+- **Description**: Define the opt-in *Höchstmaß* IEC 62304 MedTech engineering profile, safety class mapping, architectural DSP segregation rules, and non-medical regulatory boundary.
+  1. *IEC 62304 Clause-by-Clause Crosswalk (`REQ-PRO-174.1`, `docs/engineering/medtech/iec62304_profile.md`)*: `docs/engineering/medtech/iec62304_profile.md` (`DOC-PRO-MEDTECH`) SHALL map *Höchstmaß* artifacts and gates across IEC 62304 Clauses `4.3`, `5.1`–`5.8`, `6`, `7`, `8`, and `9`, tagging every clause explicitly as `COVERED_BY_ASPICE`, `EXTENDED_BY_MEDTECH_PROFILE`, or `OUT_OF_SCOPE_REGULATORY_QMS` with concrete artifact/gate bindings or exclusion rationale.
+  2. *Safety Class Mapping & DSP Segregation (`REQ-PRO-174.2`, `docs/engineering/medtech/iec62304_profile.md`)*: The MedTech profile SHALL map IEC 62304 Software Safety Classes `A`, `B`, and `C` deterministically onto *Höchstmaß* Risk Tiers `tier-c`, `tier-b`, and `tier-a` (identifying required Hazard, SOUP, Use-Error, and Verification Dossier artifacts) and mandate pure-JVM decoupling of physiological DSP modules (`hrv/`, `physiology/`, ECG R-peak/EDR engines) from Android UI, BLE transport, and PDF/EDF export layers.
+  3. *Non-Medical Boundary & Opt-In Stage Hooks (`REQ-PRO-174.3`, `docs/engineering/medtech/iec62304_profile.md`, `.agents/skills/stage*-*/SKILL.md`)*: The MedTech profile and concise opt-in Stage `1`/`2`/`3`/`6` checklist hooks SHALL enforce the non-medical sports & wellness boundary (prohibiting CE/EU MDR/FDA/"medical-grade"/diagnostic claims and preserving the `🐞` non-medical ECG disclaimer) strictly on tickets carrying `medtech-profile` or touching physiological ECG/HRV/respiration modules while imposing zero extra steps on ordinary tickets.
+  4. *Canonical `medtech/` Allowlist Registration (`REQ-PRO-174.4`, `tools/verify_requirement_governance.py`)*: `ALLOWED_ENGINEERING_ENTRIES` in `tools/verify_requirement_governance.py` SHALL register `"medtech"` as a canonical `docs/engineering/` subdirectory without introducing any new Python compliance scripts (`ATT-10406`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/engineering/medtech/iec62304_profile.md`, *When* audited against IEC 62304 Clauses `4.3`, `5.1–5.8`, `6`, `7`, `8`, and `9`, *Then* every clause maps to a concrete *Höchstmaß* artifact/gate or an explicit `OUT_OF_SCOPE_REGULATORY_QMS` rationale with zero gaps.
+  • *Given* a physiological ECG/HRV/respiration ticket (`ATT-10352`) classified via the profile, *When* evaluated at Stages 1–6, *Then* its safety class (`A`/`B`/`C`), required opt-in artifacts (Hazard, SOUP, Use-Error, Verification Dossier), DSP-vs-UI/BLE/Export segregation boundaries, and non-medical claim guardrail are unambiguously defined.
+  • *Given* `verify_requirement_governance.py`, `verify_skills.py`, and `test_verify_requirement_governance.py`, *When* executed, *Then* `docs/engineering/medtech/` passes canonical layout checks, all skill frontmatter/template contracts pass, ordinary tickets incur zero extra overhead, and zero new Python scripts are added.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` scripts (`Rule 8.10`, `ATT-10406`); zero mandatory overhead on non-`medtech-profile` tickets; `Localization Parity: N/A - Process governance docs, skill hooks & tests only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1478,6 +1501,7 @@
 | `1.0.113` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `REQ-PRO-176` (`REQ-PRO-176.1`–`.4`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after `350/350` Python unit tests (`93 + 38 + 38 + 34 + 147`) PASS, `verify_skills.py` (`12/12`) PASS, `check_secrets_hygiene.py` PASS, and governance verification PASS. |
 | `1.0.113` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Promoted `REQ-PRO-175` (`REQ-PRO-175.1`–`.4`) to `[Verified]` after targeted unit/Compose/contract verification (`StaticTestHygieneContractTest`, G-08, G-10 suites) and governance validation. |
 | `1.0.112` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Added `[Planned]` `REQ-PRO-175` (`REQ-PRO-175.1`–`.4`) for G-08 behavioral test assertions, G-09 zero-tautology & downward-ratcheting `@Tst` contract test (`StaticTestHygieneContractTest`), and G-10 `sdk=34` alignment, `TimeFormatterTest.kt` migration, empty-catch cleanup, and monolith split plan. |
+| `1.0.112` | 2026-12-25 | Lane 3 Author (`ATT-10844`, `--as agent1`) | `ATT-10844` | Added and promoted `[Verified]` `REQ-PRO-174` (`REQ-PRO-174.1`–`.4`) for *Höchstmaß* IEC 62304 MedTech engineering profile (`docs/engineering/medtech/iec62304_profile.md`), Safety Class `A/B/C` mapping & DSP segregation, non-medical boundary + opt-in Stage `1`/`2`/`3`/`6` hooks, and canonical `medtech` allowlist registration (`test_verify_requirement_governance.py`, `verify_skills.py`, `verify_requirement_governance.py` PASS). |
 | `1.0.110` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS, `verify_skills.py` (`12/12`) PASS, and governance verification PASS. |
 | `1.0.109` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `REQ-PRO-172` (`REQ-PRO-172.1`–`.3`) for `Q51-01`: `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, real platform state-machine testing standard for `AudioTrack`/`BluetoothGatt`/`Sensor` validators, and `tools/method_scorecard.py` escaped-regression counter. |
 | `1.0.108` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `REQ-PRO-171` (`REQ-PRO-171.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) for `--first-parent` sign-off lineage, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition (`G51-01`/`C51-04`/`C51-05`). |

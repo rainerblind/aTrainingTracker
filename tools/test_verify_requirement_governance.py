@@ -10125,5 +10125,66 @@ class TestAtt10795WeeklyGovernanceAndSignoff(unittest.TestCase):
             self.assertFalse(ok_bad_eb)
 
 
+class TestMedTechProfileGovernance(unittest.TestCase):
+    """ATT-10844 / REQ-PRO-174: Verify MedTech engineering profile, crosswalk, allowlist, and opt-in skill hooks."""
+
+    REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    @tst("TST-PRO-174.1")
+    def test_iec62304_crosswalk_covers_required_clauses_and_tags(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        self.assertTrue(os.path.isfile(profile_path))
+        with open(profile_path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("**Document ID**: `DOC-PRO-MEDTECH`", text)
+        self.assertIn("## Change History", text)
+        for clause in ("4.3", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "§6", "§7", "§8", "§9"):
+            self.assertIn(clause, text, f"Missing IEC 62304 clause '{clause}' in iec62304_profile.md")
+        for tag in ("COVERED_BY_ASPICE", "EXTENDED_BY_MEDTECH_PROFILE", "OUT_OF_SCOPE_REGULATORY_QMS"):
+            self.assertIn(tag, text)
+
+    @tst("TST-PRO-174.2")
+    def test_safety_class_mapping_and_dsp_segregation_defined(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        with open(profile_path, encoding="utf-8") as fh:
+            text = fh.read()
+        for token in ("Class A", "Class B", "Class C", "tier-c", "tier-b", "tier-a", "Hazard", "SOUP", "Use-Error", "Verification Dossier"):
+            self.assertIn(token, text, f"Missing safety classification token '{token}'")
+        for pkg in ("banalservice.devices.hrv", "trainingtracker.physiology", "DfaCalculator.kt", "HrvRmssdCalculator.kt", "HrvReadinessCalculator.kt", "PolarPmdStreamCoordinator.kt"):
+            self.assertIn(pkg, text, f"Missing code-grounded DSP/BLE boundary token '{pkg}'")
+        self.assertIn("HrvRollingEngine.kt", text)
+        self.assertIn("Context?", text)
+
+    @tst("TST-PRO-174.3")
+    def test_non_medical_boundary_and_opt_in_skill_hooks(self):
+        profile_path = os.path.join(self.REPO_ROOT, "docs", "engineering", "medtech", "iec62304_profile.md")
+        with open(profile_path, encoding="utf-8") as fh:
+            profile_text = fh.read()
+        self.assertIn("non-medical sports & wellness", profile_text.lower())
+        self.assertIn("🐞", profile_text)
+        self.assertIn("ATT-10352", profile_text)
+        for skill_rel in (
+            os.path.join(".agents", "skills", "stage1-analysis", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage2-req-test-spec", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage3-impl-plan", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage6-final-review", "SKILL.md"),
+        ):
+            with open(os.path.join(self.REPO_ROOT, skill_rel), encoding="utf-8") as fh:
+                skill_text = fh.read()
+            self.assertIn("medtech-profile", skill_text, f"Missing opt-in medtech-profile hook in {skill_rel}")
+            self.assertIn("iec62304_profile.md", skill_text, f"Missing profile link in {skill_rel}")
+
+    @tst("TST-PRO-174.4")
+    def test_medtech_directory_registered_in_engineering_allowlist(self):
+        self.assertIn("medtech", ALLOWED_ENGINEERING_ENTRIES)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            eng_dir = os.path.join(tmpdir, "docs", "engineering")
+            os.makedirs(os.path.join(eng_dir, "medtech"), exist_ok=True)
+            with open(os.path.join(eng_dir, "medtech", "iec62304_profile.md"), "w", encoding="utf-8") as fh:
+                fh.write("# placeholder\n")
+            ok, errs = verify_engineering_directory_structure(eng_dir=eng_dir)
+            self.assertTrue(ok, f"Expected medtech/ to pass engineering dir check: {errs}")
+
+
 if __name__ == "__main__":
     unittest.main()

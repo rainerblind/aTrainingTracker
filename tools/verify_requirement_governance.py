@@ -717,6 +717,7 @@ ALLOWED_ENGINEERING_ENTRIES = {
     "community",
     "emulator_sweeps",
     "gates",
+    "medtech",
     "metrics",
     "plans",
     "qa_audits",

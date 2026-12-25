@@ -18,6 +18,7 @@ Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message
    - Write clear SHALL/MUST clauses, structured architectural constraints, and Given-When-Then acceptance criteria.
    - Insert new requirement rows into the appropriate domain shard under `docs/requirements/` (`docs/requirements.md` master index) using the multi-line section format:
    - **`SYS.2` / `SYS.3` System Traceability & Impact Check (`REQ-PRO-131.4`, `ATT-8201`)**: For any `SYSTEM_REFINED_PREFIXES` requirement (`CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`, `DAT`, `EXP`, `EXT`, `MIG`, `GEO`, `MAP`, `NAV`, `ROU`, `CLM`, `RAD`), populate `- **System Requirement(s)**:` with an authentic `SYSREQ-*` parent (or `Derived (SW-only)` rationale) and specify any required `SYS.2` (`docs/system/sysreq_*.md`) or `SYS.3` (`docs/system/system_architecture.md`, `system_context.md`) updates when external sensors, RF protocols, platform HALs, or cloud APIs change.
+   - **Opt-In MedTech Profile Hook (`ATT-10844`)**: *Applies ONLY if ticket carries `medtech-profile` or touches physiological ECG/HRV/respiration modules (skip on ordinary tickets).* Link risk-control requirements/tests (`HAZ-XXX`/`REQ-SAF-*`/`TST-SAF-*`), verify `🐞` non-medical disclaimer parity if UI/export strings change, and reference [`docs/engineering/medtech/iec62304_profile.md`](../../../docs/engineering/medtech/iec62304_profile.md).
      ```markdown
      ### REQ-DOM-NNN: Formal Title [Planned]
      - **Tests**: `TST-DOM-NNN`

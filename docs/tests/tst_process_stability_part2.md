@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.238  
+**Version**: 1.0.239  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,8 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 170
+**Total Tests**: 171
+**Total Tests**: 169
 
 ---
 
@@ -3085,6 +3086,10 @@
 ---
 
 ### TST-PRO-176: **1-of-3 Process-Lane Cap, CL1/CL2 Audit Pragmatism Filter & Advisory Efficiency Health Signals Suite (`ATT-10666`)** [Verified]
+
+---
+
+### TST-PRO-174: **Höchstmaß IEC 62304 MedTech Engineering Profile, Crosswalk & Opt-In Skill Hooks Verification Suite (`ATT-10844`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Non-Functional
@@ -3119,6 +3124,18 @@
      • Verify `StaticTestHygieneContractTest` enforces `AuditBaselineRatchet.assertOneDirectionalSetBaseline` against `app/tst-annotation-baseline.txt`, passes with an `INFO` ratchet hint when untagged files shrink below baseline, and fails deterministically when an unallowlisted `@Test` file lacks `@Tst(...)` or exceeds the ratcheted ceiling. Tag `@Tst("TST-PRO-175.3")`.
   4. *Test Suite Maintainability Alignment (`TST-PRO-175.4`, `TimeFormatterTest.kt`, Robolectric SDK alignment)*:
      • Verify `TimeFormatterTest.kt` passes all formatting and signed-delta cases with `TimeFormatterTest.java` deleted, all 12 `@Config(sdk = [33])` outliers align to `sdk=34` (`robolectric.properties`) while `SensorSourceDialogContractTest` retains `@Config(sdk = [31])`, top safe empty `catch` blocks are remediated, and the `>= 1,200` LoC split plan is documented in `docs/engineering/tickets/ATT-10287.md`. Tag `@Tst("TST-PRO-175.4")`.
+- **Requirement(s)**: `REQ-PRO-174` (`REQ-PRO-174.1`, `REQ-PRO-174.2`, `REQ-PRO-174.3`, `REQ-PRO-174.4`)
+- **Component**: `docs/engineering/medtech/iec62304_profile.md`, `tools/verify_requirement_governance.py`, `.agents/skills/stage1-analysis/SKILL.md`, `.agents/skills/stage2-req-test-spec/SKILL.md`, `.agents/skills/stage3-impl-plan/SKILL.md`, `.agents/skills/stage6-final-review/SKILL.md`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10844`
+- **Test Description**:
+  1. *IEC 62304 Crosswalk Completeness (`TST-PRO-174.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Parse `docs/engineering/medtech/iec62304_profile.md` and assert `DOC-PRO-MEDTECH` metadata header, `## Change History`, and explicit mappings for Clauses `4.3`, `5.1`–`5.8`, `6`, `7`, `8`, and `9` tagged exclusively with `COVERED_BY_ASPICE`, `EXTENDED_BY_MEDTECH_PROFILE`, or `OUT_OF_SCOPE_REGULATORY_QMS`. Tag `@tst("TST-PRO-174.1")`.
+  2. *Safety Class Mapping & DSP Segregation (`TST-PRO-174.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `iec62304_profile.md` maps `Class A`/`B`/`C` to `tier-c`/`tier-b`/`tier-a`, defines required opt-in MedTech artifacts (Hazard, SOUP, Use-Error, Verification Dossier), and specifies pure-JVM DSP decoupling boundaries (`hrv/`, `physiology/`, ECG R-peak/EDR) from Android UI/BLE/Export layers. Tag `@tst("TST-PRO-174.2")`.
+  3. *Non-Medical Boundary & Opt-In Skill Hooks (`TST-PRO-174.3`, `tools/test_verify_requirement_governance.py`, `tools/verify_skills.py`)*:
+     • Verify `iec62304_profile.md` enforces the non-medical sports & wellness boundary (`🐞` disclaimer, zero CE/EU MDR/FDA/diagnostic claims), verify Stage `1`/`2`/`3`/`6` `SKILL.md` files include opt-in MedTech hooks scoped strictly to `medtech-profile` or physiological ECG/HRV/respiration tickets, and verify `tools/verify_skills.py` passes. Tag `@tst("TST-PRO-174.3")`.
+  4. *Canonical `medtech/` Allowlist Registration (`TST-PRO-174.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Assert `"medtech"` is in `ALLOWED_ENGINEERING_ENTRIES` and `verify_engineering_directory_structure()` passes on a workspace containing `docs/engineering/medtech/iec62304_profile.md` with zero new `tools/*.py` scripts added. Tag `@tst("TST-PRO-174.4")`.
 
 ---
 
@@ -3130,6 +3147,7 @@
 | `1.0.237` | 2026-12-25 | Lane 1 Author (`ATT-10666`, `--as agent1`) | `ATT-10666` | Promoted `TST-PRO-176` (`TST-PRO-176.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, and `tools/test_sprint_metrics.py`) to `[Verified]` after targeted Python suites, `verify_skills.py`, `check_secrets_hygiene.py`, and governance verification PASS. |
 | `1.0.237` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Promoted `TST-PRO-175` (`TST-PRO-175.1`–`.4`) to `[Verified]` after all targeted unit/Compose/contract suites passed (`StaticTestHygieneContractTest` `5/5`, G-08/G-10 suites) and `verify_requirement_governance.py` passed. |
 | `1.0.236` | 2026-12-25 | Lane 2 Author (`ATT-10287`, `--as agent1`) | `ATT-10287` | Added `[Planned]` `TST-PRO-175` (`TST-PRO-175.1`–`.4`) covering G-08 behavioral assertion fixes, G-09 `StaticTestHygieneContractTest` zero-tautology & `@Tst` ratchet, and G-10 `TimeFormatterTest.kt` + `sdk=34` alignment + empty-catch cleanup + monolith split plan. |
+| `1.0.236` | 2026-12-25 | Lane 3 Author (`ATT-10844`, `--as agent1`) | `ATT-10844` | Added and promoted `[Verified]` `TST-PRO-174` (`TST-PRO-174.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) covering `docs/engineering/medtech/iec62304_profile.md` Clause `4.3`–`9` crosswalk, Safety Class `A/B/C` mapping & DSP segregation, non-medical boundary + opt-in Stage `1`/`2`/`3`/`6` skill hooks, and `medtech` allowlist registration. |
 | `1.0.233` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Promoted `TST-PRO-172` (`TST-PRO-172.1`–`.3`, `@tst`-linked in `tools/test_method_scorecard.py`) to `[Verified]` after `33/33` `test_method_scorecard.py` PASS and `verify_skills.py` (`12/12`) PASS. |
 | `1.0.232` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added `[Planned]` `TST-PRO-172` (`TST-PRO-172.1`–`.3`) covering `post_hoc_claude_rereview_queue.md` `P0` follow-up-bug re-prioritization, `docs/coding_standards.md` & `stage6-final-review/SKILL.md` real platform state-machine testing checks, and `tools/method_scorecard.py` escaped-regression tracking (`Q51-01`). |
 | `1.0.231` | 2026-12-21 | Lane 2 Author (`ATT-10795`, `--as agent1`) | `ATT-10795` | Added and promoted `[Verified]` `TST-PRO-171` (`TST-PRO-171.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_baseline_manager.py`) covering first-parent sign-off lineage regression, `--weekly` post-baseline `[Verified]` TST tolerance, `Rule 1.3` `ATT-9882` deviation + `Rule 1.5` PO commit helper/template, and `FAIL` manifest disposition. |
