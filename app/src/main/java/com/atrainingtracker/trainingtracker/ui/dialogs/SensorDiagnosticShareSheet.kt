@@ -50,6 +50,7 @@ fun SensorDiagnosticShareSheet(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val shareFailedText = stringResource(R.string.diagnostic_bundle_share_failed)
     val coroutineScope = rememberCoroutineScope()
 
     var includeGps by remember { mutableStateOf(true) }
@@ -79,7 +80,7 @@ fun SensorDiagnosticShareSheet(
                         },
                         shareBundle = { shareDiagnosticBundle(context, it, fileBaseName, notes) },
                         formatCreateError = { formatDiagnosticBundleCreateError(context, it) },
-                        shareFailedMessage = { context.getString(R.string.diagnostic_bundle_share_failed) },
+                        shareFailedMessage = { shareFailedText },
                         onPackagingFinished = { isPackaging = false },
                         onDismiss = onDismiss,
                         onShowError = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
