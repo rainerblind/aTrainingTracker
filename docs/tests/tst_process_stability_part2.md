@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.249  
+**Version**: 1.0.251  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 176
+**Total Tests**: 177
 **Total Tests**: 169
 
 ---
@@ -3243,10 +3243,30 @@
 
 ---
 
+### TST-PRO-182: **Kover-Instrumented & Parallel-Fork Unit Test Isolation, WAL Pragma Resilience & Coordinator Drain Suite (`ATT-10493`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-PRO-182` (`REQ-PRO-182.1`, `REQ-PRO-182.2`, `REQ-PRO-182.3`)
+- **Component**: `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinator.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/devices/hrv/RrArtifactFilterPerformanceEquivalenceTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinatorTest.kt`
+- **Jira**: `ATT-10493`
+- **Test Description**:
+  1. *Robolectric SQLite WAL Isolation & Retry (`TST-PRO-182.1`, `MeasuredNfrBenchmarkTest.kt`)*:
+     • Verify `MeasuredNfrBenchmarkTest` uses `Application::class` isolation, closes tracked open DBs via `OpenDatabaseTracker` in `cleanupAllDatabases()`, retries transient `SQLiteDatabaseLockedException` on `PRAGMA journal_mode=WAL` (`enableWalWithRetry`) with `PRAGMA busy_timeout=5000`, and passes both `TST-NFR-003` and `TST-NFR-010` normally and with `-PenableKover=true`. Tag `@Tst("TST-PRO-182.1")`.
+  2. *Instrumentation-Aware Latency Benchmark Calibration (`TST-PRO-182.2`, `RrArtifactFilterPerformanceEquivalenceTest.kt`, `ExtendedRtsOdometrySmootherTest.kt`)*:
+     • Verify `RrArtifactFilterPerformanceEquivalenceTest` and `ExtendedRtsOdometrySmootherTest` pass under both normal and `-PenableKover=true` runs using instrumentation detection and multi-sample median latency while retaining strict `< 250 ms` and `< 1000 ms` uninstrumented budgets and all bit-exact equivalence / concurrency / output assertions. Tag `@Tst("TST-PRO-182.2")`.
+  3. *Deterministic `supervisorJob` Child Cancellation & Drain (`TST-PRO-182.3`, `WorkoutPostProcessingCoordinatorTest.kt`)*:
+     • Verify `WorkoutPostProcessingCoordinator.resetForTesting()` deterministically cancels and drains active/in-flight `supervisorJob` children before returning so subsequent tests observe zero leaked coroutines or stale override invocations, and verify `testFaultIsolation_stageExceptionContinuesPipelineClearsActiveStateAndPostsWarning_tstTrk091_1` passes cleanly normally and with `-PenableKover=true`. Tag `@Tst("TST-PRO-182.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.251` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `TST-PRO-182` (`TST-PRO-182.1`–`.3`, `@Tst`-linked in `MeasuredNfrBenchmarkTest`, `RrArtifactFilterPerformanceEquivalenceTest`, `ExtendedRtsOdometrySmootherTest`, `WorkoutPostProcessingCoordinatorTest`) to `[Verified]` after `96/96` normal and `94/94` `-PenableKover=true` (`testPlayDebugUnitTest.ic`) targeted unit/contract test runs passed with `0` failures. |
+| `1.0.250` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Added `[Planned]` `TST-PRO-182` (`TST-PRO-182.1`–`.3`) covering `MeasuredNfrBenchmarkTest` Robolectric WAL retry/isolation, `RrArtifactFilterPerformanceEquivalenceTest` & `ExtendedRtsOdometrySmootherTest` instrumentation-aware benchmark calibration, and `WorkoutPostProcessingCoordinator.resetForTesting()` deterministic `supervisorJob` child drain under normal and `-PenableKover=true` runs. |
 | `1.0.249` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `TST-PRO-181` (`TST-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |
 | `1.0.248` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Added `[Planned]` `TST-PRO-181` (`TST-PRO-181.1`–`.4`, Findings `G-04`/`G-05`) specifying dedicated `TestAtt10279*` test classes (`ATT-9515 AC 2`) covering PID-bound default-path `flock` re-entrancy & `0o600` lock modes, shared `sanitized_daemon_env()` (`agent_emulator.py:690` + `run_multi_os_emulator_sweep.py:596`), PTY/timeout-safe post-squash smoke check & audited `ATT_SKIP_MERGE_*` overrides, `run_multi_os_emulator_sweep.py` lock + `--no-strict-multi-screen`, bounded HTTP/`140` subprocess timeouts (`76` in `verify_requirement_governance.py`) & Bearer-safe sanitized `upload_attachment()`, atomic `process_metrics.jsonl` writes + `method_scorecard.py:253` corrupt-line warn/skip, and `ZoneInfo("Europe/Berlin")` DST bounds + dual-path single-source `KNOWN_STAGE6_PLAN_MODEL_VENDORS`. |
 | `1.0.247` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `TST-PRO-180` (`TST-PRO-180.1`–`.4`, `@tst`-linked across 7 Python test suites) to `[Verified]` after `616/616` targeted Python unit tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `verify_requirement_governance.py` PASS. |

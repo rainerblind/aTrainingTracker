@@ -21,6 +21,9 @@ package com.atrainingtracker.banalservice.devices.hrv
 import com.atrainingtracker.banalservice.devices.ProtocolType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatNormalization
+import com.atrainingtracker.trainingtracker.testing.BenchmarkInstrumentationDetector
+import com.atrainingtracker.trainingtracker.testing.Tst
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -256,18 +259,33 @@ class RrArtifactFilterPerformanceEquivalenceTest {
     }
 
     @Test
+    @Tst("TST-UI-2800.2", "TST-PRO-182.2")
     fun testFilterLiveCausal_50RunsOf300BeatsWithinLatencyBudget_tstUi2800_2() {
         val series = buildRich300BeatSeries()
         val filter = RrArtifactFilter()
-        // Warm up JIT
-        repeat(5) { filter.filterLiveCausal(series) }
-
-        val startNs = System.nanoTime()
-        repeat(50) {
-            val result = filter.filterLiveCausal(series)
-            assertEquals(295, result.inputArtifactFlags.size)
+        // Warm up JIT across steady-state iterations
+        repeat(10) {
+            val warmup = filter.filterLiveCausal(series)
+            assertEquals(295, warmup.inputArtifactFlags.size)
         }
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-        assertTrue("50x 300-beat causal evaluations took ${elapsedMs}ms (budget < 250ms)", elapsedMs < 250L)
+
+        val batchDurationsMs = DoubleArray(3) {
+            val startNs = System.nanoTime()
+            repeat(50) {
+                val result = filter.filterLiveCausal(series)
+                assertEquals(295, result.inputArtifactFlags.size)
+            }
+            (System.nanoTime() - startNs) / 1_000_000.0
+        }
+        val medianMs = batchDurationsMs.sorted()[batchDurationsMs.size / 2]
+        val instrumented = BenchmarkInstrumentationDetector.isBytecodeInstrumentationActive(
+            RrArtifactFilter::class.java
+        )
+        val budgetMs = if (instrumented) 1_000.0 else 250.0
+        assertTrue(
+            "50x 300-beat causal evaluations took median ${"%.2f".format(Locale.US, medianMs)}ms " +
+                "(samples=${batchDurationsMs.map { "%.2f".format(Locale.US, it) }}, instrumented=$instrumented, budget < ${budgetMs.toInt()}ms)",
+            medianMs < budgetMs
+        )
     }
 }

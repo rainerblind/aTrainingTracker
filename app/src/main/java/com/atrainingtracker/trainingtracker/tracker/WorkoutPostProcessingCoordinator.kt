@@ -36,13 +36,15 @@ import com.atrainingtracker.trainingtracker.tracker.model.PostProcessingExportDe
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -53,6 +55,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WorkoutPostProcessingCoordinator {
 
     private const val TAG = "WorkoutPostProcCoord"
+    private const val TESTING_RESET_DRAIN_TIMEOUT_MS = 2_000L
 
     /**
      * Immutable per-workout snapshot captured synchronously in `TrackerService.endWorkout()`
@@ -275,7 +278,8 @@ object WorkoutPostProcessingCoordinator {
     @VisibleForTesting
     internal var enqueueHookForTesting: ((Context, PostProcessingRequest) -> Boolean)? = null
 
-    private val supervisorJob = SupervisorJob()
+    @Volatile
+    private var supervisorJob: CompletableJob = SupervisorJob()
 
     init {
         PostProcessingExportDeferralBridge.register(::deferExportIfPostProcessing)
@@ -834,20 +838,39 @@ object WorkoutPostProcessingCoordinator {
 
     @VisibleForTesting
     internal fun resetForTesting() {
-        supervisorJob.cancelChildren()
-        synchronized(hostLock) {
+        val jobToDrain = synchronized(hostLock) {
             synchronized(stateLock) {
                 activeWorkouts.clear()
                 markedInProcess.clear()
                 deferredExportWorkouts.clear()
                 pendingQueue.clear()
                 isDraining = false
+                currentStage = null
+                currentProgress = null
+                val oldJob = supervisorJob
+                supervisorJob = SupervisorJob()
+                oldJob
+            }
+        }
+        jobToDrain.cancel()
+        val activeDispatcher = dispatcher
+        // Pump any TestDispatcher scheduler before joining so unpumped tasks complete cancellation cleanly.
+        try {
+            val scheduler = activeDispatcher.javaClass.methods
+                .firstOrNull { it.name == "getScheduler" && it.parameterCount == 0 }
+                ?.invoke(activeDispatcher)
+            scheduler?.javaClass?.methods
+                ?.firstOrNull { it.name == "runCurrent" && it.parameterCount == 0 }
+                ?.invoke(scheduler)
+        } catch (_: Throwable) {
+        }
+        runBlocking {
+            withTimeoutOrNull(TESTING_RESET_DRAIN_TIMEOUT_MS) {
+                jobToDrain.join()
             }
         }
         hasAttemptedStartupRecovery.set(false)
         lastAppContext = null
-        currentStage = null
-        currentProgress = null
         dispatcher = Dispatchers.IO
         stepsOverride = null
         hostControllerOverride = null

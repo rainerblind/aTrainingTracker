@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.125  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 59
+**Total Requirements**: 60
 **Total Requirements**: 52
 
 ---
@@ -1623,6 +1623,32 @@
 
 ---
 
+### REQ-PRO-182: Kover-Instrumented & Parallel-Fork Unit Test Isolation, WAL Pragma Resilience & Coordinator Drain (`ATT-10493`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-182`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinator.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/devices/hrv/RrArtifactFilterPerformanceEquivalenceTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/tracker/WorkoutPostProcessingCoordinatorTest.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: KW50 full-suite `-PenableKover=true` verification (`ATT-10438`, `docs/engineering/test_evidence/weekly_2026_KW50.json`) with `maxParallelForks = 2` exposed four concurrency and instrumentation flakes across tests that pass in isolation: `TrainingApplication.onCreate()` background DB threads racing `PRAGMA journal_mode=WAL` (`SQLITE_BUSY`) in `MeasuredNfrBenchmarkTest`, unscaled wall-clock latency checks under Kover bytecode instrumentation in `RrArtifactFilterPerformanceEquivalenceTest` and `ExtendedRtsOdometrySmootherTest`, and non-blocking `supervisorJob.cancelChildren()` in `WorkoutPostProcessingCoordinator.resetForTesting()` leaking active coroutines across tests.
+- **Description**: Harden test isolation, Kover-instrumented latency benchmark evaluation, and `@VisibleForTesting` coroutine drain across the four KW50 flaky suites without weakening uninstrumented performance or functional assertions.
+  1. *Robolectric SQLite WAL Isolation & Retry (`REQ-PRO-182.1`, `MeasuredNfrBenchmarkTest.kt`)*: `MeasuredNfrBenchmarkTest` SHALL isolate Robolectric tests with `@Config(sdk = [34], application = Application::class)`, close all tracked open SQLite handles in `cleanupAllDatabases()`, and configure `PRAGMA busy_timeout=5000` with bounded `SQLiteDatabaseLockedException` retry when enabling `PRAGMA journal_mode=WAL` while keeping `< 50 ms` p99 (`TST-NFR-003`) and `< 30 ms` p99 (`TST-NFR-010`) budgets unchanged.
+  2. *Instrumentation-Aware Latency Benchmark Calibration (`REQ-PRO-182.2`, `RrArtifactFilterPerformanceEquivalenceTest.kt`, `ExtendedRtsOdometrySmootherTest.kt`)*: `RrArtifactFilterPerformanceEquivalenceTest` and `ExtendedRtsOdometrySmootherTest` SHALL detect active bytecode instrumentation via JVM `-javaagent` / synthetic coverage fields (`ElevationSmoothingMathTest` pattern) and evaluate multi-sample median latency against calibrated instrumented budgets while enforcing strict uninstrumented thresholds (`< 250 ms` and `< 1000 ms`) and preserving all equivalence, concurrency, and output assertions.
+  3. *Deterministic `supervisorJob` Child Cancellation & Drain (`REQ-PRO-182.3`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingCoordinatorTest.kt`)*: `WorkoutPostProcessingCoordinator.resetForTesting()` SHALL atomically clear queue/active state and swap `supervisorJob` under `hostLock -> stateLock` and deterministically cancel and join the previous `supervisorJob` (pumping any attached `TestDispatcher` scheduler if present) outside locks before resetting overrides and `dispatcher`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-182` (`.1`–`.3`) stabilizing test execution under `REQ-PRO-155` (`-PenableKover=true`), `REQ-NFR-003`, `REQ-NFR-010`, `REQ-UI-2800.2`, `REQ-FIL-017.1`, and `REQ-TRK-091.1`.
+  2. *Historical Origin & Commit Trace*: `ATT-8158` (`MeasuredNfrBenchmarkTest`), `ATT-8126` (`RrArtifactFilterPerformanceEquivalenceTest`), `ATT-7750` (`ExtendedRtsOdometrySmootherTest`), `ATT-9154` (`WorkoutPostProcessingCoordinator`), `ATT-10389` (`REQ-PRO-155`), and `ATT-10438` (KW50 full suite).
+  3. *Root Reason for Existing Formulation*: Routine per-ticket runs omit Kover bytecode instrumentation (`ATT-10389`), and isolated targeted runs masked `TrainingApplication.onCreate()` background DB threads and undrained `Dispatchers.IO`/executor `supervisorJob` children.
+  4. *Preservation of Core Invariants*: Preserves all uninstrumented NFR/latency budgets (`< 50 ms`, `< 250 ms`, `< 1000 ms`), all `NonFunctionalRequirementsContractTest` / `StaticTestHygieneContractTest` / `SourceTextReadingAuditContractTest` invariants, and production `WorkoutPostProcessingCoordinator` `hostLock -> stateLock` ordering and fault isolation.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `MeasuredNfrBenchmarkTest` running under `-PenableKover=true` and `maxParallelForks = 2`, *When* `testNfr003_periodicTickLatency_measuredBelow50Ms` and `testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms` execute, *Then* WAL initialization succeeds with zero `SQLITE_BUSY` errors and passes `< 50 ms` / `< 30 ms` p99 assertions.
+  • *Given* `-PenableKover=true` bytecode instrumentation active, *When* `RrArtifactFilterPerformanceEquivalenceTest` and `ExtendedRtsOdometrySmootherTest` run, *Then* instrumentation is detected, median latency passes the calibrated Kover budget without premature 3s timeout, and uninstrumented runs still strictly enforce `< 250 ms` and `< 1000 ms`.
+  • *Given* active or stalled `supervisorJob` child coroutines on `WorkoutPostProcessingCoordinator`, *When* `resetForTesting()` executes in `@Before`/`@After`, *Then* all child coroutines are cancelled and drained before `resetForTesting()` returns with zero cross-test leakage.
+- **Invariants**: Zero production behavior change to `RrArtifactFilter`, `ExtendedRtsOdometrySmoother`, `TrackerService`, or `WorkoutPostProcessingCoordinator.enqueue()`/`drainQueue()`; `0` UI/string edits; `ANT-Android-SDKs` untouched.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1633,6 +1659,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.127` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Promoted `REQ-PRO-182` (`REQ-PRO-182.1`–`.3`) to `[Verified]` after `96/96` normal targeted/contract tests and `94/94` `-PenableKover=true` tests (`MeasuredNfrBenchmarkTest` `12/12`, `RrArtifactFilterPerformanceEquivalenceTest` `3/3`, `ExtendedRtsOdometrySmootherTest` `36/36`, `WorkoutPostProcessingCoordinatorTest` `14/14` + adjacent suites) passed with `0` failures and `0` compiler warnings on modified files. |
+| `1.0.126` | 2026-12-25 | Lane 3 Author (`ATT-10493`, `--as agent1`) | `ATT-10493` | Added `[Planned]` `REQ-PRO-182` (`REQ-PRO-182.1`–`.3`, single-`SHALL` Q2 atomic) for KW50 Kover/parallel-fork test stabilization: `MeasuredNfrBenchmarkTest` Robolectric `Application::class` & WAL pragma retry isolation, instrumentation-aware median latency calibration in `RrArtifactFilterPerformanceEquivalenceTest` & `ExtendedRtsOdometrySmootherTest`, and deterministic `supervisorJob` cancel+join drain in `WorkoutPostProcessingCoordinator.resetForTesting()`. |
 | `1.0.125` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Promoted `REQ-PRO-181` (`REQ-PRO-181.1`–`.4`, `@tst`-linked across dedicated `TestAtt10279*` classes in 10 Python test suites) to `[Verified]` after `18/18` dedicated `TestAtt10279*` + `1,177/1,177` full `tools/test_*.py` PASS, `0` unbounded `subprocess.*`/`urlopen` calls across all 10 audited tools (`140` subprocess + `2` urlopen hardened), `tools/jira_util.py` = `13,459 <= 13,540` LoC, and `verify_requirement_governance.py` / `auto_gate.py --write-bundle` PASS. |
 | `1.0.124` | 2026-12-25 | Lane 3 Author (`ATT-10279`, `--as agent1`) | `ATT-10279` | Added `[Planned]` `REQ-PRO-181` (`REQ-PRO-181.1`–`.4`, single-`SHALL` Q2 atomic, Findings `G-04`/`G-05`) hardening PID-bound default-path `flock` re-entrancy & `0o600` lock permissions, shared `sanitized_daemon_env()` (`agent_emulator.py:690` + `run_multi_os_emulator_sweep.py:596`), PTY/timeout-safe post-squash Gradle smoke check & audited `ATT_SKIP_MERGE_*` overrides, `run_multi_os_emulator_sweep.py` lock + `--no-strict-multi-screen`, bounded HTTP/`140` subprocess timeouts (`76` in `verify_requirement_governance.py`) & Bearer-safe sanitized `upload_attachment()`, atomic `process_metrics.jsonl` writes + `method_scorecard.py:253` corrupt-line warn/skip, and `ZoneInfo("Europe/Berlin")` DST bounds + dual-path single-source `KNOWN_STAGE6_PLAN_MODEL_VENDORS` within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.123` | 2026-12-25 | Lane 2 Author (`ATT-10278`, `--as agent1`) | `ATT-10278` | Promoted `REQ-PRO-180` (`REQ-PRO-180.1`–`.4`, `@tst`-linked across `test_jira_accounts.py`, `test_auto_gate.py`, `test_baseline_manager.py`, `test_verify_requirement_governance.py`, `test_extract_pixel_field_evidence.py`, `test_po_weekly_session.py`, `test_sys4_apk_integration.py`) to `[Verified]` after `616/616` targeted Python tests PASS, `tools/jira_util.py` = `13,434 <= 13,540` LoC, and `auto_gate.py --write-bundle` PASS. |
