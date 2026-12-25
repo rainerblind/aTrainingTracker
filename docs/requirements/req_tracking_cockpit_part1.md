@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.38  
+**Version**: 1.0.40  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -1329,22 +1329,32 @@
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* devices named `"Rainer's HRM"` / `"Pro \"2\" Power"` or 65 consecutive insert failures, *When* sampled, *Then* dynamic columns and 1-Hz rows persist with 0 SQL errors, `getSampleInsertFailureCount() == 65`, and `Log.e` fires at ticks 1, 2, 3, and 60.
 
-### REQ-TRK-030: Fault-Isolated Workout Finalization, Dedicated `FINISHED=1` Commit, Defensive `AccumulatedSensorTypeSet` Copy, and Zero-Duration Average Speed Guard [Verified]
+### REQ-TRK-030: Fault-Isolated Workout Finalization, Dedicated `FINISHED=1` Commit, Defensive `AccumulatedSensorTypeSet` Copy, Zero-Duration Average Speed Guard & Custom Name Sovereignty (`ATT-3986`, `ATT-10914`) [Verified]
+- **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-022`, `TST-TRK-025`, `TST-TRK-026`
 - **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `TrackerService.java`, `MySensorManager.java`, `TrackerServiceFinalizationTest.kt` (`synchronized`)
-- **Rationale**: Committing `FINISHED = 1` first in its own transaction, guarding auxiliary/finalization sub-steps, copying `mAccumulatedSensorTypeSet`, and returning `0.0` at `0 s` active time prevents rolled-back workouts and `NaN` speeds (`ATT-3986`).
+- **Implementation**: `TrackerService.java`, `MySensorManager.java`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `WorkoutClusterEngine.kt`, `TrackerServiceFinalizationTest.kt`, `PostWorkoutFinalizerTest.kt` (`synchronized`)
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Committing `FINISHED = 1` first in its own transaction, guarding auxiliary/finalization sub-steps, copying `mAccumulatedSensorTypeSet`, returning `0.0` at `0 s` active time, and honoring explicit user-authored workout names and manual cluster assignments prevents rolled-back workouts, `NaN` speeds, and overwritten athlete titles (`ATT-3986`, `ATT-10914`).
 - **Description**:
   - **REQ-TRK-030.1** (*Dedicated `FINISHED = 1` Transaction First*): `TrackerService.endWorkout()` SHALL commit `WorkoutSummaries.FINISHED = 1` first in its own minimal transaction before executing `try/catch`-isolated auxiliary summary updates.
   - **REQ-TRK-030.2** (*Thread-Safe Defensive `AccumulatedSensorTypeSet` Copy*): `MySensorManager.getAccumulatedSensorTypeSet()` SHALL return a defensive `HashSet` copy under thread-safe synchronization alongside `notifyNewSensor()`, preventing `ConcurrentModificationException`.
   - **REQ-TRK-030.3** (*Zero-Duration Average Speed Guard*): `TrackerService.averageSpeedCalculateable()` and `getAverageSpeed()` SHALL require `mTimeActive_s > 0` and finite `mDistanceTotal_m >= 0.0`, returning `0.0` otherwise (never `NaN`/`Infinity`).
   - **REQ-TRK-030.4** (*Fault-Isolated Priority-Ordered `finalizeLiveSession()`*): `finalizeLiveSession()` SHALL snapshot `mBanalService` once at entry and run independently guarded steps in order: (1) map polyline & streams, (2) positions/extrema/max-line distance, (3) aerobic efficiency & power metrics, (4) `guessCommuteAndTrainer()`, and (5) identity/clustering/auto-naming.
+  - **REQ-TRK-030.5** (*Custom Workout Name & Manual Cluster Sovereignty in Live Finalization*, `ATT-10914`): When a live workout carries a non-blank trimmed title differing from its file base name, live finalization SHALL preserve that custom title across high- and low-confidence route-cluster matching, *Lieblingsorte* naming, and milestone evaluation while still assigning a matched route cluster unless a positive cluster ID is already manually set (and auto-naming null, blank, or file-base-name titles normally).
+  - **REQ-TRK-030.6** (*Unconditional Custom Workout Name Preservation Across Post-Trim Recomputation*, `ATT-10914`): Across all post-trim metadata recomputations regardless of deferred finalization state, the system SHALL preserve any non-blank trimmed workout title differing from its file base name across route-cluster matching, *Lieblingsorte* naming, and milestone evaluation.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-TRK-030` (`REQ-TRK-030.4`, `ATT-3986`) and aligns post-trim custom-name sovereignty with `REQ-WKO-041.6` (`ATT-10073`) and `REQ-WKO-044.3` (`ATT-9943`).
+  2. *Historical Origin & Commit Trace*: `REQ-TRK-030` was established in `ATT-3986` and restructured under `REQ-PRO-161` in `c55f1174` (`ATT-10444`); `REQ-WKO-044.3` (`a3c5af14`, `ATT-9943`) isolated Stage 6 milestone evaluation; `REQ-WKO-041.6` (`ATT-10073`) added `PostTrimMetadataRecomputer` with a `deferredFromEndWorkout` guard.
+  3. *Root Reason for Existing Formulation*: Live finalization previously assumed workouts held only default `FILE_BASE_NAME` titles until `endWorkout()`, and post-trim recomputation gated custom-name preservation on `deferredFromEndWorkout` to distinguish live-edit titles from prior auto-generated names.
+  4. *Preservation of Core Invariants*: Preserves Stage 5 / Stage 6 fault isolation (`REQ-WKO-044.3`), milestone prefixing for auto-generated cluster/*Lieblingsorte* names (`REQ-REV-002`), stale-cluster unassignment on non-deferred trims (`REQ-WKO-041.6`), normal auto-naming for null/blank/default names, and zero SQLite schema or UI string changes.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* `0 s` active time, a throwing auxiliary finalization step, or concurrent sensor registration, *When* stopping a workout, *Then* `getAverageSpeed() == 0.0`, `FINISHED = 1` and polylines/streams commit, and `getAccumulatedSensorTypeSet()` never throws `ConcurrentModificationException`.
+• *Given* a live workout with custom name `"Shopping Tour"` (`!= fileBaseName`) or default unedited name (`null`/blank/`== fileBaseName`), *When* live finalization or deferred/non-deferred post-trim recomputation runs across cluster matches, *Lieblingsorte*, and milestone thresholds, *Then* `"Shopping Tour"` is strictly preserved (while matching `CLUSTER_ID` is assigned unless already `> 0`) and unedited default names continue to auto-name normally.
 
 ### REQ-TRK-031: LiveWorkoutSession Instantiation & State Rehydration on Workout Resume (`RESUME_BY_USER` & `RESUME_SERVICE_RECREATION`) [Verified]
 - **Tests**: `TST-TRK-023`, `TST-TRK-029`
@@ -1879,6 +1889,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.40` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Promoted `REQ-TRK-030` (`.5`–`.6`, symmetric with `TST-TRK-022` `v1.0.155`) to `[Verified]` after `101/101` targeted Tier-1 PASS (`PostWorkoutFinalizerTest 26/26`, `WorkoutClusterEngineLearningTest 11/11`, `MilestoneAutoNamingManagerTest 6/6`, `VehicleDrivingStopTrimCoordinatorTest 10/10`, `TrackerServiceFinalizationTest 48/48`) and static-analysis baseline checks (`N/A - 0 UI string changes`). |
+| `1.0.39` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Refined `REQ-TRK-030` (`[Planned]`, `.5`–`.6` + Chesterton's Fence, symmetric with `TST-TRK-022` `v1.0.154`): added custom workout name and manual `CLUSTER_ID > 0` sovereignty across live finalization (`PostWorkoutFinalizer`, `WorkoutClusterEngine`) and unconditional custom-name preservation across deferred and non-deferred post-trim recomputation (`PostTrimMetadataRecomputer`) (`N/A - 0 UI string changes`). |
 | `1.0.34` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Restructured shard to Wave 1 feature-structured Q1–Q5 specification (`REQ-PRO-161`, `docs/coding_standards.md` §5.14): organized 111 requirements across 6 capability sections + Section 7 Retired Traceability Archive (`REQ-WEA-001` marked `[Retired]` by `ATT-8130`); backfilled all 71 missing `- **Description**:` blocks grounded in `app/src/main/`; decomposed multi-`SHALL` blocks into atomic numbered sub-REQs with zero `MUST` leakage; moved implementation/process constraints out of normative descriptions; repaired 9 legacy `\|\|`-truncated entries (`REQ-CON-017`, `019`, `021`, `REQ-TRK-015`, `022`, `028`, `029`, `036`, `037`); preserved 100% of REQ IDs, sub-REQ anchors, `Tests`, and `System Requirement(s)` links within `< 4,000` lines. |
 | `1.0.35` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Refined `REQ-CON-055.3` (`[Planned]`, symmetric with `TST-CON-055` `v1.0.285`): absent-DIS, null/empty, and `3000 ms` timeout fallback registrations preserve `hasHardwareBrake = (mRadarControlWriteChar != null)` (`true` for RearVue 820 `6a4e2f11`, `false` for legacy `6a4e3202`). |
 | `1.0.36` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Promoted `REQ-CON-055` (`REQ-CON-055.3`, symmetric with `TST-CON-055` `v1.0.286`) to `[Verified]` (`BTLERadarDeviceTest 85/85`, `RadarLightControllerTest 50/50`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; `docs/engineering/test_evidence/tickets/ATT-10716/`). |

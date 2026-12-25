@@ -877,7 +877,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 val fileBaseName = workoutRepo.getWorkoutFileBaseName(workoutId)
                 if (customWorkoutName != null) {
                     put("exportName", customWorkoutName)
-                } else if (forceIdentity || currentName.isNullOrEmpty() || currentName == fileBaseName) {
+                } else if (forceIdentity || currentName.isNullOrBlank() || currentName.trim() == fileBaseName?.trim()) {
                     val displayCount = if (previousClusterId == clusterId) cluster.hitCount else cluster.hitCount + 1
                     put("exportName", formatClusterWorkoutName(context, cluster.name, displayCount, cluster.hasCounter))
                 }

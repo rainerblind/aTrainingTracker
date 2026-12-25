@@ -1509,4 +1509,302 @@ class PostWorkoutFinalizerTest {
             )
         }
     }
+
+    @Test
+    @Tst("TST-TRK-022.6")
+    fun finalizeLiveSession_preservesCustomNameOnClusterMatchesAndExistingClusterId_TST_TRK_022_6() {
+        val cluster = WorkoutCluster(
+            id = 77L,
+            name = "Hausrunde",
+            probableSportId = 2L,
+            startLat = 48.100,
+            startLng = 11.500,
+            endLat = 48.105,
+            endLng = 11.505,
+            maxDispLat = 48.105,
+            maxDispLng = 11.505,
+            refDistance = 1000.0,
+            hitCount = 3,
+            hasCounter = true,
+            bSportType = BSportType.BIKE
+        )
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(
+            emptyList(), emptyList(), emptyList()
+        )
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns
+            LatLng(48.105, 11.505)
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every { mockRepo.getWorkoutFileBaseName(42L) } returns "2026-11-22_test"
+        every { mockRepo.getWorkoutName(42L) } returns "Shopping Tour"
+        every { mockRepo.getWorkoutClusterId(42L) } returns -1L
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns cluster
+
+        // (1a) High-confidence identity + cluster match -> assigns clusterId, preserves "Shopping Tour"
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+
+        verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 77L) }
+        verify(exactly = 0) { mockRepo.updateWorkoutName(42L, any()) }
+        verify(exactly = 0) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), eq(42L), any(), any(), any())
+        }
+
+        // (1b) Low-confidence identity + cluster match -> passes customWorkoutName = "Shopping Tour"
+        val lowConfIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 2L,
+            bSportType = BSportType.BIKE,
+            equipmentId = -1L,
+            stravaSportName = "Ride",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every {
+            mockDiscoveryManager.resolveIdentity(any<Set<Long>>(), any<BSportType>(), any<Double>())
+        } returns lowConfIdentity
+
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+
+        verify(exactly = 1) {
+            mockClusterEngine.assignClusterToWorkout(mockContext, 42L, 77L, false, "Shopping Tour")
+        }
+        verify(exactly = 0) { mockClusterEngine.assignClusterToWorkout(any(), eq(42L), any()) }
+        verify(exactly = 0) { mockRepo.updateWorkoutName(42L, any()) }
+
+        // (1c) Existing manual clusterId > 0L -> preserves existingClusterId and custom name
+        every { mockRepo.getWorkoutClusterId(42L) } returns 99L
+        PostWorkoutFinalizer.finalizeLiveSession(createInput())
+
+        verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 77L) } // still only from (1a)
+        verify(exactly = 1) {
+            mockClusterEngine.assignClusterToWorkout(mockContext, 42L, 77L, false, "Shopping Tour")
+        } // still only from (1b)
+        verify(exactly = 0) { mockRepo.updateWorkoutName(42L, any()) }
+    }
+
+    @Test
+    @Tst("TST-TRK-022.6")
+    fun finalizeLiveSession_preservesCustomNameAgainstLieblingsorteAndMilestone_TST_TRK_022_6() {
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(
+            emptyList(), emptyList(), emptyList()
+        )
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns
+            LatLng(48.105, 11.505)
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every { mockRepo.getWorkoutFileBaseName(42L) } returns "2026-11-22_test"
+        every { mockRepo.getWorkoutName(42L) } returns "  Shopping Tour  "
+        every { mockRepo.getWorkoutClusterId(42L) } returns -1L
+
+        var knownLocationsEvaluated = false
+        val celebration = PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(knownLocationsProvider = {
+                knownLocationsEvaluated = true
+                mockKnownLocationsRepo
+            })
+        )
+
+        assertNull("Milestone dialog must not replace/trigger over custom workout name", celebration)
+        assertFalse("Lieblingsorte lookup must be skipped when custom name exists", knownLocationsEvaluated)
+        verify(exactly = 0) { mockRepo.updateWorkoutName(42L, any()) }
+        verify(exactly = 0) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), eq(42L), any(), any(), any())
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-022.6")
+    fun finalizeLiveSession_autoNamesDefaultNullBlankAndFileBaseNamesNormally_TST_TRK_022_6() {
+        var storedWorkoutName: String? = null
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(
+            emptyList(), emptyList(), emptyList()
+        )
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns
+            LatLng(48.105, 11.505)
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every { mockRepo.getWorkoutFileBaseName(42L) } returns "2026-11-22_test"
+        every { mockRepo.getWorkoutClusterId(42L) } returns -1L
+        // Stateful name store so Step 5 updateWorkoutName mutations are visible to Step 6
+        every { mockRepo.getWorkoutName(42L) } answers { storedWorkoutName }
+        every { mockRepo.updateWorkoutName(42L, any()) } answers {
+            storedWorkoutName = secondArg()
+        }
+
+        // (3a) Null, blank, exact fileBaseName, and whitespace-padded fileBaseName get Lieblingsorte
+        // name in Step 5 AND still trigger Milestone evaluation in Step 6
+        val uneditedNames = listOf<String?>(null, "   ", "2026-11-22_test", " 2026-11-22_test ")
+        uneditedNames.forEach { initialName ->
+            storedWorkoutName = initialName
+            val celebration = PostWorkoutFinalizer.finalizeLiveSession(createInput())
+            assertEquals("Home Round Trip", storedWorkoutName)
+            assertNotNull("Default name '$initialName' must still trigger milestone eval", celebration)
+        }
+        verify(exactly = uneditedNames.size) { mockRepo.updateWorkoutName(42L, "Home Round Trip") }
+        verify(exactly = uneditedNames.size) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, 42L, 2L, BSportType.BIKE)
+        }
+
+        // (3b) Bounce 1/5 regression check: unedited name matching a Lieblingsstrecke cluster in Step 5
+        // updates WORKOUT_NAME to "Hausrunde #4" and Step 6 MUST STILL invoke Milestone evaluation
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.cluster_autoname_format, *anyVararg())
+        } answers {
+            val a = args[1] as Array<*>
+            "${a[0]} #${a[1]}"
+        }
+        val cluster = WorkoutCluster(
+            id = 77L,
+            name = "Hausrunde",
+            probableSportId = 2L,
+            startLat = 48.100,
+            startLng = 11.500,
+            endLat = 48.105,
+            endLng = 11.505,
+            maxDispLat = 48.105,
+            maxDispLng = 11.505,
+            refDistance = 1000.0,
+            hitCount = 3,
+            hasCounter = true,
+            bSportType = BSportType.BIKE
+        )
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns cluster
+        storedWorkoutName = "2026-11-22_test"
+
+        val clusterCelebration = PostWorkoutFinalizer.finalizeLiveSession(createInput())
+        assertEquals("Hausrunde #4", storedWorkoutName)
+        assertNotNull("Cluster-auto-named workout must still trigger milestone eval", clusterCelebration)
+        verify(exactly = 1) { mockRepo.updateWorkoutName(42L, "Hausrunde #4") }
+        verify(exactly = uneditedNames.size + 1) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, 42L, 2L, BSportType.BIKE)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-022.7")
+    fun recomputeMetadataAfterTailTrim_preservesCustomNameRegardlessOfDeferredFlag_TST_TRK_022_7() {
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val matchedCluster = WorkoutCluster(
+            id = 33L,
+            name = "Parkrunde",
+            probableSportId = 3L,
+            startLat = start.latitude,
+            startLng = start.longitude,
+            endLat = end.latitude,
+            endLng = end.longitude,
+            maxDispLat = apex.latitude,
+            maxDispLng = apex.longitude,
+            refDistance = 3000.0,
+            hitCount = 4,
+            hasCounter = true,
+            bSportType = BSportType.RUN
+        )
+        val lowConfRunIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 3L,
+            bSportType = BSportType.RUN,
+            equipmentId = -1L,
+            stravaSportName = "Run",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+        every { WorkoutAutoNamingHelper.generateWorkoutName(any(), any(), any(), any(), any(), any()) } returns
+            "Auto Park Run"
+
+        for ((idx, deferredFlag) in listOf(false, true).withIndex()) {
+            val wIdCluster = 950L + idx * 2
+            every { mockRepo.getExtremaPosition(wIdCluster, SensorType.LATITUDE, ExtremaType.START) } returns start
+            every { mockRepo.getExtremaPosition(wIdCluster, SensorType.LATITUDE, ExtremaType.END) } returns end
+            every { mockRepo.getExtremaPosition(wIdCluster, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+            every { mockRepo.getWorkoutDistance(wIdCluster) } returns 3000.0
+            every { mockRepo.getWorkoutAvgSpeed(wIdCluster) } returns 2.8
+            every { mockRepo.getWorkoutFileBaseName(wIdCluster) } returns "2026-12-25_trim_c_$idx"
+            every { mockRepo.getWorkoutName(wIdCluster) } returns "Shopping Tour"
+            every { mockRepo.getWorkoutClusterId(wIdCluster) } returns -1L
+            every { mockRepo.getWorkoutPolyline(wIdCluster) } returns null
+            every { mockRepo.getPowerSpeedHrSamples("2026-12-25_trim_c_$idx") } returns
+                PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+            every { mockDiscoveryManager.resolveIdentity(wIdCluster, BSportType.UNKNOWN, any<Double>()) } returns
+                lowConfRunIdentity
+            every { mockDiscoveryManager.getCandidateBSportTypes(BSportType.UNKNOWN, any<Double>()) } returns
+                setOf(BSportType.RUN)
+            every {
+                mockClusterEngine.suggestCluster(
+                    start, end, apex, 3000.0, null, setOf(BSportType.RUN),
+                    any(), any(), any(), any(), any(), any(), any()
+                )
+            } returns matchedCluster
+
+            PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+                context = mockContext,
+                workoutId = wIdCluster,
+                hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                    banalSportType = BSportType.UNKNOWN,
+                    deferredFromEndWorkout = deferredFlag
+                ),
+                repository = mockRepo,
+                knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+                discoveryManagerProvider = { mockDiscoveryManager },
+                clusterEngineProvider = { mockClusterEngine },
+                clusterRepositoryProvider = { mockClusterRepo }
+            )
+
+            verify(exactly = 1) {
+                mockClusterEngine.assignClusterToWorkout(mockContext, wIdCluster, 33L, false, "Shopping Tour")
+            }
+            verify(exactly = 0) {
+                MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), eq(wIdCluster), any(), any(), any())
+            }
+
+            // No cluster match -> skips Lieblingsorte and Milestone overwrite for both deferredFlag values
+            val wIdNoCluster = wIdCluster + 1
+            every { mockRepo.getExtremaPosition(wIdNoCluster, SensorType.LATITUDE, ExtremaType.START) } returns start
+            every { mockRepo.getExtremaPosition(wIdNoCluster, SensorType.LATITUDE, ExtremaType.END) } returns end
+            every { mockRepo.getExtremaPosition(wIdNoCluster, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns
+                apex
+            every { mockRepo.getWorkoutDistance(wIdNoCluster) } returns 3000.0
+            every { mockRepo.getWorkoutAvgSpeed(wIdNoCluster) } returns 2.8
+            every { mockRepo.getWorkoutFileBaseName(wIdNoCluster) } returns "2026-12-25_trim_n_$idx"
+            every { mockRepo.getWorkoutName(wIdNoCluster) } returns "Shopping Tour"
+            every { mockRepo.getWorkoutClusterId(wIdNoCluster) } returns -1L
+            every { mockRepo.getWorkoutPolyline(wIdNoCluster) } returns null
+            every { mockRepo.getPowerSpeedHrSamples("2026-12-25_trim_n_$idx") } returns
+                PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+            every { mockDiscoveryManager.resolveIdentity(wIdNoCluster, BSportType.UNKNOWN, any<Double>()) } returns
+                lowConfRunIdentity
+            every {
+                mockClusterEngine.suggestCluster(
+                    start, end, apex, 3000.0, null, setOf(BSportType.RUN),
+                    any(), any(), any(), any(), any(), any(), any()
+                )
+            } returns null
+
+            PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+                context = mockContext,
+                workoutId = wIdNoCluster,
+                hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                    banalSportType = BSportType.UNKNOWN,
+                    deferredFromEndWorkout = deferredFlag
+                ),
+                repository = mockRepo,
+                knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+                discoveryManagerProvider = { mockDiscoveryManager },
+                clusterEngineProvider = { mockClusterEngine },
+                clusterRepositoryProvider = { mockClusterRepo }
+            )
+
+            verify(exactly = 0) { mockRepo.updateWorkoutName(wIdNoCluster, any()) }
+            verify(exactly = 0) {
+                MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), eq(wIdNoCluster), any(), any(), any())
+            }
+        }
+    }
 }

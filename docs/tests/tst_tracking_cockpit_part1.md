@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.153  
+**Version**: 1.0.155  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -763,10 +763,13 @@
   4. *Clean-Room Full Suite Regression Execution (`TST-TRK-021.4`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-TRK-022: **Fault-Isolated Workout Finalization, Dedicated FINISHED=1 Commit, Defensive AccumulatedSensorTypeSet Copy & Zero-Duration Average Speed Verification Suite** [Verified]
+### TST-TRK-022: **Fault-Isolated Workout Finalization, Dedicated FINISHED=1 Commit, Defensive AccumulatedSensorTypeSet Copy, Zero-Duration Average Speed & Custom Name Sovereignty Verification Suite** [Verified]
+- **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-TRK-030`, `REQ-TRK-008`, `REQ-TRK-010`
-- **Component**: **Fault-Isolated Workout Finalization, Dedicated `FINISHED=1` Commit, Defensive `AccumulatedSensorTypeSet` Copy & Zero-Duration Average Speed Verification Suite**
-- **Jira**: ``ATT-3986``
+- **Component**: **Fault-Isolated Workout Finalization, Dedicated `FINISHED=1` Commit, Defensive `AccumulatedSensorTypeSet` Copy, Zero-Duration Average Speed & Custom Name Sovereignty Verification Suite**
+- **Jira**: `ATT-3986`, `ATT-10914`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Verification Evidence**: `101/101` PASS (`0` fail, `0` error, `0` skip): `PostWorkoutFinalizerTest` (`26/26` incl. `finalizeLiveSession_preservesCustomNameOnClusterMatchesAndExistingClusterId_TST_TRK_022_6`, `finalizeLiveSession_preservesCustomNameAgainstLieblingsorteAndMilestone_TST_TRK_022_6`, `finalizeLiveSession_autoNamesDefaultNullBlankAndFileBaseNamesNormally_TST_TRK_022_6`, `recomputeMetadataAfterTailTrim_preservesCustomNameRegardlessOfDeferredFlag_TST_TRK_022_7`), `WorkoutClusterEngineLearningTest` (`11/11` incl. `assignClusterToWorkout_preservesCustomNameAndAutoNamesBlankTitle_TST_TRK_022_6`), `MilestoneAutoNamingManagerTest` (`6/6`), `VehicleDrivingStopTrimCoordinatorTest` (`10/10`), `TrackerServiceFinalizationTest` (`48/48`).
 - **Test Description**:
   1. *Zero-Duration (`0 s` Active Time) Stop & Finite Average Speed Guard Test (`TST-TRK-022.1`, `TrackerServiceFinalizationTest.kt`)*:
   • Configure `TrackerService` with `mTimeActive_s = 0` (and `mDistanceTotal_m = 0.0` / `25.0`), invoke `averageSpeedCalculateable()`, `getAverageSpeed()`, and `endWorkout()`, and verify `averageSpeedCalculateable() == false`, `getAverageSpeed() == 0.0` (finite, non-`NaN`), `WorkoutSummaries.FINISHED = 1` is persisted, and zero `NaN` or `Infinity` values are written to `WorkoutSummaries`, `WorkoutExtrema`, or `EquipmentAndSportTypeDiscoveryManager`.
@@ -776,6 +779,10 @@
   • Verify mutating the `Set` returned by `MySensorManager.getAccumulatedSensorTypeSet()` does not alter internal state, and concurrent `registerSensor()` calls while iterating over `getAccumulatedSensorTypeSet()` complete with zero `ConcurrentModificationException`s.
   4. *Clean-Room Full Suite Regression Execution (`TST-TRK-022.5`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
+  5. *Live Finalization Custom Name & Manual Cluster Sovereignty Test (`TST-TRK-022.6`, `PostWorkoutFinalizerTest.kt`)*:
+  • Verify `finalizeLiveSession()` with custom `WORKOUT_NAME = "Shopping Tour"` (`!= fileBaseName`) preserves `"Shopping Tour"` across high-confidence cluster match, low-confidence cluster match (passing `customWorkoutName = "Shopping Tour"`), *Lieblingsorte* fallback, and milestone count (`100`) while assigning matched `CLUSTER_ID` when `<= 0` and preserving `existingClusterId > 0L` when already set; verify `null`, blank (`"   "`), and `== fileBaseName` names still auto-name normally.
+  6. *Non-Deferred & Deferred Post-Trim Custom Name Preservation Test (`TST-TRK-022.7`, `PostWorkoutFinalizerTest.kt`)*:
+  • Verify `PostTrimMetadataRecomputer.recompute(...)` with `deferredFromEndWorkout == false` and `true` preserves custom `WORKOUT_NAME = "Shopping Tour"` across cluster matches, *Lieblingsorte*, and milestone thresholds.
 
 ### TST-TRK-023: **LiveWorkoutSession Stream & Extrema Rehydration on Workout Resume, Sample Count Persistence & finalizeLiveSession() Continuity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-031`, `REQ-TRK-005`
@@ -2106,6 +2113,8 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.155` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Promoted `TST-TRK-022` (`.6`–`.7`, symmetric with `REQ-TRK-030` `v1.0.40`) to `[Verified]` (`101/101` PASS across `PostWorkoutFinalizerTest 26/26`, `WorkoutClusterEngineLearningTest 11/11`, `MilestoneAutoNamingManagerTest 6/6`, `VehicleDrivingStopTrimCoordinatorTest 10/10`, `TrackerServiceFinalizationTest 48/48`; `N/A - 0 UI string changes`). |
+| `1.0.154` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Refined `TST-TRK-022` (`[Planned]`, `.6`–`.7`, symmetric with `REQ-TRK-030` `v1.0.39`) adding `PostWorkoutFinalizerTest` verification for live-session custom-name/manual-cluster sovereignty across high/low-confidence clusters, *Lieblingsorte*, and Milestones, default-name auto-naming parity, and deferred/non-deferred post-trim preservation (`N/A - 0 UI string changes`). |
 | `1.0.153` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `TST-FIL-004` (symmetric with `REQ-FIL-012` `v1.0.38`) to `[Verified]` (`VerticalSpeedAndSlopeDeviceTest 31/31`, `203/203` targeted Tier-1 PASS across `10` suites, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/`; `N/A - 0 string changes`). |
 | `1.0.152` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Refined `TST-FIL-004` (`[Planned]`, symmetric with `REQ-FIL-012` `v1.0.37`): aligned shift/reseed verification to single `21 s` `cAltitudeFilter` + hysteresis anchor and asymmetric `[-8000, 3000] m/h` outlier VAM clamping (`N/A - 0 string changes`). |
 | `1.0.149` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Promoted `TST-SEN-044` (`.1`–`.6`) to `[Verified]` (`56/56` Tier-1 targeted & contract PASS across `7` suites: `BanalServiceOffMainDbTest 12/12`, `BANALServiceLifecycleTest 8/8`, `BANALServiceSportInferenceTest 6/6`, `FootPodCalibrationSessionCoordinatorTest 8/8`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:pmdMain` `0` new findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10541/`). |

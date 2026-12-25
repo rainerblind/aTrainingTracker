@@ -66,9 +66,7 @@ internal object PostTrimMetadataRecomputer {
         val currentName = repository.getWorkoutName(workoutId)
         val workoutMethod = repository.getWorkoutMethod(workoutId)
         val isGuidedHrvTest = "GUIDED_STEP" == workoutMethod || "GUIDED_RAMP" == workoutMethod
-        val userAlreadySavedCustomName = hints.deferredFromEndWorkout &&
-            !currentName.isNullOrBlank() &&
-            currentName != fileBaseName
+        val userAlreadySavedCustomName = PostWorkoutFinalizer.isCustomWorkoutName(currentName, fileBaseName)
         val canUpdateAutoName = !isGuidedHrvTest && !userAlreadySavedCustomName
 
         recomputeCommuteAndTrainer(repository, workoutId, startPos, endPos)
