@@ -61,7 +61,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * (`REQ-EXP-060.2`, `REQ-EXP-060.3`, `TST-EXP-060.2`, `TST-EXP-060.3`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], application = Application::class)
+@Config(sdk = [34], application = Application::class)
 class ExportNotificationManagerTest {
 
     private lateinit var context: Application

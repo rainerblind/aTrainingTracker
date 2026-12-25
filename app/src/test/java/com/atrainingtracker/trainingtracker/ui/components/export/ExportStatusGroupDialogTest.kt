@@ -94,7 +94,7 @@ class ExportStatusGroupDialogTest {
 
     @Test
     @Tst("TST-EXP-060.1")
-    @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
+    @Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
     fun exportDetailsDialog_localizedFailureLabel_rendersForceReexportAndInvokesRetryAndDismiss() {
         val group = failedDropboxGroup(localizedFailedLabel = "Fehlgeschlagen")
         var retriedGroup: ExportStatusGroupData? = null
@@ -132,7 +132,7 @@ class ExportStatusGroupDialogTest {
 
     @Test
     @Tst("TST-EXP-060.1")
-    @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
+    @Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
     fun exportDetailsDialog_nullRetryHandler_hidesForceReexportButton() {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
@@ -153,7 +153,7 @@ class ExportStatusGroupDialogTest {
 
     @Test
     @Tst("TST-EXP-060.1")
-    @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
+    @Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
     fun exportDetailsDialog_typedStatusGovernsVisibility_notRawStatusString() {
         val groupWithMisleadingString = ExportStatusGroupData(
             hasContent = true,
@@ -189,7 +189,7 @@ class ExportStatusGroupDialogTest {
 
     @Test
     @Tst("TST-EXP-060.1")
-    @Config(sdk = [33], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
+    @Config(sdk = [34], application = Application::class, qualifiers = "en-rUS-w360dp-h640dp-xxhdpi")
     fun exportStatus_tappingAttentionGroup_opensDialogAndThreadsRetryCallback() {
         val group = failedDropboxGroup(localizedFailedLabel = "Failed")
         var retryTriggered = false
@@ -219,7 +219,7 @@ class ExportStatusGroupDialogTest {
 
     @Test
     @Tst("TST-EXP-060.1")
-    @Config(sdk = [33], application = Application::class, qualifiers = "de-rDE-w360dp-h640dp-xxhdpi")
+    @Config(sdk = [34], application = Application::class, qualifiers = "de-rDE-w360dp-h640dp-xxhdpi")
     fun exportDetailsDialog_germanStressLocaleDark_rendersSingleLineRetryButton() {
         val group = failedDropboxGroup(localizedFailedLabel = "Fehlgeschlagen")
         var clicked = false

@@ -59,7 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * capacity, and single-source formatting consolidation (`REQ-EXP-060.4`, `TST-EXP-060.4`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], application = Application::class)
+@Config(sdk = [34], application = Application::class)
 class ExportStatusRepositoryTest {
 
     private lateinit var context: Application
