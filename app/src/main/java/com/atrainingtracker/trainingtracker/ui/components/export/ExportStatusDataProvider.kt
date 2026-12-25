@@ -26,14 +26,39 @@ import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.helpers.formatListAsString
 
+/**
+ * Single authoritative UI formatter for workout export status groups and per-format details
+ * (`REQ-EXP-018.2`, `REQ-EXP-060.1`, `REQ-EXP-060.4`).
+ */
 class ExportStatusDataProvider(private val context: Context) {
 
     /**
-     * The central class to collect all data for an ExportType and create the corresponding string for the UI.
+     * Collects all export rows for [fileBaseName] and creates UI group data for [exportType].
      */
     fun createGroupData(fileBaseName: String, exportType: ExportType): ExportStatusGroupData {
         val allRows = ExportStatusRepository.getInstance(context).getExportRows(fileBaseName)
         return createGroupDataFromRows(exportType, allRows)
+    }
+
+    /**
+     * Performs a single repository fetch for [fileBaseName] and builds all active groups in
+     * canonical [ORDERED_EXPORT_TYPES] order (`REQ-EXP-060.2`, `REQ-EXP-060.3`).
+     */
+    fun createOrderedGroupDataList(fileBaseName: String): List<ExportStatusGroupData> {
+        val allRows = ExportStatusRepository.getInstance(context).getExportRows(fileBaseName)
+        return createOrderedGroupDataList(allRows)
+    }
+
+    /**
+     * Builds all active UI export groups from pre-loaded [allRows] in canonical
+     * [ORDERED_EXPORT_TYPES] order without executing SQLite queries (`REQ-EXP-060.4`).
+     */
+    fun createOrderedGroupDataList(
+        allRows: List<ExportStatusDatabaseManager.ExportRow>
+    ): List<ExportStatusGroupData> {
+        return ORDERED_EXPORT_TYPES
+            .map { type -> createGroupDataFromRows(type, allRows) }
+            .filter { it.hasContent }
     }
 
     /**
@@ -57,54 +82,35 @@ class ExportStatusDataProvider(private val context: Context) {
         preloadedRows: List<ExportStatusDatabaseManager.ExportRow>
     ): ExportStatusGroupData {
         val rawRows = preloadedRows.filter { it.type == exportType }
+        val rows = synthesizeMissingFormats(exportType, rawRows)
 
-        // If this exportType has any activity/rows for this workout, synthesize missing supported formats (e.g. FIT on legacy workouts)
-        val rows = if (rawRows.isNotEmpty()) {
-            val existingFormats = rawRows.map { it.format }.toSet()
-            val missingRows = exportType.exportToFileFormats
-                .filter { it !in existingFormats }
-                .map { format ->
-                    ExportStatusDatabaseManager.ExportRow(
-                        exportType,
-                        format,
-                        ExportStatus.UNWANTED,
-                        null
-                    )
-                }
-            (rawRows + missingRows).sortedBy {
-                val idx = exportType.exportToFileFormats.indexOf(it.format)
-                if (idx >= 0) idx else Int.MAX_VALUE
-            }
-        } else {
-            rawRows
-        }
-        
         val jobs = rows.associate { it.format to it.status }
+        val waitingJobsList = getJobsListForStatus(jobs, ExportStatus.WAITING)
+        val runningJobsList = getJobsListForStatus(jobs, ExportStatus.PROCESSING)
+        val succeededJobsList = getJobsListForStatus(jobs, ExportStatus.FINISHED_SUCCESS)
+        val failedJobsList = getJobsListForStatus(jobs, ExportStatus.FINISHED_FAILED)
 
-        val waitingJobsList = getWaitingJobsList(jobs)
-        val runningJobsList = getRunningJobsList(jobs)
-        val succeededJobsList = getSucceededJobsList(jobs)
-        val failedJobsList = getFailedJobsList(jobs)
-
-        val hasContent = waitingJobsList.isNotEmpty() || runningJobsList.isNotEmpty() || succeededJobsList.isNotEmpty() || failedJobsList.isNotEmpty()
+        val hasContent = waitingJobsList.isNotEmpty() ||
+            runningJobsList.isNotEmpty() ||
+            succeededJobsList.isNotEmpty() ||
+            failedJobsList.isNotEmpty()
         if (!hasContent) {
-            return ExportStatusGroupData(hasContent = false)
+            return ExportStatusGroupData(hasContent = false, exportType = exportType)
         }
 
-        // plurals for the corresponding exportType
-        val (pluralsWaitingID, pluralsRunningID, pluralsSuccessID, pluralsFailedID) = getPluralIdsFor(exportType)
-
-        // create the corresponding strings when the lists are empty
-        val waitingLine = waitingJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, pluralsWaitingID) }
-        val runningLine = runningJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, pluralsRunningID) }
-        val succeededLine = succeededJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, pluralsSuccessID) }
-        val failedLine = failedJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, pluralsFailedID) }
+        val plurals = getPluralIdsFor(exportType)
+        val waitingLine = waitingJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, plurals.waiting) }
+        val runningLine = runningJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, plurals.running) }
+        val succeededLine = succeededJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, plurals.success) }
+        val failedLine = failedJobsList.takeIf { it.isNotEmpty() }?.let { getResultLine(it, plurals.failed) }
 
         val details = rows.map { row ->
             ExportDetail(
                 formatName = context.getString(row.format.uiNameId),
                 status = context.getString(row.status.uiNameId),
-                answer = row.answer
+                answer = row.answer,
+                exportStatus = row.status,
+                fileFormat = row.format
             )
         }
 
@@ -115,39 +121,39 @@ class ExportStatusDataProvider(private val context: Context) {
             runningLine = runningLine,
             succeededLine = succeededLine,
             failedLine = failedLine,
-            details = details
+            details = details,
+            exportType = exportType
         )
     }
 
-    /***********************************************************************************************
-     * private helpers
-     **********************************************************************************************/
-
-
-    private fun getWaitingJobsList(finishedJobs: Map<FileFormat, ExportStatus>): List<String> {
-        return finishedJobs.filterValues { it == ExportStatus.WAITING }
-            .keys.map { context.getString(it.uiNameId) }
+    private fun synthesizeMissingFormats(
+        exportType: ExportType,
+        rawRows: List<ExportStatusDatabaseManager.ExportRow>
+    ): List<ExportStatusDatabaseManager.ExportRow> {
+        if (rawRows.isEmpty()) return rawRows
+        val existingFormats = rawRows.map { it.format }.toSet()
+        val missingRows = exportType.exportToFileFormats
+            .filter { it !in existingFormats }
+            .map { format ->
+                ExportStatusDatabaseManager.ExportRow(
+                    exportType,
+                    format,
+                    ExportStatus.UNWANTED,
+                    null
+                )
+            }
+        return (rawRows + missingRows).sortedBy { row ->
+            val idx = exportType.exportToFileFormats.indexOf(row.format)
+            if (idx >= 0) idx else Int.MAX_VALUE
+        }
     }
 
-    private fun getRunningJobsList(finishedJobs: Map<FileFormat, ExportStatus>): List<String> {
-        return finishedJobs.filterValues { it == ExportStatus.PROCESSING }
+    private fun getJobsListForStatus(
+        jobs: Map<FileFormat, ExportStatus>,
+        targetStatus: ExportStatus
+    ): List<String> {
+        return jobs.filterValues { it == targetStatus }
             .keys.map { context.getString(it.uiNameId) }
-    }
-
-    private fun getSucceededJobsList(finishedJobs: Map<FileFormat, ExportStatus>): List<String> {
-        return finishedJobs.filterValues { it == ExportStatus.FINISHED_SUCCESS }
-            .keys.map { context.getString(it.uiNameId) }
-    }
-
-    private fun getFailedJobsList(finishedJobs: Map<FileFormat, ExportStatus>): List<String> {
-        return finishedJobs.filterValues { it == ExportStatus.FINISHED_FAILED }
-            .keys.map { context.getString(it.uiNameId) }
-    }
-
-    private fun getRunningLine(runningJobs: Set<FileFormat>, pluralsId: Int): String {
-        val runningJobNames = runningJobs.map { context.getString(it.uiNameId) }
-        val formattedFileFormats = formatListAsString(context, runningJobNames)
-        return context.resources.getQuantityString(pluralsId, runningJobs.size, formattedFileFormats)
     }
 
     private fun getResultLine(filteredJobList: List<String>, pluralResId: Int): String {
@@ -155,8 +161,12 @@ class ExportStatusDataProvider(private val context: Context) {
         return context.resources.getQuantityString(pluralResId, filteredJobList.size, formattedJobs)
     }
 
-    // data class for the plurals
-    private data class PluralIds(val waiting: Int, val running: Int, val success: Int, val failed: Int)
+    private data class PluralIds(
+        val waiting: Int,
+        val running: Int,
+        val success: Int,
+        val failed: Int
+    )
 
     private fun getPluralIdsFor(exportType: ExportType): PluralIds {
         return when (exportType) {
@@ -185,5 +195,18 @@ class ExportStatusDataProvider(private val context: Context) {
                 R.plurals.export_notification__detail__Community_failed
             )
         }
+    }
+
+    companion object {
+        /**
+         * Canonical ordering of all export destinations shared across UI cards, repository flows,
+         * and expanded export notifications (`REQ-EXP-060.2`, `REQ-EXP-060.4`).
+         */
+        val ORDERED_EXPORT_TYPES: List<ExportType> = listOf(
+            ExportType.FILE,
+            ExportType.DROPBOX,
+            ExportType.GOOGLE_DRIVE,
+            ExportType.COMMUNITY
+        )
     }
 }

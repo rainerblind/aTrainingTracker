@@ -20,220 +20,305 @@ package com.atrainingtracker.trainingtracker.ui.components.export
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
+import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 
-class ExportNotificationManager private constructor(private val context: Context) {
+/**
+ * Manages live and completed workout export notifications across File, Dropbox, Google Drive,
+ * and Communities (`REQ-EXP-060.2`, `REQ-EXP-060.3`).
+ */
+class ExportNotificationManager private constructor(
+    private val context: Context,
+    private val notificationManager: NotificationManagerCompat = NotificationManagerCompat.from(context),
+    private val dataProvider: ExportStatusDataProvider = ExportStatusDataProvider(context),
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+    private val debugEnabled: Boolean = BuildConfig.DEBUG
+) {
+    internal data class ExportNotificationSnapshot(
+        val fileBaseName: String,
+        val activeTypes: List<ExportType>,
+        val isStillRunning: Boolean,
+        val isFinished: Boolean,
+        val seq: Long
+    )
 
-    private val notificationManager = NotificationManagerCompat.from(context)
-    private val dataProvider = ExportStatusDataProvider(context)
+    private data class NotificationSequenceState(
+        var latestSeq: Long = 0L,
+        var publishedSeq: Long = 0L,
+        var inFlight: Int = 0,
+        var latestSnapshot: ExportNotificationSnapshot? = null
+    )
 
-    // workoutName -> ExportType -> FileFormat
-    private val activeExports: MutableMap<String, MutableMap<ExportType, MutableSet<FileFormat>>> =
-        ConcurrentHashMap()
+    private val stateLock = Any()
+    private val activeExports = mutableMapOf<String, MutableMap<ExportType, MutableSet<FileFormat>>>()
+    private val sequenceStates = mutableMapOf<String, NotificationSequenceState>()
 
-    /**********************************************************************************************
-     * Public API
-     **********************************************************************************************/
-
-    @Synchronized
+    /** Records export transition, evicts completed entries, and publishes lock-free with overwrite protection. */
     fun updateNotification(exportInfo: ExportInfo, isFinished: Boolean) {
-        if (DEBUG) Log.i(TAG, "\n-------------------------------------------------------------")
-        if (DEBUG) Log.i(TAG, "updateNotification: $exportInfo isFinished=$isFinished")
-
-        updateExportStatus(exportInfo, isFinished)
-        showNotification(exportInfo)
+        if (debugEnabled) Log.i(TAG, "updateNotification: $exportInfo isFinished=$isFinished")
+        publishSnapshot(recordStatusAndAcquireSnapshot(exportInfo, isFinished))
     }
-    /***********************************************************************************************
-     * Private and protected stuff
-     **********************************************************************************************/
 
-    @Synchronized
+    /** Updates active export tracking under [stateLock], evicting empty nested maps and finished workout keys. */
     fun updateExportStatus(exportInfo: ExportInfo, isFinished: Boolean) {
-
         val (fileBaseName, fileFormat, exportType) = exportInfo
-
-        val exportTypeMap = activeExports.getOrPut(fileBaseName) { ConcurrentHashMap() }
-        val fileFormatSet = exportTypeMap.getOrPut(exportType) { Collections.synchronizedSet(mutableSetOf()) }
-
-        if (isFinished) {
-            Log.i(TAG, "updateExportStatus: removing fileFormat $fileFormat")
-            fileFormatSet.remove(fileFormat)
-        } else {
-            fileFormatSet.add(fileFormat)
+        synchronized(stateLock) {
+            mutateActiveExportsLocked(fileBaseName, exportType, fileFormat, isFinished)
+            if (debugEnabled) logActiveExportsLocked()
         }
-
-        logActiveExports(exportInfo.fileBaseName)
     }
 
-    /***********************************************************************************************
-     * Notification stuff
-     **********************************************************************************************/
+    /** Publishes a notification reflecting the current in-memory state for [exportInfo]. */
+    fun showNotification(exportInfo: ExportInfo) {
+        val fileBaseName = exportInfo.fileBaseName
+        val snapshot = synchronized(stateLock) {
+            val activeTypes = activeTypesInOrderLocked(fileBaseName)
+            acquireSequenceSnapshotLocked(fileBaseName, activeTypes, isFinished = activeTypes.isEmpty())
+        }
+        publishSnapshot(snapshot)
+    }
+
+    @SuppressLint("NewApi")
+    internal fun isMissingPermission(sdkInt: Int = sdkIntProvider()): Boolean {
+        if (sdkInt < Build.VERSION_CODES.TIRAMISU) return false
+        return ActivityCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) != PackageManager.PERMISSION_GRANTED
+    }
+
+    @VisibleForTesting
+    internal fun activeExportCount(): Int = synchronized(stateLock) { activeExports.size }
+
+    @VisibleForTesting
+    internal fun sequenceStateCount(): Int = synchronized(stateLock) { sequenceStates.size }
+
+    @VisibleForTesting
+    internal fun isHoldingStateLock(): Boolean = Thread.holdsLock(stateLock)
+
+    private fun recordStatusAndAcquireSnapshot(
+        exportInfo: ExportInfo,
+        isFinished: Boolean
+    ): ExportNotificationSnapshot {
+        val (fileBaseName, fileFormat, exportType) = exportInfo
+        return synchronized(stateLock) {
+            mutateActiveExportsLocked(fileBaseName, exportType, fileFormat, isFinished)
+            val activeTypes = activeTypesInOrderLocked(fileBaseName)
+            val snapshot = acquireSequenceSnapshotLocked(fileBaseName, activeTypes, isFinished)
+            if (debugEnabled) logActiveExportsLocked()
+            snapshot
+        }
+    }
+
+    private fun acquireSequenceSnapshotLocked(
+        fileBaseName: String,
+        activeTypes: List<ExportType>,
+        isFinished: Boolean
+    ): ExportNotificationSnapshot {
+        val seqState = sequenceStates.getOrPut(fileBaseName) { NotificationSequenceState() }
+        seqState.latestSeq += 1L
+        seqState.inFlight += 1
+        val snapshot = ExportNotificationSnapshot(
+            fileBaseName = fileBaseName,
+            activeTypes = activeTypes,
+            isStillRunning = activeTypes.isNotEmpty(),
+            isFinished = isFinished,
+            seq = seqState.latestSeq
+        )
+        seqState.latestSnapshot = snapshot
+        return snapshot
+    }
+
+    private fun mutateActiveExportsLocked(
+        fileBaseName: String,
+        exportType: ExportType,
+        fileFormat: FileFormat,
+        isFinished: Boolean
+    ) {
+        if (isFinished) {
+            if (debugEnabled) Log.i(TAG, "updateExportStatus: removing fileFormat $fileFormat")
+            val exportTypeMap = activeExports[fileBaseName] ?: return
+            val fileFormatSet = exportTypeMap[exportType] ?: return
+            fileFormatSet.remove(fileFormat)
+            if (fileFormatSet.isEmpty()) exportTypeMap.remove(exportType)
+            if (exportTypeMap.isEmpty()) activeExports.remove(fileBaseName)
+        } else {
+            activeExports.getOrPut(fileBaseName) { mutableMapOf() }
+                .getOrPut(exportType) { mutableSetOf() }
+                .add(fileFormat)
+        }
+    }
+
+    private fun activeTypesInOrderLocked(fileBaseName: String): List<ExportType> {
+        val exportTypeMap = activeExports[fileBaseName] ?: return emptyList()
+        return ORDERED_EXPORT_TYPES.filter { exportTypeMap[it]?.isNotEmpty() == true }
+    }
 
     @SuppressLint("MissingPermission")
-    fun showNotification(exportInfo: ExportInfo) {
-        if (isMissingPermission()) return
+    private fun publishSnapshot(initialSnapshot: ExportNotificationSnapshot) {
+        val fileBaseName = initialSnapshot.fileBaseName
+        var currentSnapshot: ExportNotificationSnapshot? = initialSnapshot
+        try {
+            while (currentSnapshot != null) {
+                val snapshot = currentSnapshot
+                if (isMissingPermission()) return
+                val notification = buildNotification(snapshot)
+                if (isStaleBeforeNotify(fileBaseName, snapshot.seq)) return
+                notificationManager.notify(generateNotificationId(fileBaseName), notification)
+                currentSnapshot = reconcileAfterNotify(fileBaseName, snapshot.seq)
+            }
+        } finally {
+            releaseInFlight(fileBaseName)
+        }
+    }
 
-        val fileBaseName = exportInfo.fileBaseName
+    private fun isStaleBeforeNotify(fileBaseName: String, mySeq: Long): Boolean =
+        synchronized(stateLock) {
+            val state = sequenceStates[fileBaseName]
+            state != null && mySeq < state.latestSeq
+        }
+
+    private fun reconcileAfterNotify(fileBaseName: String, mySeq: Long): ExportNotificationSnapshot? =
+        synchronized(stateLock) {
+            val state = sequenceStates[fileBaseName] ?: return null
+            val wasOutOfOrder = state.publishedSeq > mySeq
+            state.publishedSeq = maxOf(state.publishedSeq, mySeq)
+            if (wasOutOfOrder || state.latestSeq > state.publishedSeq) state.latestSnapshot else null
+        }
+
+    private fun releaseInFlight(fileBaseName: String) {
+        synchronized(stateLock) {
+            val state = sequenceStates[fileBaseName] ?: return
+            state.inFlight = (state.inFlight - 1).coerceAtLeast(0)
+            if (state.inFlight == 0) sequenceStates.remove(fileBaseName)
+        }
+    }
+
+    private fun buildNotification(snapshot: ExportNotificationSnapshot): Notification {
+        val fileBaseName = snapshot.fileBaseName
         val title = context.getString(R.string.export_notification__title, fileBaseName)
-
-        val isStillRunning = activeExports[fileBaseName]?.values?.any { it.isNotEmpty() } ?: false
-
         val expandedView = RemoteViews(context.packageName, R.layout.export_notification__expanded)
 
-        // The order of the ExportTypes is defined here.
-        val orderedTypes = listOf(ExportType.FILE, ExportType.DROPBOX, ExportType.COMMUNITY)
-        orderedTypes.forEach { type ->
-            createGroupViewForExportType(fileBaseName, type)?.let { groupView ->
-                expandedView.addView(R.id.notification_main_container, groupView)
-            }
+        dataProvider.createOrderedGroupDataList(fileBaseName).forEach { groupData ->
+            expandedView.addView(R.id.notification_main_container, createGroupRemoteView(groupData))
         }
 
-        val contentText = getContentText(fileBaseName)
-
-        val notification = NotificationCompat.Builder(context, TrainingApplication.NOTIFICATION_CHANNEL__EXPORT)
+        return NotificationCompat.Builder(context, TrainingApplication.NOTIFICATION_CHANNEL__EXPORT)
             .setSmallIcon(R.drawable.ic_stat_notify_logo)
-            .setContentTitle(title)       // Fallback für Wear OS etc.
-            .setContentText(contentText)  // Fallback für Wear OS etc.
+            .setContentTitle(title)
+            .setContentText(getContentText(snapshot))
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomBigContentView(expandedView)
-            .setOngoing(isStillRunning)
-            .setAutoCancel(!isStillRunning)
+            .setOngoing(snapshot.isStillRunning)
+            .setAutoCancel(!snapshot.isStillRunning)
             .setContentIntent(createPendingIntentStartWorkoutListActivity(fileBaseName))
             .build()
-
-        notificationManager.notify(generateNotificationId(exportInfo), notification)
     }
 
-
-    /***********************************************************************************************
-     * Method to create one group
-     **********************************************************************************************/
-
-    private fun createGroupViewForExportType(fileBaseName: String, exportType: ExportType): RemoteViews? {
-        val data = dataProvider.createGroupData(fileBaseName, exportType)
-
-        return data.takeIf { it.hasContent }?.let {
-            RemoteViews(context.packageName, R.layout.export_notification__group).apply {
-                setTextViewText(R.id.group_title, it.groupTitle)
-                updateRemoteViewLine(this, R.id.line_waiting, it.waitingLine)
-                updateRemoteViewLine(this, R.id.line_running, it.runningLine)
-                updateRemoteViewLine(this, R.id.line_succeeded, it.succeededLine)
-                updateRemoteViewLine(this, R.id.line_failed, it.failedLine)
-            }
+    private fun createGroupRemoteView(data: ExportStatusGroupData): RemoteViews =
+        RemoteViews(context.packageName, R.layout.export_notification__group).apply {
+            setTextViewText(R.id.group_title, data.groupTitle)
+            updateRemoteViewLine(this, R.id.line_waiting, data.waitingLine)
+            updateRemoteViewLine(this, R.id.line_running, data.runningLine)
+            updateRemoteViewLine(this, R.id.line_succeeded, data.succeededLine)
+            updateRemoteViewLine(this, R.id.line_failed, data.failedLine)
         }
-    }
 
     private fun updateRemoteViewLine(remoteViews: RemoteViews, viewId: Int, text: String?) {
-        // Die 'let' Scope-Funktion behandelt den Null-Check elegant
-        text?.let {
-            remoteViews.setTextViewText(viewId, it)
+        if (text != null) {
+            remoteViews.setTextViewText(viewId, text)
             remoteViews.setViewVisibility(viewId, View.VISIBLE)
-        } ?: remoteViews.setViewVisibility(viewId, View.GONE)
-    }
-
-    /**********************************************************************************************
-     * Short summary of the active Exports
-     *********************************************************************************************/
-    private fun getContentText(fileBaseName: String): String {
-        if (DEBUG) Log.i(TAG, "getContentText: $fileBaseName")
-
-        val exportTypeMap = activeExports[fileBaseName]
-
-        return if (exportTypeMap.isNullOrEmpty()) {
-            context.getString(R.string.export_notification__summary__started)
         } else {
-            val activeExportsList = exportTypeMap.entries
-                .filter { it.value.isNotEmpty() }
-                .joinToString(", ") { context.getString(it.key.uiId) }
-
-            if (activeExportsList.isEmpty()) {
-                context.getString(R.string.export_notification__summary__finished)
-            } else {
-                context.getString(R.string.export_notification__summary__in_progress_to, activeExportsList)
-            }
+            remoteViews.setViewVisibility(viewId, View.GONE)
         }
     }
 
-    /***********************************************************************************************
-     * some simple helpers
-     **********************************************************************************************/
+    internal fun getContentText(snapshot: ExportNotificationSnapshot): String {
+        if (debugEnabled) Log.i(TAG, "getContentText: ${snapshot.fileBaseName}")
+        return when {
+            snapshot.activeTypes.isNotEmpty() -> {
+                val activeList = snapshot.activeTypes.joinToString(", ") { context.getString(it.uiId) }
+                context.getString(R.string.export_notification__summary__in_progress_to, activeList)
+            }
+            snapshot.isFinished -> context.getString(R.string.export_notification__summary__finished)
+            else -> context.getString(R.string.export_notification__summary__started)
+        }
+    }
 
     private fun createPendingIntentStartWorkoutListActivity(fileBaseName: String? = null): PendingIntent {
         val intent = Intent(context, MainActivityWithNavigation::class.java).apply {
-            putExtra(MainActivityWithNavigation.SELECTED_FRAGMENT, MainActivityWithNavigation.SelectedFragment.WORKOUT_LIST.name)
-            fileBaseName?.let {
-                putExtra(com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcaster.EXTRA_FILE_BASE_NAME, it)
-            }
+            putExtra(
+                MainActivityWithNavigation.SELECTED_FRAGMENT,
+                MainActivityWithNavigation.SelectedFragment.WORKOUT_LIST.name
+            )
+            fileBaseName?.let { putExtra(ExportStatusChangedBroadcaster.EXTRA_FILE_BASE_NAME, it) }
             flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
         }
         val requestCode = fileBaseName?.hashCode() ?: 0
-        return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return PendingIntent.getActivity(context, requestCode, intent, flags)
     }
 
-    private fun isMissingPermission(): Boolean {
-        return ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    private fun generateNotificationId(fileBaseName: String): Int = fileBaseName.hashCode()
+
+    private fun logActiveExportsLocked() {
+        if (!debugEnabled) return
+        Log.d(TAG, "Current state of activeExports (count=${activeExports.size}):")
+        activeExports.forEach { (file, exportTypeMap) ->
+            val details = exportTypeMap.entries.joinToString("; ") { (type, formats) ->
+                "${type.name}:[${formats.joinToString(",") { it.name }}]"
+            }
+            Log.d(TAG, "  File: $file -> $details")
+        }
     }
 
-    private fun generateNotificationId(exportInfo: ExportInfo): Int {
-        return exportInfo.fileBaseName.hashCode()
-    }
-
-    /**
-     * Companion-Object for the  Singleton-Pattern.
-     */
     companion object {
-        private val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
         private const val TAG = "ExportNotificationManager"
+
+        /** Canonical ordered export types rendered in expanded notifications (`REQ-EXP-060.2`). */
+        val ORDERED_EXPORT_TYPES: List<ExportType> = ExportStatusDataProvider.ORDERED_EXPORT_TYPES
 
         @Volatile
         private var sInstance: ExportNotificationManager? = null
 
-        // Double-Checked Locking for a thread-safe Singleton
-        fun getInstance(context: Context): ExportNotificationManager {
-            return sInstance ?: synchronized(this) {
-                sInstance ?: ExportNotificationManager(context.applicationContext).also { sInstance = it }
+        fun getInstance(context: Context): ExportNotificationManager =
+            sInstance ?: synchronized(this) {
+                val appContext = context.applicationContext ?: context
+                sInstance ?: ExportNotificationManager(appContext).also { sInstance = it }
             }
-        }
-    }
 
-    /***********************************************************************************************
-     * finally, a method for debugging
-     **********************************************************************************************/
-    private fun logActiveExports(fileBaseName: String) {
-        Log.d(TAG, "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv")
-        Log.d(TAG, "Current state of mActiveExports:")
-        if (activeExports.isEmpty()) {
-            Log.d(TAG, "  -> Map is empty")
-        } else {
-            activeExports.forEach { (file, exportTypeMap) ->
-                Log.d(TAG, "  File: $file")
-                if (exportTypeMap.isEmpty()) {
-                    Log.d(TAG, "    -> No active export types.")
-                } else {
-                    exportTypeMap.forEach { (type, formatsSet) ->
-                        val formats = formatsSet.joinToString(", ") { it.name }
-                        Log.d(TAG, "    - ${type.name}: [$formats]")
-                    }
-                }
-            }
+        @VisibleForTesting
+        internal fun createForTesting(
+            context: Context,
+            notificationManager: NotificationManagerCompat = NotificationManagerCompat.from(context),
+            dataProvider: ExportStatusDataProvider = ExportStatusDataProvider(context),
+            sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+            debugEnabled: Boolean = false
+        ): ExportNotificationManager =
+            ExportNotificationManager(context, notificationManager, dataProvider, sdkIntProvider, debugEnabled)
+
+        @VisibleForTesting
+        fun resetForTesting(testInstance: ExportNotificationManager? = null) {
+            sInstance = testInstance
         }
-        Log.d(TAG, "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
     }
 }

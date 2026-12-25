@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.127  
+**Version**: 1.0.129  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 66
+**Total Requirements**: 67
 
 ---
 
@@ -1067,6 +1067,29 @@
   - **REQ-EXP-059.5** (*Teardown & Late-Resolution Sport Idempotence*): Workout stop teardown and late post-stop metadata synchronization SHALL NOT emit spurious default-sport (`1` or `3`) `STATE` rows or revert an already-resolved workout `sportId` in smartphone or radar sidecar headers.
 - **Invariants**: Existing 11/12-column Polar CSV and 9-column smartphone CSV data schemas remain unchanged; 4-argument `PolarRawTelemetryRecorder.resumeOrStartActiveSession` signature remains binary- and MockK-compatible; zero `strings*.xml` edits.
 
+### REQ-EXP-060: Typed Export Status Details, Functional Failed-Export Retry, Google Drive & API 28–32 Notification Resilience, and Off-Main-Thread Bounded Export Status Repository (`ATT-10258`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-060`
+- **System Requirement(s)**: `SYSREQ-DEX-001`, `SYSREQ-DEX-004`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `ExportStatusGroupData.kt`, `ExportStatusGroup.kt`, `ExportStatusDataProvider.kt`, `ExportStatusRepository.kt` (`Dispatchers.IO`, `BroadcastReceiver` + `Channel.CONFLATED`), `ExportNotificationManager.kt` (`BuildConfig.DEBUG` log gate, `stateLock`), `ExportManager.java` (`retryFailedExportsAsync`), `WorkoutSummary.kt`, `WorkoutDetailTabbedContent.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Resolve `ATT-10178` critical findings `G-01`–`G-03` eliminating the broken localized-vs-raw status comparison and no-op `"Force Re-Export"` CTA in `ExportDetailsDialog`, restoring Google Drive and Android 9–12 export notifications while closing `activeExports` leaks and lock-held I/O/IPC in `ExportNotificationManager`, and eliminating Main-thread SQLite I/O, unbounded `statusFlows` caching, and 130-line DRY divergence in `ExportStatusRepository` (`ATT-10258`, refining `REQ-EXP-018`, `REQ-UI-149`, `REQ-UI-407`, and `REQ-NFR-018`).
+- **Description**:
+  - **REQ-EXP-060.1** (*Typed `ExportDetail` Status & Functional Failed-Export Retry CTA*): `ExportDetail` and `ExportDetailsDialog` SHALL separate typed `exportStatus: ExportStatus` and `fileFormat: FileFormat?` from localized display `status: String`, evaluating failure state strictly on `ExportStatus.FINISHED_FAILED` and rendering the single-line `"Force Re-Export"` action exclusively when a non-null retry handler is supplied so tapping it dispatches off-Main-thread retries across `FILE`, `DROPBOX`, `GOOGLE_DRIVE`, and `COMMUNITY` (`STRAVA` and `HEALTH_CONNECT`) before dismissing.
+  - **REQ-EXP-060.2** (*`ExportNotificationManager` Google Drive Parity & Android 9–12 Permission Gate*): `ExportNotificationManager` SHALL include `ExportType.GOOGLE_DRIVE` in its canonical export type ordering (`FILE`, `DROPBOX`, `GOOGLE_DRIVE`, `COMMUNITY`) for expanded notifications and active-summary text while restricting `POST_NOTIFICATIONS` permission checks strictly to Android 13+ (`SDK_INT >= 33`) so Android 9–12 (API 28–32) devices deliver export notifications uninterrupted.
+  - **REQ-EXP-060.3** (*Lock-Free `ExportNotificationManager` Snapshotting, `activeExports` Eviction & Debug-Only Logging*): `ExportNotificationManager` SHALL confine internal synchronization strictly to in-memory `activeExports` mutation and immutable snapshot capture — evicting empty `ExportType` and `fileBaseName` keys upon completion while preserving finished summary text — performing single-query database reads and notification posting outside the lock and emitting verbose active-export diagnostics solely in debug builds.
+  - **REQ-EXP-060.4** (*Off-Main-Thread `ExportStatusRepository` SQLite Dispatch, Bounded/Evicted `statusFlows` & Single-Source-of-Truth Formatting*): `ExportStatusRepository` SHALL execute all database status reads (initial load and coalesced asynchronous status-change broadcasts) strictly off the Main Thread on an I/O dispatcher, evicting cached flows on upstream unsubscribe and workout deletion under a bounded `<= 64`-entry LRU ceiling while delegating all group and detail formatting exclusively to `ExportStatusDataProvider` with dead `getRunningLine` helpers removed.
+- **Invariants**: Preserves `REQ-EXP-018.2` missing-format synthesis, `REQ-UI-407` smart auto-collapse, `REQ-UI-452.2` `ic_stat_notify_logo`, `REQ-DAT-045` zero-DB preloaded mapping, `REQ-DAT-038` zero public DB/Cursor getters on `ExportStatusRepository`, and `ExportStatusDatabaseManager.resetForTesting` test compatibility; zero `strings*.xml` edits.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-EXP-018`, `REQ-UI-149`, `REQ-UI-407`, and `REQ-NFR-018`.
+2. *Historical Origin & Commit Trace*: `43919672` (`ATT-6038`), `3193e8ba` (`ATT-6697`), `9d7e1096` (`ATT-6698`), `2685fd4d` (`ATT-6426`), `8fa4ffd4` (`ATT-5477`).
+3. *Root Reason for Existing Formulation*: `ExportStatusRepository` duplicated formatting inline during reactive flow introduction (diverging on raw `row.status.name`); `ExportNotificationManager` predated Google Drive export and Android 13 `POST_NOTIFICATIONS`; `"Force Re-Export"` was stubbed to `onDismiss` during bottom-sheet migration.
+4. *Preservation of Core Invariants*: All existing export status synthesis, smart collapse, notification icon, and repository encapsulation contracts remain strictly preserved.
+
 ---
 
 ## 6. Retired & Superseded Requirements (Traceability Archive)
@@ -1078,6 +1101,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.129` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Promoted `REQ-EXP-060` (`REQ-EXP-060.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10940`) PASS implementation across `ExportStatusGroupData.kt` (`114/125` LoC), `ExportStatusGroup.kt` (`323/330` LoC), `ExportStatusDataProvider.kt` (`212/220` LoC), `ExportStatusRepository.kt` (`221/225` LoC), `ExportNotificationManager.kt` (`324/330` LoC, `0` DB refs, `1×` `ic_stat_notify_logo`), `ExportManager.java` (`675/685` LoC), `WorkoutSummary.kt` (`894/895` LoC), and `WorkoutDetailTabbedContent.kt` (`1,473/1,475` LoC; `WorkoutRepository.kt` `+0` LoC), `71/71` Tier-1 Play Debug unit/Compose/contract tests PASS across `11` suites (`0` fail/err/skip), `:app:compileOpensourceDebugKotlin` PASS, `:app:detekt` `0` unbaselined issues, `Rule 8.5` EN/DE-130% Compose PNGs + live `emulator-5554` smoke (`CRASH_LOGCAT_CLEAN`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10258/`). |
+| `1.0.128` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Added `[Planned]` `REQ-EXP-060` (`REQ-EXP-060.1`–`.4`, `SYSREQ-DEX-001`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for typed `ExportDetail` status & wired `ExportManager.retryFailedExportsAsync` retry CTA, `ExportNotificationManager` Google Drive parity / API 28–32 permission gate / lock-free eviction / `DEBUG` log gating, and `ExportStatusRepository` `Dispatchers.IO` SQLite offload / bounded evicted `statusFlows` / single-source-of-truth formatting consolidation (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-12-24 | Lane 3 Author (`ATT-10904`, `--as agent1`) | `ATT-10904` | Refined and promoted `REQ-MIG-071` (`REQ-MIG-071.2`, `.3`, `.4`, `.5`) to `[Verified]`: updated dead `https://www.strava.com/settings/account` target in `StravaBulkExportBrowserLauncher.kt` (`268 / 1,500` LoC) and 9-locale guidance/Toast strings (`strings_migration.xml`) to `https://www.strava.com/account` (`0` stale `/settings/account` hits; `StravaBulkExportGuideUiAndLauncherTest` `9/9` + `TranslationParityTest` `12/12` PASS). |
 | `1.0.126` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Promoted `REQ-MIG-073` (`REQ-MIG-073.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10874`) PASS implementation across `WorkoutDistanceNormalizer.kt` (`191 / 220` LoC), `DistanceOffsetBackfillHelper.kt` (`520 / 520` LoC, `0` `.ui.*` imports), `TcxWorkoutParser.kt`, `GpxWorkoutParser.kt`, `FitWorkoutParser.kt`, `GpxTrackpointParser.kt`, `WorkoutTimestampSanitizer.kt`, `StreamSummaryCalculator.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeRepository.kt`, `DatabaseBackfillManager.kt`, `WorkoutMmpRepositoryHelper.kt`, `MigrationEngine.kt`, and `ImportEngine.kt` (`WorkoutRepository.kt` `+0` LoC, `SettingsDataStore.kt` `+0` LoC, `0` compiler warnings on modified files, `:app:detekt` `0` findings), SWE.3 `persistence_managers.md` (`v1.0.28`), `175/175` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `27` suites (`0` fail/err/skip), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10735/`). |
 | `1.0.125` | 2026-12-23 | Lane 3 Author (`ATT-10735`, `--as agent1`) | `ATT-10735` | Added `[Planned]` `REQ-MIG-073` (`REQ-MIG-073.1`–`.4`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for shared pure-JVM TCX/GPX/FIT initial distance offset zero-basing, monotonic multi-lap distance partitioning, anchor-preserving `distanceStream` encoding, and one-time idempotent non-destructive off-Main-thread local DB backfill (`N/A - 0 string changes`). |

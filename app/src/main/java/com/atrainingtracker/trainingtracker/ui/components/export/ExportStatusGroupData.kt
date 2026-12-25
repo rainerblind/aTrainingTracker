@@ -34,25 +34,30 @@ data class ExportStatusEntry(
 
 /**
  * Represents the detailed status for a single file format within an export group.
+ *
+ * Separates typed [exportStatus] and [fileFormat] from the localized display [status] label
+ * (`REQ-EXP-060.1`, `ATT-10258`).
  */
 data class ExportDetail(
     val formatName: String,
     val status: String,
-    val answer: String?
+    val answer: String?,
+    val exportStatus: ExportStatus = ExportStatus.UNWANTED,
+    val fileFormat: FileFormat? = null
 )
 
 /**
- * A data class, for the string representations for the export status of an Export Types
+ * String and typed status representations for one [ExportType] group (`REQ-UI-407`, `REQ-EXP-060.1`).
  *
- * @param hasContent true when the group has some content
- * @param groupTitle the title of the group
- * @param waitingLine formatted text for the waiting exports; Null when there are no waiting jobs.
- * @param runningLine formatted text for the running exports; Null when there are no running jobs.
- * @param succeededLine formatted text for the succeeded exports; Null when there are no succeeded jobs.
- * @param failedLine formatted text for the failed exports; NUll when there are no failed jobs.
- * @param details a list of detailed information for each export job in this group
+ * @param hasContent true when the group has at least one active, succeeded, or failed job
+ * @param groupTitle localized title of the group
+ * @param waitingLine formatted text for waiting exports; null when none are waiting
+ * @param runningLine formatted text for running exports; null when none are running
+ * @param succeededLine formatted text for succeeded exports; null when none succeeded
+ * @param failedLine formatted text for failed exports; null when none failed
+ * @param details detailed per-format status entries in canonical format order
+ * @param exportType typed export destination associated with this group
  */
-
 data class ExportStatusGroupData(
     val hasContent: Boolean,
     val groupTitle: String = "",
@@ -60,7 +65,8 @@ data class ExportStatusGroupData(
     val runningLine: String? = null,
     val succeededLine: String? = null,
     val failedLine: String? = null,
-    val details: List<ExportDetail> = emptyList()
+    val details: List<ExportDetail> = emptyList(),
+    val exportType: ExportType? = null
 ) {
     /**
      * True when this group has content and all active jobs succeeded without any waiting,

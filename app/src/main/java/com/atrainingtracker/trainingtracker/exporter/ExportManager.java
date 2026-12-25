@@ -61,7 +61,9 @@ import org.json.JSONException;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ExportManager {
     private static final String TAG = "ExportManager";
@@ -78,6 +80,11 @@ public class ExportManager {
 
     public static String getUniqueWorkName(@NonNull String fileBaseName, @NonNull FileFormat fileFormat) {
         return "export_" + fileBaseName + "_" + fileFormat.name();
+    }
+
+    /** Export-type-scoped unique WorkManager name for targeted retries ({@code REQ-EXP-060.1}). */
+    public static String getRetryUniqueWorkName(@NonNull String fileBaseName, @NonNull ExportType exportType, @NonNull FileFormat fileFormat) {
+        return "export_retry_" + fileBaseName + "_" + exportType.name() + "_" + fileFormat.name();
     }
 
 
@@ -272,9 +279,109 @@ public class ExportManager {
     @Nullable
     private static volatile Executor sRecoveryExecutorOverride;
 
+    private static final Executor DEFAULT_RETRY_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "FailedExportRetry");
+        thread.setDaemon(true);
+        return thread;
+    });
+    @Nullable
+    private static volatile Executor sRetryExecutorOverride;
+
     @VisibleForTesting
     public static void setRecoveryExecutorForTesting(@Nullable Executor executor) {
         sRecoveryExecutorOverride = executor;
+    }
+
+    @VisibleForTesting
+    public static void setRetryExecutorForTesting(@Nullable Executor executor) {
+        sRetryExecutorOverride = executor;
+    }
+
+    /** Dispatches {@link #retryFailedExports} off the Main Thread ({@code REQ-EXP-060.1}). */
+    public static void retryFailedExportsAsync(
+            @NonNull Context context, @NonNull WorkoutData workoutData,
+            @Nullable ExportType exportType, @NonNull List<FileFormat> failedFormats) {
+        final Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        final List<FileFormat> formatsCopy = new ArrayList<>(failedFormats);
+        final Executor executor = sRetryExecutorOverride != null ? sRetryExecutorOverride : DEFAULT_RETRY_EXECUTOR;
+        executor.execute(() -> {
+            try {
+                new ExportManager(appContext).retryFailedExports(workoutData, exportType, formatsCopy);
+            } catch (Exception e) {
+                Log.w(TAG, "Failed retrying exports asynchronously for " + workoutData.getFileBaseName(), e);
+            }
+        });
+    }
+
+    /** Enqueues deduplicated failed-export retries scoped by {@code exportType} ({@code REQ-EXP-060.1}). */
+    public void retryFailedExports(
+            @NonNull WorkoutData workoutData, @Nullable ExportType exportType, @NonNull List<FileFormat> failedFormats) {
+        if (workoutData == null || !ExportStatusDatabaseManager.isValidFileBaseName(workoutData.getFileBaseName())
+                || failedFormats == null || failedFormats.isEmpty()) {
+            Log.w(TAG, "Cannot retryFailedExports for invalid workoutData or empty formats");
+            return;
+        }
+        String fileBaseName = workoutData.getFileBaseName();
+        Set<FileFormat> uniqueFormats = new LinkedHashSet<>(failedFormats);
+        for (FileFormat format : uniqueFormats) {
+            if (format == null) continue;
+            if (format == FileFormat.HEALTH_CONNECT) {
+                if (mContext != null) {
+                    com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+                            .syncWorkoutAsync(mContext, workoutData, true);
+                }
+            } else if (exportType == null || exportType == ExportType.FILE) {
+                exportWorkoutTo(fileBaseName, format);
+            } else {
+                retrySingleCloudExport(fileBaseName, exportType, format);
+            }
+        }
+    }
+
+    private void retrySingleCloudExport(@NonNull String fileBaseName, @NonNull ExportType exportType, @NonNull FileFormat fileFormat) {
+        if (mContext == null) return;
+        ExportInfo uploadInfo = new ExportInfo(fileBaseName, fileFormat, exportType);
+        if (!TrainingApplication.isWorkManagerAvailable()) {
+            Log.e(TAG, "WorkManager is unavailable on this device; cannot retry " + uploadInfo);
+            updateStatus(uploadInfo, ExportStatus.FINISHED_FAILED, "WorkManager unavailable on device");
+            broadcastExportStatusChanged(mContext, fileBaseName);
+            return;
+        }
+        try {
+            ExportInfo fileInfo = new ExportInfo(fileBaseName, fileFormat, ExportType.FILE);
+            boolean localReady = isLocalExportReadyForCloudRetry(fileBaseName, fileFormat, fileInfo);
+            OneTimeWorkRequest uploadWork = createWorkRequest(uploadInfo);
+            String uniqueWorkName = getRetryUniqueWorkName(fileBaseName, exportType, fileFormat);
+            updateStatus(uploadInfo, ExportStatus.WAITING, "");
+            if (localReady) {
+                WorkManager.getInstance(mContext)
+                        .beginUniqueWork(uniqueWorkName, ExistingWorkPolicy.REPLACE, uploadWork).enqueue();
+            } else {
+                OneTimeWorkRequest fileWork = createWorkRequest(fileInfo);
+                updateStatus(fileInfo, ExportStatus.WAITING, "");
+                WorkManager.getInstance(mContext)
+                        .beginUniqueWork(uniqueWorkName, ExistingWorkPolicy.REPLACE, fileWork).then(uploadWork).enqueue();
+            }
+            broadcastExportStatusChanged(mContext, fileBaseName);
+        } catch (JSONException e) {
+            Log.e(TAG, "Could not create retry WorkRequest due to JSONException for " + uploadInfo, e);
+            updateStatus(uploadInfo, ExportStatus.FINISHED_FAILED, "Interner Fehler bei Job-Erstellung");
+            broadcastExportStatusChanged(mContext, fileBaseName);
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to schedule retry export job with WorkManager for " + uploadInfo, t);
+            updateStatus(uploadInfo, ExportStatus.FINISHED_FAILED, "WorkManager unavailable on device");
+            broadcastExportStatusChanged(mContext, fileBaseName);
+        }
+    }
+
+    private boolean isLocalExportReadyForCloudRetry(@NonNull String fileBaseName, @NonNull FileFormat format, @NonNull ExportInfo fileInfo) {
+        if (exportStatusDatabaseManager.getExportStatus(fileInfo) != ExportStatus.FINISHED_SUCCESS) return false;
+        if (!format.isDerivedExportFile()) return true; // RAW_SENSOR multi-sidecars do not use a single fileEnding path.
+        if (mContext == null || format.getFileEnding().isEmpty()) return false;
+        File baseDir = BaseExporter.getBaseDirFile(mContext);
+        String basePath = baseDir != null ? baseDir.getPath() : null;
+        if (basePath == null || basePath.isEmpty()) return false;
+        return new File(baseDir, format.getDirName() + File.separator + fileBaseName + format.getFileEnding()).exists();
     }
 
     /**

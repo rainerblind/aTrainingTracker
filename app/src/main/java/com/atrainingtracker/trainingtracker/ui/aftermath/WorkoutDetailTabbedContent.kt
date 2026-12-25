@@ -84,6 +84,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneDistribu
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
+import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatus
 import com.atrainingtracker.trainingtracker.ui.components.strava.StravaActivitySection
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.WorkoutDescription
@@ -1412,9 +1413,18 @@ private fun RenderWorkoutDetailCardSections(
             }
             WorkoutDetailSectionType.EXPORT_STATUS -> {
                 if (workoutData.exportStatuses.any { it.hasContent }) {
+                    val appContext = LocalContext.current.let { it.applicationContext ?: it }
                     Column(modifier = sectionWrapperModifier(section)) {
                         ExportStatus(
-                            exportStatuses = workoutData.exportStatuses
+                            exportStatuses = workoutData.exportStatuses,
+                            onRetryFailedExports = { group, failedDetails ->
+                                val formats = failedDetails.mapNotNull { it.fileFormat }.distinct()
+                                if (formats.isNotEmpty()) {
+                                    ExportManager.retryFailedExportsAsync(
+                                        appContext, workoutData, group.exportType, formats
+                                    )
+                                }
+                            }
                         )
                     }
                 }
