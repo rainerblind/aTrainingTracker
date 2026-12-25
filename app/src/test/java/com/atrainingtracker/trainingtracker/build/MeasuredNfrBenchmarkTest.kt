@@ -497,7 +497,7 @@ class MeasuredNfrBenchmarkTest {
         ).forEach { context.deleteDatabase(it) }
     }
 
-    private fun enableWalWithRetry(db: SQLiteDatabase, maxAttempts: Int = 6) {
+    internal fun enableWalWithRetry(db: SQLiteDatabase, maxAttempts: Int = 6) {
         var lastBusy: SQLiteDatabaseLockedException? = null
         for (attempt in 0 until maxAttempts) {
             try {
@@ -823,31 +823,11 @@ class MeasuredNfrBenchmarkTest {
         }
     }
 
-    @Test
-    @Tst("TST-PRO-182.1")
-    fun testWalPragmaRetry_recoversFromTransientSqliteBusy_tstPro182_1() {
-        val mockDb = mockk<SQLiteDatabase>(relaxed = true)
-        val okCursor = mockk<android.database.Cursor>(relaxed = true)
-        every { okCursor.moveToFirst() } returns true
-        every { mockDb.rawQuery("PRAGMA busy_timeout=5000", null) } returns okCursor
-        var walAttempts = 0
-        every { mockDb.rawQuery("PRAGMA journal_mode=WAL", null) } answers {
-            walAttempts++
-            if (walAttempts < 3) {
-                throw SQLiteDatabaseLockedException("database is locked (code 5 SQLITE_BUSY): , while compiling: PRAGMA journal_mode")
-            }
-            okCursor
-        }
-
-        enableWalWithRetry(mockDb)
-        assertEquals(3, walAttempts)
-    }
-
     /**
      * TST-NFR-003: Measured periodic 1-Hz tick latency on TrackerService.tracker (< 50 ms p99).
      */
     @Test
-    @Tst("TST-NFR-003", "TST-PRO-182.1")
+    @Tst("TST-NFR-003")
     fun testNfr003_periodicTickLatency_measuredBelow50Ms() {
         val sensorMap = mutableMapOf<SensorType, SensorData<*>>()
         enableWalWithRetry(WorkoutSummariesDatabaseManager.getInstance(context).database)
@@ -1410,7 +1390,7 @@ class MeasuredNfrBenchmarkTest {
      * via TrackerService's mDbExecutor and WorkoutRepository.recordLiveSample().
      */
     @Test
-    @Tst("TST-NFR-010", "TST-PRO-182.1")
+    @Tst("TST-NFR-010")
     fun testNfr010_databaseSampleWriteLatency_measuredOffMainThreadBelow30Ms() {
         enableWalWithRetry(WorkoutSummariesDatabaseManager.getInstance(context).database)
         enableWalWithRetry(WorkoutSamplesDatabaseManager.getInstance(context).database)
