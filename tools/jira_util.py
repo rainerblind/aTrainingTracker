@@ -1137,9 +1137,12 @@ def show_issue(issue_key, role="agent1"):
             else:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None on subtask (per Core Rule 8.3)")
         else:
-            # For parent tickets, only completed issues without FixVersion trigger warning
+            # For parent tickets, only non-ceremony completed issues without FixVersion trigger warning
             is_terminal = status.lower() in ("erledigt", "done", "closed", "abgeschlossen")
-            if is_terminal:
+            is_ceremony = is_ceremony_retro_ticket(issue) or ("ceremony" in {str(l).strip().lower() for l in (labels or [])})
+            if is_terminal and is_ceremony:
+                print(f"\n*Lösungsversion (Fix Version/s)*: None (Exempt: Ceremony ticket)")
+            elif is_terminal:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None (WARNING: Mandatory field missing on completed issue!)")
             else:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None (In-Sprint / Set upon completion per Rule 8.3)")
@@ -5747,6 +5750,9 @@ def ensure_retro_ticket(role="agent1"):
     def _handle_existing_retro(issue):
         summary = issue.get("fields", {}).get("summary", "")
         status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
+        existing_lbls = {str(l).strip().lower() for l in (issue.get("fields", {}).get("labels") or []) if str(l).strip()}
+        if "ceremony" not in existing_lbls:
+            add_label(issue["key"], ["ceremony"], role=role)
         if _is_bare_retro_summary(summary, sprint_short_id, sprint_name):
             update_issue_summary(issue["key"], normalized_summary, role=role)
             print(
@@ -5773,7 +5779,7 @@ def ensure_retro_ticket(role="agent1"):
         f"*Sprint*: {sprint_short_id} (id {sprint_id})\n"
         f"*Branch*: sprint/{sprint_short_id} -> develop\n"
     )
-    labels = ["process", "retro", "review", f"sprint-{sprint_short_id}"]
+    labels = ["ceremony", "process", "retro", "review", f"sprint-{sprint_short_id}"]
     new_key = create_issue(
         summary=summary,
         description=initial_desc,
@@ -7063,7 +7069,7 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
         parent_key="ATT-232",
         role=role,
         add_to_sprint=False,
-        labels=["process", "retro", "weekly-retro"],
+        labels=["ceremony", "process", "retro", "weekly-retro"],
         rank_top=False,
         points=1.0,
     )
@@ -7135,8 +7141,13 @@ _NON_COORDINATOR_DISP_RE = re.compile(r"\b(?:agent\s*[12]|implementer|reviewer|a
 
 
 def _has_substantive_section_body(body_lines):
-    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars)."""
-    kept = [str(ln or "").strip() for ln in (body_lines or ()) if str(ln or "").strip() and not _RETRO_PLACEHOLDER_RE.match(str(ln or "").strip())]
+    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars, excluding headings)."""
+    kept = []
+    for raw in (body_lines or ()):
+        s = str(raw or "").strip()
+        if not s or _RETRO_PLACEHOLDER_RE.match(s) or re.match(r"^(?:#{1,6}|h[1-6]\.)\s+", s):
+            continue
+        kept.append(s)
     return len(re.sub(r"[^A-Za-z0-9]", "", "\n".join(kept))) >= 10
 
 
@@ -7338,6 +7349,7 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     if not retro_file_path or not os.path.isfile(retro_file_path):
         if require_complete:
             raise ValueError(f"Retro file not found: {retro_file_path}")
+        print(f"WARNING: Retro file not found for Delivery Summary extraction: {retro_file_path}", file=sys.stderr)
         return ""
     with open(retro_file_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
@@ -7365,13 +7377,31 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
             _flush()
             heading = stripped[3:].strip()
             low = heading.lower()
-            if ("sprint review" in low or "delivered" in low or "delivery" in low) and "risk" not in low:
+            if (
+                "delivery_summary" not in sections
+                and "risk" not in low
+                and any(
+                    tok in low
+                    for tok in (
+                        "sprint review", "delivered", "delivery", "planned vs. completed",
+                        "story point velocity", "story-point velocity", "velocity summary",
+                        "scope summary", "shipped scope", "executive summary", "sprint summary",
+                        "sprint velocity",
+                    )
+                )
+            ):
                 cur_key, cur_heading = "delivery_summary", heading
-            elif any(tok in low for tok in ("proposal", "retrospective", "insight", "improvement")):
+            elif "proposals" not in sections and any(
+                tok in low for tok in ("proposal", "retrospective", "insight", "improvement", "what went well")
+            ):
                 cur_key, cur_heading = "proposals", heading
-            elif any(tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")):
+            elif "qa_findings" not in sections and any(
+                tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")
+            ):
                 cur_key, cur_heading = "qa_findings", heading
-            elif any(tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")):
+            elif "risk_review" not in sections and any(
+                tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")
+            ):
                 cur_key, cur_heading = "risk_review", heading
             continue
         if stripped.startswith("### ") and "risk_review" not in sections and cur_key != "risk_review":
@@ -7394,6 +7424,8 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     missing = [label for key, label, _ in required_specs if key not in sections]
     if require_complete and missing:
         raise ValueError(f"Retro file '{retro_file_path}' missing or empty required section(s): {', '.join(missing)}")
+    if "delivery_summary" not in sections:
+        print(f"WARNING: Delivery Summary section missing or empty in '{retro_file_path}'.", file=sys.stderr)
 
     out = []
     if title:
@@ -7700,7 +7732,7 @@ def close_retro_ticket(
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
 
-    url = f"{base}/rest/api/2/issue/{retro_key}?fields=summary,issuetype,status,labels,comment,parent,customfield_10020"
+    url = f"{base}/rest/api/2/issue/{retro_key}?fields=summary,issuetype,status,labels,assignee,comment,parent,customfield_10020"
     issue_info = jira_request(url, role=role)
     fields = (issue_info or {}).get("fields", {}) or {}
     summary = str(fields.get("summary") or "")
@@ -7806,6 +7838,12 @@ def close_retro_ticket(
         )
         sys.exit(1)
 
+    existing_labels = {str(l).strip().lower() for l in (fields.get("labels") or []) if str(l).strip()}
+    if "ceremony" not in existing_labels:
+        add_label(retro_key, ["ceremony"], role=role)
+    assignee = fields.get("assignee") or {}
+    if not (assignee.get("accountId") or assignee.get("name")):
+        assign_issue(retro_key, role, role=role)
     transition_issue(retro_key, "erledigt", role=role, inject_context=False, allow_retro_close=True)
     print(f"Per-Schicht Review & Retro '{retro_key}' ({summary.strip()}) verified against {weekly_key} and closed.")
     return True

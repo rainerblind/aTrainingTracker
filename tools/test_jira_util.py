@@ -6305,5 +6305,227 @@ class TestATT10508ExportTestEvidenceLintFlags(unittest.TestCase):
             self.assertIn("Android Lint failed", res_fail.stderr)
 
 
+class TestATT10507RetroExtractionAndCeremonyHygiene(unittest.TestCase):
+    """ATT-10507 (Q50-08): Delivery Summary heading extraction, empty-body warn/fail, ceremony labeling, deterministic close-retro assignee, and show_issue exemption."""
+
+    def test_delivery_summary_extraction_handles_real_retro_headings_and_warns_or_fails_on_empty_body(self):
+        repo_root = os.path.abspath(os.path.join(TOOLS_DIR, ".."))
+        retros_dir = os.path.join(repo_root, "docs", "engineering", "retros")
+
+        # 1. Real retro with standard Delivered Scope & Velocity Summary + table rows
+        att9996 = os.path.join(retros_dir, "Sprint_Review_and_Retro_ATT-9996.md")
+        out_9996 = jira_util.extract_retro_highlights_markdown(att9996, require_complete=True)
+        self.assertIn("ATT-9990", out_9996)
+        self.assertIn("Delivered Scope & Velocity Summary", out_9996)
+
+        # 2. Real retros with Executive Summary headings & ### subsections extract real body (not heading-only)
+        for fname, expected_tok in (
+            ("Sprint_Review_and_Retro_ATT-10439.md", "Story Point Velocity"),
+            ("Sprint_Review_and_Retro_ATT-10535.md", "Delivered Tickets"),
+        ):
+            fpath = os.path.join(retros_dir, fname)
+            stderr_buf = io.StringIO()
+            with patch("sys.stderr", stderr_buf):
+                extracted = jira_util.extract_retro_highlights_markdown(fpath, require_complete=False)
+            self.assertIn("h4. Delivery Summary", extracted)
+            self.assertIn(expected_tok, extracted)
+            self.assertNotIn("WARNING: Delivery Summary", stderr_buf.getvalue())
+
+        # 3. Heading-only / placeholder Delivery Summary body warns loudly (non-strict) and fails loudly (strict & post-weekly-rollup)
+        for bad_body in ("### Subheading Only Without Body", "TBD"):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                bad_path = os.path.join(tmpdir, "Sprint_Review_and_Retro_ATT-10507.md")
+                with open(bad_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Retro ATT-10507\n\n"
+                        f"## 1. Delivered Scope & Velocity Summary\n{bad_body}\n\n"
+                        "## 3. Retrospective Insights & Proposals\n- Proposal body with enough text.\n\n"
+                        "## 4. QA Findings & Corrective Actions\n- QA Audit 2/2 COMPLIANT cleanly.\n\n"
+                        "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable and reviewed.\n"
+                    )
+                stderr_warn = io.StringIO()
+                with patch("sys.stderr", stderr_warn):
+                    non_strict = jira_util.extract_retro_highlights_markdown(bad_path, require_complete=False)
+                self.assertIn("WARNING: Delivery Summary section missing or empty", stderr_warn.getvalue())
+                self.assertNotIn("h4. Delivery Summary", non_strict)
+
+                with self.assertRaises(ValueError) as ctx:
+                    jira_util.extract_retro_highlights_markdown(bad_path, require_complete=True)
+                self.assertIn("Delivery Summary", str(ctx.exception))
+
+                stderr_rollup = io.StringIO()
+                with patch("sys.stderr", stderr_rollup), \
+                     patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                     patch("jira_util.jira_request", return_value={"values": [{"id": 1}]}), \
+                     patch("jira_util.resolve_sprint_object", return_value={"id": 605, "name": "2026-12-26_01_Früh"}):
+                    with self.assertRaises(SystemExit) as sysexit:
+                        jira_util.post_weekly_retro_rollup(
+                            sprint_arg="2026-12-26_01_Früh", retro_file=bad_path, role="coordinator"
+                        )
+                    self.assertNotEqual(sysexit.exception.code, 0)
+                self.assertIn("Delivery Summary", stderr_rollup.getvalue())
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    @patch("jira_util.add_to_active_sprint")
+    @patch("jira_util.update_issue_description")
+    @patch("jira_util.create_issue", return_value="ATT-10999")
+    @patch("jira_util.add_label")
+    @patch("jira_util.jira_request")
+    def test_ensure_retro_ticket_adds_ceremony_label_idempotently(
+        self, mock_req, mock_add_label, mock_create, _mock_desc, _mock_sprint_add, _mock_cfg
+    ):
+        def make_req(sprint_issues):
+            def _fn(url, method="GET", payload=None, role="coordinator"):
+                if url.endswith("/rest/agile/1.0/board"):
+                    return {"values": [{"id": 1}]}
+                if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                    return {"values": [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}]}
+                if "/rest/agile/1.0/sprint/605/issue" in url:
+                    return {"issues": sprint_issues, "total": len(sprint_issues)}
+                return {}
+            return _fn
+
+        # 1. Existing retro ticket without 'ceremony' label -> adds 'ceremony'
+        mock_req.side_effect = make_req([
+            {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["process", "retro"],
+                },
+            }
+        ])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10950")
+        mock_add_label.assert_called_once_with("ATT-10950", ["ceremony"], role="coordinator")
+        mock_create.assert_not_called()
+
+        # 2. Existing retro ticket already carrying 'ceremony' label -> idempotent no-op
+        mock_add_label.reset_mock()
+        mock_req.side_effect = make_req([
+            {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["ceremony", "process", "retro"],
+                },
+            }
+        ])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10950")
+        mock_add_label.assert_not_called()
+
+        # 3. Missing retro ticket -> create_issue receives 'ceremony' label
+        mock_req.side_effect = make_req([])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10999")
+        self.assertIn("ceremony", mock_create.call_args.kwargs["labels"])
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_close_retro_adds_ceremony_label_and_sets_coordinator_assignee_when_unassigned(
+        self, mock_req, _mock_cfg
+    ):
+        def run_close(retro_labels, retro_assignee):
+            label_puts = []
+            assignee_puts = []
+            retro_issue = {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": list(retro_labels),
+                    "assignee": retro_assignee,
+                    "customfield_10020": [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}],
+                    "comment": {"comments": [{"body": "h2. Quantitative Sprint Process Metrics (PA 4.1 & PA 4.2)"}]},
+                },
+            }
+
+            def fake_req(url, method="GET", payload=None, role="coordinator"):
+                if "/rest/api/2/issue/ATT-10950/assignee" in url and method == "PUT":
+                    assignee_puts.append(payload)
+                    return {}
+                if "/rest/api/2/issue/ATT-10950" in url and "/transitions" not in url and "/comment" not in url:
+                    if method == "PUT":
+                        label_puts.append(payload)
+                        return {}
+                    return retro_issue
+                if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                    return {
+                        "issues": [{
+                            "key": "ATT-10812",
+                            "fields": {
+                                "summary": "Wochen Review & Retro - 2026-KW52",
+                                "status": {"name": "Zu erledigen"},
+                                "labels": ["weekly-retro"],
+                            },
+                        }],
+                        "isLast": True,
+                    }
+                if "/rest/api/3/issue/ATT-10812/comment" in url:
+                    return {
+                        "comments": [{
+                            "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
+                            "body": (
+                                "h3. [Schicht-Retro-Rollup: 2026-12-26_01_Früh] (ATT-10950)\n"
+                                "h4. Delivery Summary\n* Delivered 2/2 tickets cleanly onto sprint branch.\n"
+                                "h4. Proposals & Retrospective Insights\n* Proposal P1: Deterministic close-retro assignee.\n"
+                                "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT with zero open CAs.\n"
+                                "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero High-exposure risks."
+                            ),
+                        }],
+                        "total": 1,
+                    }
+                if "/rest/api/3/issue/ATT-10950/transitions" in url:
+                    if method == "GET":
+                        return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
+                    return {}
+                return {}
+
+            mock_req.side_effect = fake_req
+            with tempfile.TemporaryDirectory() as tmpdir:
+                rdir = os.path.join(tmpdir, "docs", "engineering", "retros")
+                os.makedirs(rdir, exist_ok=True)
+                with open(os.path.join(rdir, "Sprint_Review_and_Retro_ATT-10950.md"), "w", encoding="utf-8") as fh:
+                    fh.write("# Retro\n\n## 1. Delivery Summary\n- Done.\n")
+                self.assertTrue(jira_util.close_retro_ticket("ATT-10950", role="coordinator", repo_root=tmpdir))
+            return label_puts, assignee_puts
+
+        # Unassigned without ceremony label -> sets ceremony label and coordinator accountId
+        lbl_puts, asgn_puts = run_close([], None)
+        self.assertEqual(lbl_puts, [{"fields": {"labels": ["ceremony"]}}])
+        self.assertEqual(asgn_puts, [{"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"]}])
+
+        # Already labeled & assigned -> preserves existing assignee and skips redundant label PUT
+        lbl_puts2, asgn_puts2 = run_close(["ceremony", "retro"], {"accountId": "existing-coord-id"})
+        self.assertEqual(lbl_puts2, [])
+        self.assertEqual(asgn_puts2, [])
+
+    @patch("sys.stdout", new_callable=io.StringIO)
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_show_issue_suppresses_fixversion_warning_on_completed_ceremony_ticket(
+        self, _mock_cfg, mock_req, mock_stdout
+    ):
+        mock_req.return_value = {
+            "key": "ATT-10950",
+            "fields": {
+                "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                "issuetype": {"name": "Feature", "subtask": False},
+                "status": {"name": "Erledigt"},
+                "labels": ["ceremony"],
+                "fixVersions": [],
+                "description": "Ceremony retro",
+                "comment": {"comments": []},
+            },
+        }
+        jira_util.show_issue("ATT-10950")
+        out = mock_stdout.getvalue()
+        self.assertIn("Exempt: Ceremony ticket", out)
+        self.assertNotIn("WARNING: Mandatory field missing", out)
+
+
 if __name__ == "__main__":
     unittest.main()
