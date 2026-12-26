@@ -18,7 +18,9 @@
 
 package com.atrainingtracker.trainingtracker.ui.theme
 
+import com.atrainingtracker.trainingtracker.ui.climbs.getClimbGradeColor as resolveLiveClimbGradeColor
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
+import com.atrainingtracker.trainingtracker.ui.map.getElevationGradeColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,23 +110,109 @@ class ThemeColorCentralizationAuditTest {
     }
 
     /**
-     * TST-UI-344.3: Asserts that ClimbDetailSheet delegates gradient resolution to TTColor.getClimbGradeColor
-     * and contains zero duplicate inline slope threshold when blocks.
+     * TST-UI-344.3: Asserts that ClimbDetailSheet and LiveClimbSheet delegate elevation profile
+     * gradient shading to the shared ElevationProfile / getElevationGradeColor / TTColor tokens
+     * and contain zero duplicate inline slope threshold when blocks.
      */
     @Test
     fun verifyClimbSheetsDelegateToSharedHelper() {
-        val climbDetailSheetFile = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs/ClimbDetailSheet.kt")
-        assertTrue("ClimbDetailSheet.kt must exist", climbDetailSheetFile.exists())
+        val climbsDir = File(projectRoot, "app/src/main/java/com/atrainingtracker/trainingtracker/ui/climbs")
+        val climbDetailSheetFile = File(climbsDir, "ClimbDetailSheet.kt")
+        val climbOnMapScreenFile = File(climbsDir, "ClimbOnMapScreen.kt")
+        val liveClimbSheetFile = File(climbsDir, "LiveClimbSheet.kt")
+        val elevationProfileFile = File(
+            projectRoot,
+            "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/ElevationProfile.kt"
+        )
 
-        val content = climbDetailSheetFile.readText()
+        assertTrue("ClimbDetailSheet.kt must exist", climbDetailSheetFile.exists())
+        assertTrue("ClimbOnMapScreen.kt must exist", climbOnMapScreenFile.exists())
+        assertTrue("LiveClimbSheet.kt must exist", liveClimbSheetFile.exists())
+        assertTrue("ElevationProfile.kt must exist", elevationProfileFile.exists())
+
+        val detailContent = climbDetailSheetFile.readText()
         assertTrue(
-            "ClimbDetailSheet must invoke TTColor.getClimbGradeColor(grade)",
-            content.contains("TTColor.getClimbGradeColor(grade)")
+            "ClimbDetailSheet must delegate map & elevation rendering to ClimbOnMapScreen",
+            detailContent.contains("ClimbOnMapScreen(")
+        )
+
+        val onMapContent = climbOnMapScreenFile.readText()
+        assertTrue(
+            "ClimbOnMapScreen must delegate map & elevation profile rendering to MapDetailLayout",
+            onMapContent.contains("MapDetailLayout(")
         )
         assertTrue(
-            "ClimbDetailSheet must not contain duplicated inline gradient when block",
-            !content.contains("grade < 3.0 ->")
+            "ClimbOnMapScreen must reuse shared ClimbCategoryChip",
+            onMapContent.contains("ClimbCategoryChip(")
         )
+
+        val liveContent = liveClimbSheetFile.readText()
+        assertTrue(
+            "LiveClimbSheet must delegate shaded elevation rendering to ElevationProfile",
+            liveContent.contains("ElevationProfile(") && liveContent.contains("climbGradientShading = true")
+        )
+        assertTrue(
+            "LiveClimbSheet.getClimbGradeColor must delegate directly to getElevationGradeColor",
+            liveContent.contains("fun getClimbGradeColor(gradePercent: Double): Color = getElevationGradeColor(gradePercent)")
+        )
+        assertTrue(
+            "LiveClimbSheet must delegate category colors to TTColor.ClimbCategory* tokens",
+            liveContent.contains("TTColor.ClimbCategoryHc") &&
+                liveContent.contains("TTColor.ClimbCategory1") &&
+                liveContent.contains("TTColor.ClimbCategoryUncategorized")
+        )
+
+        val elevationProfileContent = elevationProfileFile.readText()
+        assertTrue(
+            "ElevationProfile must delegate climbGradientShading segment colors to getClimbGradeColor / getElevationGradeColor",
+            elevationProfileContent.contains("getClimbGradeColor(grade)") &&
+                elevationProfileContent.contains("getElevationGradeColor(grade)")
+        )
+
+        val inlineThresholdRegex = Regex("""\bgrade(?:Percent)?\s*<\s*\d+(?:\.\d+)?\s*->""")
+        listOf(
+            "ClimbDetailSheet.kt" to detailContent,
+            "ClimbOnMapScreen.kt" to onMapContent,
+            "LiveClimbSheet.kt" to liveContent
+        ).forEach { (fileName, content) ->
+            assertTrue(
+                "$fileName must not contain duplicated inline slope threshold when blocks",
+                !inlineThresholdRegex.containsMatchIn(content)
+            )
+        }
+
+        // Behavioral parity: climb grade helper must resolve identically to getElevationGradeColor (TTColor.Zone1..Zone7)
+        val probeGrades = listOf(
+            -5.0 to TTColor.Zone1,
+            0.0 to TTColor.Zone1,
+            1.99 to TTColor.Zone1,
+            2.0 to TTColor.Zone2,
+            4.99 to TTColor.Zone2,
+            5.0 to TTColor.Zone3,
+            9.99 to TTColor.Zone3,
+            10.0 to TTColor.Zone4,
+            14.99 to TTColor.Zone4,
+            15.0 to TTColor.Zone5,
+            19.99 to TTColor.Zone5,
+            20.0 to TTColor.Zone6,
+            24.99 to TTColor.Zone6,
+            25.0 to TTColor.Zone7,
+            35.0 to TTColor.Zone7,
+            Double.NaN to TTColor.Zone1
+        )
+        for ((grade, expectedZoneColor) in probeGrades) {
+            val resolvedClimbColor = resolveLiveClimbGradeColor(grade)
+            assertEquals(
+                "getClimbGradeColor($grade) must delegate cleanly to getElevationGradeColor($grade)",
+                getElevationGradeColor(grade),
+                resolvedClimbColor
+            )
+            assertEquals(
+                "getClimbGradeColor($grade) must resolve to canonical $expectedZoneColor",
+                expectedZoneColor,
+                resolvedClimbColor
+            )
+        }
     }
 
     /**
