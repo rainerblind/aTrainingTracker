@@ -25,4 +25,7 @@
     <string name="equipment_tpms_front_legend">Przednie koło</string>
     <string name="equipment_tpms_rear_legend">Tylne koło</string>
     <string name="equipment_tpms_unspecified_legend">Czujnik koła</string>
+    <string name="equipment_tpms_reset_baseline_confirm_title">Zresetować bazę ciśnienia opon?</string>
+    <string name="equipment_tpms_reset_baseline_confirm_message">Spowoduje to usunięcie zapisanej bazy ciśnienia dla powiązanych czujników koła. Nowe wartości bazowe zostaną automatycznie wyznaczone podczas następnej jazdy.</string>
+    <string name="equipment_name_required">Wprowadź nazwę</string>
 </resources>

@@ -140,28 +140,34 @@ class EquipmentViewModel @JvmOverloads constructor(
     val selectedFootPodCalibrationHistory: StateFlow<List<FootPodCalibrationRecord>> =
         _selectedFootPodCalibrationHistory
 
-    @Volatile
+    private val _bikeSportTypes = MutableStateFlow<List<SimpleSportTypeInfo>>(emptyList())
+    val bikeSportTypes: StateFlow<List<SimpleSportTypeInfo>> = _bikeSportTypes
+
+    private val _runSportTypes = MutableStateFlow<List<SimpleSportTypeInfo>>(emptyList())
+    val runSportTypes: StateFlow<List<SimpleSportTypeInfo>> = _runSportTypes
+
+    private val _detailedStatsSheet = MutableStateFlow<Pair<String, List<StatsData>>?>(null)
+    val detailedStatsSheet: StateFlow<Pair<String, List<StatsData>>?> = _detailedStatsSheet
+
+    private val statsLock = Any()
+    private var statsLoadJob: Job? = null
+    private var statsLoadGeneration: Long = 0L
+
+    private val historyLock = Any()
     private var observedHistoryEquipmentId: Long? = null
-
-    @Volatile
     private var historyLoadJob: Job? = null
+    private var historyLoadGeneration: Long = 0L
 
-    @Volatile
+    private val footPodHistoryLock = Any()
     private var observedFootPodEquipmentId: Long? = null
-
-    @Volatile
     private var footPodHistoryLoadJob: Job? = null
+    private var footPodHistoryLoadGeneration: Long = 0L
 
     val bikeSensorsList: List<SimpleSensorInfo>
-        get() = _bikeSensors.value.ifEmpty { effectiveDeviceRepo.getSensorsForSportType(BSportType.BIKE) }
+        get() = _bikeSensors.value
 
     val runSensorsList: List<SimpleSensorInfo>
-        get() = _shoeSensors.value.ifEmpty { effectiveDeviceRepo.getSensorsForSportType(BSportType.RUN) }
-
-    val bikeSportTypes: List<com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo>
-        get() = effectiveSportRepo.getSportTypes(BSportType.BIKE)
-    val runSportTypes: List<com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo>
-        get() = effectiveSportRepo.getSportTypes(BSportType.RUN)
+        get() = _shoeSensors.value
 
     @Volatile
     private var loadJob: Job? = null
@@ -179,7 +185,7 @@ class EquipmentViewModel @JvmOverloads constructor(
     private fun observeCircumferenceHistoryChanges() {
         viewModelScope.launch(ioDispatcher) {
             EquipmentRepository.circumferenceHistoryChanged.collect { changedId ->
-                val observedId = observedHistoryEquipmentId
+                val observedId = synchronized(historyLock) { observedHistoryEquipmentId }
                 if (observedId != null && (changedId == null || changedId == observedId)) {
                     refreshObservedCircumferenceHistory(observedId)
                 }
@@ -190,7 +196,7 @@ class EquipmentViewModel @JvmOverloads constructor(
     private fun observeFootPodCalibrationHistoryChanges() {
         viewModelScope.launch(ioDispatcher) {
             EquipmentRepository.footPodCalibrationHistoryChanged.collect { changedId ->
-                val observedId = observedFootPodEquipmentId
+                val observedId = synchronized(footPodHistoryLock) { observedFootPodEquipmentId }
                 if (observedId != null && (changedId == null || changedId == observedId)) {
                     refreshObservedFootPodCalibrationHistory(observedId)
                 }
@@ -259,6 +265,8 @@ class EquipmentViewModel @JvmOverloads constructor(
             _allRemoteSensors.value = remoteSensors
             _bikeSensors.value = filterAndSortMatrixSensors(remoteSensors, isBike = true)
             _shoeSensors.value = filterAndSortMatrixSensors(remoteSensors, isBike = false)
+            _bikeSportTypes.value = effectiveSportRepo.getSportTypes(BSportType.BIKE)
+            _runSportTypes.value = effectiveSportRepo.getSportTypes(BSportType.RUN)
         }
     }
 
@@ -448,54 +456,84 @@ class EquipmentViewModel @JvmOverloads constructor(
 
     /**
      * Starts reactive off-main-thread observation of [WheelCircumferenceRecord] history for
-     * [equipmentId] (`REQ-SEN-038.3`), immediately clearing prior bike data when switching or closing.
+     * [equipmentId] (`REQ-SEN-038.3`, `REQ-UI-2817.2`), immediately clearing prior bike data when
+     * switching or closing and guarding job ownership under [historyLock].
      */
     fun observeCircumferenceHistory(equipmentId: Long?) {
         val targetId = equipmentId?.takeIf { it > 0L }
-        val previousId = observedHistoryEquipmentId
-        observedHistoryEquipmentId = targetId
-        historyLoadJob?.cancel()
-        if (targetId == null || targetId != previousId) {
-            _selectedCircumferenceHistory.value = emptyList()
-        }
-        if (targetId != null) {
-            refreshObservedCircumferenceHistory(targetId)
+        synchronized(historyLock) {
+            val previousId = observedHistoryEquipmentId
+            observedHistoryEquipmentId = targetId
+            historyLoadGeneration++
+            historyLoadJob?.cancel()
+            historyLoadJob = null
+            if (targetId == null || targetId != previousId) {
+                _selectedCircumferenceHistory.value = emptyList()
+            }
+            if (targetId != null) {
+                launchCircumferenceHistoryLoadLocked(targetId, historyLoadGeneration)
+            }
         }
     }
 
     private fun refreshObservedCircumferenceHistory(equipmentId: Long) {
-        historyLoadJob?.cancel()
+        synchronized(historyLock) {
+            if (observedHistoryEquipmentId != equipmentId) return
+            historyLoadGeneration++
+            historyLoadJob?.cancel()
+            launchCircumferenceHistoryLoadLocked(equipmentId, historyLoadGeneration)
+        }
+    }
+
+    private fun launchCircumferenceHistoryLoadLocked(equipmentId: Long, generation: Long) {
         historyLoadJob = viewModelScope.launch(ioDispatcher) {
             val records = effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
-            if (observedHistoryEquipmentId == equipmentId) {
-                _selectedCircumferenceHistory.value = records
+            synchronized(historyLock) {
+                if (observedHistoryEquipmentId == equipmentId && historyLoadGeneration == generation) {
+                    _selectedCircumferenceHistory.value = records
+                }
             }
         }
     }
 
     /**
      * Starts reactive off-main-thread observation of [FootPodCalibrationRecord] history for a
-     * running shoe [equipmentId] (`REQ-SEN-044.5`), clearing prior shoe data on switch/close.
+     * running shoe [equipmentId] (`REQ-SEN-044.5`, `REQ-UI-2817.2`), clearing prior shoe data on
+     * switch/close and guarding job ownership under [footPodHistoryLock].
      */
     fun observeFootPodCalibrationHistory(equipmentId: Long?) {
         val targetId = equipmentId?.takeIf { it > 0L }
-        val previousId = observedFootPodEquipmentId
-        observedFootPodEquipmentId = targetId
-        footPodHistoryLoadJob?.cancel()
-        if (targetId == null || targetId != previousId) {
-            _selectedFootPodCalibrationHistory.value = emptyList()
-        }
-        if (targetId != null) {
-            refreshObservedFootPodCalibrationHistory(targetId)
+        synchronized(footPodHistoryLock) {
+            val previousId = observedFootPodEquipmentId
+            observedFootPodEquipmentId = targetId
+            footPodHistoryLoadGeneration++
+            footPodHistoryLoadJob?.cancel()
+            footPodHistoryLoadJob = null
+            if (targetId == null || targetId != previousId) {
+                _selectedFootPodCalibrationHistory.value = emptyList()
+            }
+            if (targetId != null) {
+                launchFootPodHistoryLoadLocked(targetId, footPodHistoryLoadGeneration)
+            }
         }
     }
 
     private fun refreshObservedFootPodCalibrationHistory(equipmentId: Long) {
-        footPodHistoryLoadJob?.cancel()
+        synchronized(footPodHistoryLock) {
+            if (observedFootPodEquipmentId != equipmentId) return
+            footPodHistoryLoadGeneration++
+            footPodHistoryLoadJob?.cancel()
+            launchFootPodHistoryLoadLocked(equipmentId, footPodHistoryLoadGeneration)
+        }
+    }
+
+    private fun launchFootPodHistoryLoadLocked(equipmentId: Long, generation: Long) {
         footPodHistoryLoadJob = viewModelScope.launch(ioDispatcher) {
             val records = effectiveEquipmentRepo.getFootPodCalibrationHistoryForEquipment(equipmentId)
-            if (observedFootPodEquipmentId == equipmentId) {
-                _selectedFootPodCalibrationHistory.value = records
+            synchronized(footPodHistoryLock) {
+                if (observedFootPodEquipmentId == equipmentId && footPodHistoryLoadGeneration == generation) {
+                    _selectedFootPodCalibrationHistory.value = records
+                }
             }
         }
     }
@@ -521,12 +559,7 @@ class EquipmentViewModel @JvmOverloads constructor(
                 effectiveDeviceRepo.resetTirePressureBaseline(deviceId, null)
             }
             loadEquipment()
-            if (observedHistoryEquipmentId == equipmentId) {
-                val refreshed = effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
-                if (observedHistoryEquipmentId == equipmentId) {
-                    _selectedCircumferenceHistory.value = refreshed
-                }
-            }
+            refreshObservedCircumferenceHistory(equipmentId)
         }
     }
 
@@ -551,6 +584,46 @@ class EquipmentViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Loads multi-period usage statistics for [item] off the Main Thread on [ioDispatcher] and
+     * publishes the combined `[item.statsData] + periods` sheet payload to [detailedStatsSheet]
+     * (`REQ-UI-2817.1`, `REQ-NFR-018`).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun loadDetailedStats(item: EquipmentItem) {
+        synchronized(statsLock) {
+            statsLoadJob?.cancel()
+            val generation = ++statsLoadGeneration
+            statsLoadJob = viewModelScope.launch(ioDispatcher) {
+                try {
+                    val periods = getDetailedStats(item.name, item.id, item.firstUsed)
+                    val allStats = listOf(item.statsData) + periods
+                    synchronized(statsLock) {
+                        if (statsLoadGeneration == generation) {
+                            _detailedStatsSheet.value = item.name to allStats
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { Log.e("EquipmentViewModel", "Failed to load detailed stats for ${item.id}", e) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Dismisses the detailed stats sheet and cancels any in-flight stats load so late results
+     * cannot re-open the sheet (`REQ-UI-2817.1`).
+     */
+    fun dismissDetailedStats() {
+        synchronized(statsLock) {
+            statsLoadGeneration++
+            statsLoadJob?.cancel()
+            statsLoadJob = null
+            _detailedStatsSheet.value = null
+        }
+    }
+
     fun getDetailedStats(equipmentName: String, equipmentId: Long, firstUsageDate: String?): List<StatsData> {
         return StatsPeriodHelper.getDetailedStats(
             context = getApplication(),
@@ -571,6 +644,8 @@ class EquipmentViewModel @JvmOverloads constructor(
 
     @Suppress("TooGenericExceptionCaught")
     fun updateEquipment(item: EquipmentItem) {
+        val trimmedName = item.name.trim()
+        if (trimmedName.isEmpty()) return
         viewModelScope.launch(ioDispatcher) {
             try {
                 // TODO: when the strava frame type is changed, we should also update strava.
@@ -582,7 +657,7 @@ class EquipmentViewModel @JvmOverloads constructor(
                 if (allowedWheelPositions.isNotEmpty()) {
                     effectiveEquipmentRepo.updateEquipment(
                         item.id,
-                        item.name,
+                        trimmedName,
                         item.frameType,
                         allowedDeviceIds,
                         item.isRetired,
@@ -590,7 +665,7 @@ class EquipmentViewModel @JvmOverloads constructor(
                     )
                 } else {
                     effectiveEquipmentRepo.updateEquipment(
-                        item.id, item.name, item.frameType, allowedDeviceIds, item.isRetired
+                        item.id, trimmedName, item.frameType, allowedDeviceIds, item.isRetired
                     )
                 }
 
@@ -619,6 +694,8 @@ class EquipmentViewModel @JvmOverloads constructor(
         linkedSportTypes: List<Long>,
         linkedDeviceWheelPositions: Map<Long, WheelPosition> = emptyMap()
     ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
         viewModelScope.launch(ioDispatcher) {
             val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
                 deviceIds = linkedDeviceIds,
@@ -627,9 +704,9 @@ class EquipmentViewModel @JvmOverloads constructor(
 
             // Add the equipment and get the new ID
             val newEquipmentId = if (allowedWheelPositions.isNotEmpty()) {
-                effectiveEquipmentRepo.addEquipment(name, frameType, allowedDeviceIds, allowedWheelPositions)
+                effectiveEquipmentRepo.addEquipment(trimmedName, frameType, allowedDeviceIds, allowedWheelPositions)
             } else {
-                effectiveEquipmentRepo.addEquipment(name, frameType, allowedDeviceIds)
+                effectiveEquipmentRepo.addEquipment(trimmedName, frameType, allowedDeviceIds)
             }
 
             // If the insertion was successful, update the link table
@@ -647,8 +724,10 @@ class EquipmentViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Evaluates garage league status after adding new equipment and emits a nudge event if qualified (REQ-SET-088.3).
+     * Evaluates garage league status after adding new equipment and emits a nudge event if
+     * qualified (`REQ-SET-088.3`, `REQ-UI-2817.2`), propagating coroutine cancellation cleanly.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun checkGarageNudge() {
         viewModelScope.launch(ioDispatcher) {
             try {
@@ -657,8 +736,9 @@ class EquipmentViewModel @JvmOverloads constructor(
                     garageLeagueDetector.markNudgeShown(event.league)
                     _garageNudgeEvent.value = event
                 }
-            } catch (e: Throwable) {
-                // Defensive guard against unmocked Android dependencies during unit testing
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w("EquipmentViewModel", "Skipping garage nudge evaluation", e) }
             }
         }
     }
@@ -668,7 +748,7 @@ class EquipmentViewModel @JvmOverloads constructor(
     }
 
     fun deleteEquipment(item: EquipmentItem) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             effectiveEquipmentRepo.deleteEquipment(item.id)
             loadEquipment() // Refresh the list
         }

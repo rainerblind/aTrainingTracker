@@ -1,0 +1,203 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "cache_reused_xml_count": 0,
+    "details": "147 Android unit tests passed (31 JUnit XML, 1 batch(es), 31 stale re-run).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 147,
+    "reused_xml_count": 0,
+    "stale_reasons": {
+      "com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStoreTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.banalservice.ui.devices.DeviceManagementUiTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenPromptContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceViewModelWheelCalibrationReactiveTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceWheelCircumferenceTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.localization.TranslationParityTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModelPmcDeletionTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EditEquipmentDialogContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EditEquipmentDialogWheelPositionTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentCardSpacingContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixExclusionTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixScreenTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixWheelPositionTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorsUiPolishContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsCircumferenceRefreshUiTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsScreenContractTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentUiHardeningComposeTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModelLifecycleTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModelMatrixTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModelResilienceTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModelRetiredTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModelSyncTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.FootPodCalibrationUiAndChartTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartUiTest": "predates HEAD commit timestamp",
+      "com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerAppNavigationTest": "predates HEAD commit timestamp"
+    },
+    "stale_xml_rejected_count": 31
+  },
+  "author_conv_id": "18e67240-5978-45cb-b3fc-cec9b81d2a44",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10268 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 147 Android unit tests passed (31 JUnit XML, 1 batch(es), 31 stale re-run). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 7527 <ID> entries (limit=7527, base=7527, ceiling=7527). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (5 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14146 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "7 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "cd9a59e89e9a5ec832e2d05e38ad78aac7d710a1",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 10 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChart.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceWheelCircumferenceTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsCircumferenceRefreshUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentUiHardeningComposeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModelLifecycleTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModelResilienceTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 29,
+  "generated_by": {
+    "script_sha256": "3e54c2a030b1d560856d6f4b2015febfc5ed018ac65fb9568def6ec55cc43da2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "eda1123d6e0ef42102e2840b39aacbb24d7b0496",
+  "integrated_source_tree_sha": "f80971064d8ae17e2492c5296d336a5612be295e3d9c58f34e1415ab5754e38f",
+  "integrated_sprint": "sprint/2026-12-26_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 31,
+    "suites": 31,
+    "tests": 147,
+    "time_seconds": 108.921
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "cd9a59e89e9a5ec832e2d05e38ad78aac7d710a1",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-26T07:52:59.322512+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10268_reset_confirm_de_amoled_360dp_13x.png",
+    "screenshots/ATT-10268_reset_confirm_pl_light_360dp_13x.png",
+    "screenshots/ATT-10268_edit_new_bike_validation_de_dark_360dp.png",
+    "screenshots/ATT-10268_matrix_conflict_de_light_360dp.png",
+    "screenshots/ATT-10268_emulator_equipment.png",
+    "screenshots/ATT-10268_emulator_new_bike_sheet.png",
+    "screenshots/ATT-10268_emulator_reset_confirm.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10268",
+  "tier0_count": 17,
+  "tier1_count": 6,
+  "tier2_selected_count": 8,
+  "transitive_only_candidates_count": 2,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

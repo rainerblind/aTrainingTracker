@@ -135,11 +135,14 @@ class EquipmentTabsCircumferenceRefreshUiTest {
             .performScrollTo()
             .assertIsDisplayed()
 
-        // 3. Tap "Just Pumped Tires (Reset Baseline)" in-place -> preserves REQ-SEN-036.4 (no fake 2105 mm row written)
+        // 3. Tap "Just Pumped Tires (Reset Baseline)" -> confirm canonical M3 AlertDialog (REQ-UI-2817.3, REQ-SEN-036.4)
         composeTestRule
             .onNodeWithTag("wheel_circumference_reset_baseline_button")
             .performScrollTo()
             .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wheel_circumference_reset_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_circumference_reset_confirm_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(2, repository.getCircumferenceHistory(bikeAId).size)
         assertEquals(0, repository.getCircumferenceHistory(bikeBId).size)

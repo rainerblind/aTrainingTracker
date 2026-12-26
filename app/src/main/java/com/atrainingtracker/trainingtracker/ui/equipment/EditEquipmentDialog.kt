@@ -142,6 +142,26 @@ internal fun formatSensorSummaryText(
     }
 }
 
+private fun filterCompatibleSensors(
+    availableSensors: List<SimpleSensorInfo>,
+    isBike: Boolean
+): List<SimpleSensorInfo> {
+    val sportType = if (isBike) BSportType.BIKE else BSportType.RUN
+    val filtered = availableSensors.filter { sensor ->
+        val deviceType = sensor.deviceType ?: return@filter true
+        val matchesSport = if (isBike) {
+            DeviceDataRepository.isBikeSensor(deviceType)
+        } else {
+            DeviceDataRepository.isRunSensor(deviceType)
+        }
+        matchesSport || DeviceDataRepository.isSharedSensor(deviceType)
+    }
+    return EquipmentSensorOrdering.sortSensors(filtered, sportType)
+}
+
+private fun <T> Set<T>.toggleSelection(item: T): Set<T> =
+    if (item in this) this - item else this + item
+
 /**
  * Modernized bottom sheet dialog for configuring equipment (bikes, shoes, sensors, sport links)
  * (REQ-UI-149, TST-UI-102, REQ-UI-511, REQ-SEN-035).
@@ -160,6 +180,7 @@ fun EditEquipmentDialog(
     onDismiss: () -> Unit
 ) {
     var name by remember(item.id) { mutableStateOf(item.name) }
+    var nameTouched by remember(item.id) { mutableStateOf(false) }
     var frameType by remember(item.id) { mutableStateOf(item.frameType) }
     var selectedSensorIds by remember(item.id) { mutableStateOf(item.linkedDeviceIds.toSet()) }
     var draftWheelPositions by remember(item.id) {
@@ -169,22 +190,14 @@ fun EditEquipmentDialog(
     var isRetired by remember(item.id) { mutableStateOf(item.isRetired) }
     var wheelDialogSensor by remember { mutableStateOf<SimpleSensorInfo?>(null) }
 
+    val trimmedName = name.trim()
+    val isNameValid = trimmedName.isNotEmpty()
     val isBike = item.isBike
     val iconRes = if (isBike) BSportType.BIKE.iconResId else BSportType.RUN.iconResId
 
     // Multi-select for Sensors (Defensive compatibility filtering & prioritized ordering: REQ-UI-256, REQ-UI-283)
     val compatibleSensors = remember(availableSensors, isBike) {
-        val sportType = if (isBike) BSportType.BIKE else BSportType.RUN
-        val filtered = availableSensors.filter { sensor ->
-            if (sensor.deviceType == null) {
-                true
-            } else if (isBike) {
-                DeviceDataRepository.isBikeSensor(sensor.deviceType) || DeviceDataRepository.isSharedSensor(sensor.deviceType)
-            } else {
-                DeviceDataRepository.isRunSensor(sensor.deviceType) || DeviceDataRepository.isSharedSensor(sensor.deviceType)
-            }
-        }
-        EquipmentSensorOrdering.sortSensors(filtered, sportType)
+        filterCompatibleSensors(availableSensors, isBike)
     }
 
     AppModalBottomSheet(
@@ -195,9 +208,10 @@ fun EditEquipmentDialog(
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
+                    if (!isNameValid) return@SaveCancel
                     onConfirm(
                         item.copy(
-                            name = name,
+                            name = trimmedName,
                             frameType = frameType,
                             linkedDeviceIds = selectedSensorIds.toList(),
                             linkedSportTypeIds = selectedSportTypeIds.toList(),
@@ -207,7 +221,8 @@ fun EditEquipmentDialog(
                     )
                 },
                 onCancel = onDismiss,
-                saveText = stringResource(R.string.save)
+                saveText = stringResource(R.string.save),
+                saveEnabled = isNameValid
             )
         }
     ) {
@@ -219,9 +234,19 @@ fun EditEquipmentDialog(
         ) {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    nameTouched = true
+                },
                 label = { Text(stringResource(id = R.string.name)) },
-                modifier = Modifier.fillMaxWidth()
+                isError = nameTouched && !isNameValid,
+                supportingText = if (nameTouched && !isNameValid) {
+                    { Text(stringResource(id = R.string.equipment_name_required)) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_equipment_name_field")
             )
 
             // Only show the spinner if the item is a bike (id 1-4)
@@ -236,26 +261,14 @@ fun EditEquipmentDialog(
             MultiSelectSportTypeSpinner(
                 allSportTypes = availableSportTypes,
                 selectedIds = selectedSportTypeIds,
-                onToggleSportType = { id ->
-                    selectedSportTypeIds = if (selectedSportTypeIds.contains(id)) {
-                        selectedSportTypeIds - id
-                    } else {
-                        selectedSportTypeIds + id
-                    }
-                }
+                onToggleSportType = { id -> selectedSportTypeIds = selectedSportTypeIds.toggleSelection(id) }
             )
 
             if (compatibleSensors.isNotEmpty()) {
                 MultiSelectSensorSpinner(
                     allSensors = compatibleSensors,
                     selectedIds = selectedSensorIds,
-                    onToggleSensor = { id ->
-                        selectedSensorIds = if (selectedSensorIds.contains(id)) {
-                            selectedSensorIds - id
-                        } else {
-                            selectedSensorIds + id
-                        }
-                    },
+                    onToggleSensor = { id -> selectedSensorIds = selectedSensorIds.toggleSelection(id) },
                     wheelPositions = draftWheelPositions,
                     isBike = isBike,
                     onWheelSensorClick = { sensor ->
@@ -281,6 +294,7 @@ fun EditEquipmentDialog(
             }
 
             EquipmentHistoryChartSection(
+                equipmentId = item.id,
                 isBike = isBike,
                 historyRecords = historyRecords,
                 footPodHistoryRecords = footPodHistoryRecords,
@@ -329,16 +343,19 @@ fun EditEquipmentDialog(
 
 @Composable
 private fun EquipmentHistoryChartSection(
+    equipmentId: Long,
     isBike: Boolean,
     historyRecords: List<WheelCircumferenceRecord>,
     footPodHistoryRecords: List<FootPodCalibrationRecord>,
     onResetBaseline: (() -> Unit)?
 ) {
     if (isBike) {
-        WheelCircumferenceHistoryChart(
-            historyRecords = historyRecords,
-            onResetBaseline = { onResetBaseline?.invoke() }
-        )
+        if (equipmentId > 0L && onResetBaseline != null) {
+            WheelCircumferenceHistoryChart(
+                historyRecords = historyRecords,
+                onResetBaseline = onResetBaseline
+            )
+        }
     } else if (footPodHistoryRecords.isNotEmpty()) {
         FootPodCalibrationHistoryChart(historyRecords = footPodHistoryRecords)
     }
@@ -558,6 +575,7 @@ private fun PreviewEditEquipmentDialogLight() {
     ATrainingTrackerTheme(darkTheme = false) {
         EditEquipmentDialog(
             item = mockBike,
+            onResetBaseline = {},
             onDismiss = {},
             onConfirm = {},
             availableSensors = listOf(
@@ -603,6 +621,7 @@ private fun PreviewEditEquipmentDialogDark() {
     ATrainingTrackerTheme(darkTheme = true) {
         EditEquipmentDialog(
             item = mockBike,
+            onResetBaseline = {},
             onDismiss = {},
             onConfirm = {},
             availableSensors = listOf(

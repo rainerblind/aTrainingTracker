@@ -25,4 +25,7 @@
     <string name="equipment_tpms_front_legend">Rueda delantera</string>
     <string name="equipment_tpms_rear_legend">Rueda trasera</string>
     <string name="equipment_tpms_unspecified_legend">Sensor de rueda</string>
+    <string name="equipment_tpms_reset_baseline_confirm_title">¿Restablecer base de presión?</string>
+    <string name="equipment_tpms_reset_baseline_confirm_message">Esto borra la referencia de presión guardada para los sensores de rueda vinculados. Los nuevos valores se calibrarán automáticamente en tu próxima salida.</string>
+    <string name="equipment_name_required">Introduce un nombre</string>
 </resources>

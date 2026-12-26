@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cd9a59e89e9a5ec832e2d05e38ad78aac7d710a1",
+  "files": {
+    "evidence_summary.json": "1c6c40ec5479621121cf1148f97113cba44317b542475a074704112e53e983a8",
+    "junit_summary.json": "7ccd28a9d815ceb047636dba0bcee1566b9f79e59aba396d3ca79ed15a944486",
+    "screenshots/ATT-10268_edit_new_bike_validation_de_dark_360dp.png": "d2d5fa098f27b247c0408a0dd85889ed221d76bcd23412f8411eb9d849abcd19",
+    "screenshots/ATT-10268_emulator_equipment.png": "6228ce199d26b213319356af461afcf5e4079a903cee6be1dc99925e728ed6bb",
+    "screenshots/ATT-10268_emulator_new_bike_sheet.png": "a1f5c4473a68e1c2a810a0c60b40e71db6387a679210606c6a6bc223405f0112",
+    "screenshots/ATT-10268_emulator_reset_confirm.png": "27ee31fb9c9de10f7b28b62070736c870f73f6ae29c3327c3d9b5bcee0af3448",
+    "screenshots/ATT-10268_matrix_conflict_de_light_360dp.png": "63f9cf938b044376c920cefd359f3317f3380cfa820c2b1974594a00ba4886d1",
+    "screenshots/ATT-10268_reset_confirm_de_amoled_360dp_13x.png": "05bed901339d13a7c19911eb24f50676941e78113803ecb737e92053689edcd9",
+    "screenshots/ATT-10268_reset_confirm_pl_light_360dp_13x.png": "2c4d3961169b3716eb4dff699eae935ca9a2f98671fd1ad257eb0b23dcbf4d57"
+  },
+  "generated_by": {
+    "script_sha256": "3e54c2a030b1d560856d6f4b2015febfc5ed018ac65fb9568def6ec55cc43da2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "eda1123d6e0ef42102e2840b39aacbb24d7b0496",
+  "integrated_source_tree_sha": "f80971064d8ae17e2492c5296d336a5612be295e3d9c58f34e1415ab5754e38f",
+  "integrated_sprint": "sprint/2026-12-26_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "cd9a59e89e9a5ec832e2d05e38ad78aac7d710a1",
+  "run_started_utc": "2026-12-26T07:52:59.322512+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10268"
+}

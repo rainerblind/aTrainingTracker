@@ -34,14 +34,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +74,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.time.Instant
@@ -740,8 +746,10 @@ private fun XAxisTickLabel(
 
 @Composable
 private fun WheelChartResetBaselineButton(onResetBaseline: () -> Unit) {
+    var showResetConfirmation by remember { mutableStateOf(false) }
+
     Button(
-        onClick = onResetBaseline,
+        onClick = { showResetConfirmation = true },
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wheel_circumference_reset_baseline_button"),
@@ -756,6 +764,40 @@ private fun WheelChartResetBaselineButton(onResetBaseline: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
+        )
+    }
+
+    if (showResetConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmation = false },
+            modifier = Modifier.testTag("wheel_circumference_reset_confirm_dialog"),
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.equipment_tpms_reset_baseline_confirm_title)) },
+            text = { Text(stringResource(R.string.equipment_tpms_reset_baseline_confirm_message)) },
+            confirmButton = {
+                AppDialogActions.DestructiveConfirmButton(
+                    onClick = {
+                        showResetConfirmation = false
+                        onResetBaseline()
+                    },
+                    modifier = Modifier.testTag("wheel_circumference_reset_confirm_button"),
+                    text = stringResource(R.string.reset_defaults_dialog_confirm)
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetConfirmation = false },
+                    modifier = Modifier.testTag("wheel_circumference_reset_cancel_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.Cancel),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         )
     }
 }

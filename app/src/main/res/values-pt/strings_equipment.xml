@@ -25,4 +25,7 @@
     <string name="equipment_tpms_front_legend">Roda dianteira</string>
     <string name="equipment_tpms_rear_legend">Roda traseira</string>
     <string name="equipment_tpms_unspecified_legend">Sensor de roda</string>
+    <string name="equipment_tpms_reset_baseline_confirm_title">Restaurar base de pressão dos pneus?</string>
+    <string name="equipment_tpms_reset_baseline_confirm_message">Isto limpa a referência de pressão guardada para os sensores de roda associados. Novos valores serão aprendidos automaticamente no próximo treino.</string>
+    <string name="equipment_name_required">Introduza um nome</string>
 </resources>

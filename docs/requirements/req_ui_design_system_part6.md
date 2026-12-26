@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.71  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 60
+**Total Requirements**: 61
 
 ---
 
@@ -1947,6 +1947,32 @@
 
 ---
 
+### REQ-UI-2817: Equipment Off-Main-Thread Queries, Coroutine Concurrency Safety, Baseline Reset Confirmation, Name Validation & Matrix Conflict Hints (`ATT-10268`) [Verified]
+- **Tests**: `TST-UI-2817`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `EquipmentViewModel.kt` (`StateFlow` hydration & leaf locks), `EquipmentTabsScreen.kt`, `WheelCircumferenceHistoryChart.kt`, `EditEquipmentDialog.kt`, `EquipmentSensorMatrixScreen.kt`, `strings_equipment.xml` (9 locales)
+- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — equipment_tpms_reset_baseline_confirm_title, equipment_tpms_reset_baseline_confirm_message, equipment_name_required; reuses reset_defaults_dialog_confirm & Cancel)`
+- **Rationale**: Remediates KW50 `ATT-10176` critical findings `G-01` and `G-02` across `ui/equipment/`: synchronous Main-Thread SQLite period stats and sport-type queries during taps/recomposition (`REQ-NFR-018`), unsynchronized multi-thread history load job cancellation/assignment races, hardcoded `Dispatchers.IO` and swallowed `CancellationException`/`Error` in `EquipmentViewModel`, unconfirmed destructive iTPMS baseline resets and dead chart rendering on unsaved new bikes, blank equipment name persistence, and missing Front/Rear wheel conflict hints in `EquipmentSensorMatrixScreen` / `EquipmentSportSensorMatrix`.
+- **Description**:
+  1. *Off-Main-Thread Detailed Stats & Cached Sport-Type Hydration (`REQ-UI-2817.1`)*: `EquipmentViewModel` and `EquipmentTabsScreen` SHALL offload equipment detailed period stats loading (`loadDetailedStats` / `dismissDetailedStats` backing `detailedStatsSheet`, cancelling on disposal) and bike/run sport-type list hydration (`bikeSportTypes` / `runSportTypes`, removing synchronous SQLite fallbacks in `bikeSensorsList` / `runSensorsList`) onto `ioDispatcher` via cached reactive observable state so zero SQLite queries execute on the Main Thread during taps or UI recomposition.
+  2. *Synchronized History Job Ownership, Injected Dispatcher & Cancellation Propagation (`REQ-UI-2817.2`)*: `EquipmentViewModel` SHALL synchronize `observedHistoryEquipmentId`/`historyLoadJob` and `observedFootPodEquipmentId`/`footPodHistoryLoadJob` cancellation, generation tracking, and publication (including post-reset refresh) under dedicated leaf-only locks with SQLite reads off-lock, while dispatching `deleteEquipment()` onto injected `ioDispatcher` and catching `Exception` (never `Throwable`) with `CancellationException` rethrow in `checkGarageNudge()`.
+  3. *Canonical Baseline Reset Confirmation & Unsaved-Bike Chart Guard (`REQ-UI-2817.3`)*: `WheelCircumferenceHistoryChart` and `EditEquipmentDialog` SHALL gate `WheelChartResetBaselineButton` behind a canonical Material 3 confirmation `AlertDialog` (`containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`, `AppDialogActions.DestructiveConfirmButton` with `reset_defaults_dialog_confirm`, neutral `Cancel`, localized 9-language title and message) while hiding the wheel circumference history/reset section whenever `item.id <= 0L` or `onResetBaseline == null`.
+  4. *Non-Blank Trimmed Equipment Names & Matrix Wheel Conflict Hints (`REQ-UI-2817.4`)*: `EditEquipmentDialog`, `EquipmentViewModel`, `EquipmentSensorMatrixScreen`, and `EquipmentSportSensorMatrix` SHALL disable Save and display localized validation feedback (`equipment_name_required`) for blank/whitespace equipment names while trimming names on Save (with defensive ViewModel trim/non-blank guards) and computing/passing `conflictHints` via `computeWheelPositionConflictHints` when opening `WheelPositionSelectionDialog`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `EquipmentTabsScreen` with bikes/shoes and an open `EditEquipmentDialog` or stats tap, *When* recomposing or tapping a card's stats section, *Then* zero synchronous SQLite queries run on the Main Thread, `RichStatsSheet` opens asynchronously via `detailedStatsSheet`, and `dismissDetailedStats()` cancels in-flight loads cleanly.
+  • *Given* concurrent Main-Thread `observeCircumferenceHistory`/`observeFootPodCalibrationHistory` switches and `ioDispatcher` refresh events, *When* a prior load finishes late, *Then* stale records never overwrite the active bike/shoe or cleared state; `deleteEquipment` runs on injected `ioDispatcher`, and `CancellationException` propagates out of `checkGarageNudge`.
+  • *Given* a persisted bike vs. a brand-new unsaved bike (`id <= 0`), *When* opening `EditEquipmentDialog` or tapping `WheelChartResetBaselineButton` in `EditEquipmentDialog`/`EditDeviceDialog`, *Then* unsaved bikes hide the chart/reset section, while persisted bikes/sensors require confirming the canonical M3 `AlertDialog` before `onResetBaseline` runs (0 calls on Cancel).
+  • *Given* blank/whitespace equipment names in `EditEquipmentDialog` or a bike with an occupied Front/Rear wheel sensor in `EquipmentSportSensorMatrix`/`EquipmentSensorMatrixScreen`, *When* editing or tapping another wheel sensor, *Then* Save stays disabled until non-blank text is entered (and trims whitespace on confirm), and `WheelPositionSelectionDialog` displays the localized swap conflict hint for the occupied slot.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-160` (`EquipmentViewModel` reactive loading), `REQ-SET-134` (`SportTypesRepository` refresh), `REQ-SEN-030.4`/`REQ-SEN-035`/`REQ-SEN-038.3` (wheel chart & conflict hints), `REQ-UI-2807` (canonical destructive dialogs), and `REQ-NFR-018` (off-main-thread I/O).
+  2. *Historical Origin & Commit Trace*: `ATT-1309` (`REQ-UI-160`), `ATT-8445` (`REQ-SET-134`), `ATT-9320` (`REQ-SEN-035`), `ATT-9951` (`REQ-SEN-038.3`), `ATT-9799`/`ATT-9809` (`REQ-UI-2807`).
+  3. *Root Reason for Existing Formulation*: Early synchronous ViewModel getters and single-tap reset predated Compose recomposition profiling and `§1.4` destructive confirmation standards; `computeWheelPositionConflictHints` was wired in `EditEquipmentDialog` (`ATT-9320`) without updating `EquipmentSensorMatrixScreen.kt`.
+  4. *Preservation of Core Invariants*: Preserves `@JvmOverloads` `Application` reflection constructor, `REQ-SET-134` sport-type reactivity, `REQ-SEN-036.4`/`038.3` silent `-1.0` baseline reset without synthetic `2105 mm` rows, `REQ-SEN-040.5` `item.isBike` guard for `frameType == 0` bikes, `REQ-UI-2808` smartphone/HRM exclusion, and `0` DB schema migrations.
+
+---
+
 ## 5. Retired & Superseded Requirements (Traceability Archive)
 *No retired or superseded requirements currently archived in this shard; future retired/superseded IDs SHALL be archived here per `REQ-PRO-161.3`.*
 
@@ -2022,3 +2048,5 @@
 | `1.0.69` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Promoted `REQ-UI-2815` (`.1`–`.4`, symmetric with `TST-UI-2815` `v1.0.92`) to `[Verified]` and grounded extracted sub-files `KnownLocationCard.kt`, `KnownLocationMergeDialogs.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterMapThumbnail.kt`, and `WorkoutClusterDialogs.kt` (`404/404` unit/Compose/contract/regression tests PASS across `87` suites; `:app:detekt` `0` weighted issues with `-378` pure deletions `8,168 -> 7,790`; `source-reading-baseline` `99 -> 76` `-23`; `ui-reflection-baseline` `171 -> 147` `-24`; `tst-annotation-baseline` `1,139 -> 1,062` `-77`; max file `< 880` LoC; `Rule 8.5` Light/Dark `de`/`en` + live `emulator-5554` PNGs inspected via `read_file`; live `emulator-5554` smoke across Routes/Segments/Favorite Tracks/Favorite Locations `0` crashes). |
 | `1.0.70` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Added `[Planned]` `REQ-UI-2816` (`.1`–`.4`, linked to `TST-UI-2816` `v1.0.94`) for `ATT-10178` `G-07`/`G-08`/`G-09` workout laps, stats, filter, gauge, scrollbar, split-pane, collapsing-appbar, Strava, and reliability prompt calculation, state-safety & gesture hardening (`0` `strings*.xml` edits). |
 | `1.0.71` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Promoted `REQ-UI-2816` (`.1`–`.4`, symmetric with `TST-UI-2816` `v1.0.95`) to `[Verified]` across all 15 production files (`259/259` PASS across `45` Tier-1 suites incl. `23/23` dedicated `@Tst` tests across `DeleteLapConfirmationDialogBehaviorTest`, `StatsDataAndPeriodHelperTest`, `LapSheetsResilienceUiTest`, `FilterAndMetricGuardsUiTest`, `CoreUiPrimitivesResilienceTest`; `0` new compiler warnings; 3 Robolectric Light/AMOLED + 1 live `emulator-5554` PNG visually verified via `read_file`, `CRASH_BUFFER_LEN=0`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10260/`). |
+| `1.0.72` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Added `[Planned]` `REQ-UI-2817` (`.1`–`.4`, linked to `TST-UI-2817` `v1.0.96`) for `ATT-10176` `G-01`/`G-02` `ui/equipment/` off-main-thread stats & sport-type `StateFlow`s, synchronized history job concurrency & `ioDispatcher`/`CancellationException` safety, canonical M3 baseline-reset confirmation & unsaved-bike chart hiding, non-blank trimmed equipment names, matrix wheel `conflictHints`, and 9-locale `strings_equipment.xml` parity. |
+| `1.0.73` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Promoted `REQ-UI-2817` (`.1`–`.4`, symmetric with `TST-UI-2817` `v1.0.97`) to `[Verified]` (`137/137` targeted Tier-1 PASS across `27` suites incl. `EquipmentViewModelResilienceTest 4/4`, `EquipmentUiHardeningComposeTest 8/8`, `TranslationParityTest 12/12`, `GlobalDeleteContextMenuAuditTest` destructive dialog checks `3/3`, `AndroidViewModelReflectionContractTest 2/2`; 4 Robolectric Light/Dark/AMOLED `de`/`pl` `360 dp` `130%` + 3 live `emulator-5554` PNGs audited via `read_file` with `CRASH_BUFFER_LEN=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10268/`). |

@@ -123,11 +123,18 @@ fun EquipmentSensorMatrixScreen(
 
     wheelDialogTarget?.let { target ->
         val currentPosition = target.equipment.linkedDeviceWheelPositions[target.sensor.id] ?: WheelPosition.UNSPECIFIED
+        val conflictHints = computeWheelPositionConflictHints(
+            targetSensorId = target.sensor.id,
+            selectedSensorIds = target.equipment.linkedDeviceIds.toSet(),
+            draftWheelPositions = target.equipment.linkedDeviceWheelPositions,
+            allSensors = bikeSensors.ifEmpty { sensors }
+        )
         WheelPositionSelectionDialog(
             equipmentName = target.equipment.name,
             sensorName = target.sensor.name,
             currentPosition = currentPosition,
             isLinked = target.isLinked,
+            conflictHints = conflictHints,
             onSelectPosition = { position ->
                 onSetWheelPosition(target.equipment.id, target.sensor.id, position, true)
                 wheelDialogTarget = null
@@ -641,11 +648,18 @@ fun EquipmentSportSensorMatrix(
 
     wheelDialogTarget?.let { target ->
         val currentPosition = target.equipment.linkedDeviceWheelPositions[target.sensor.id] ?: WheelPosition.UNSPECIFIED
+        val conflictHints = computeWheelPositionConflictHints(
+            targetSensorId = target.sensor.id,
+            selectedSensorIds = target.equipment.linkedDeviceIds.toSet(),
+            draftWheelPositions = target.equipment.linkedDeviceWheelPositions,
+            allSensors = sensors
+        )
         WheelPositionSelectionDialog(
             equipmentName = target.equipment.name,
             sensorName = target.sensor.name,
             currentPosition = currentPosition,
             isLinked = target.isLinked,
+            conflictHints = conflictHints,
             onSelectPosition = { position ->
                 onSetWheelPosition(target.equipment.id, target.sensor.id, position, true)
                 wheelDialogTarget = null
