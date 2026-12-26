@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.app.Application
@@ -90,8 +91,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Behavioral Robolectric Compose UI & Rule 8.5 screenshot verification for W'bal
@@ -478,10 +477,10 @@ class ZonesSettingsWPrimeDisplayTest {
         val bmp = composeTestRule.onNodeWithTag("wprime_zone_display_theme_comparison")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9727_wprime_cockpit_and_settings_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9727_wprime_cockpit_and_settings_preview.png"
+        )
         assertTrue("Preview screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,8 +64,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -241,12 +240,10 @@ class EditSensorFieldDialogScreenshotTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-7760_color_picker.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-7760_color_picker.png"
+        )
 
         assertTrue("Screenshot must exist", outFile.exists())
         assertTrue("Screenshot size must be > 0", outFile.length() > 0)
@@ -294,20 +291,21 @@ class EditSensorFieldDialogScreenshotTest {
         }
         composeTestRule.waitForIdle()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-
         val lightBmp = composeTestRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        val lightOut = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8462_dialog_light.png")
-        lightOut.parentFile?.mkdirs()
-        FileOutputStream(lightOut).use { lightBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val lightOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = lightBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8462_dialog_light.png"
+        )
         assertTrue("Light screenshot must exist and be non-empty", lightOut.exists() && lightOut.length() > 0)
 
         darkTheme = true
         composeTestRule.waitForIdle()
 
         val darkBmp = composeTestRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        val darkOut = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8462_dialog_dark.png")
-        FileOutputStream(darkOut).use { darkBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val darkOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = darkBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8462_dialog_dark.png"
+        )
         assertTrue("Dark screenshot must exist and be non-empty", darkOut.exists() && darkOut.length() > 0)
     }
 }

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -363,12 +364,10 @@ class AthleteMmpCurveCardTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9721_athlete_mmp_card_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9721_athlete_mmp_card_preview.png"
+        )
 
         assertTrue("Preview PNG must exist", outFile.exists())
         assertTrue("Preview PNG must be non-empty", outFile.length() > 0)

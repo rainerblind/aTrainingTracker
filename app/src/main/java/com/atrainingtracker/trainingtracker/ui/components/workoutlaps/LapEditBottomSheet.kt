@@ -74,10 +74,10 @@ import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
-import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -117,27 +117,57 @@ fun LapEditBottomSheet(
     val totalLaps = laps.size
     val lapDisplayIndex = currentIndex + 1
 
-    var nameText by remember(currentLapNr) { mutableStateOf(currentLap.name ?: "") }
-    var descriptionText by remember(currentLapNr) { mutableStateOf(currentLap.description ?: "") }
+    val draftEdits = remember(workoutData.id) { mutableStateMapOf<Long, Pair<String, String>>() }
+    var nameText by remember(currentLapNr) {
+        mutableStateOf(draftEdits[currentLapNr]?.first ?: (currentLap.name ?: ""))
+    }
+    var descriptionText by remember(currentLapNr) {
+        mutableStateOf(draftEdits[currentLapNr]?.second ?: (currentLap.description ?: ""))
+    }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
     val formatters = LocalMetricFormatter.current
     val isRunningSport = (workoutData.bSportType == BSportType.RUN)
 
-    fun saveCurrentLap() {
-        val cleanName = nameText.trim().ifEmpty { null }
-        val cleanDesc = descriptionText.trim().ifEmpty { null }
-        onSaveLap(currentLap.lapNr, cleanName, cleanDesc)
+    fun stashCurrentDraft() {
+        val origName = (currentLap.name ?: "").trim()
+        val origDesc = (currentLap.description ?: "").trim()
+        if (nameText.trim() != origName || descriptionText.trim() != origDesc) {
+            draftEdits[currentLap.lapNr] = nameText to descriptionText
+        } else {
+            draftEdits.remove(currentLap.lapNr)
+        }
+    }
+
+    fun commitAllDrafts() {
+        stashCurrentDraft()
+        if (draftEdits.isEmpty()) {
+            val cleanName = nameText.trim().ifEmpty { null }
+            val cleanDesc = descriptionText.trim().ifEmpty { null }
+            onSaveLap(currentLap.lapNr, cleanName, cleanDesc)
+        } else {
+            val validLapNrs = laps.mapTo(mutableSetOf()) { it.lapNr }
+            draftEdits.forEach { (lapNr, pair) ->
+                if (lapNr in validLapNrs) {
+                    onSaveLap(
+                        lapNr,
+                        pair.first.trim().ifEmpty { null },
+                        pair.second.trim().ifEmpty { null }
+                    )
+                }
+            }
+        }
     }
 
     val coroutineScope = rememberCoroutineScope()
     var isClosing by remember { mutableStateOf(false) }
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
 
     Dialog(
         onDismissRequest = {
             if (!isClosing) {
                 isClosing = true
-                onDismissRequest()
+                currentOnDismissRequest()
             }
         },
         properties = DialogProperties(
@@ -145,16 +175,16 @@ fun LapEditBottomSheet(
             decorFitsSystemWindows = false
         )
     ) {
-        ATrainingTrackerTheme {
-            val density = LocalDensity.current
-            val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-            val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+        // Inherit enclosing MaterialTheme (Light/Dark/AMOLED) without clobbering host window colors (REQ-UI-2816.2)
+        val density = LocalDensity.current
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding()
-            ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+        ) {
             val screenHeightPx = constraints.maxHeight.toFloat()
             val offsetY = remember { Animatable(screenHeightPx) }
             var editControlsHeightPx by remember { mutableFloatStateOf(0f) }
@@ -199,7 +229,7 @@ fun LapEditBottomSheet(
                             targetValue = hiddenOffset,
                             animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
                         )
-                        onDismissRequest()
+                        currentOnDismissRequest()
                     }
                 }
             }
@@ -220,13 +250,15 @@ fun LapEditBottomSheet(
                 (0.4f * ((hiddenOffset - offsetY.value) / (hiddenOffset - partialOffset)).coerceIn(0f, 1f))
             } else 0f
 
+            val currentAnimateDismiss by rememberUpdatedState(::animateDismiss)
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = scrimAlpha))
                     .pointerInput(Unit) {
                         detectTapGestures {
-                            animateDismiss()
+                            currentAnimateDismiss()
                         }
                     }
             )
@@ -356,7 +388,7 @@ fun LapEditBottomSheet(
                                 }
                                 Button(
                                     onClick = {
-                                        saveCurrentLap()
+                                        commitAllDrafts()
                                         animateDismiss()
                                     },
                                     modifier = Modifier.weight(1f)
@@ -374,7 +406,7 @@ fun LapEditBottomSheet(
                                 OutlinedButton(
                                     onClick = {
                                         if (currentIndex > 0) {
-                                            saveCurrentLap()
+                                            stashCurrentDraft()
                                             currentLapNr = laps[currentIndex - 1].lapNr
                                         }
                                     },
@@ -395,7 +427,7 @@ fun LapEditBottomSheet(
                                 OutlinedButton(
                                     onClick = {
                                         if (currentIndex < totalLaps - 1) {
-                                            saveCurrentLap()
+                                            stashCurrentDraft()
                                             currentLapNr = laps[currentIndex + 1].lapNr
                                         }
                                     },
@@ -412,7 +444,6 @@ fun LapEditBottomSheet(
                                 val boundaryTargetLap = if (currentIndex < totalLaps - 1) currentLap.lapNr else laps[currentIndex - 1].lapNr
                                 OutlinedButton(
                                     onClick = {
-                                        saveCurrentLap()
                                         onMoveBoundaryClick(boundaryTargetLap)
                                     },
                                     modifier = Modifier.fillMaxWidth()
@@ -623,11 +654,14 @@ fun LapEditBottomSheet(
                                                         durationMs = 500
                                                     )
                                                 } catch (e: Exception) {
+                                                    e.rethrowIfCancellation()
                                                     try {
                                                         cameraPositionState.move(
                                                             CameraUpdateFactory.newLatLngBounds(workoutBounds, 70)
                                                         )
-                                                    } catch (ignored: Exception) {}
+                                                    } catch (ignored: Exception) {
+                                                        ignored.rethrowIfCancellation()
+                                                    }
                                                 }
                                             }
                                         }
@@ -720,7 +754,6 @@ fun LapEditBottomSheet(
             }
         )
     }
-}
 }
 
 @Composable

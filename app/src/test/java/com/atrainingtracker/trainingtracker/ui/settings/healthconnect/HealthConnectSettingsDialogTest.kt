@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.settings.healthconnect
 
 import android.app.Application
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.Context
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -66,8 +67,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.coEvery
 import io.mockk.mockk
 import android.graphics.Bitmap
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
@@ -454,9 +453,7 @@ class HealthConnectSettingsDialogTest {
     @Tst("TST-SET-153.1")
     @Test
     fun healthConnectSettingsDialog_optionalVisualSnapshotCapture_enAndDe_tstSet153_1() {
-        if (System.getProperty("updateGoldenScreenshots") != "true") return
-        val repoRoot = listOf(File("."), File("..")).first { File(it, "docs/engineering").exists() }
-        val outDir = File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() }
+        if (!GoldenScreenshotOutput.isGoldenUpdateEnabled()) return
         HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
         val mockClient = mockk<HealthConnectClient>(relaxed = true)
         val mockPermController = mockk<PermissionController>()
@@ -499,10 +496,10 @@ class HealthConnectSettingsDialogTest {
                     .performScrollTo()
                     .assertIsDisplayed()
                 val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
-                val file = File(outDir, "ATT-10860_health_connect_settings_${localeTag}.png")
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
-                }
+                val file = GoldenScreenshotOutput.saveBitmapPng(
+                    bitmap = bitmap,
+                    trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10860_health_connect_settings_${localeTag}.png"
+                )
                 assertTrue(file.exists() && file.length() > 0L)
             }
         )

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,8 +61,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.time.LocalDateTime
 
 /**
@@ -417,12 +416,10 @@ class WorkoutSummaryLiveUpdateUiTest {
         assertTrue(bitmap.width > 400)
         assertTrue(bitmap.height > 400)
 
-        val outFile = File("docs/engineering/test_evidence/tickets/ATT-9069/screenshots/att9069_live_active_workout_card_light_dark.png")
-            .let { if (File("docs").exists()) it else File("../docs/engineering/test_evidence/tickets/ATT-9069/screenshots/att9069_live_active_workout_card_light_dark.png") }
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9069/screenshots/att9069_live_active_workout_card_light_dark.png"
+        )
         assertTrue(outFile.exists() && outFile.length() > 10_000L)
     }
 }

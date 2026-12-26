@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -373,7 +374,6 @@ class RadarLightQuickSwitchSheetTest {
     }
 
     private fun captureQuickSwitchThemeScreenshot(darkTheme: Boolean, fileName: String) {
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = darkTheme) {
                 Surface(
@@ -449,11 +449,10 @@ class RadarLightQuickSwitchSheetTest {
             .asAndroidBitmap()
         assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
         assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/$fileName")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/$fileName"
+        )
         assertTrue("Screenshot PNG $fileName must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 

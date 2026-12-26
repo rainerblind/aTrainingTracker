@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking
 
 import android.app.Application
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -79,8 +80,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -567,8 +566,6 @@ class CockpitTextClippingComposeTest {
     @Test
     @Tst("TST-UI-2812.3")
     fun testCaptureRule8_5_cockpitBannerAndThreeColumnSteigungScreenshots() {
-        val rootDir = resolveProjectRoot()
-        val imgDir = File(rootDir, "docs/engineering/test_evidence/tickets/ATT-10683/screenshots").apply { mkdirs() }
 
         data class CaptureScenario(
             val fileName: String,
@@ -645,25 +642,12 @@ class CockpitTextClippingComposeTest {
             val bitmap = composeRule.onNodeWithTag("att10683_screenshot_root")
                 .captureToImage()
                 .asAndroidBitmap()
-            val outFile = File(imgDir, scenario.fileName)
-            if (!outFile.exists() || java.lang.Boolean.getBoolean("att10683.captureScreenshots")) {
-                FileOutputStream(outFile).use { fos ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                }
-            }
+            val outFile = GoldenScreenshotOutput.saveBitmapPng(
+                bitmap = bitmap,
+                trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10683/screenshots/${scenario.fileName}"
+            )
             assertTrue("Rendered bitmap must be non-empty", bitmap.width > 0 && bitmap.height > 0)
             assertTrue("Screenshot must exist and be non-empty: ${outFile.absolutePath}", outFile.length() > 1_000L)
         }
-    }
-
-    private fun resolveProjectRoot(): File {
-        var dir: File? = File(".").canonicalFile
-        while (dir != null) {
-            if (File(dir, "gradlew").exists() && File(dir, "settings.gradle").exists()) {
-                return dir
-            }
-            dir = dir.parentFile
-        }
-        return File(".").canonicalFile
     }
 }

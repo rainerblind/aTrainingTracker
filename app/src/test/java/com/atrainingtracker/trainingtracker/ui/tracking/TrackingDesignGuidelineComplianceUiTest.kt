@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking
 
 import android.app.Application
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -121,8 +122,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Behavioral Robolectric Compose UI verification suite and Rule 8.5 screenshot generator for
@@ -169,16 +168,10 @@ class TrackingDesignGuidelineComplianceUiTest {
     }
 
     private fun saveScreenshot(bitmap: Bitmap, fileName: String) {
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        val outFile = if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
-            File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10151/screenshots/$fileName")
-        } else {
-            File(repoRoot, "app/build/outputs/test-screenshots/$fileName")
-        }
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10151/screenshots/$fileName"
+        )
         assertTrue("Screenshot $fileName must be written and non-empty", outFile.exists() && outFile.length() > 0)
     }
 

@@ -53,6 +53,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -64,8 +65,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Behavioral Compose UI verification and Rule 8.5 stress-locale (`en`, `de`, `pl` at `360.dp`,
@@ -238,12 +237,10 @@ class QuotaDialogsUiTest {
         assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
         assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
 
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, relativeOutputPath)
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = relativeOutputPath
+        )
         assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot must be non-empty", outFile.length() > 1024L)
     }

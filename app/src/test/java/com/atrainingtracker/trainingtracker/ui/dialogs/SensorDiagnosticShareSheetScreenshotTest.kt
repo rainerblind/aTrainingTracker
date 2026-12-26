@@ -11,6 +11,7 @@
 package com.atrainingtracker.trainingtracker.ui.dialogs
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,8 +37,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Visual Compose screenshot test for [SensorDiagnosticShareSheet] (Rule 8.5, TST-EXP-044.5).
@@ -160,12 +159,10 @@ class SensorDiagnosticShareSheetScreenshotTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8020_diagnostic_share_sheet.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8020_diagnostic_share_sheet.png"
+        )
 
         assertTrue("Screenshot must exist at ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot size must be > 0", outFile.length() > 0)

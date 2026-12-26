@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.ui.devices.editdevice
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -362,12 +363,10 @@ class EditDeviceDialogRadarLightTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8450_radar_offline_edit_device.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8450_radar_offline_edit_device.png"
+        )
 
         assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
         assertTrue(context.getString(R.string.radar_light_offline_hint).isNotBlank())

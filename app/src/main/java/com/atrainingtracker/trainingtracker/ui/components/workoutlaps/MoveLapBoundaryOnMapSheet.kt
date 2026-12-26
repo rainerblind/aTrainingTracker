@@ -46,7 +46,11 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private const val MOVE_SUBMIT_LOCK_TIMEOUT_MS = 3_000L
 
 /**
  * Interactive bottom sheet allowing athletes to move an existing lap boundary between adjacent laps on the GPS track.
@@ -66,8 +70,9 @@ fun MoveLapBoundaryOnMapSheet(
     existingLaps: List<LapData> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    val (samples, isLoading) = rememberMoveLapSamples(workoutId, repository, providedSamples)
+    val (samples, isLoading) = rememberLapSheetSamples(workoutId, repository, providedSamples)
     var isMoving by remember { mutableStateOf(false) }
+    LaunchedEffect(isMoving) { if (isMoving) { delay(MOVE_SUBMIT_LOCK_TIMEOUT_MS); isMoving = false } }
 
     val maxBoundaryLap = if (existingLaps.isNotEmpty()) (existingLaps.size - 1).coerceAtLeast(1).toLong() else 1L
     var currentBoundaryLapNr by rememberSaveable(boundaryLapNr, existingLaps.size) {
@@ -80,9 +85,7 @@ fun MoveLapBoundaryOnMapSheet(
         mutableIntStateOf(bounds.defaultJunctionIndex)
     }
     LaunchedEffect(currentBoundaryLapNr, bounds.minIndex, bounds.maxIndex) {
-        if (selectedIndex !in bounds.minIndex..bounds.maxIndex) {
-            selectedIndex = bounds.defaultJunctionIndex
-        }
+        if (selectedIndex !in bounds.minIndex..bounds.maxIndex) selectedIndex = bounds.defaultJunctionIndex
     }
     val validationResult = remember(samples, currentBoundaryLapNr, selectedIndex, existingLaps) {
         LapSplitAndMoveCalculator.validateBoundaryMove(samples, currentBoundaryLapNr, selectedIndex, existingLaps)
@@ -92,7 +95,7 @@ fun MoveLapBoundaryOnMapSheet(
     AppModalBottomSheet(
         title = stringResource(R.string.move_lap_boundary_title),
         iconPainter = painterResource(R.drawable.ic_lap_move_boundary),
-        scrollable = false,
+        scrollable = true,
         onDismissRequest = { if (!isMoving) onDismiss() },
         actions = {
             MoveLapBoundaryActions(
@@ -102,7 +105,9 @@ fun MoveLapBoundaryOnMapSheet(
                 onConfirm = {
                     if (validationResult.isValid && !isMoving) {
                         isMoving = true
-                        onBoundaryMoved(currentBoundaryLapNr, validationResult.clampedSampleIndex)
+                        runCatchingCancellable {
+                            onBoundaryMoved(currentBoundaryLapNr, validationResult.clampedSampleIndex)
+                        }.onFailure { isMoving = false }
                     }
                 }
             )
@@ -119,17 +124,26 @@ fun MoveLapBoundaryOnMapSheet(
 }
 
 @Composable
-private fun rememberMoveLapSamples(
+internal fun rememberLapSheetSamples(
     workoutId: Long,
     repository: WorkoutRepository?,
     providedSamples: List<CropSamplePoint>?
 ): Pair<List<CropSamplePoint>, Boolean> {
     var samples by remember { mutableStateOf<List<CropSamplePoint>>(providedSamples ?: emptyList()) }
-    var isLoading by remember { mutableStateOf(providedSamples == null) }
-    LaunchedEffect(workoutId, repository) {
-        if (providedSamples == null && repository != null) {
+    var isLoading by remember { mutableStateOf(providedSamples == null && repository != null) }
+    LaunchedEffect(workoutId, repository, providedSamples) {
+        if (providedSamples != null) {
+            samples = providedSamples
+            isLoading = false
+        } else if (repository != null) {
             isLoading = true
-            samples = repository.getCropSamplePoints(workoutId)
+            try {
+                samples = runCatchingCancellable { repository.getCropSamplePoints(workoutId) }
+                    .getOrDefault(emptyList())
+            } finally {
+                isLoading = false
+            }
+        } else {
             isLoading = false
         }
     }
@@ -176,29 +190,38 @@ private fun MoveLapBoundarySheetGate(
     }
 }
 
-private data class BoundaryIndexBounds(
+internal data class BoundaryIndexBounds(
     val minIndex: Int,
     val maxIndex: Int,
     val defaultJunctionIndex: Int
 )
 
-private fun computeBoundaryIndexBounds(
+internal fun computeBoundaryIndexBounds(
     samples: List<CropSamplePoint>,
     boundaryLapNr: Long
 ): BoundaryIndexBounds {
+    if (samples.isEmpty()) return BoundaryIndexBounds(0, 0, 0)
+    val lastIdx = samples.lastIndex
     val lapKIndices = samples.indices.filter { samples[it].lapNr == boundaryLapNr }
     val lapKPlus1Indices = samples.indices.filter { samples[it].lapNr == boundaryLapNr + 1L }
     val hasAdjacentLaps = lapKIndices.isNotEmpty() && lapKPlus1Indices.isNotEmpty()
     val startK = if (hasAdjacentLaps) lapKIndices.first() else 0
-    val endKPlus1 = if (hasAdjacentLaps) lapKPlus1Indices.last() else (samples.size - 1).coerceAtLeast(0)
-    val minBoundaryIndex = (startK + 1).coerceAtMost(endKPlus1 - 1)
-    val maxBoundaryIndex = (endKPlus1 - 1).coerceAtLeast(startK + 1)
-    val defaultJunctionIndex = if (hasAdjacentLaps) {
-        lapKPlus1Indices.first().coerceIn(minBoundaryIndex, maxBoundaryIndex)
+    val endKPlus1 = if (hasAdjacentLaps) lapKPlus1Indices.last() else lastIdx
+    val rawMin = startK + 1
+    val rawMax = endKPlus1 - 1
+    return if (rawMin > rawMax) {
+        val anchor = (if (hasAdjacentLaps) lapKPlus1Indices.first() else startK).coerceIn(0, lastIdx)
+        BoundaryIndexBounds(anchor, anchor, anchor)
     } else {
-        minBoundaryIndex
+        val minBoundaryIndex = rawMin.coerceIn(0, lastIdx)
+        val maxBoundaryIndex = rawMax.coerceIn(minBoundaryIndex, lastIdx)
+        val defaultJunctionIndex = if (hasAdjacentLaps) {
+            lapKPlus1Indices.first().coerceIn(minBoundaryIndex, maxBoundaryIndex)
+        } else {
+            minBoundaryIndex
+        }
+        BoundaryIndexBounds(minBoundaryIndex, maxBoundaryIndex, defaultJunctionIndex)
     }
-    return BoundaryIndexBounds(minBoundaryIndex, maxBoundaryIndex, defaultJunctionIndex)
 }
 
 @Composable

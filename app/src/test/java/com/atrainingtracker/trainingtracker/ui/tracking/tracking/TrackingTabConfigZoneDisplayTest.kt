@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -70,8 +71,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Unit, Compose UI, DataStore, and Rule 8.5 Light/Dark visual verification for
@@ -288,10 +287,10 @@ class TrackingTabConfigZoneDisplayTest {
         val bmp = composeTestRule.onNodeWithTag("zone_display_tile_and_tabs_comparison")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8498_zone_display_tile_and_tabs.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8498_zone_display_tile_and_tabs.png"
+        )
         assertTrue("Screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 }

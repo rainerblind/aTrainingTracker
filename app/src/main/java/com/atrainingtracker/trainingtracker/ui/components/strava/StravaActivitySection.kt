@@ -138,12 +138,10 @@ fun StravaActivitySection(
                 color = MaterialTheme.colorScheme.secondary
             )
 
-            val isMetric = remember {
-                try {
-                    TrainingApplication.getUnit() == MyUnits.METRIC
-                } catch (e: Exception) {
-                    true
-                }
+            val isMetric = try {
+                TrainingApplication.getUnit() == MyUnits.METRIC
+            } catch (_: Exception) {
+                true
             }
 
             val totalBestEfforts = activity.bestEfforts.size

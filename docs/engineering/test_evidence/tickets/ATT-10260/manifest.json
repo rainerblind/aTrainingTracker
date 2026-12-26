@@ -1,0 +1,25 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7918ce2f2043ae4afdb28a760f99542317bee8ce",
+  "files": {
+    "evidence_summary.json": "bdcd1d575ab78d1060b600395f9a48b3a6797e404dd5ea0429986a6cc659b7da",
+    "junit_summary.json": "8a606db6d87ad030fcf30aa602dd58b7ba1fcdfd153c6349cc61b9533d437c11",
+    "screenshots/ATT-10260_delete_lap_pace_light.png": "7a4e3eb22aede0fedf4787e7f1b3e7cbf82249a1b95be098fe71ac6f1b2061c0",
+    "screenshots/ATT-10260_emulator_smoke.png": "a5594ada85ea46aa04ef71b6b9a260acf5515499774cafae42022aa340d818cb",
+    "screenshots/ATT-10260_lap_edit_amoled.png": "ed7b0118807206b67a914287254a0da61c8ef87b7350b704d5475d01d209ad9f",
+    "screenshots/ATT-10260_wprime_gauge_amoled.png": "482c36982e7cb9298a3c90f6b04296edd00e7cc6490633fd3e428cbf0b92cf40"
+  },
+  "generated_by": {
+    "script_sha256": "3e54c2a030b1d560856d6f4b2015febfc5ed018ac65fb9568def6ec55cc43da2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "62a9d577e4ea5f4ad5f0c2a5bb31af1aa4db1430",
+  "integrated_source_tree_sha": "ef3d7dd2a8cb3da2a103979d310c5eda0b24c44b8a98085ec5436b1f594fccf0",
+  "integrated_sprint": "sprint/2026-12-25_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "7918ce2f2043ae4afdb28a760f99542317bee8ce",
+  "run_started_utc": "2026-12-26T02:30:24.185764+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10260"
+}

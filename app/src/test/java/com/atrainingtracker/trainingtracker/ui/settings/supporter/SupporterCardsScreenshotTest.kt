@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.settings.supporter
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,8 +57,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Rule 8.5 Visual Compose Screenshot verification for ATT-8108 & ATT-9637 (TST-SET-117.5/.6).
@@ -162,12 +161,10 @@ class SupporterCardsScreenshotTest {
         assertTrue("Screenshot bitmap width must be > 100px", bmp.width > 100)
         assertTrue("Screenshot bitmap height must be > 100px", bmp.height > 100)
 
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, relativeOutputPath)
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = relativeOutputPath
+        )
 
         assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot must be non-empty", outFile.length() > 1024L)

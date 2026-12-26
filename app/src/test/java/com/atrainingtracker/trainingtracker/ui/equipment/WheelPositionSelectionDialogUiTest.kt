@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.equipment
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.getValue
@@ -48,8 +49,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.max
 
 /**
@@ -214,12 +213,10 @@ class WheelPositionSelectionDialogUiTest {
         canvas.drawBitmap(lightBmp, ((width - lightBmp.width) / 2f), 0f, null)
         canvas.drawBitmap(darkBmp, ((width - darkBmp.width) / 2f), (lightBmp.height + gapPx).toFloat(), null)
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8859_wheel_position_dialog.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            combined.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = combined,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8859_wheel_position_dialog.png"
+        )
 
         assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +48,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Behavioral Robolectric Compose UI tests for [ConfigureFilterDialogContent] verifying
@@ -283,12 +282,10 @@ class ConfigureFilterDialogComposeTest {
         assertEquals(0.25, uiState.value.filterConstant, 1e-6)
 
         val bmp = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
-        val repoRoot = listOf(File("."), File("..")).firstOrNull { File(it, "docs/engineering").exists() } ?: File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-10148_configure_filter_de.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10148_configure_filter_de.png"
+        )
         assertTrue("Screenshot must exist", outFile.exists())
         assertTrue("Screenshot must be non-empty", outFile.length() > 0)
     }

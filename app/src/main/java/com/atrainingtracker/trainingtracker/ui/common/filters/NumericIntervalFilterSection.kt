@@ -40,6 +40,17 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 
 /**
+ * Parses a localized non-negative finite decimal string (accepting both `,` and `.` decimal separators)
+ * for numeric interval filter inputs (REQ-UI-2816.3).
+ */
+internal fun parseNonNegativeLocalizedDecimal(input: String): Double? =
+    input.trim()
+        .replace(',', '.')
+        .takeIf { it.isNotEmpty() }
+        ?.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it >= 0.0 }
+
+/**
  * Standardized numeric interval filter section across filter bottom sheets (REQ-UI-509.2).
  *
  * Displays:
@@ -102,7 +113,7 @@ fun NumericIntervalFilterSection(
             OutlinedTextField(
                 value = minText,
                 onValueChange = { str ->
-                    val parsed = str.toDoubleOrNull()?.times(multiplier)
+                    val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
                     onBoundsChange(parsed, maxMeters, str, maxText)
                 },
                 label = { Text("${stringResource(R.string.filter_min_label)} ($unit)") },
@@ -113,7 +124,7 @@ fun NumericIntervalFilterSection(
             OutlinedTextField(
                 value = maxText,
                 onValueChange = { str ->
-                    val parsed = str.toDoubleOrNull()?.times(multiplier)
+                    val parsed = parseNonNegativeLocalizedDecimal(str)?.times(multiplier)
                     onBoundsChange(minMeters, parsed, minText, str)
                 },
                 label = { Text("${stringResource(R.string.filter_max_label)} ($unit)") },

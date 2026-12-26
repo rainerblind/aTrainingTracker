@@ -15,6 +15,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.content.res.Configuration
@@ -64,8 +65,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.time.LocalDateTime
 import kotlin.math.abs
 
@@ -110,7 +109,6 @@ class ClusterItemThumbnailComposeTest {
         const val SAMPLE_SPORT_ID = 1L
         const val SAMPLE_HIT_COUNT = 12
         const val SAMPLE_START_TIME_S = 1_760_000_000L
-        const val PNG_QUALITY = 100
         const val PREVIEW_GAP_DP = 12
         const val PREVIEW_PADDING_DP = 12
         const val PREVIEW_WIDTH_DP = 411
@@ -211,12 +209,6 @@ class ClusterItemThumbnailComposeTest {
                 content()
             }
         }
-    }
-
-    private fun resolvePreviewOutputFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, PREVIEW_PNG_REL_PATH)
     }
 
     @Tst("TST-SET-004", "TST-SET-026", "TST-UI-493")
@@ -427,11 +419,10 @@ class ClusterItemThumbnailComposeTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolvePreviewOutputFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, stream)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = PREVIEW_PNG_REL_PATH
+        )
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 }

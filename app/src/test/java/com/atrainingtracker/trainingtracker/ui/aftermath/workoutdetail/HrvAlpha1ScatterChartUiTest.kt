@@ -63,6 +63,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -81,8 +82,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.abs
 
 /**
@@ -381,10 +380,7 @@ class HrvAlpha1ScatterChartUiTest {
     @Test
     @Tst("TST-PER-043.8")
     fun testCaptureRule85VisualInspectionScreenshots() {
-        val captureEnabled = System.getProperty("att.captureScreenshots") == "true" ||
-            System.getenv("ATT_CAPTURE_SCREENSHOTS") == "true"
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
-        val imgDir = resolveWalkthroughImgDir()
 
         data class CaptureSpec(
             val fileName: String,
@@ -503,21 +499,11 @@ class HrvAlpha1ScatterChartUiTest {
                 .captureToImage()
                 .asAndroidBitmap()
             assertTrue("Captured bitmap for ${spec.fileName} must be non-empty", bmp.width > 100 && bmp.height > 200)
-            if (captureEnabled) {
-                imgDir.mkdirs()
-                FileOutputStream(File(imgDir, spec.fileName)).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            }
+            GoldenScreenshotOutput.saveBitmapPng(
+                bitmap = bmp,
+                trackedRelativePath = "docs/engineering/walkthroughs/img/${spec.fileName}"
+            )
         }
-    }
-
-    private fun resolveWalkthroughImgDir(): File {
-        val candidates = listOf(
-            File("docs/engineering/walkthroughs/img"),
-            File("../docs/engineering/walkthroughs/img")
-        )
-        return candidates.firstOrNull { it.parentFile?.exists() == true } ?: candidates.first()
     }
 
     private fun buildProgressiveRunningPoints(): List<PathPoint> {

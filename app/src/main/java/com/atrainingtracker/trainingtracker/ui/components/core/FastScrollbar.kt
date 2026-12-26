@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,11 +52,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private class DragScrollJobHolder(var job: Job? = null)
 
 /**
  * A shared layout container that overlays [FastScrollbar] flush on the right edge of a scrollable composable
@@ -108,31 +113,36 @@ fun FastScrollbar(
     trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val dragScrollHolder = remember { DragScrollJobHolder() }
     var trackHeightPx by remember { mutableIntStateOf(0) }
 
-    // Calculate progress (0.0 to 1.0)
-    val totalItems = state.layoutInfo.totalItemsCount
-    val visibleItems = state.layoutInfo.visibleItemsInfo.size
+    // Derive scrollbar visibility inside derivedStateOf to avoid per-frame composition reads (REQ-UI-2816.4)
+    val isScrollable by remember(state) {
+        derivedStateOf {
+            val layoutInfo = state.layoutInfo
+            layoutInfo.totalItemsCount > layoutInfo.visibleItemsInfo.size && layoutInfo.totalItemsCount > 0
+        }
+    }
 
-    // Hide if everything fits on screen or no items
-    if (totalItems <= visibleItems || totalItems == 0) return
+    if (!isScrollable) return
 
     val scrollProgress by remember(state) {
         derivedStateOf {
             val layoutInfo = state.layoutInfo
             val totalItemsCount = layoutInfo.totalItemsCount
-            if (totalItemsCount == 0) 0f
-            else {
-                val firstVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull()
-                if (firstVisibleItem == null) 0f
-                else {
-                    calculateScrollProgress(
-                        firstVisibleIndex = state.firstVisibleItemIndex,
-                        firstVisibleOffset = state.firstVisibleItemScrollOffset,
-                        itemSize = firstVisibleItem.size,
-                        totalItems = totalItemsCount
-                    )
-                }
+            val visibleItemsCount = layoutInfo.visibleItemsInfo.size
+            val firstVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull()
+            if (totalItemsCount == 0 || firstVisibleItem == null) {
+                0f
+            } else {
+                calculateNormalizedScrollProgress(
+                    firstVisibleIndex = state.firstVisibleItemIndex,
+                    firstVisibleOffset = state.firstVisibleItemScrollOffset,
+                    itemSize = firstVisibleItem.size,
+                    visibleItemsCount = visibleItemsCount,
+                    totalItems = totalItemsCount,
+                    canScrollForward = state.canScrollForward
+                )
             }
         }
     }
@@ -150,80 +160,108 @@ fun FastScrollbar(
     // Active drag gesture tracking for continuous displacement accumulation
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
+    val currentScrollProgress by rememberUpdatedState(scrollProgress)
 
-    LaunchedEffect(scrollProgress, isDragging) {
-        if (!isDragging) {
-            dragProgress = scrollProgress
+    LaunchedEffect(scrollProgress, isDragging) { if (!isDragging) dragProgress = scrollProgress }
+
+    val effectiveProgress = if (isDragging) dragProgress else scrollProgress
+    val canRenderTrackAndThumb = trackHeightPx == 0 || trackHeightPx >= thumbHeightPx
+
+    LaunchedEffect(canRenderTrackAndThumb) {
+        if (!canRenderTrackAndThumb) {
+            isDragging = false; dragScrollHolder.job?.cancel(); dragScrollHolder.job = null
         }
     }
 
-    // Safety: Hide if track is smaller than thumb
-    if (trackHeightPx > 0 && trackHeightPx < thumbHeightPx) return
-
-    val effectiveProgress = if (isDragging) dragProgress else scrollProgress
-
+    // Keep outer measurement Box mounted across transient height shrinks (REQ-UI-2816.4)
     Box(
         modifier = modifier
             .fillMaxHeight()
             .width(28.dp)
-            .alpha(alpha)
+            .alpha(if (canRenderTrackAndThumb) alpha else 0f)
             .onGloballyPositioned { trackHeightPx = it.size.height }
     ) {
-        // Track Background (Right-aligned, flush against viewport edge)
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(4.dp)
-                .background(trackColor)
-                .align(Alignment.CenterEnd)
-        )
-
-        // Draggable Thumb (Right-aligned, ergonomic 28dp touch target with scoped drag detection)
-        Box(
-            modifier = Modifier
-                .offset {
-                    val maxOffsetPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
-                    IntOffset(0, (effectiveProgress * maxOffsetPx).roundToInt().coerceIn(0, maxOffsetPx.roundToInt()))
-                }
-                .height(thumbHeightDp)
-                .width(28.dp)
-                .align(Alignment.TopEnd)
-                .pointerInput(state) {
-                    detectDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            dragProgress = scrollProgress
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val totalItemsCount = state.layoutInfo.totalItemsCount
-                            val travelDistancePx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-                            if (totalItemsCount > 0) {
-                                dragProgress = calculateAccumulatedProgress(dragProgress, dragAmount.y, travelDistancePx)
-                                val targetIndex = calculateTargetIndexFromProgress(dragProgress, totalItemsCount)
-                                coroutineScope.launch {
-                                    state.scrollToItem(targetIndex)
-                                }
-                            }
-                        }
-                    )
-                }
-        ) {
-            // Visual Thumb Pill (8dp width, aligned flush to right edge)
+        if (canRenderTrackAndThumb) {
+            // Track Background (Right-aligned, flush against viewport edge)
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(8.dp)
-                    .clip(CircleShape)
-                    .background(thumbColor)
+                    .width(4.dp)
+                    .background(trackColor)
                     .align(Alignment.CenterEnd)
             )
+
+            // Draggable Thumb (Right-aligned, ergonomic 28dp touch target with coalesced drag scrolling)
+            Box(
+                modifier = Modifier
+                    .testTag("fast_scrollbar_thumb")
+                    .offset {
+                        val maxOffsetPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+                        val offsetY = (effectiveProgress * maxOffsetPx)
+                            .roundToInt()
+                            .coerceIn(0, maxOffsetPx.roundToInt())
+                        IntOffset(0, offsetY)
+                    }
+                    .height(thumbHeightDp)
+                    .width(28.dp)
+                    .align(Alignment.TopEnd)
+                    .pointerInput(state) {
+                        detectDragGestures(
+                            onDragStart = {
+                                isDragging = true
+                                dragProgress = currentScrollProgress
+                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val totalItemsCount = state.layoutInfo.totalItemsCount
+                                val travelDistancePx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+                                if (totalItemsCount > 0) {
+                                    dragProgress = calculateAccumulatedProgress(dragProgress, dragAmount.y, travelDistancePx)
+                                    val targetIndex = calculateTargetIndexFromProgress(dragProgress, totalItemsCount)
+                                    dragScrollHolder.job?.cancel()
+                                    dragScrollHolder.job = coroutineScope.launch {
+                                        state.scrollToItem(targetIndex)
+                                    }
+                                }
+                            }
+                        )
+                    }
+            ) {
+                // Visual Thumb Pill (8dp width, aligned flush to right edge)
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(8.dp)
+                        .clip(CircleShape)
+                        .background(thumbColor)
+                        .align(Alignment.CenterEnd)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Calculates full-range normalized scroll progress (0.0 at top to 1.0 at bottom) accounting for visible viewport items
+ * and [canScrollForward] so the thumb reaches the bottom of the track (REQ-UI-2816.4).
+ */
+fun calculateNormalizedScrollProgress(
+    firstVisibleIndex: Int,
+    firstVisibleOffset: Int,
+    itemSize: Int,
+    visibleItemsCount: Int,
+    totalItems: Int,
+    canScrollForward: Boolean
+): Float {
+    val scrollableItems = (totalItems - visibleItemsCount.coerceAtLeast(0)).coerceAtLeast(0)
+    return when {
+        totalItems <= 0 || itemSize <= 0 || scrollableItems == 0 -> 0f
+        !canScrollForward -> 1f
+        else -> {
+            val rawProgress = firstVisibleIndex.toFloat() + firstVisibleOffset.toFloat() / itemSize
+            (rawProgress / scrollableItems.toFloat()).coerceIn(0f, 1f)
         }
     }
 }

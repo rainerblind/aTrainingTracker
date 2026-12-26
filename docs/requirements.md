@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.510  
+**Version**: 1.0.512  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -28,14 +28,14 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 3)](requirements/req_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 75 | 74 | 1 | 0 |
 | [UI Components & Design System (Part 4)](requirements/req_ui_design_system_part4.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 78 | 78 | 0 | 0 |
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
-| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 59 | 59 | 0 | 0 |
+| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 60 | 60 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 111 | 85 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 117 | 114 | 1 | 1 |
-| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 62 | 62 | 0 | 0 |
+| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 63 | 63 | 0 | 0 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 28 | 28 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1674 across 20 domain shards.
+**Total Living Requirements**: 1676 across 20 domain shards.
 
 ---
 
@@ -184,3 +184,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.462` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Synchronized master index for amended `[Planned]` `REQ-CON-030` (`.4.3`, `.4.4`) & `REQ-CON-032` (`.22`) in `req_tracking_cockpit_part2.md` (`v1.0.168`, `56/40/0/2`). |
 | `1.0.463` | 2026-12-21 | Lane 1 Author (`ATT-10719`, `--as agent1`) | `ATT-10719` | Promoted `REQ-CON-030` & `REQ-CON-032` to `[Verified]` in `req_tracking_cockpit_part2.md` (`v1.0.169`, `169/169` targeted & contract PASS, `:app:detekt` `0` issues) and synchronized master index (`56/42/0/0`). |
 | `1.0.510` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Synchronized master index for verified `REQ-PRO-183` (`.1`–`.3`) in `req_process_stability_part3.md` (`v1.0.131`, `Total=1673`, `Verified=1535`). |
+| `1.0.511` | 2026-12-25 | Lane 3 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Synchronized master index for verified `REQ-UI-2816` (`.1`–`.4`) in `req_ui_design_system_part6.md` (`v1.0.71`, `Part6=60/60/0/0`, `Total=1675`). |

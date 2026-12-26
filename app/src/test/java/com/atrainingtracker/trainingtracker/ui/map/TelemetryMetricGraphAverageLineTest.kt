@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -61,8 +62,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -82,12 +81,6 @@ class TelemetryMetricGraphAverageLineTest {
         val ORIGIN = LatLng(48.52, 9.05)
         const val SCREENSHOT_REL_PATH =
             "docs/engineering/walkthroughs/img/ATT-9744_avg_label_spacing.png"
-    }
-
-    private fun resolveScreenshotFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, SCREENSHOT_REL_PATH)
     }
 
     @Test
@@ -468,11 +461,10 @@ class TelemetryMetricGraphAverageLineTest {
         assertTrue("Light render must have positive dimensions", lightBmp.width > 200 && lightBmp.height > 400)
         assertTrue("Dark AMOLED render must have positive dimensions", darkBmp.width > 200 && darkBmp.height > 400)
 
-        val outFile = resolveScreenshotFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { fos ->
-            compositeBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = SCREENSHOT_REL_PATH
+        )
         assertTrue("Rule 8.5 screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 10_000L)
     }
 

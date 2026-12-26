@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.ComponentCallbacks2
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -92,7 +93,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -714,9 +714,10 @@ class OfflineOsmPreviewCanvasComposeTest {
         val bitmap = composeRule.onNodeWithTag("att_9851_visual_gallery")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = listOf(File(".."), File(".")).first { File(it, "docs/engineering/walkthroughs").exists() }
-        val outFile = File(File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() }, "ATT-9851_offline_preview_light_dark.png")
-        FileOutputStream(outFile).use { fos -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos) }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9851_offline_preview_light_dark.png"
+        )
         assertTrue("Gallery PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -920,12 +921,10 @@ class OfflineOsmPreviewCanvasComposeTest {
         c.drawBitmap(beforeBitmap, 0f, 0f, null)
         c.drawBitmap(afterBitmap, 0f, (beforeBitmap.height + gap).toFloat(), null)
 
-        val repoRoot = listOf(File(".."), File(".")).first { File(it, "docs/engineering/walkthroughs").exists() }
-        val outFile = File(
-            File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() },
-            "ATT-10074_post_trim_preview_reframe.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = composite,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10074_post_trim_preview_reframe.png"
         )
-        FileOutputStream(outFile).use { fos -> composite.compress(Bitmap.CompressFormat.PNG, 100, fos) }
         assertTrue("Before/After PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 

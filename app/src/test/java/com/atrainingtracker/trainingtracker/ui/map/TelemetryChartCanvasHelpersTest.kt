@@ -69,8 +69,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -94,13 +92,6 @@ class TelemetryChartCanvasHelpersTest {
         const val PREVIEW_COL_WIDTH_DP = 411
         const val PREVIEW_GAP_DP = 12
         const val PREVIEW_PADDING_DP = 12
-        const val PNG_QUALITY = 100
-    }
-
-    private fun resolvePreviewOutputFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, PREVIEW_PNG_REL_PATH)
     }
 
     @Test
@@ -399,11 +390,10 @@ class TelemetryChartCanvasHelpersTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolvePreviewOutputFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, stream)
-        }
+        val outFile = com.atrainingtracker.testing.GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = PREVIEW_PNG_REL_PATH
+        )
         assertTrue("ATT-6041 charts PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 }

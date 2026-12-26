@@ -217,6 +217,7 @@
 | P0 | `ATT-10258` | `e3967f4c` | 2026-12-25 | `severity-critical` · Fix ExportDetailsDialog no-op Force Re-export & status mismatch, ExportNotificationManager missing Google Drive & API 28-32 gate, and ExportStatusRepository Main-thread SQLite & cache leak | `claude_quota_exhausted` (rev `0c648fdc-e97b-4a25-9096-0657ab433a06`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10279` | `e201c67b` | 2026-12-25 | `severity-major` · Harden tools/ concurrency, flock/lock safety, HTTP/subprocess timeouts, atomic JSONL persistence & CEST timezone handling | `claude_quota_exhausted` (rev `31ec6e88-d448-4578-9ca7-66d4a33e5ee2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10259` | `02ebc435` | 2026-12-25 | `severity-critical` · Fix LauncherIconManager disable-before-enable shortcut eviction, ATrainingTrackerApp Jubilee child-scope cancellation & webIntent crash, NavRoutes raw encoding, and SensorDiagnostic/WorkoutHeader/SportTypes Main-thread I/O | `claude_quota_exhausted` (rev `530bee74-743c-4d8f-94d8-820c86778a57`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10260` | `Pending merge` | 2026-12-26 | `severity-critical` · Fix DeleteLapConfirmationDialog 10x wrong PaceFormatter input, StatsData DistanceFormatter ascent bug, LapEditBottomSheet/MapSheet state... | `claude_quota_exhausted` (rev `2327e461-1644-4306-a358-9b9127829bd6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 

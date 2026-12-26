@@ -61,6 +61,40 @@ val W_PRIME_BATTERY_CORNER_RADIUS: Dp = 3.dp
 private const val W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION = 0.45f
 private val W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET: Dp = 2.dp
 
+internal data class WPrimeCapsuleGeometry(
+    val bodyWidth: Float, val capsuleWidth: Float, val capsuleHeight: Float,
+    val fillWidth: Float, val fillHeight: Float, val terminalWidth: Float,
+    val terminalHeight: Float, val nippleTop: Float, val canDrawCapsule: Boolean, val canDrawNipple: Boolean
+)
+
+@Suppress("LongParameterList")
+internal fun computeWPrimeCapsuleGeometry(
+    totalWidth: Float, totalHeight: Float, terminalWidthPx: Float, terminalMinHeightPx: Float,
+    terminalInsetPx: Float, strokeWidthPx: Float, endPaddingPx: Float, animatedFraction: Float
+): WPrimeCapsuleGeometry {
+    val safeW = if (totalWidth.isFinite()) totalWidth.coerceAtLeast(0f) else 0f
+    val safeH = if (totalHeight.isFinite()) totalHeight.coerceAtLeast(0f) else 0f
+    val stroke = if (strokeWidthPx.isFinite()) strokeWidthPx.coerceAtLeast(0f) else 0f
+    val termW = if (terminalWidthPx.isFinite()) terminalWidthPx.coerceAtLeast(0f) else 0f
+    val endPad = if (endPaddingPx.isFinite()) endPaddingPx.coerceAtLeast(0f) else 0f
+    val bodyW = (safeW - termW - stroke).coerceAtLeast(0f)
+    val capW = (bodyW - stroke).coerceAtLeast(0f)
+    val capH = (safeH - stroke).coerceAtLeast(0f)
+    val frac = if (animatedFraction.isFinite()) animatedFraction.coerceIn(0f, 1f) else 0f
+    val fillW = ((bodyW - stroke * 2f - endPad).coerceAtLeast(0f) * frac).coerceAtLeast(0f)
+    val fillH = (safeH - stroke * 2f).coerceAtLeast(0f)
+    val termH = if (safeH <= 0f) 0f else maxOf(
+        terminalMinHeightPx.coerceAtLeast(0f),
+        (safeH * W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION)
+            .coerceAtMost((safeH - terminalInsetPx.coerceAtLeast(0f)).coerceAtLeast(0f))
+    ).coerceAtMost(safeH)
+    val canCap = capW > 0f && capH > 0f
+    return WPrimeCapsuleGeometry(
+        bodyW, capW, capH, fillW, fillH, termW, termH,
+        ((safeH - termH) / 2f).coerceAtLeast(0f), canCap, canCap && termW > 0f && termH > 0f
+    )
+}
+
 /**
  * Resolves the battery gauge bar fill [Color] directly from the canonical [batteryColor]
  * (`TTColor.Zone1..Zone5`, REQ-UI-416.2 / REQ-UI-416.3 / ATT-9794) so filled bars match the
@@ -127,64 +161,64 @@ fun WPrimeBatteryGaugeBar(
                 val totalWidth = size.width
                 val totalHeight = size.height
                 val terminalWidthPx = W_PRIME_BATTERY_TERMINAL_WIDTH.toPx()
-                val terminalHeightPx = maxOf(
-                    W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
-                    (totalHeight * W_PRIME_BATTERY_TERMINAL_HEIGHT_FRACTION)
-                        .coerceAtMost((totalHeight - W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx()).coerceAtLeast(0f))
-                )
                 val strokeWidthPx = 1.dp.toPx()
                 val cornerRadiusPx = W_PRIME_BATTERY_CORNER_RADIUS.toPx()
                 val endPaddingPx = W_PRIME_BATTERY_END_PADDING.toPx()
 
-                val bodyWidth = (totalWidth - terminalWidthPx - 1.dp.toPx()).coerceAtLeast(0f)
-                val bodyHeight = totalHeight
+                // Read animated fraction in draw phase (REQ-UI-2800.13) and clamp geometry (REQ-UI-2816.3)
+                val animatedFraction = animatedFractionState.value
+                val geometry = computeWPrimeCapsuleGeometry(
+                    totalWidth = totalWidth,
+                    totalHeight = totalHeight,
+                    terminalWidthPx = terminalWidthPx,
+                    terminalMinHeightPx = W_PRIME_BATTERY_TERMINAL_HEIGHT.toPx(),
+                    terminalInsetPx = W_PRIME_BATTERY_TERMINAL_VERTICAL_INSET.toPx(),
+                    strokeWidthPx = strokeWidthPx,
+                    endPaddingPx = endPaddingPx,
+                    animatedFraction = animatedFraction
+                )
+                if (!geometry.canDrawCapsule) return@Canvas
 
                 // 1. Draw capsule body background
                 drawRoundRect(
                     color = bodyBgColor,
                     topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
-                    size = Size(bodyWidth - strokeWidthPx, bodyHeight - strokeWidthPx),
+                    size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
                     cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
                     style = Fill
                 )
 
-                // 2. Draw animated fill inside capsule body (read in draw phase, REQ-UI-2800.13)
-                val animatedFraction = animatedFractionState.value
-                if (animatedFraction > 0f) {
-                    val maxFillWidth = (bodyWidth - (strokeWidthPx * 2) - endPaddingPx).coerceAtLeast(0f)
-                    val currentFillWidth = maxFillWidth * animatedFraction
-                    if (currentFillWidth > 0f) {
-                        val fillHeight = (bodyHeight - strokeWidthPx * 2).coerceAtLeast(0f)
-                        val fillCornerRadius = (cornerRadiusPx - strokeWidthPx).coerceAtLeast(1f)
-                        drawRoundRect(
-                            color = fillColor,
-                            topLeft = Offset(strokeWidthPx, strokeWidthPx),
-                            size = Size(currentFillWidth, fillHeight),
-                            cornerRadius = CornerRadius(fillCornerRadius, fillCornerRadius),
-                            style = Fill
-                        )
-                    }
+                // 2. Draw animated fill inside capsule body
+                if (geometry.fillWidth > 0f && geometry.fillHeight > 0f) {
+                    val fillCornerRadius = (cornerRadiusPx - strokeWidthPx).coerceAtLeast(1f)
+                    drawRoundRect(
+                        color = fillColor,
+                        topLeft = Offset(strokeWidthPx, strokeWidthPx),
+                        size = Size(geometry.fillWidth, geometry.fillHeight),
+                        cornerRadius = CornerRadius(fillCornerRadius, fillCornerRadius),
+                        style = Fill
+                    )
                 }
 
                 // 3. Draw capsule body outline
                 drawRoundRect(
                     color = outlineColor,
                     topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
-                    size = Size(bodyWidth - strokeWidthPx, bodyHeight - strokeWidthPx),
+                    size = Size(geometry.capsuleWidth, geometry.capsuleHeight),
                     cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
                     style = Stroke(width = strokeWidthPx)
                 )
 
                 // 4. Draw positive terminal nipple on the right
-                val nippleTop = (bodyHeight - terminalHeightPx) / 2f
-                val nippleLeft = bodyWidth
-                drawRoundRect(
-                    color = outlineColor,
-                    topLeft = Offset(nippleLeft, nippleTop),
-                    size = Size(terminalWidthPx, terminalHeightPx),
-                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-                    style = Fill
-                )
+                if (geometry.canDrawNipple) {
+                    drawRoundRect(
+                        color = outlineColor,
+                        topLeft = Offset(geometry.bodyWidth, geometry.nippleTop),
+                        size = Size(geometry.terminalWidth, geometry.terminalHeight),
+                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+                        style = Fill
+                    )
+                }
             }
         }
 

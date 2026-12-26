@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.equipment
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -217,12 +218,10 @@ class WheelCircumferenceHistoryChartUiTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9951/screenshots/ATT-9951_chart_light_dark_amoled.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            combinedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = combinedBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9951/screenshots/ATT-9951_chart_light_dark_amoled.png"
+        )
         assertTrue("Captured Light/Dark/AMOLED PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -273,12 +272,10 @@ class WheelCircumferenceHistoryChartUiTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9951/screenshots/ATT-9951_chart_de_360dp.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9951/screenshots/ATT-9951_chart_de_360dp.png"
+        )
         assertTrue("Captured DE 360dp PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.131  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 62
+**Total Requirements**: 63
 **Total Requirements**: 52
 
 ---
@@ -1706,6 +1706,26 @@
 
 ---
 
+### REQ-PRO-184: Untracked Robolectric Screenshot Routing via `GoldenScreenshotOutput` & Architectural Contract Guard (`ATT-10284`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-184`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `app/src/test/java/com/atrainingtracker/testing/GoldenScreenshotOutput.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/GoldenScreenshotOutputContractTest.kt`, and all 49 migrated Robolectric UI test files under `app/src/test/`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: KW50 dual-vendor code review (`ATT-10173`, Finding `G-03`) identified 45 Robolectric UI test files (expanded to 49 total files in the current tree after post-KW50 additions and remaining partial bypasses) bypassing `GoldenScreenshotOutput` (`ATT-9847`) and mutating git-tracked `docs/engineering/walkthroughs/img/` and `docs/engineering/test_evidence/` PNGs on `:app:testDebugUnitTest` runs.
+- **Description**: Route all Robolectric unit-test screenshot writes through `GoldenScreenshotOutput` and enforce compliance via an automated `build/` contract guard.
+  1. *Untracked Default Screenshot Routing (`REQ-PRO-184.1`, all 49 migrated Robolectric UI test suites)*: Every Robolectric unit test under `app/src/test/` that writes walkthrough or ticket-evidence PNG screenshots SHALL route output through `GoldenScreenshotOutput` so default test runs write exclusively to `app/build/outputs/test-screenshots/` without creating or modifying git-tracked `docs/` files.
+  2. *Explicit Golden Regeneration Opt-In (`REQ-PRO-184.2`, `GoldenScreenshotOutput.kt`, migrated Robolectric test suites)*: Screenshot-producing Robolectric unit tests SHALL preserve tracked-`docs/` golden regeneration exclusively via `-DupdateGoldenScreenshots=true` without custom export flags (`-Datt.exportScreenshots`).
+  3. *Architectural Contract Guard Against Direct `docs/` PNG Writes (`REQ-PRO-184.3`, `GoldenScreenshotOutputContractTest.kt`)*: `GoldenScreenshotOutputContractTest` under `app/src/test/java/com/atrainingtracker/trainingtracker/build/` SHALL fail deterministically whenever any unit test file under `app/src/test/` writes PNGs directly into `docs/` bypassing `GoldenScreenshotOutput`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* all 49 direct `docs/` PNG-writing Robolectric unit test files are migrated to `GoldenScreenshotOutput.saveBitmapPng(...)` or `GoldenScreenshotOutput.resolveOutputFile(...)`, *When* `:app:testDebugUnitTest` runs without `-DupdateGoldenScreenshots=true`, *Then* zero git-tracked or untracked files under `docs/` are created or modified.
+  • *Given* `GoldenScreenshotOutputContractTest` under `app/src/test/java/com/atrainingtracker/trainingtracker/build/`, *When* any unit test under `app/src/test/` directly writes PNGs into `docs/` bypassing `GoldenScreenshotOutput`, *Then* `GoldenScreenshotOutputContractTest` fails deterministically.
+- **Invariants**: `-DupdateGoldenScreenshots=true` regeneration behavior preserved; `0` `app/src/main/` edits; `0` `strings*.xml` edits; `0` `ANT-Android-SDKs` edits.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1716,6 +1736,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.134` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Addressed Stage 6 Bounce 1/5: hardened `GoldenScreenshotOutputContractTest` (substring `REPO_ROOT_PROBE_REGEX` scrubbing, `System.getenv("ATT_CAPTURE_SCREENSHOTS")` & `Files.copy`/`copyTo`/`Files.newOutputStream` detection, strict read-only `legacyAsset` check) and reconciled `REQ-PRO-184` rationale count wording. |
+| `1.0.133` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `REQ-PRO-184` (`REQ-PRO-184.1`–`.3`) to `[Verified]` after migrating all 49 direct `docs/` PNG-writing Robolectric test files + removing `att.capture.screenshots` bypass in `RadarSettingsSectionTest`, hardening `GoldenScreenshotOutputContractTest` (`2/2` PASS) & `GoldenScreenshotOutputTest` (`2/2` PASS), verifying `StaticTestHygieneContractTest` (`5/5` PASS) and all migrated suites pass with `0` modified/untracked files under `docs/`. |
+| `1.0.132` | 2026-12-25 | Lane 3 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Added `[Planned]` `REQ-PRO-184` (`REQ-PRO-184.1`–`.3`, single-`SHALL` Q2 atomic, KW50 `test/` review `G-03`) mandating `GoldenScreenshotOutput` routing across all 49 direct `docs/` PNG-writing Robolectric test suites, `-DupdateGoldenScreenshots=true` parity, and `GoldenScreenshotOutputContractTest` enforcement under `build/`. |
 | `1.0.131` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `REQ-PRO-183` (`REQ-PRO-183.1`–`.3`) to `[Verified]` after `:app:compilePlayDebugAndroidTestKotlin` & `:app:compileOpensourceDebugAndroidTestKotlin` PASS (`0` androidTest warnings), `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` failures/errors/skips, `GoldenWorkoutE2eAndroidTest` live 1-Hz recording `3.79s`, `0` `/sdcard/Pictures/ATT-*.png` files, `18/18` `@Test` methods `@Tst`-annotated), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
 | `1.0.130` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `REQ-PRO-183` (`REQ-PRO-183.1`–`.3`, single-`SHALL` Q2 atomic, KW50 `test/` review `G-01`/`G-02`) enforcing fail-closed live 1-Hz E2E sample recording, strict UI/tab/category/pause/locale checks, zero `/sdcard/Pictures/` pollution, `try/finally` Bitmap recycling, bounded `waitUntil` waits, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` method annotations in `app/src/androidTest/`. |
 | `1.0.129` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `REQ-STB-056` (`REQ-STB-056.1`–`.5`, `@Tst`-linked across `LauncherIconManagerTest`, `AppShellAndNavRoutesHardeningTest`, `PlayInAppReviewLauncherTest`, `SensorDiagnosticShareSheetHardeningTest`, `WorkoutHeaderSidecarOffMainTest`, `SportTypesComposeHelpersTest`) to `[Verified]` after `75/75` Tier-1 targeted tests PASS across 10 suites (incl. `TranslationParityTest` & `ArchitectureConformanceContractTest`), `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, 2 PNGs verified), and `auto_gate.py --write-bundle` PASS. |
