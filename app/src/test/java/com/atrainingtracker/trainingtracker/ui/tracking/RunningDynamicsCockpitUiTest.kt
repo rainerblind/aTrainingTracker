@@ -177,11 +177,22 @@ class RunningDynamicsCockpitUiTest {
         assertEquals(GroundContactBalanceTier.SEVERE, severeRight.tier)
         assertEquals(0.80f, severeRight.indicatorFraction!!, 0.001f)
 
-        // Extreme clamping at ±5.0% full scale
+        // Extreme clamping at ±5.0% full scale and [0, 100] valid boundaries + integer Number input
         assertEquals(0.0f, GroundContactBalanceMath.calculateBalanceState(58.0).indicatorFraction!!, 0.001f)
         assertEquals(1.0f, GroundContactBalanceMath.calculateBalanceState(42.0).indicatorFraction!!, 0.001f)
+        val zeroPct = GroundContactBalanceMath.calculateBalanceState(0.0)
+        assertFalse(zeroPct.isStale)
+        assertEquals(0.0, zeroPct.leftPercent, 0.001)
+        assertEquals(100.0, zeroPct.rightPercent, 0.001)
+        val hundredPct = GroundContactBalanceMath.calculateBalanceState(100.0)
+        assertFalse(hundredPct.isStale)
+        assertEquals(100.0, hundredPct.leftPercent, 0.001)
+        assertEquals(0.0, hundredPct.rightPercent, 0.001)
+        val intNeutral = GroundContactBalanceMath.calculateBalanceState(50)
+        assertFalse(intNeutral.isStale)
+        assertEquals(DominantSide.BALANCED, intNeutral.dominantSide)
 
-        // Stale / invalid inputs
+        // Stale / invalid inputs (null & out-of-range)
         for (bad in listOf<Number?>(null, Double.NaN, Double.POSITIVE_INFINITY, -1.0, 101.0)) {
             val stale = GroundContactBalanceMath.calculateBalanceState(bad)
             assertTrue("Expected stale state for $bad", stale.isStale)

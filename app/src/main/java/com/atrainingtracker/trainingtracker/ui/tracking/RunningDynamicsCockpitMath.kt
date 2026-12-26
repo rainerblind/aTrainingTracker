@@ -99,8 +99,8 @@ object GroundContactBalanceMath {
      */
     fun calculateBalanceState(leftPercentValue: Number?): GroundContactBalanceState {
         val leftPct = leftPercentValue?.toDouble()
-        if (!RunningDynamicsMath.isValidGroundContactBalancePct(leftPct)) {
-            return GroundContactBalanceState(
+            ?.takeIf(RunningDynamicsMath::isValidGroundContactBalancePct)
+            ?: return GroundContactBalanceState(
                 leftPercent = CENTER_PERCENT,
                 rightPercent = CENTER_PERCENT,
                 deviationPercent = 0.0,
@@ -109,9 +109,8 @@ object GroundContactBalanceMath {
                 indicatorFraction = null,
                 isStale = true
             )
-        }
 
-        val clampedLeft = leftPct!!.coerceIn(0.0, FULL_PERCENT)
+        val clampedLeft = leftPct.coerceIn(0.0, FULL_PERCENT)
         val rightPct = (FULL_PERCENT - clampedLeft).coerceIn(0.0, FULL_PERCENT)
         val deviation = abs(clampedLeft - CENTER_PERCENT)
         val dominantSide = when {

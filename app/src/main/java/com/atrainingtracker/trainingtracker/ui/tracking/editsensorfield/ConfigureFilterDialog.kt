@@ -145,8 +145,9 @@ fun ConfigureFilterDialogContent(
                 }
             }
             FilterType.EXPONENTIAL_SMOOTHING -> {
-                val fromSelf = lastEmittedExpConstant != null &&
-                    abs(lastEmittedExpConstant!! - uiState.filterConstant) <= EXP_ALPHA_EPSILON
+                val lastEmitted = lastEmittedExpConstant
+                val fromSelf = lastEmitted != null &&
+                    abs(lastEmitted - uiState.filterConstant) <= EXP_ALPHA_EPSILON
                 lastEmittedExpConstant = null
                 if (!fromSelf) {
                     val currentParsed = LocaleNumberParser.parseFiniteDoubleOrNull(expTextValue)
