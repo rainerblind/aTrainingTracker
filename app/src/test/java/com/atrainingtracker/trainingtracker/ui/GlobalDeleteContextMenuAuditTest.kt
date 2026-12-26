@@ -37,7 +37,7 @@ import java.io.File
 class GlobalDeleteContextMenuAuditTest {
 
     private val cardFiles = listOf(
-        "app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsScreen.kt",
+        "app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationCard.kt",
         "app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteItem.kt",
         "app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt",
         "app/src/main/java/com/atrainingtracker/banalservice/ui/sporttype/SportTypesTabsScreen.kt",
@@ -83,29 +83,31 @@ class GlobalDeleteContextMenuAuditTest {
 
     @Test
     fun testKnownLocationCardDoesNotContainOverflowButtonOrSecondaryActions() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsScreen.kt")
-        val content = file.readText()
+        val cardFile = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationCard.kt")
+        val screenFile = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsScreen.kt")
+        val cardContent = cardFile.readText()
+        val combinedContent = cardContent + "\n" + screenFile.readText()
 
-        // Forbidden overflow icon button
+        // Forbidden overflow icon button across split KnownLocations card & screen
         assertFalse(
-            "KnownLocationsScreen must not contain MoreVert overflow button in KnownLocationCard",
-            content.contains("Icons.Default.MoreVert") || content.contains("location_overflow_button_")
+            "KnownLocationCard / KnownLocationsScreen must not contain MoreVert overflow button",
+            combinedContent.contains("Icons.Default.MoreVert") || combinedContent.contains("location_overflow_button_")
         )
 
-        // Forbidden secondary actions in context menu
+        // Forbidden secondary actions in context menu across split KnownLocations card & screen
         assertFalse(
-            "KnownLocationsScreen must not contain 'Show on Map' context menu action in KnownLocationCard",
-            content.contains("location_show_on_map_action_")
+            "KnownLocationCard / KnownLocationsScreen must not contain 'Show on Map' context menu action",
+            combinedContent.contains("location_show_on_map_action_")
         )
         assertFalse(
-            "KnownLocationsScreen must not contain 'Edit' context menu action in KnownLocationCard",
-            content.contains("location_edit_action_")
+            "KnownLocationCard / KnownLocationsScreen must not contain 'Edit' context menu action",
+            combinedContent.contains("location_edit_action_")
         )
 
-        // Required delete action
+        // Required delete action in KnownLocationCard
         assertTrue(
-            "KnownLocationsScreen must contain 'location_delete_action_' test tag",
-            content.contains("location_delete_action_")
+            "KnownLocationCard must contain 'location_delete_action_' test tag",
+            cardContent.contains("location_delete_action_")
         )
     }
 
