@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +48,7 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /**
  * Computes conflict swap hints for [WheelPositionSelectionDialog] from other currently selected
@@ -142,13 +142,14 @@ internal fun formatSensorSummaryText(
     }
 }
 
-private fun filterCompatibleSensors(
+internal fun filterCompatibleSensors(
     availableSensors: List<SimpleSensorInfo>,
     isBike: Boolean
 ): List<SimpleSensorInfo> {
     val sportType = if (isBike) BSportType.BIKE else BSportType.RUN
     val filtered = availableSensors.filter { sensor ->
-        val deviceType = sensor.deviceType ?: return@filter true
+        val deviceType = sensor.deviceType ?: return@filter false
+        if (!DeviceDataRepository.supportsEquipmentLinking(null, deviceType)) return@filter false
         val matchesSport = if (isBike) {
             DeviceDataRepository.isBikeSensor(deviceType)
         } else {
@@ -203,7 +204,7 @@ fun EditEquipmentDialog(
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         title = stringResource(id = R.string.equipment_configure_equipment),
-        iconPainter = painterResource(id = iconRes),
+        iconPainter = safePainterResource(id = iconRes),
         iconTint = Color.Unspecified,
         actions = {
             AppDialogActions.SaveCancel(
@@ -579,7 +580,7 @@ private fun PreviewEditEquipmentDialogLight() {
             onDismiss = {},
             onConfirm = {},
             availableSensors = listOf(
-                SimpleSensorInfo(1, "Garmin HRM", DeviceType.HRM),
+                SimpleSensorInfo(1, "Garmin Tempe", DeviceType.ENVIRONMENT),
                 SimpleSensorInfo(2, "Wahoo Speed", DeviceType.BIKE_SPEED),
                 SimpleSensorInfo(3, "Sigma Speed+Cad", DeviceType.BIKE_SPEED_AND_CADENCE),
                 SimpleSensorInfo(4, "Stages Power", DeviceType.BIKE_POWER)
@@ -625,11 +626,70 @@ private fun PreviewEditEquipmentDialogDark() {
             onDismiss = {},
             onConfirm = {},
             availableSensors = listOf(
-                SimpleSensorInfo(1, "Garmin HRM", DeviceType.HRM),
+                SimpleSensorInfo(1, "Garmin Tempe", DeviceType.ENVIRONMENT),
                 SimpleSensorInfo(2, "Wahoo Speed", DeviceType.BIKE_SPEED),
                 SimpleSensorInfo(3, "Sigma Speed+Cad", DeviceType.BIKE_SPEED_AND_CADENCE),
                 SimpleSensorInfo(4, "Stages Power", DeviceType.BIKE_POWER)
             ),
+            availableSportTypes = emptyList()
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Edit Bike Wheel Positions AMOLED")
+@Composable
+private fun PreviewEditEquipmentDialogAmoled() {
+    val mockBike = EquipmentItem(
+        id = 1,
+        name = "Canyon Grail",
+        linkedDeviceIds = listOf(2),
+        linkedDeviceNames = "Wahoo Speed",
+        linkedSportTypeIds = emptyList(),
+        linkedSportTypeNames = "",
+        frameType = 2,
+        firstUsed = null,
+        lastUsed = null,
+        statsData = StatsData("", "", 0, "0 km", "0 h", "0 m"),
+        stravaName = null,
+        stravaId = null,
+        linkedDeviceWheelPositions = mapOf(2L to WheelPosition.FRONT)
+    )
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        EditEquipmentDialog(
+            item = mockBike,
+            onResetBaseline = {},
+            onDismiss = {},
+            onConfirm = {},
+            availableSensors = listOf(SimpleSensorInfo(2, "Wahoo Speed", DeviceType.BIKE_SPEED)),
+            availableSportTypes = emptyList()
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Edit New Shoe Empty")
+@Composable
+private fun PreviewEditEquipmentDialogEmpty() {
+    val emptyShoe = EquipmentItem(
+        id = -1,
+        name = "",
+        linkedDeviceIds = emptyList(),
+        linkedDeviceNames = "",
+        linkedSportTypeIds = emptyList(),
+        linkedSportTypeNames = "",
+        frameType = 0,
+        firstUsed = null,
+        lastUsed = null,
+        statsData = StatsData("", "", 0, "0 km", "0 h", "0 m"),
+        stravaName = null,
+        stravaId = null,
+        sportType = BSportType.RUN
+    )
+    ATrainingTrackerTheme(darkTheme = false) {
+        EditEquipmentDialog(
+            item = emptyShoe,
+            onDismiss = {},
+            onConfirm = {},
+            availableSensors = emptyList(),
             availableSportTypes = emptyList()
         )
     }

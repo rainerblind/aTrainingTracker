@@ -233,11 +233,12 @@ class SportingJourneyScreenUiTest {
         assertEquals(1, backClicks)
         assertEquals(1, shareClicks)
 
-        // Single-row year strip (13 years) and compact sport segmented switcher
+        // Single-row year strip (13 years) with >= 48.dp accessible YearPill touch targets (REQ-UI-2819.2)
         val yearStripBounds = composeRule.onNodeWithTag("sporting_journey_year_strip").getUnclippedBoundsInRoot()
+        val yearStripHeight = yearStripBounds.bottom - yearStripBounds.top
         assertTrue(
-            "Year strip must remain a single compact row (<= 44.dp), was ${yearStripBounds.bottom - yearStripBounds.top}",
-            (yearStripBounds.bottom - yearStripBounds.top) <= 44.dp
+            "Year strip must remain a single accessible row (48.dp..56.dp), was $yearStripHeight",
+            yearStripHeight in 48.dp..56.dp
         )
         composeRule.onNodeWithTag("sporting_journey_year_2026").performClick()
         assertEquals(SportingHorizon.Year(2026), selectedHorizon)

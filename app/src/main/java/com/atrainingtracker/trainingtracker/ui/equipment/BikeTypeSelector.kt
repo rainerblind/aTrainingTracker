@@ -18,12 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,8 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +92,36 @@ fun BikeTypeSelector(
                     contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
                 )
             }
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Bike Type Selector Light")
+@Composable
+private fun BikeTypeSelectorLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            BikeTypeSelector(selectedType = 3, onTypeSelected = {})
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Bike Type Selector Dark")
+@Composable
+private fun BikeTypeSelectorDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            BikeTypeSelector(selectedType = 1, onTypeSelected = {})
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Bike Type Selector AMOLED")
+@Composable
+private fun BikeTypeSelectorAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            BikeTypeSelector(selectedType = 0, onTypeSelected = {})
         }
     }
 }

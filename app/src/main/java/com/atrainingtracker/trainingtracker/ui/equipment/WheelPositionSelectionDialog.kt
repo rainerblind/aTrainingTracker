@@ -18,17 +18,18 @@
 
 package com.atrainingtracker.trainingtracker.ui.equipment
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -39,15 +40,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
- * Selection dialog for configuring wheel sensor mounting position (Front, Rear) (REQ-SEN-029, REQ-SEN-031, REQ-SEN-032).
+ * Modal bottom sheet for configuring wheel sensor mounting position (Front, Rear)
+ * (`REQ-SEN-029`, `REQ-SEN-031`, `REQ-SEN-032`, `REQ-UI-2807`, `REQ-UI-2819.1`).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WheelPositionSelectionDialog(
     equipmentName: String,
@@ -60,106 +66,133 @@ fun WheelPositionSelectionDialog(
     modifier: Modifier = Modifier,
     conflictHints: Map<WheelPosition, String> = emptyMap()
 ) {
-    AlertDialog(
+    AppModalBottomSheet(
+        title = stringResource(R.string.equipment_wheel_position_title),
+        icon = Icons.AutoMirrored.Filled.DirectionsBike,
         onDismissRequest = onDismiss,
         modifier = modifier.testTag("wheel_position_dialog"),
-        title = {
-            Column {
-                Text(
-                    text = stringResource(R.string.equipment_wheel_position_title),
-                    style = MaterialTheme.typography.titleLarge
-                )
-                val subtitle = listOf(equipmentName, sensorName).filter { it.isNotBlank() }.joinToString(" • ")
-                if (subtitle.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val options = listOf(
-                    Triple(WheelPosition.FRONT, R.string.equipment_wheel_position_front, "wheel_position_front"),
-                    Triple(WheelPosition.REAR, R.string.equipment_wheel_position_rear, "wheel_position_rear")
-                )
+        actions = {
+            WheelPositionSheetActions(
+                isLinked = isLinked,
+                onUnlink = onUnlink,
+                onDismiss = onDismiss
+            )
+        }
+    ) {
+        val subtitle = listOf(equipmentName, sensorName).filter { it.isNotBlank() }.joinToString(" • ")
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-                options.forEach { (pos, labelRes, tag) ->
-                    val isSelected = isLinked && currentPosition == pos
-                    val conflictingSensor = conflictHints[pos]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = isSelected,
-                                onClick = {
-                                    onSelectPosition(pos)
-                                    onDismiss()
-                                },
-                                role = Role.RadioButton
-                            )
-                            .testTag(tag)
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = {
-                                onSelectPosition(pos)
-                                onDismiss()
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            if (!conflictingSensor.isNullOrBlank()) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.equipment_wheel_position_conflict_swap,
-                                        conflictingSensor
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.testTag("${tag}_conflict")
-                                )
-                            }
-                        }
-                    }
-                }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val options = listOf(
+                Triple(WheelPosition.FRONT, R.string.equipment_wheel_position_front, "wheel_position_front"),
+                Triple(WheelPosition.REAR, R.string.equipment_wheel_position_rear, "wheel_position_rear")
+            )
+            options.forEach { (pos, labelRes, tag) ->
+                WheelPositionOptionRow(
+                    label = stringResource(labelRes),
+                    isSelected = isLinked && currentPosition == pos,
+                    conflictingSensor = conflictHints[pos],
+                    tag = tag,
+                    onClick = { onSelectPosition(pos) }
+                )
             }
-        },
-        confirmButton = {
+        }
+    }
+}
+
+@Composable
+private fun WheelPositionSheetActions(
+    isLinked: Boolean,
+    onUnlink: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (isLinked) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("wheel_position_cancel")
             ) {
-                Text(text = stringResource(android.R.string.cancel))
+                Text(
+                    text = stringResource(R.string.Cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-        },
-        dismissButton = if (isLinked) {
-            {
-                TextButton(
-                    onClick = {
-                        onUnlink()
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("wheel_position_unlink")
-                ) {
-                    Text(text = stringResource(R.string.equipment_wheel_position_unlink))
-                }
-            }
-        } else null
-    )
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onUnlink,
+                text = stringResource(R.string.equipment_wheel_position_unlink),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("wheel_position_unlink")
+            )
+        }
+    } else {
+        AppDialogActions.CancelOnly(
+            onCancel = onDismiss,
+            cancelText = stringResource(R.string.Cancel),
+            modifier = Modifier.testTag("wheel_position_cancel")
+        )
+    }
 }
 
-@Preview(showBackground = true, name = "Wheel Position Dialog Light")
+@Composable
+private fun WheelPositionOptionRow(
+    label: String,
+    isSelected: Boolean,
+    conflictingSensor: String?,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(
+                selected = isSelected,
+                onClick = onClick,
+                role = Role.RadioButton
+            )
+            .testTag(tag)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = isSelected,
+            onClick = null
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge
+            )
+            if (!conflictingSensor.isNullOrBlank()) {
+                Text(
+                    text = stringResource(
+                        R.string.equipment_wheel_position_conflict_swap,
+                        conflictingSensor
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.testTag("${tag}_conflict")
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Position Sheet Light")
 @Composable
 private fun WheelPositionSelectionDialogLightPreview() {
     ATrainingTrackerTheme(darkTheme = false) {
@@ -176,7 +209,7 @@ private fun WheelPositionSelectionDialogLightPreview() {
     }
 }
 
-@Preview(showBackground = true, name = "Wheel Position Dialog Dark")
+@Preview(showBackground = true, name = "Wheel Position Sheet Dark")
 @Composable
 private fun WheelPositionSelectionDialogDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {
@@ -186,6 +219,40 @@ private fun WheelPositionSelectionDialogDarkPreview() {
             currentPosition = WheelPosition.FRONT,
             isLinked = true,
             conflictHints = mapOf(WheelPosition.REAR to "Wahoo Rear"),
+            onSelectPosition = {},
+            onUnlink = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Position Sheet AMOLED")
+@Composable
+private fun WheelPositionSelectionDialogAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        WheelPositionSelectionDialog(
+            equipmentName = "Gravel Bike",
+            sensorName = "Speed Sensor 2",
+            currentPosition = WheelPosition.REAR,
+            isLinked = true,
+            conflictHints = mapOf(WheelPosition.FRONT to "Garmin Front"),
+            onSelectPosition = {},
+            onUnlink = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Position Sheet Unlinked")
+@Composable
+private fun WheelPositionSelectionDialogUnlinkedPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        WheelPositionSelectionDialog(
+            equipmentName = "Road Bike",
+            sensorName = "Wahoo Speed",
+            currentPosition = WheelPosition.UNSPECIFIED,
+            isLinked = false,
+            conflictHints = emptyMap(),
             onSelectPosition = {},
             onUnlink = {},
             onDismiss = {}

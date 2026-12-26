@@ -103,7 +103,7 @@ class WheelPositionSelectionDialogUiTest {
 
         composeTestRule.onNodeWithTag("wheel_position_rear").performClick()
         assertEquals(WheelPosition.REAR, selectedPosition)
-        assertEquals(1, dismissCount)
+        assertEquals(0, dismissCount)
     }
 
     @Test
@@ -143,11 +143,11 @@ class WheelPositionSelectionDialogUiTest {
 
         composeTestRule.onNodeWithTag("wheel_position_unlink").performClick()
         assertEquals(1, unlinkCount)
-        assertEquals(2, dismissCount)
+        assertEquals(1, dismissCount)
 
         composeTestRule.onNodeWithTag("wheel_position_front").performClick()
         assertEquals(WheelPosition.FRONT, selectedPosition)
-        assertEquals(3, dismissCount)
+        assertEquals(1, dismissCount)
     }
 
     @Test
@@ -176,7 +176,7 @@ class WheelPositionSelectionDialogUiTest {
 
         composeTestRule.onNodeWithTag("wheel_position_rear").performClick()
         assertEquals(WheelPosition.REAR, selectedPosition)
-        assertEquals(1, dismissCount)
+        assertEquals(0, dismissCount)
     }
 
     @Test

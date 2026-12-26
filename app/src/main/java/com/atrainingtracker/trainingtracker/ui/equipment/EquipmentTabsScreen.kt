@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.equipment
 
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -54,13 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
@@ -145,6 +146,7 @@ fun EquipmentTabsScreen(
                         EquipmentList(
                             items = bikes,
                             emptyMessage = stringResource(R.string.equipment_no_bikes),
+                            emptyIconRes = R.drawable.ic_equipment_bike,
                             onConfigClick = { itemToConfigure = it },
                             onStatsClick = { item -> viewModel.loadDetailedStats(item) },
                             onDelete = { itemToDelete = it },
@@ -156,6 +158,7 @@ fun EquipmentTabsScreen(
                         EquipmentList(
                             items = shoes,
                             emptyMessage = stringResource(R.string.equipment_no_shoes),
+                            emptyIconRes = R.drawable.ic_equipment_shoe,
                             onConfigClick = { itemToConfigure = it },
                             onStatsClick = { item -> viewModel.loadDetailedStats(item) },
                             onDelete = { itemToDelete = it },
@@ -367,6 +370,7 @@ object EquipmentLayoutConstants {
 fun EquipmentList(
     items: List<EquipmentItem>,
     emptyMessage: String,
+    @DrawableRes emptyIconRes: Int,
     onConfigClick: (EquipmentItem) -> Unit,
     onStatsClick: (EquipmentItem) -> Unit,
     onDelete: (EquipmentItem) -> Unit,
@@ -380,97 +384,105 @@ fun EquipmentList(
     if (items.isEmpty()) {
         EmptyStatePlaceholder(
             modifier = Modifier.padding(top = topPadding + 16.dp),
-            iconRes = if (emptyMessage == stringResource(R.string.equipment_no_bikes)) R.drawable.ic_equipment_bike else R.drawable.ic_equipment_shoe,
+            iconRes = emptyIconRes,
             message = emptyMessage
         )
     } else {
-        val bottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+        EquipmentListContent(
+            items = items,
+            topPadding = topPadding,
+            onConfigClick = onConfigClick,
+            onStatsClick = onStatsClick,
+            onDelete = onDelete,
+            scrollState = scrollState
+        )
+    }
+}
 
-        val (activeItems, retiredItems) = remember(items) { items.partition { !it.isRetired } }
+@Composable
+private fun EquipmentListContent(
+    items: List<EquipmentItem>,
+    topPadding: androidx.compose.ui.unit.Dp,
+    onConfigClick: (EquipmentItem) -> Unit,
+    onStatsClick: (EquipmentItem) -> Unit,
+    onDelete: (EquipmentItem) -> Unit,
+    scrollState: LazyListState
+) {
+    val bottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+    val (activeItems, retiredItems) = remember(items) { items.partition { !it.isRetired } }
 
-        FastScrollableBox(
+    FastScrollableBox(
+        state = scrollState,
+        modifier = Modifier.fillMaxSize(),
+        topPadding = topPadding,
+        bottomPadding = bottomPadding
+    ) {
+        LazyColumn(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
-            topPadding = topPadding,
-            bottomPadding = bottomPadding
+            contentPadding = PaddingValues(
+                top = topPadding + 16.dp,
+                bottom = bottomPadding + 16.dp,
+                start = 4.dp,
+                end = 4.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(EquipmentLayoutConstants.CARD_SPACING)
         ) {
-            LazyColumn(
-                state = scrollState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    // Calculation: The initial header height (px) + the current offset (px)
-                    // convert the final result to Dp.
-                    top = topPadding + 16.dp,
-                    bottom = bottomPadding + 16.dp,
-                    start = 4.dp,
-                    end = 4.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(EquipmentLayoutConstants.CARD_SPACING)
-            ) {
-                if (activeItems.isNotEmpty() && retiredItems.isNotEmpty()) {
-                    item(key = "header_active") {
-                        Text(
-                            text = stringResource(R.string.equipment_section_active),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp)
-                        )
-                    }
-                }
-
-                items(activeItems, key = { it.id }) { item ->
-                    EquipmentItem(
-                        item = item,
-                        onConfigClick = onConfigClick,
-                        onStatsClick = onStatsClick,
-                        onDelete = { onDelete(item) }
+            if (activeItems.isNotEmpty() && retiredItems.isNotEmpty()) {
+                item(key = "header_active") {
+                    Text(
+                        text = stringResource(R.string.equipment_section_active),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp)
                     )
                 }
-
-                if (retiredItems.isNotEmpty()) {
-                    item(key = "header_retired") {
-                        Text(
-                            text = stringResource(R.string.equipment_section_retired),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp)
-                        )
-                    }
-
-                    items(retiredItems, key = { it.id }) { item ->
-                        EquipmentItem(
-                            item = item,
-                            onConfigClick = onConfigClick,
-                            onStatsClick = onStatsClick,
-                            onDelete = { onDelete(item) }
-                        )
-                    }
+            }
+            items(activeItems, key = { it.id }) { item ->
+                EquipmentItemCard(item, onConfigClick, onStatsClick, onDelete = { onDelete(item) })
+            }
+            if (retiredItems.isNotEmpty()) {
+                item(key = "header_retired") {
+                    Text(
+                        text = stringResource(R.string.equipment_section_retired),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp)
+                    )
+                }
+                items(retiredItems, key = { it.id }) { item ->
+                    EquipmentItemCard(item, onConfigClick, onStatsClick, onDelete = { onDelete(item) })
                 }
             }
         }
     }
 }
 
+private const val FRAME_TYPE_MTB = 1
+private const val FRAME_TYPE_CROSS = 2
+private const val FRAME_TYPE_ROAD = 3
+private const val FRAME_TYPE_TT = 4
+
+@Composable
+private fun resolveFrameDescription(frameType: Int): String = when (frameType) {
+    FRAME_TYPE_MTB -> stringResource(R.string.equipment_bike_type_mtb)
+    FRAME_TYPE_CROSS -> stringResource(R.string.equipment_bike_type_cross)
+    FRAME_TYPE_ROAD -> stringResource(R.string.equipment_bike_type_road)
+    FRAME_TYPE_TT -> stringResource(R.string.equipment_bike_type_tt)
+    else -> ""
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EquipmentItem(
+fun EquipmentItemCard(
     item: EquipmentItem,
     onConfigClick: (EquipmentItem) -> Unit,
     onStatsClick: (EquipmentItem) -> Unit,
     onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-
-    // Using localized frameType mapping (REQ-UI-492.2)
-    val frameDesc = when (item.frameType) {
-        1 -> stringResource(R.string.equipment_bike_type_mtb)
-        2 -> stringResource(R.string.equipment_bike_type_cross)
-        3 -> stringResource(R.string.equipment_bike_type_road)
-        4 -> stringResource(R.string.equipment_bike_type_tt)
-        else -> ""
-    }
+    val frameDesc = resolveFrameDescription(item.frameType)
     val isStravaIdentical = !item.stravaName.isNullOrBlank() && item.stravaName.trim().equals(item.name.trim(), ignoreCase = true)
-
     val isCompact = item.statsData.totalWorkouts == 0
     val cardAlpha = if (item.isRetired) EquipmentLayoutConstants.RETIRED_ALPHA else 1.0f
 
@@ -486,161 +498,189 @@ fun EquipmentItem(
             onClick = { onConfigClick(item) },
             onLongClick = { showMenu = true }
         ) {
-            // ZONE 1: CONFIGURATION (Top part)
-            Column(modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 12.dp,
-                    vertical = if (isCompact) EquipmentLayoutConstants.COMPACT_INNER_VERTICAL_PADDING else EquipmentLayoutConstants.STANDARD_INNER_VERTICAL_PADDING
-                )
-            ) {
-                // Header Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = item.name,
-                            style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
-                        )
-
-                        if (isStravaIdentical) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            StravaOriginalLogo(modifier = Modifier.height(14.dp))
-                        }
-
-                        if (item.isRetired) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.equipment_retired),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (frameDesc.isNotEmpty()) {
-                        Text(
-                            text = frameDesc,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                // Strava Line (with Original Logo) - Suppressed when identical to local name (REQ-UI-492.1)
-                if (!item.stravaName.isNullOrBlank() && !isStravaIdentical) {
-                    Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        StravaOriginalLogo()
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = item.stravaName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // --- Linked Sport Types Line ---
-                if (item.linkedSportTypeNames.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
-                    Text(
-                        text = "${stringResource(R.string.equipment_sport_types)} ${item.linkedSportTypeNames}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // Sensors Line
-                if (item.linkedDeviceNames.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
-                    Text(
-                        text = "${stringResource(R.string.SensorTypes)} ${item.linkedDeviceNames}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-
-            // ZONE 2: STATS (Bottom part)
+            EquipmentItemConfigZone(
+                item = item,
+                frameDesc = frameDesc,
+                isStravaIdentical = isStravaIdentical,
+                isCompact = isCompact
+            )
             if (item.statsData.totalWorkouts > 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onStatsClick(item) }
-                        .padding(horizontal = 12.dp)
-                ) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Usage Timeline Row (First/Last Activity)
-                    if (!item.firstUsed.isNullOrBlank() || !item.lastUsed.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            item.firstUsed?.let {
-                                UsageItem(
-                                    label = stringResource(R.string.stats_first_use),
-                                    date = it
-                                )
-                            }
-                            item.lastUsed?.let {
-                                UsageItem(
-                                    label = stringResource(R.string.stats_last_use),
-                                    date = it,
-                                    alignEnd = true
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-
-                    StatsSummaryBlock(
-                        stats = item.statsData,
-                        onStatsClick = { onStatsClick(item) }
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
+                EquipmentItemStatsZone(item = item, onStatsClick = onStatsClick)
             }
-
         }
-
-        // Context Menu for deletion (Pinned to Top-Start to cover the header area)
-        Box(
+        EquipmentItemContextMenu(
+            expanded = showMenu,
+            onDismiss = { showMenu = false },
+            onDelete = onDelete,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 12.dp, top = 8.dp)
-        ) {
-            DropdownMenu(
-                containerColor = MaterialTheme.colorScheme.surface,
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
-                    onClick = {
-                        showMenu = false
-                        onDelete()
-                    },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
+        )
+    }
+}
+
+@Composable
+private fun EquipmentItemConfigZone(
+    item: EquipmentItem,
+    frameDesc: String,
+    isStravaIdentical: Boolean,
+    isCompact: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 12.dp,
+                vertical = if (isCompact) EquipmentLayoutConstants.COMPACT_INNER_VERTICAL_PADDING else EquipmentLayoutConstants.STANDARD_INNER_VERTICAL_PADDING
+            )
+    ) {
+        EquipmentItemHeaderRow(
+            item = item,
+            frameDesc = frameDesc,
+            isStravaIdentical = isStravaIdentical,
+            isCompact = isCompact
+        )
+        if (!item.stravaName.isNullOrBlank() && !isStravaIdentical) {
+            Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StravaOriginalLogo()
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = item.stravaName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+        if (item.linkedSportTypeNames.isNotBlank()) {
+            Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
+            Text(
+                text = "${stringResource(R.string.equipment_sport_types)} ${item.linkedSportTypeNames}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (item.linkedDeviceNames.isNotBlank()) {
+            Spacer(modifier = Modifier.height(EquipmentLayoutConstants.SUBTITLE_SPACING))
+            Text(
+                text = "${stringResource(R.string.SensorTypes)} ${item.linkedDeviceNames}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun EquipmentItemHeaderRow(
+    item: EquipmentItem,
+    frameDesc: String,
+    isStravaIdentical: Boolean,
+    isCompact: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = item.name,
+                style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isStravaIdentical) {
+                Spacer(modifier = Modifier.width(8.dp))
+                StravaOriginalLogo(modifier = Modifier.height(14.dp))
+            }
+            if (item.isRetired) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.equipment_retired),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        if (frameDesc.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = frameDesc,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun EquipmentItemStatsZone(
+    item: EquipmentItem,
+    onStatsClick: (EquipmentItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onStatsClick(item) }
+            .padding(horizontal = 12.dp)
+    ) {
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(12.dp))
+        if (!item.firstUsed.isNullOrBlank() || !item.lastUsed.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                item.firstUsed?.let {
+                    UsageItem(label = stringResource(R.string.stats_first_use), date = it)
+                }
+                item.lastUsed?.let {
+                    UsageItem(label = stringResource(R.string.stats_last_use), date = it, alignEnd = true)
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+        StatsSummaryBlock(stats = item.statsData, onStatsClick = { onStatsClick(item) })
+    }
+    Spacer(modifier = Modifier.height(16.dp))
+}
+
+@Composable
+private fun EquipmentItemContextMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        DropdownMenu(
+            containerColor = MaterialTheme.colorScheme.surface,
+            expanded = expanded,
+            onDismissRequest = onDismiss
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.delete)) },
+                onClick = {
+                    onDismiss()
+                    onDelete()
+                },
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) }
+            )
         }
     }
 }
@@ -667,7 +707,7 @@ fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
 @Composable
 fun StravaOriginalLogo(modifier: Modifier = Modifier.height(14.dp)) {
     Image(
-        painter = painterResource(id = R.drawable.logo_square_strava),
+        painter = safePainterResource(id = R.drawable.logo_square_strava),
         contentDescription = "Strava",
         modifier = modifier,
         contentScale = ContentScale.Fit
@@ -695,7 +735,7 @@ private fun mockStats(
 private fun PreviewEquipmentCardLinked() {
     ATrainingTrackerTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            EquipmentItem(
+            EquipmentItemCard(
                 item = EquipmentItem(
                     id = 1,
                     name = "Specialized Epic MTB",
@@ -729,7 +769,7 @@ private fun PreviewEquipmentCardLinked() {
 private fun PreviewEquipmentCardSimple() {
     ATrainingTrackerTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            EquipmentItem(
+            EquipmentItemCard(
                 item = EquipmentItem(
                     id = 2,
                     name = "Asics Gel-Nimbus",
@@ -763,7 +803,7 @@ private fun PreviewEquipmentCardSimple() {
 private fun PreviewEquipmentCardEmpty() {
     ATrainingTrackerTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            EquipmentItem(
+            EquipmentItemCard(
                 item = EquipmentItem(
                     id = 3,
                     name = "New Road Bike",
@@ -797,7 +837,7 @@ private fun PreviewEquipmentCardEmpty() {
 private fun PreviewEquipmentCardRetired() {
     ATrainingTrackerTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            EquipmentItem(
+            EquipmentItemCard(
                 item = EquipmentItem(
                     id = 4,
                     name = "Old Mountain Bike",

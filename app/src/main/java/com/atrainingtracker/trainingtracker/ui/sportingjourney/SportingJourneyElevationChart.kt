@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
@@ -179,7 +180,7 @@ fun AlpineElevationSilhouetteCard(
     if (elevation == null || !elevation.hasContent) return
 
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val resolvedLandmarks = elevation.landmarks.map { item ->
         val name = resolveLandmarkName(item)
         val formattedAlt = formatJourneyElevation(item.altitudeMeters, isImperial = isImperial, locale = locale)

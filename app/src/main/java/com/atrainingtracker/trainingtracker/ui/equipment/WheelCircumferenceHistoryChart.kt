@@ -205,7 +205,10 @@ internal fun mapCircumferenceToYFraction(
     }
 }
 
-internal fun computeWheelChartYAxisSpec(circumferencesMm: List<Int>): WheelChartYAxisSpec {
+internal fun computeWheelChartYAxisSpec(
+    circumferencesMm: List<Int>,
+    unitMm: String = "mm"
+): WheelChartYAxisSpec {
     val dataMin = circumferencesMm.minOrNull() ?: DEFAULT_MIN_CIRCUMFERENCE_MM
     val dataMax = circumferencesMm.maxOrNull() ?: DEFAULT_MAX_CIRCUMFERENCE_MM
     val dataSpan = (dataMax - dataMin).coerceAtLeast(0)
@@ -224,7 +227,7 @@ internal fun computeWheelChartYAxisSpec(circumferencesMm: List<Int>): WheelChart
     val ticks = mutableListOf<WheelChartYAxisTick>()
     var current = minTick
     while (current <= maxTick) {
-        ticks.add(WheelChartYAxisTick(valueMm = current, label = "$current mm"))
+        ticks.add(WheelChartYAxisTick(valueMm = current, label = "$current $unitMm"))
         current += step
     }
     return WheelChartYAxisSpec(minMm = minTick, maxMm = maxTick, ticksAscending = ticks)
@@ -292,7 +295,8 @@ internal fun computeWheelChartXAxisTicks(
 internal fun buildWheelChartPlotData(
     historyRecords: List<WheelCircumferenceRecord>,
     locale: Locale = Locale.getDefault(),
-    zoneId: ZoneId = ZoneId.systemDefault()
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    unitMm: String = "mm"
 ): WheelChartPlotData {
     val frontRecords = historyRecords
         .filter { it.wheelPosition == WheelPosition.FRONT }
@@ -305,7 +309,7 @@ internal fun buildWheelChartPlotData(
         .sortedBy { it.timestampMs }
     val minTimestampMs = historyRecords.minOf { it.timestampMs }
     val maxTimestampMs = historyRecords.maxOf { it.timestampMs }
-    val yAxisSpec = computeWheelChartYAxisSpec(historyRecords.map { it.circumferenceMm })
+    val yAxisSpec = computeWheelChartYAxisSpec(historyRecords.map { it.circumferenceMm }, unitMm = unitMm)
     val xAxisTicks = computeWheelChartXAxisTicks(minTimestampMs, maxTimestampMs, locale, zoneId)
     return WheelChartPlotData(
         frontRecords = frontRecords,
@@ -370,8 +374,9 @@ fun WheelCircumferenceHistoryChart(
             if (historyRecords.isEmpty()) {
                 WheelChartEmptyState(emptyStateText = emptyStateText)
             } else {
-                val plotData = remember(historyRecords, locale) {
-                    buildWheelChartPlotData(historyRecords = historyRecords, locale = locale)
+                val unitMm = stringResource(R.string.equipment_unit_mm)
+                val plotData = remember(historyRecords, locale, unitMm) {
+                    buildWheelChartPlotData(historyRecords = historyRecords, locale = locale, unitMm = unitMm)
                 }
                 WheelChartPlotCard(plotData = plotData, chartPalette = chartPalette)
             }

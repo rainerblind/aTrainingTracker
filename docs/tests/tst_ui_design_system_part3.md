@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.100  
+**Version**: 1.0.102  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 114
+**Total Tests**: 115
 
 ---
 
@@ -2189,6 +2189,17 @@
 
 ---
 
+### TST-UI-2819: **`ui/sportingjourney` & `ui/equipment` Design Guideline Alignment Verification Suite (`ATT-10271`)** [Verified]
+- **Verifies**: `REQ-UI-2819` (`REQ-UI-2819.1`–`.8`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: `EquipmentAndSportingJourneyDesignGuidelineUiTest#wheelPositionSheet_singleOnDismissAndDestructiveUnlink_captureLightDarkAmoledDePl_tstUi2819_1`, `EquipmentAndSportingJourneyDesignGuidelineUiTest#wheelPositionSheet_stressLocaleDe360dp130pct_noOverflow_tstUi2819_1`, `EquipmentAndSportingJourneyDesignGuidelineUiTest#wheelPositionSheet_stressLocalePl360dp130pct_noOverflow_tstUi2819_1`, `EquipmentAndSportingJourneyDesignGuidelineUiTest#equipmentItemCard_longNameEllipsizesWhileKeepingStravaRetiredAndFrameVisible_andFilterRejectsNullAndHrm_tstUi2819_1`, `EquipmentAndSportingJourneyDesignGuidelineUiTest#matrixGuidanceButtonAndYearPill_meet48dpTouchTargetsAndSafePrimaryLocaleFallsBack_tstUi2819_2`, `EquipmentAndSportingJourneyDesignGuidelineUiTest#localizedUnits_renderFrom9LocaleResourcesAcrossSpanishAndJapanese_tstUi2819_3`, `WheelPositionSelectionDialogUiTest#testDialogRendersOnlyFrontAndRear_andInvokesSelectionCallbacks`, `WheelPositionSelectionDialogUiTest#testUnlinkedDialog_hidesUnlinkButton_andSelectsRear`, `WheelPositionSelectionDialogUiTest#testLegacyUnspecifiedPosition_leavesNeitherSelected_preservesUnlinkCancelAndConflictHints`, `WheelPositionSelectionDialogUiTest#testLightDarkWheelPositionDialogPreviews_capturePng_rule85`, `SportingJourneyScreenUiTest`, `TranslationParityTest` (`12/12`), `DeadCodeEliminationContractTest` (`6/6`), `GlobalDeleteContextMenuAuditTest` (`6/6`), `ArchitectureConformanceContractTest` (`17/17`); `338/338` targeted tests PASS across `53` suites (`0` fail/err/skip); `:app:detekt` `0` weighted issues; `9` `Rule 8.5` PNG screenshots (`01..08`, incl. Light/Dark/AMOLED, `de`/`pl` `360.dp` `130%`, and live `emulator-5554` Equipment, EditEquipment/WheelChart & My Sporting Journey with `0` crashes in `logcat -b crash`) inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10271/`.
+- **Test Cases**:
+  1. *`AppModalBottomSheet` Wheel Position Selector, Long-Name Badge Visibility, Explicit Empty Icon & Sensor Linkability (`TST-UI-2819.1`)*: Verify via Robolectric `createComposeRule()` that `WheelPositionSelectionDialog` renders inside `AppModalBottomSheet` with `AppDialogActions.DestructiveConfirmButton` for Unlink, invokes `onDismiss` strictly `0` times on Front/Rear/Unlink and `1` time on Cancel, preserves conflict hints, and integrates cleanly across `EditEquipmentDialogWheelPositionTest` and `EditDeviceEquipmentWheelPositionTest`; verify `EquipmentItemCard` ellipsizes long equipment names (`> 45` chars) while keeping `StravaOriginalLogo`, `Retired` badge, and frame type visible at `360.dp`; verify `EquipmentList` uses explicit `@DrawableRes` empty icon; and verify `filterCompatibleSensors` rejects `deviceType == null` and `DeviceType.HRM` while keeping bike/run/environment sensors sorted.
+  2. *`>= 48.dp` Touch Targets, `safePainterResource` Safety & `ConfigurationCompat` `safePrimaryLocale()` Guards (`TST-UI-2819.2`)*: Verify rendered hit target bounds `>= 48.dp` on `matrix_guidance_button` (without overlapping `Equipment` header in DE/PL at `130%`) and `YearPill` (`sporting_journey_year_all_time` / `sporting_journey_year_*`) while keeping `YearPillStrip` single-row; verify `safePainterResource` renders cleanly across all `6` remediated drawable call sites; and verify `Configuration.safePrimaryLocale()` via `ConfigurationCompat` returns `Locale.getDefault()` on empty `LocaleList` across `ui/sportingjourney` composables.
+  3. *Private `@Preview` Hygiene, 9-Language Localized Units, `Rule 8.5` Screenshots & Live Emulator Smoke (`TST-UI-2819.3`)*: Verify `DeadCodeEliminationContractTest` confirms all newly added `@Preview` functions across all `9` UI files are `private`, verify localized units (`mm`, `ms`, `bpm`, `W`, `h`, `W/bpm`, `m/min/bpm`, `yd/min/bpm`) render from 9-locale resources (`TranslationParityTest` `9/9`, `SportingJourneyLocalizationContractTest`, `WheelCircumferenceHistoryChartTest`, `SportingJourneyTelemetryRepositoryTest`), inspect compressed `Rule 8.5` PNGs (Light/Dark/AMOLED + DE/PL `360.dp` `130%`, `<= 720px`, `<= 250 KB`) via `read_file`, and confirm live `emulator-5554` verification with `0` crashes/exceptions/ANRs.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2287,3 +2298,5 @@
 | `1.0.98` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Added `[Planned]` `TST-UI-2818` (`.1`–`.4`, symmetric with `REQ-UI-2818` `v1.0.74`) covering Dark/AMOLED warning cards, single-inset scaffolds, isolated active-BPM pulse, `EXTENDING` warning, `AppModalBottomSheet` metric editor + UTC date conversion + 12h/24h sleep picker, `>= 48.dp` touch targets, `MorningRatingSegmentedRow`, `safePainterResource`, empty `LocaleList` guard, 9-locale parity, `Rule 8.5` stress-locale PNGs, and live `emulator-5554` smoke verification. |
 | `1.0.99` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Promoted `TST-UI-2818` (`.1`–`.4`, symmetric with `REQ-UI-2818` `v1.0.75`) to `[Verified]` with 12 verbatim passing `@Tst` method citations (`417/417` PASS across `43` Tier-1 suites), 7 compressed `Rule 8.5` Robolectric + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10266/`. |
 | `1.0.100` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Stage 6 Bounce 1/5 heal on `TST-UI-2818` (symmetric with `REQ-UI-2818` `v1.0.76`): added `AthleteProfileDesignGuidelineComplianceUiTest#athleteProfileContent_addMetricEntrySheet_preservesTypedValueAndTimestampAcrossParentRecomposition_tstUi2818_2`, paired `FTP | W/kg` symmetric height check, `>= 48.dp` `AlcoholPortionSelector` & all-5 DE/PL tag assertions, genuine `360.dp`/`130%` non-overflow CP/W' CTA assertion, refreshed unclipped DE/PL + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and regenerated SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10266/`. |
+| `1.0.101` | 2026-12-26 | Lane 3 Author (`ATT-10271`, `--as agent1`) | `ATT-10271` | Added `[Planned]` `TST-UI-2819` (`.1`–`.3`, symmetric with `REQ-UI-2819` `v1.0.77`) covering `WheelPositionSelectionDialog` `AppModalBottomSheet` + `DestructiveConfirmButton` + single `onDismiss`, `EquipmentItemCard` long-name ellipsis + visible badges + explicit empty icon, `EditEquipmentDialog` `supportsEquipmentLinking`, `>= 48.dp` touch targets (`matrix_guidance_button`, `YearPill`), `safePainterResource`, `safePrimaryLocale()`, `9` `@Preview` files, 9-locale units, `Rule 8.5` PNGs, and live `emulator-5554` verification. |
+| `1.0.102` | 2026-12-26 | Lane 3 Author (`ATT-10271`, `--as agent1`) | `ATT-10271` | Promoted `TST-UI-2819` (`.1`–`.3`, symmetric with `REQ-UI-2819` `v1.0.78`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`338/338` PASS across `53` Tier-1 suites incl. `EquipmentAndSportingJourneyDesignGuidelineUiTest 6/6`, `WheelPositionSelectionDialogUiTest 4/4`, `TranslationParityTest 12/12`, `DeadCodeEliminationContractTest 6/6`; `:app:detekt` `0` issues; `9` compressed `Rule 8.5` Robolectric + live `emulator-5554` PNGs audited via `read_file` with `0` crashes in `logcat -b crash`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10271/`). |

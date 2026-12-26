@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -197,7 +198,7 @@ private fun TrainingRhythmCardContent(
     isImperial: Boolean,
     palette: TTColor.SportingJourneyPalette
 ) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     var selectedMetric by remember { mutableStateOf(SportingRhythmMetric.DISTANCE) }
     var selectedIndex by remember(series, selectedMetric) { mutableStateOf<Int?>(null) }
 

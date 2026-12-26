@@ -364,4 +364,14 @@
     <string name="sporting_journey_physiology_trend_readout">%1$s · %2$s (%3$d)</string>
     <string name="sporting_journey_card_preview_error">プレビューを表示できません</string>
     <string name="sporting_journey_card_preview_retry">再試行</string>
+    <!-- Design Guideline 9-locale unit strings (ATT-10271 / REQ-UI-2819.3) -->
+    <string name="sporting_journey_unit_hours_fmt">%1$s 時間</string>
+    <string name="sporting_journey_unit_ms_fmt">%1$s ms</string>
+    <string name="sporting_journey_unit_bpm_fmt">%1$s bpm</string>
+    <string name="sporting_journey_unit_bpm_pair_fmt">%1$d / %2$d bpm</string>
+    <string name="sporting_journey_unit_watts_fmt">%1$d W</string>
+    <string name="sporting_journey_unit_watts_pair_fmt">%1$d / %2$d W</string>
+    <string name="sporting_journey_unit_ef_power">W/bpm</string>
+    <string name="sporting_journey_unit_ef_speed_metric">m/min/bpm</string>
+    <string name="sporting_journey_unit_ef_speed_imperial">yd/min/bpm</string>
 </resources>

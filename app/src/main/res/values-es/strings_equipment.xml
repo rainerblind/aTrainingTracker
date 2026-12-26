@@ -28,4 +28,5 @@
     <string name="equipment_tpms_reset_baseline_confirm_title">¿Restablecer base de presión?</string>
     <string name="equipment_tpms_reset_baseline_confirm_message">Esto borra la referencia de presión guardada para los sensores de rueda vinculados. Los nuevos valores se calibrarán automáticamente en tu próxima salida.</string>
     <string name="equipment_name_required">Introduce un nombre</string>
+    <string name="equipment_unit_mm">mm</string>
 </resources>

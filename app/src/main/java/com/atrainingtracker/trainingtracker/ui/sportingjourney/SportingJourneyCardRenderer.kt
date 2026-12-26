@@ -894,7 +894,7 @@ object SportingJourneyCardRenderer {
             equatorFraction = lapProgress.currentLapFraction,
             elevationValue = formatJourneyElevation(totals.totalElevationM, isImperial, locale),
             everestSub = everestSub,
-            activeHoursValue = "${String.format(locale, "%,.0f", totals.totalActiveHours)} h",
+            activeHoursValue = formatActiveHours(context, totals.totalActiveHours, locale),
             nonstopDaysSub = daysSub,
             workoutsValue = String.format(locale, "%,d", totals.totalWorkouts),
             workoutsLabel = str(context, R.string.sporting_journey_hero_workouts_label, "Workouts completed"),
@@ -910,6 +910,18 @@ object SportingJourneyCardRenderer {
             monthLetters = monthLetters
         )
     }
+
+    private fun formatActiveHours(
+        context: Context,
+        totalActiveHours: Double,
+        locale: Locale
+    ): String = str1(
+        context,
+        R.string.sporting_journey_unit_hours_fmt,
+        "%1\$s h",
+        locale,
+        String.format(locale, "%,.0f", totalActiveHours)
+    )
 
     private fun resolveEquatorLabel(
         context: Context,

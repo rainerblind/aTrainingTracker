@@ -64,10 +64,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import java.util.Locale
@@ -220,7 +223,7 @@ fun GearCompanionCard(
     modifier: Modifier = Modifier
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val distanceText = formatJourneyDistance(
         distanceKm = gear.totalDistanceKm,
         decimals = 0,
@@ -288,7 +291,7 @@ fun CommuteImpactCard(
 ) {
     if (!commute.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val distanceText = formatJourneyDistance(
         distanceKm = commute.totalDistanceKm,
         decimals = 0,
@@ -351,7 +354,7 @@ fun ClimbsConqueredCard(
 ) {
     if (!climbs.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
 
     Card(
         modifier = modifier
@@ -543,7 +546,7 @@ fun WeatherExtremesCard(
 ) {
     if (!extremes.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
 
     Card(
         modifier = modifier
@@ -741,4 +744,118 @@ private fun resolveClimbCategoryColor(
     ClimbCategory.CAT_3 -> palette.powerAccent
     ClimbCategory.CAT_4 -> TTColor.ClimbCategory4
     ClimbCategory.UNCATEGORIZED -> TTColor.ClimbCategoryUncategorized
+}
+
+private const val PREVIEW_INSIGHT_WEEKS = 18
+private const val PREVIEW_INSIGHT_DAYS = 11
+private const val PREVIEW_INSIGHT_CURR_WEEKS = 6
+private const val PREVIEW_INSIGHT_CURR_DAYS = 3
+private const val PREVIEW_INSIGHT_ACTIVE_DAYS = 420
+private const val PREVIEW_INSIGHT_ACTIVE_WEEKS = 96
+private const val PREVIEW_INSIGHT_GEAR_KM = 4_850.0
+private const val PREVIEW_INSIGHT_GEAR_HOURS = 192.5
+private const val PREVIEW_INSIGHT_GEAR_COUNT = 148
+private const val PREVIEW_INSIGHT_COMMUTE_CNT = 42
+private const val PREVIEW_INSIGHT_COMMUTE_KM = 630.0
+private const val PREVIEW_INSIGHT_COMMUTE_CO2 = 100.8
+private const val PREVIEW_INSIGHT_CLIMB_TOTAL = 7
+private const val PREVIEW_INSIGHT_CLIMB_CAT1 = 2
+private const val PREVIEW_INSIGHT_CLIMB_CAT2 = 4
+private const val PREVIEW_INSIGHT_CLIMB_DIST_M = 12_400.0
+private const val PREVIEW_INSIGHT_CLIMB_GAIN_M = 1_060.0
+private const val PREVIEW_INSIGHT_CLIMB_GRADE = 8.5
+private const val PREVIEW_INSIGHT_COLD_C = -4.2
+private const val PREVIEW_INSIGHT_HOT_C = 34.8
+private const val PREVIEW_INSIGHT_HOT_WORKOUT_ID = 3L
+
+private fun previewInsightsClimbs(): SportingClimbsSummary = SportingClimbsSummary(
+    totalCategorizedClimbs = PREVIEW_INSIGHT_CLIMB_TOTAL,
+    hcCount = 1,
+    cat1Count = PREVIEW_INSIGHT_CLIMB_CAT1,
+    cat2Count = PREVIEW_INSIGHT_CLIMB_CAT2,
+    spotlightClimb = SportingClimbSpotlight(
+        name = "Col du Galibier",
+        category = ClimbCategory.HC,
+        distanceMeters = PREVIEW_INSIGHT_CLIMB_DIST_M,
+        elevationGainMeters = PREVIEW_INSIGHT_CLIMB_GAIN_M,
+        avgGradePercent = PREVIEW_INSIGHT_CLIMB_GRADE,
+        workoutId = 1L
+    )
+)
+
+@Composable
+private fun PreviewInsightsContent(isImperial: Boolean) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ConsistencyStreaksCard(
+            streaks = SportingConsistencyStreaks(
+                longestWeekStreak = PREVIEW_INSIGHT_WEEKS,
+                longestDailyStreak = PREVIEW_INSIGHT_DAYS,
+                currentWeekStreak = PREVIEW_INSIGHT_CURR_WEEKS,
+                currentDailyStreak = PREVIEW_INSIGHT_CURR_DAYS,
+                activeDaysCount = PREVIEW_INSIGHT_ACTIVE_DAYS,
+                activeWeeksCount = PREVIEW_INSIGHT_ACTIVE_WEEKS
+            )
+        )
+        GearCompanionCard(
+            gear = SportingGearCompanion(
+                equipmentId = 1L,
+                name = "Canyon Grail CF",
+                sportType = "BIKE",
+                totalDistanceKm = PREVIEW_INSIGHT_GEAR_KM,
+                totalActiveHours = PREVIEW_INSIGHT_GEAR_HOURS,
+                workoutCount = PREVIEW_INSIGHT_GEAR_COUNT
+            ),
+            isImperial = isImperial
+        )
+        CommuteImpactCard(
+            commute = SportingCommuteImpact(
+                commuteCount = PREVIEW_INSIGHT_COMMUTE_CNT,
+                totalDistanceKm = PREVIEW_INSIGHT_COMMUTE_KM,
+                co2AvoidedKg = PREVIEW_INSIGHT_COMMUTE_CO2
+            ),
+            isImperial = isImperial
+        )
+        ClimbsConqueredCard(
+            climbs = previewInsightsClimbs(),
+            isImperial = isImperial,
+            onWorkoutClick = {}
+        )
+        WeatherExtremesCard(
+            extremes = SportingTemperatureExtremes(
+                coldest = SportingTemperatureExtreme(PREVIEW_INSIGHT_COLD_C, 2L, "Frosty Ridge", "14 Jan 2026"),
+                hottest = SportingTemperatureExtreme(
+                    PREVIEW_INSIGHT_HOT_C,
+                    PREVIEW_INSIGHT_HOT_WORKOUT_ID,
+                    "Summer Valley",
+                    "29 Jul 2025"
+                )
+            ),
+            isImperial = isImperial,
+            onWorkoutClick = {}
+        )
+    }
+}
+
+@Preview(name = "Insights Sections Light", showBackground = true, widthDp = 360)
+@Composable
+private fun InsightsSectionsLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        PreviewInsightsContent(isImperial = false)
+    }
+}
+
+@Preview(name = "Insights Sections Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun InsightsSectionsDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        PreviewInsightsContent(isImperial = false)
+    }
+}
+
+@Preview(name = "Insights Sections AMOLED Imperial", showBackground = true, widthDp = 360)
+@Composable
+private fun InsightsSectionsAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        PreviewInsightsContent(isImperial = true)
+    }
 }

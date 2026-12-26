@@ -79,6 +79,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -196,7 +197,7 @@ fun SportingJourneyPhysiologyCard(
 ) {
     if (!evolution.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     var selectedEfPowerMode by remember(evolution.aerobicEfficiency) {
         mutableStateOf(evolution.aerobicEfficiency?.isPowerBased ?: true)
     }
@@ -357,9 +358,13 @@ private fun buildHrvTile(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = if (hrv.avgRmssdMs.isFinite()) "${String.format(locale, "%.0f", hrv.avgRmssdMs)} ms" else "--"
+    val valueText = if (hrv.avgRmssdMs.isFinite()) {
+        stringResource(R.string.sporting_journey_unit_ms_fmt, String.format(locale, "%.0f", hrv.avgRmssdMs))
+    } else {
+        "--"
+    }
     val sub = hrv.rmssdDeltaMs?.takeIf { it.isFinite() }?.let { delta ->
-        val signed = "${formatSignedDecimal(delta, 1, locale)} ms"
+        val signed = stringResource(R.string.sporting_journey_unit_ms_fmt, formatSignedDecimal(delta, 1, locale))
         stringResource(R.string.sporting_journey_physiology_hrv_delta_sub, signed, hrv.sampleCount)
     } ?: stringResource(R.string.sporting_journey_physiology_hrv_sub, hrv.sampleCount)
     return PhysiologyStatTileModel(
@@ -378,9 +383,13 @@ private fun buildRestingHrTile(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = if (avgRhr.isFinite()) "${avgRhr.roundToInt()} bpm" else "--"
+    val valueText = if (avgRhr.isFinite()) {
+        stringResource(R.string.sporting_journey_unit_bpm_fmt, avgRhr.roundToInt().toString())
+    } else {
+        "--"
+    }
     val sub = deltaRhr?.takeIf { it.isFinite() }?.let { delta ->
-        val signed = "${formatSignedDecimal(delta, 1, locale)} bpm"
+        val signed = stringResource(R.string.sporting_journey_unit_bpm_fmt, formatSignedDecimal(delta, 1, locale))
         stringResource(R.string.sporting_journey_physiology_rhr_delta_sub, signed)
     }
     return PhysiologyStatTileModel(
@@ -400,7 +409,7 @@ private fun buildAerobicEfTile(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = formatEfValue(ef.avgEf, ef.isPowerBased, isImperial, locale)
+    val valueText = formatLocalizedEfValue(ef.avgEf, ef.isPowerBased, isImperial, locale)
     val sub = when {
         ef.efDelta != null && ef.efDelta.isFinite() -> {
             val displayDelta = convertEfForDisplay(ef.efDelta, ef.isPowerBased, isImperial)
@@ -438,9 +447,9 @@ private fun buildHrOutputTile(
 ): PhysiologyStatTileModel? {
     val avgHr = cardio.avgHrBpm ?: return null
     val valueText = if (cardio.peakHrBpm != null && cardio.peakHrBpm >= avgHr) {
-        "$avgHr / ${cardio.peakHrBpm} bpm"
+        stringResource(R.string.sporting_journey_unit_bpm_pair_fmt, avgHr, cardio.peakHrBpm)
     } else {
-        "$avgHr bpm"
+        stringResource(R.string.sporting_journey_unit_bpm_fmt, avgHr.toString())
     }
     return PhysiologyStatTileModel(
         tag = "sporting_journey_phys_tile_hr",
@@ -468,9 +477,9 @@ private fun buildPrimaryOutputTile(
     )
     cardio.avgPowerWatts != null -> {
         val valueText = if (cardio.peakPowerWatts != null && cardio.peakPowerWatts >= cardio.avgPowerWatts) {
-            "${cardio.avgPowerWatts} / ${cardio.peakPowerWatts} W"
+            stringResource(R.string.sporting_journey_unit_watts_pair_fmt, cardio.avgPowerWatts, cardio.peakPowerWatts)
         } else {
-            "${cardio.avgPowerWatts} W"
+            stringResource(R.string.sporting_journey_unit_watts_fmt, cardio.avgPowerWatts)
         }
         PhysiologyStatTileModel(
             tag = "sporting_journey_phys_tile_output",
@@ -935,11 +944,20 @@ private fun PhysiologyTrendReadout(
         val point = points[selectedIndex]
         val bucketText = formatBucketLabel(point, locale)
         val formattedVal = when (metric) {
-            PhysiologyTrendMetric.AEROBIC_EFFICIENCY -> formatEfValue(point.value, isPowerEf, isImperial, locale)
+            PhysiologyTrendMetric.AEROBIC_EFFICIENCY ->
+                formatLocalizedEfValue(point.value, isPowerEf, isImperial, locale)
             PhysiologyTrendMetric.HRV_RMSSD ->
-                if (point.value.isFinite()) "${String.format(locale, "%.0f", point.value)} ms" else "--"
+                if (point.value.isFinite()) {
+                    stringResource(R.string.sporting_journey_unit_ms_fmt, String.format(locale, "%.0f", point.value))
+                } else {
+                    "--"
+                }
             PhysiologyTrendMetric.HEART_RATE ->
-                if (point.value.isFinite()) "${point.value.roundToInt()} bpm" else "--"
+                if (point.value.isFinite()) {
+                    stringResource(R.string.sporting_journey_unit_bpm_fmt, point.value.roundToInt().toString())
+                } else {
+                    "--"
+                }
         }
         stringResource(R.string.sporting_journey_physiology_trend_readout, bucketText, formattedVal, point.sampleCount)
     } else {
@@ -1022,15 +1040,31 @@ internal fun convertEfForDisplay(efValue: Double, isPowerBased: Boolean, isImper
     return if (converted.isFinite()) converted else 0.0
 }
 
-internal fun formatEfValue(
+@Composable
+private fun formatLocalizedEfValue(
     efValue: Double,
     isPowerBased: Boolean,
     isImperial: Boolean,
     locale: Locale
 ): String {
+    val unit = when {
+        isPowerBased -> stringResource(R.string.sporting_journey_unit_ef_power)
+        isImperial -> stringResource(R.string.sporting_journey_unit_ef_speed_imperial)
+        else -> stringResource(R.string.sporting_journey_unit_ef_speed_metric)
+    }
+    return formatEfValue(efValue, isPowerBased, isImperial, locale, unitOverride = unit)
+}
+
+internal fun formatEfValue(
+    efValue: Double,
+    isPowerBased: Boolean,
+    isImperial: Boolean,
+    locale: Locale,
+    unitOverride: String? = null
+): String {
     if (!efValue.isFinite()) return "--"
     val display = convertEfForDisplay(efValue, isPowerBased, isImperial)
-    val unit = when {
+    val unit = unitOverride ?: when {
         isPowerBased -> "W/bpm"
         isImperial -> "yd/min/bpm"
         else -> "m/min/bpm"

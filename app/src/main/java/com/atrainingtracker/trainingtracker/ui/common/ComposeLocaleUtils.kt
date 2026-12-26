@@ -19,13 +19,12 @@
 package com.atrainingtracker.trainingtracker.ui.common
 
 import android.content.res.Configuration
+import androidx.core.os.ConfigurationCompat
 import java.util.Locale
 
 /**
- * Safely returns the primary configured [Locale] from [Configuration.getLocales],
- * falling back to [Locale.getDefault] when the locale list is empty (`REQ-UI-2818.4`).
+ * Safely returns the primary configured [Locale] via [ConfigurationCompat.getLocales],
+ * falling back to [Locale.getDefault] when the locale list is empty (`REQ-UI-2818.4`, `REQ-UI-2819.2`).
  */
-fun Configuration.safePrimaryLocale(): Locale {
-    val list = locales
-    return if (!list.isEmpty) list[0] else Locale.getDefault()
-}
+fun Configuration.safePrimaryLocale(): Locale =
+    ConfigurationCompat.getLocales(this)[0] ?: Locale.getDefault()
