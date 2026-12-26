@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.97  
+**Version**: 1.0.100  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 113
+**Total Tests**: 114
 
 ---
 
@@ -2177,6 +2177,18 @@
 
 ---
 
+### TST-UI-2818: **`ui/athleteprofile` & `ui/hrv` Design Guideline Alignment Verification Suite (`ATT-10266`)** [Verified]
+- **Verifies**: `REQ-UI-2818` (`REQ-UI-2818.1`–`.4`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: Stage 6 Bounce 1/5 verified (`auto_gate.py` 73 dependent suites + targeted suites PASS, `0` fail/err/skip), incl. `MorningHrvDesignGuidelineComplianceUiTest` (`6/6`: `#warningCards_inDarkAndAmoledThemes_useDarkWarningSurfaceInsteadOfCream_tstUi2818_1`, `#completedWarningsAndResult_displaysArtifactWarningDuringExtendingPhase_tstUi2818_1`, `#pulseAnimation_zeroParentRecompositionWhenIdleCompletedOrNoSensor_tstUi2818_1`, `#sleepTimePickerBottomSheet_honorsSystem12hAnd24hFormat_tstUi2818_2`, `#hrvInteractiveTargets_meet48dpMinimumAndSegmentedRowRendersCleanlyInStressLocales_tstUi2818_3`, `#captureRule85_morningRatingAndScrolledControlsInGermanAndPolish360dp130pct_tstUi2818_3` incl. all 5 DE/PL context tags & `>= 48.dp` `AlcoholPortionSelector`), `AthleteProfileDesignGuidelineComplianceUiTest` (`7/7`: `#dateTimeUtils_utcDatePickerConversion_preservesExactCalendarDayAcrossTimezones_tstUi2818_2`, `#athleteMetricEntryDialog_rendersInAppModalBottomSheetAndResetsDraftOnEntrySwitch_tstUi2818_2`, `#athleteProfileContent_addMetricEntrySheet_preservesTypedValueAndTimestampAcrossParentRecomposition_tstUi2818_2`, `#captureRule85_athleteMetricEntryBottomSheetGerman360dp130pct_tstUi2818_2` at genuine `360.dp`/`130%` non-overflow W/kJ check, `#athleteProfileInteractiveTargets_meet48dpMinimumAndCardioUsesSafePainter_tstUi2818_3`, `#metricSummaryCardIconButtons_meet48dpMinimumTouchTarget_tstUi2818_3` incl. paired `FTP | W/kg` symmetric height check, `#safePrimaryLocale_fallsBackToDefaultWhenLocaleListEmpty_andOvernightPostureLocalized_tstUi2818_4`), `MorningHrvLayoutStabilityUiTest` (`15/15`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `AthleteProfileContractAndLocalizationTest` (`8/8`), `TranslationParityTest` (`12/12`, `9/9` locales), `HardcodedStringsAndUnitsContractTest` (`8/8`), `LocalizationPercentIntegrityTest` (`2/2`), and `ArchitectureConformanceContractTest` (`17/17`); 7 compressed `Rule 8.5` PNGs (`<= 720px`, `<= 250 KB`) inspected via `read_file`; live `emulator-5554` verification (`CRASH_BUFFER_LEN=0`); SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10266/`.
+- **Test Cases**:
+  1. *Dark/AMOLED Warning Palette, Single Insets, Isolated Pulse & `EXTENDING` Warning (`TST-UI-2818.1`)*: Verify `ArtifactWarningCard` and `SmoothedSignalWarningCard` adopt dark warning container pixels (not `#FFF3E0`) in Dark/AMOLED themes, `CompletedWarningsAndResult` displays `ArtifactWarningCard` during `MorningHrvPhase.EXTENDING`, `MeasurementPacingCard` and `PinnedLiveHrvBar` keep `0` parent-scope pulse recompositions when idle (`READY`), `COMPLETED`, or no-sensor, and `MorningHrvLayoutStabilityUiTest` / `MorningHrvCompactHeaderAndPinnedBarUiTest` remain green with single-inset scaffold bodies.
+  2. *`AppModalBottomSheet` Metric Editor, Draft Key, UTC DatePicker Conversion & 12h/24h Sleep Picker (`TST-UI-2818.2`)*: Verify `AthleteMetricEntryDialog` renders inside `AppModalBottomSheet` with scrollable CP/W' estimator fields, resets `textValue` cleanly when reopened for a second entry of the same metric with different value/timestamp, converts local timestamps <-> UTC `DatePicker` millis without `+/-1` day shift across `America/Los_Angeles` (`UTC-8`), `UTC`, and `Asia/Tokyo` (`UTC+9`), and `SleepTimePickerBottomSheet` honors `DateFormat.is24HourFormat(context)` in both 12-hour and 24-hour configurations.
+  3. *`>= 48.dp` Touch Targets, `MorningRatingSegmentedRow` & `safePainterResource` (`TST-UI-2818.3`)*: Verify rendered bounds `>= 48.dp` on interactive controls across `AthleteMmpCurveCard`, `AthleteProfileScreen`, `CardioPowerTrendsCard`, `MorningHrvHistoryEditDialog`, `MorningHrvHeaderComponents`, and `PerformanceManagementChartCard`, verify `MorningRatingSegmentedRow` renders clean `1..5` segmented buttons without icon compression at `360.dp` & `130%` font scale (`de`/`pl`), and verify `CardioPowerTrendsCard` renders cleanly via `safePainterResource`.
+  4. *Empty `LocaleList` Guard, 9-Locale Parity, `§2.8` Single-Line Buttons, `Rule 8.5` Visuals & Live Emulator Smoke (`TST-UI-2818.4`)*: Verify `Configuration.safePrimaryLocale()` falls back cleanly to `Locale.getDefault()` on empty `LocaleList`, `TranslationParityTest` (`9/9` locales), `HardcodedStringsAndUnitsContractTest`, and `LocalizationPercentIntegrityTest` pass, `HrvPosture.OVERNIGHT_WEARABLE` renders localized text in `MorningHrvHistoryEditDialog`, single-line button labels never wrap awkwardly in `de`/`pl`, compressed `Rule 8.5` PNGs (`<= 720px`, `<= 250 KB`) are inspected via `read_file`, and live `emulator-5554` verification confirms `0` crashes/exceptions/ANRs.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2272,3 +2284,6 @@
 | `1.0.95` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Promoted `TST-UI-2816` (`.1`–`.4`, symmetric with `REQ-UI-2816` `v1.0.71`) to `[Verified]` with 23 verbatim passing `@Tst` method citations (`259/259` PASS across `45` Tier-1 suites), 4 optimized `Rule 8.5` Light/AMOLED/emulator PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10260/`. |
 | `1.0.96` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Added `[Planned]` `TST-UI-2817` (`.1`–`.4`, symmetric with `REQ-UI-2817` `v1.0.72`) covering off-main-thread detailed stats & sport-type `StateFlow` hydration, synchronized history load concurrency & `ioDispatcher`/`CancellationException` guards, canonical M3 baseline reset confirmation & unsaved-bike chart hiding, non-blank trimmed equipment names, matrix wheel `conflictHints`, 9-locale parity, `Rule 8.5` stress-locale PNGs, and live `emulator-5554` smoke verification. |
 | `1.0.97` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Promoted `TST-UI-2817` (`.1`–`.4`, symmetric with `REQ-UI-2817` `v1.0.73`) to `[Verified]` with 12 verbatim passing `@Tst` method citations (`137/137` PASS across `27` Tier-1 suites), 7 compressed `Rule 8.5` Light/Dark/AMOLED `de`/`pl` + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10268/`. |
+| `1.0.98` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Added `[Planned]` `TST-UI-2818` (`.1`–`.4`, symmetric with `REQ-UI-2818` `v1.0.74`) covering Dark/AMOLED warning cards, single-inset scaffolds, isolated active-BPM pulse, `EXTENDING` warning, `AppModalBottomSheet` metric editor + UTC date conversion + 12h/24h sleep picker, `>= 48.dp` touch targets, `MorningRatingSegmentedRow`, `safePainterResource`, empty `LocaleList` guard, 9-locale parity, `Rule 8.5` stress-locale PNGs, and live `emulator-5554` smoke verification. |
+| `1.0.99` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Promoted `TST-UI-2818` (`.1`–`.4`, symmetric with `REQ-UI-2818` `v1.0.75`) to `[Verified]` with 12 verbatim passing `@Tst` method citations (`417/417` PASS across `43` Tier-1 suites), 7 compressed `Rule 8.5` Robolectric + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10266/`. |
+| `1.0.100` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Stage 6 Bounce 1/5 heal on `TST-UI-2818` (symmetric with `REQ-UI-2818` `v1.0.76`): added `AthleteProfileDesignGuidelineComplianceUiTest#athleteProfileContent_addMetricEntrySheet_preservesTypedValueAndTimestampAcrossParentRecomposition_tstUi2818_2`, paired `FTP | W/kg` symmetric height check, `>= 48.dp` `AlcoholPortionSelector` & all-5 DE/PL tag assertions, genuine `360.dp`/`130%` non-overflow CP/W' CTA assertion, refreshed unclipped DE/PL + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and regenerated SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10266/`. |

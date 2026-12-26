@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.time.LocalDate
@@ -108,6 +109,8 @@ private data class WellnessCanvasStyle(
     val sleepLaneLabel: String,
     val ratingsLaneLabel: String,
     val tagsLaneLabel: String,
+    val sleepAxisHoursIntFmt: String,
+    val sleepAxisHoursDecimalFmt: String,
     val locale: Locale
 )
 
@@ -185,7 +188,7 @@ fun MorningWellnessTrendCanvas(
 
 @Composable
 private fun rememberWellnessCanvasStyle(): WellnessCanvasStyle {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val isDarkTheme = TTColor.relativeLuminance(MaterialTheme.colorScheme.surface) < DARK_LUMINANCE_THRESHOLD
     return WellnessCanvasStyle(
         palette = TTColor.resolveWellnessPalette(isDarkTheme),
@@ -197,6 +200,8 @@ private fun rememberWellnessCanvasStyle(): WellnessCanvasStyle {
         sleepLaneLabel = stringResource(R.string.wellness_lane_sleep),
         ratingsLaneLabel = stringResource(R.string.wellness_lane_ratings),
         tagsLaneLabel = stringResource(R.string.wellness_lane_tags),
+        sleepAxisHoursIntFmt = stringResource(R.string.wellness_axis_hours_int_fmt),
+        sleepAxisHoursDecimalFmt = stringResource(R.string.wellness_axis_hours_decimal_fmt),
         locale = locale
     )
 }
@@ -360,7 +365,8 @@ private fun DrawScope.drawSleepDurationLane(
             end = Offset(layout.leftPad + layout.plotW, y),
             strokeWidth = 1.dp.toPx()
         )
-        drawContext.canvas.nativeCanvas.drawText("${hour}h", 2.dp.toPx(), y + 3.dp.toPx(), axisPaint)
+        val hourLabel = String.format(style.locale, style.sleepAxisHoursIntFmt, hour)
+        drawContext.canvas.nativeCanvas.drawText(hourLabel, 2.dp.toPx(), y + 3.dp.toPx(), axisPaint)
     }
 
     drawSleepBars(series, selectedDayIndex, layout, bottomY, laneH, maxH, style.palette.sleepBar)
@@ -384,7 +390,7 @@ private fun DrawScope.drawSleepTargetLine(
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f)
     )
     val targetPaint = createAxisLabelPaint(style.palette.sleepTargetLine, 9f)
-    val targetLabel = String.format(style.locale, "%.1fh", targetHours)
+    val targetLabel = String.format(style.locale, style.sleepAxisHoursDecimalFmt, targetHours)
     val textW = targetPaint.measureText(targetLabel)
     val textH = targetPaint.descent() - targetPaint.ascent()
     val padH = 3.dp.toPx()

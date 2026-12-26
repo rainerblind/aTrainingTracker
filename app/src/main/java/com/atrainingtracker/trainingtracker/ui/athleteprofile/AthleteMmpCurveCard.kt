@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +97,7 @@ import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
@@ -366,7 +368,7 @@ fun AthleteMmpCurveCard(
     showDensityHeatmap: Boolean? = null,
     onShowDensityHeatmapChange: ((Boolean) -> Unit)? = null
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val densityPalette = remember(isDarkSurface) { TTColor.resolveMmpDensityRamp(isDarkSurface) }
 
@@ -722,11 +724,12 @@ private fun AthleteMmpDensityTogglePill(
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
+            .heightIn(min = 48.dp)
             .semantics { selected = enabled }
             .clickable(role = Role.Switch, onClick = onToggle)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -835,7 +838,7 @@ private fun AthleteMmpScrubReadoutBar(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(48.dp)
                     .testTag("athlete_mmp_scrub_dismiss")
             ) {
                 Icon(
@@ -862,7 +865,9 @@ private fun MmpBenchmarkTile(
     val wPerKg = remember(benchmark, athleteWeightKg) {
         benchmark?.let { AthleteMmpMath.computeBenchmarkWPerKg(it.peakWatts, athleteWeightKg) }
     }
-    val wattsText = benchmark?.let { "${it.peakWatts.roundToInt()} W" } ?: "—"
+    val wattsText = benchmark?.let {
+        stringResource(R.string.workout_mmp_watts_format, it.peakWatts.roundToInt())
+    } ?: "—"
     val dateText = benchmark?.takeIf { it.timestampMs > 0L }?.let {
         AthleteMetricsPlotMath.formatShortDate(it.timestampMs, locale)
     } ?: ""
@@ -939,7 +944,10 @@ private fun MmpBenchmarkTile(
 
             if (wPerKg != null) {
                 Text(
-                    text = "${AthleteMetricsPlotMath.formatPowerToWeightValue(wPerKg, locale)} W/kg",
+                    text = stringResource(
+                        R.string.athlete_profile_w_per_kg_value_fmt,
+                        AthleteMetricsPlotMath.formatPowerToWeightValue(wPerKg, locale)
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -1047,6 +1055,8 @@ private fun AthleteMmpCurveCanvas(
     val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
     val latestCurrentDurationSec by rememberUpdatedState(scrubReadout?.durationSeconds)
     val latestHaptic by rememberUpdatedState(hapticFeedback)
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
+    val wattsCompactFmt = stringResource(R.string.athlete_profile_mmp_watts_compact_fmt)
 
     val gestureModifier = Modifier.pointerInput(Unit) {
         detectMmpTapAndLongPressScrub(
@@ -1093,7 +1103,7 @@ private fun AthleteMmpCurveCanvas(
         for (i in 0..ySteps) {
             val frac = i.toFloat() / ySteps
             val y = topPadding + (1f - frac) * plotHeight
-            val wattsLabel = "${(frac * maxWatts).roundToInt()}W"
+            val wattsLabel = String.format(currentLocale, wattsCompactFmt, (frac * maxWatts).roundToInt())
 
             drawLine(
                 color = outlineColor.copy(alpha = 0.45f),
@@ -1277,7 +1287,7 @@ private fun AthleteMmpCurveCanvas(
                 radius = 2.dp.toPx(),
                 center = offset
             )
-            val label = "${point.watts.roundToInt()}W"
+            val label = String.format(currentLocale, wattsCompactFmt, point.watts.roundToInt())
             val halfLabel = valuePaint.measureText(label) / 2f
             val minLabelX = leftPadding + halfLabel + 6.dp.toPx()
             val maxLabelX = (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(minLabelX)

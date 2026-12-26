@@ -2,8 +2,10 @@ package com.atrainingtracker.trainingtracker.ui.common
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
@@ -107,5 +109,36 @@ object DateTimeUtils {
                 }
             }
         }
+    }
+
+    /**
+     * Converts a local epoch millisecond timestamp to UTC midnight epoch milliseconds for
+     * Material 3 `DatePicker` (`rememberDatePickerState`), preserving the exact calendar day
+     * in [zoneId] without `+/-1` day timezone shift (`REQ-UI-2818.2`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun localEpochMillisToUtcDatePickerMillis(
+        localEpochMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val localDate = Instant.ofEpochMilli(localEpochMs).atZone(zoneId).toLocalDate()
+        return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    /**
+     * Converts UTC midnight epoch milliseconds returned by Material 3 `DatePicker` back into a
+     * local epoch millisecond timestamp anchored at local noon (`12:00`) in [zoneId], guaranteeing
+     * that the picked calendar day never shifts `+/-1` day across DST boundaries or UTC offsets
+     * (`REQ-UI-2818.2`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun utcDatePickerMillisToLocalEpochMillis(
+        utcPickerMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val pickedDate = Instant.ofEpochMilli(utcPickerMs).atZone(ZoneOffset.UTC).toLocalDate()
+        return pickedDate.atTime(LocalTime.NOON).atZone(zoneId).toInstant().toEpochMilli()
     }
 }

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagBadgesRow
 import com.atrainingtracker.trainingtracker.ui.hrv.SleepScheduleMath
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -296,7 +297,7 @@ private fun MorningWellnessDayReadoutHeader(
     visibility: MorningWellnessVisibilityConfig,
     palette: TTColor.WellnessChartPalette
 ) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     Surface(
         modifier = Modifier
             .fillMaxWidth()

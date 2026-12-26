@@ -76,6 +76,7 @@ import com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint
 import com.atrainingtracker.trainingtracker.physiology.PmcSummaryResult
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.dialogs.PmcAcwrInfoDialog
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -102,7 +103,7 @@ fun PerformanceManagementChartCard(
     showChronic28dOverlay: Boolean? = null,
     onToggleChronic28dOverlay: ((Boolean) -> Unit)? = null
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val neutralBorderColor = MaterialTheme.colorScheme.outlineVariant
     val ctlLabel = stringResource(R.string.athlete_profile_pmc_ctl_label)
     val atlLabel = stringResource(R.string.athlete_profile_pmc_atl_label)
@@ -174,7 +175,7 @@ private fun PmcCardHeaderRow(onInfoClick: () -> Unit) {
         IconButton(
             onClick = onInfoClick,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .testTag("pmc_info_button")
         ) {
             Icon(
@@ -490,7 +491,7 @@ fun PerformanceManagementChartCanvas(
         return
     }
 
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
     val colors = PmcCanvasColors(
         ctl = TTColor.PmcCtlBlue,

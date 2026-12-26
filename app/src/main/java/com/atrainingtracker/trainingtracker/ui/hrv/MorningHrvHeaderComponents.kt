@@ -19,12 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -75,7 +68,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -97,7 +89,6 @@ private const val HEADER_DIVIDER_ALPHA = 0.4f
 private const val BANNER_BG_ALPHA = 0.14f
 private const val BANNER_BORDER_ALPHA = 0.45f
 private const val LOCKED_ICON_ALPHA = 0.65f
-private const val PINNED_PULSE_MIN_SCALE = 1.0f
 private const val PINNED_PULSE_MAX_SCALE = 1.2f
 private const val PINNED_PULSE_DURATION_MS = 600
 private const val PINNED_WARNING_BORDER_ALPHA = 0.7f
@@ -157,8 +148,9 @@ private fun ProtocolHintHeaderRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onToggle)
-            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+            .padding(start = 12.dp, top = 0.dp, bottom = 0.dp, end = 0.dp)
             .testTag("morning_hrv_protocol_toggle")
     ) {
         Icon(
@@ -185,7 +177,7 @@ private fun ProtocolHintHeaderRow(
         IconButton(
             onClick = onDismiss,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .testTag("morning_hrv_protocol_dismiss_button")
         ) {
             Icon(
@@ -258,8 +250,9 @@ private fun PostureDurationSummaryRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .then(if (isLocked) Modifier else Modifier.clickable(onClick = onToggle))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag("morning_hrv_posture_duration_summary")
     ) {
         Text(
@@ -379,7 +372,7 @@ private fun DurationSegmentedRow(
     SingleChoiceSegmentedButtonRow(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp)
+            .heightIn(min = 48.dp)
     ) {
         val durations = listOf(
             MorningHrvCheckViewModel.DURATION_STANDARD_SEC to stringResource(R.string.morning_hrv_duration_60s),
@@ -422,7 +415,7 @@ private fun localizedPostureLabel(posture: HrvPosture): String = when (posture) 
  * (`REQ-PER-032.1`, `ATT-10003`, `ATT-10004`, `ATT-10165`, `ATT-10349`).
  *
  * Keeps height strictly constant across all 5 phases, warning states, signal dropouts, adaptive
- * extensions, and completed results by keeping all actions inline in Row 1 (`36.dp`) and swapping
+ * extensions, and completed results by keeping all actions inline in Row 1 (`48.dp`) and swapping
  * the status pill, Row 2 primary/HR/trailing telemetry, and `UnifiedHrvProgressBar` in-place.
  */
 @Composable
@@ -438,16 +431,6 @@ internal fun PinnedLiveHrvBar(
 ) {
     val palette = rememberPacingWarningPalette()
     val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
-    val infiniteTransition = rememberInfiniteTransition(label = "PinnedHeartbeatTransition")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = PINNED_PULSE_MIN_SCALE,
-        targetValue = PINNED_PULSE_MAX_SCALE,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = PINNED_PULSE_DURATION_MS, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PinnedPulseScale"
-    )
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -457,8 +440,8 @@ internal fun PinnedLiveHrvBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             PinnedLiveHrvTopRow(
                 uiState = uiState,
@@ -474,7 +457,6 @@ internal fun PinnedLiveHrvBar(
             PinnedLiveHrvMetricsRow(
                 uiState = uiState,
                 errorText = errorText,
-                pulseScale = pulseScale,
                 palette = palette
             )
             UnifiedHrvProgressBar(
@@ -658,7 +640,7 @@ private fun PinnedLiveHrvTopRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp),
+            .height(48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -770,7 +752,7 @@ private fun PinnedFilledActionButton(
         shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         modifier = Modifier
-            .height(36.dp)
+            .height(48.dp)
             .testTag(tag)
     ) {
         PinnedActionButtonLabel(text = text)
@@ -788,7 +770,7 @@ private fun PinnedOutlinedActionButton(
         shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         modifier = Modifier
-            .height(36.dp)
+            .height(48.dp)
             .testTag(tag)
     ) {
         PinnedActionButtonLabel(text = text)
@@ -847,16 +829,21 @@ private fun PinnedLiveHrvPhasePill(style: PinnedPhasePillStyle) {
 private fun PinnedLiveHrvMetricsRow(
     uiState: MorningHrvUiState,
     errorText: String?,
-    pulseScale: Float,
     palette: PacingWarningPalette
 ) {
     val isCompleted = uiState.phase == MorningHrvPhase.COMPLETED
     val isReady = uiState.phase == MorningHrvPhase.READY
+    val isActivePhase = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
     val displayedHr = when {
         isCompleted -> uiState.computedEntry?.restingHrBpm ?: uiState.currentHeartRateBpm
         isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR -> null
         else -> uiState.currentHeartRateBpm
     }
+    val shouldPulse = isActivePhase &&
+        displayedHr != null &&
+        uiState.sensorReadiness != MorningHrvSensorReadiness.NO_HR_SENSOR
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -866,8 +853,7 @@ private fun PinnedLiveHrvMetricsRow(
         PinnedLiveHrvPrimaryMetric(uiState = uiState, errorText = errorText, palette = palette)
         PinnedLiveHrvHeartRateItem(
             heartRateBpm = displayedHr,
-            pulseScale = pulseScale,
-            animatePulse = !isCompleted
+            animatePulse = shouldPulse
         )
         PinnedLiveHrvTrailingTelemetry(
             uiState = uiState,
@@ -943,7 +929,6 @@ private fun resolvePinnedPrimaryMetricText(uiState: MorningHrvUiState): String =
 @Composable
 private fun PinnedLiveHrvHeartRateItem(
     heartRateBpm: Int?,
-    pulseScale: Float,
     animatePulse: Boolean = true
 ) {
     val hasActiveBpm = heartRateBpm != null
@@ -951,16 +936,18 @@ private fun PinnedLiveHrvHeartRateItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.Favorite,
-            contentDescription = null,
-            tint = if (hasActiveBpm) TTColor.HeartRateRed else MaterialTheme.colorScheme.outline,
-            modifier = Modifier
-                .size(20.dp)
-                .scale(if (hasActiveBpm && animatePulse) pulseScale else PINNED_PULSE_MIN_SCALE)
+        PulsingHeartIcon(
+            isPulsing = hasActiveBpm && animatePulse,
+            hasActiveBpm = hasActiveBpm,
+            iconSize = 20.dp,
+            maxScale = PINNED_PULSE_MAX_SCALE,
+            durationMs = PINNED_PULSE_DURATION_MS,
+            modifier = Modifier.testTag("morning_hrv_pinned_heart_icon")
         )
         Text(
-            text = heartRateBpm?.let { "$it bpm" } ?: "-- bpm",
+            text = heartRateBpm?.let {
+                stringResource(R.string.hrv_value_bpm_fmt, it)
+            } ?: stringResource(R.string.hrv_value_placeholder_bpm),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,

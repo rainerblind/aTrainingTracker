@@ -514,4 +514,11 @@
     <string name="morning_hrv_active_slot_no_sensor_body">Connect an ECG strap or optical PPI sensor for HRV. You can log wellness below.</string>
     <string name="morning_hrv_active_slot_no_rr_body">HR connected; waiting for RR/PPI beats. Check contact or wait for sensor lock.</string>
     <string name="morning_hrv_active_slot_ready_body">HRV signal ready. Tap Start above when still, or log Sleep &amp; Wellness below.</string>
+    <!-- Design Guideline 9-locale HRV/Wellness units & summary formats (ATT-10266 / REQ-UI-2818.4) -->
+    <string name="hrv_history_metrics_summary_fmt">ln(rMSSD): %1$s | rMSSD: %2$s | HR: %3$s</string>
+    <string name="hrv_value_ms_fmt">%1$.1f ms</string>
+    <string name="hrv_value_bpm_fmt">%1$d bpm</string>
+    <string name="hrv_value_placeholder_bpm">-- bpm</string>
+    <string name="wellness_axis_hours_int_fmt">%1$dh</string>
+    <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
 </resources>

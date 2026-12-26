@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import java.util.Locale
 
@@ -109,7 +111,7 @@ fun HrvSleepSummaryRow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val summary = SleepSummaryFormatter.formatSleepSummary(entry, context, locale) ?: return
 
     Row(
@@ -148,7 +150,7 @@ internal fun SleepBedtimeWakeInputSection(
     modifier: Modifier = Modifier
 ) {
     var activePickerTarget by remember { mutableStateOf<SleepTimePickerTarget?>(null) }
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val durationText = SleepScheduleMath.formatDuration(durationMinutes, locale)
 
     Column(
@@ -275,7 +277,8 @@ private fun SleepTimeStepperRow(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             SleepStepButton(
@@ -297,7 +300,13 @@ private fun SleepStepButton(label: String, tag: String, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .testTag(tag)
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -314,11 +323,12 @@ internal fun SleepTimePickerBottomSheet(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     val normalized = SleepScheduleMath.normalizeMinutes(initialMinutes)
     val pickerState = rememberTimePickerState(
         initialHour = normalized / SleepScheduleMath.MINUTES_PER_HOUR,
         initialMinute = normalized % SleepScheduleMath.MINUTES_PER_HOUR,
-        is24Hour = true
+        is24Hour = DateFormat.is24HourFormat(context)
     )
 
     AppModalBottomSheet(
@@ -334,7 +344,8 @@ internal fun SleepTimePickerBottomSheet(
                 Text(
                     text = stringResource(R.string.cancel),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Button(
@@ -347,7 +358,8 @@ internal fun SleepTimePickerBottomSheet(
                 Text(
                     text = stringResource(R.string.save),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
