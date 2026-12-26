@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.climbs
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.After
@@ -46,6 +47,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_detectsValidClimbAndCalculatesCategory() {
         // Construct a 2000m climb with 120m gain (6% average gradient)
         // Score = 2000 * 6 = 12000 -> CAT_4
@@ -83,6 +85,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.2")
     fun detectClimbs_usesLocaleAwareGradeFormattingInClimbTitle() {
         val points = mutableListOf<PathPoint>()
         for (i in 0..10) {
@@ -114,6 +117,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_ignoresFlatOrDescendingTracks() {
         // Flat track of 5000m at constant 150m altitude
         val flatPoints = (0..50).map { i ->
@@ -139,6 +143,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_toleratesMicroDipsWithinClimb() {
         // 1500m climb with a small 5m dip over 50m in the middle
         val points = mutableListOf<PathPoint>()
@@ -161,6 +166,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_assignsCorrectClimbCategories() {
         assertEquals(ClimbCategory.HC, ClimbCategory.fromScore(85000.0))
         assertEquals(ClimbCategory.CAT_1, ClimbCategory.fromScore(65000.0))
@@ -175,6 +181,7 @@ class ClimbDetectorTest {
      * via maxOf(i + 1, peakIdx) in near-linear O(N) time on a 10,000-point route (<= 100 ms).
      */
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_advancesInLinearTimeOnLargeRoute() {
         // Generate a 10,000-point route with rolling non-viable ripples (5m gain, 100m length)
         val points = ArrayList<PathPoint>(10000)
@@ -202,6 +209,7 @@ class ClimbDetectorTest {
      * before summit dilution.
      */
     @Test
+    @Tst("TST-MAP-029", "TST-GEO-005.4")
     fun detectClimbs_detectsSteepClimbEmbeddedInGentleAscent() {
         // Route profile:
         // Section 1: 0 to 1000m @ 1.0% (10m gain: 100m -> 110m)
@@ -238,6 +246,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-CLM-009.1", "TST-GEO-005.4")
     fun testDetectClimbs_rejectsAltitudeStepSpikesAndExtremeGradients() {
         // REQ-CLM-009.1 / TST-CLM-009.1:
         // 1. Extreme 104.6% climb (541m length, 602m -> 1168m gain = 566m gain)
@@ -272,6 +281,7 @@ class ClimbDetectorTest {
     }
 
     @Test
+    @Tst("TST-STB-021.1", "TST-GEO-005.4")
     fun detectClimbs_detachesPathPointsFromInputList() {
         // TST-STB-021.1: Climb.pathPoints must be copied out of the input point buffer via .toList()
         // so mutating the source list or garbage-collecting the full activity track does not fail or pin memory.
@@ -298,5 +308,61 @@ class ClimbDetectorTest {
 
         assertEquals(16, captured.size)
         assertEquals(expectedEnd, captured.last())
+    }
+
+    @Test
+    @Tst("TST-GEO-005.1")
+    fun detectClimbs_filtersNonFinitePointsGuardsNegativeDeltaDistAndTrimsTrailingSpike() {
+        // 1. NaN / Infinity altitude or distance points are filtered without poisoning detection
+        val nonFinitePoints = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            nonFinitePoints.add(PathPoint(i * 100.0, LatLng(48.0 + i * 0.0009, 11.0), 100.0 + i * 6.0))
+        }
+        nonFinitePoints.add(3, PathPoint(250.0, LatLng(48.0025, 11.0), Double.NaN))
+        nonFinitePoints.add(6, PathPoint(Double.POSITIVE_INFINITY, LatLng(48.005, 11.0), 130.0))
+        val nonFiniteClimbs = ClimbDetector.detectClimbs(nonFinitePoints)
+        assertEquals(1, nonFiniteClimbs.size)
+        assertTrue(nonFiniteClimbs.single().avgGradePercent.isFinite())
+
+        // 2. Negative deltaDist breaks candidate scan without distorting dipDistance
+        val backwardDistPoints = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            backwardDistPoints.add(PathPoint(i * 100.0, LatLng(48.1 + i * 0.0009, 11.0), 200.0 + i * 6.0))
+        }
+        // Backward distance glitch after a 10m dip -> must break cleanly and preserve 0..10 climb
+        backwardDistPoints.add(PathPoint(1050.0, LatLng(48.1105, 11.0), 255.0))
+        backwardDistPoints.add(PathPoint(850.0, LatLng(48.1085, 11.0), 252.0))
+        val backwardClimbs = ClimbDetector.detectClimbs(backwardDistPoints)
+        assertEquals(1, backwardClimbs.size)
+        assertEquals(1000.0, backwardClimbs.single().distanceMeters, 1.0)
+
+        // 3. Valid 1000m @ 6% climb followed by a trailing steep summit spike (8m, +24m = 300% grade)
+        // must trim the spike and recover the valid prior sub-climb instead of discarding [startIdx, peakIdx]
+        val trailingSpikePoints = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            trailingSpikePoints.add(PathPoint(i * 100.0, LatLng(48.2 + i * 0.0009, 11.0), 300.0 + i * 6.0))
+        }
+        trailingSpikePoints.add(PathPoint(1008.0, LatLng(48.2091, 11.0), 384.0)) // +24m in 8m (300% spike)
+        val recoveredClimbs = ClimbDetector.detectClimbs(trailingSpikePoints)
+        assertEquals("Prior valid 1000m climb must be recovered after trimming trailing spike", 1, recoveredClimbs.size)
+        assertEquals(1000.0, recoveredClimbs.single().distanceMeters, 1.0)
+        assertEquals(60.0, recoveredClimbs.single().elevationGainMeters, 1.0)
+    }
+
+    @Test
+    @Tst("TST-GEO-005.1")
+    fun detectClimbs_preservesValidClimbAfterBackwardDistanceResetWithLargeAltitudeDrop() {
+        val points = mutableListOf<PathPoint>()
+        for (i in 0..10) {
+            points.add(PathPoint(i * 100.0, LatLng(48.3 + i * 0.0009, 11.0), 100.0 + i * 6.0))
+        }
+        // Backward distance reset (e.g., track restart at valley 0m, -60m altitude drop) must not trigger
+        // post-summit forward calibration snap rejection
+        points.add(PathPoint(0.0, LatLng(48.3, 11.0), 100.0))
+
+        val climbs = ClimbDetector.detectClimbs(points)
+        assertEquals("Valid climb before backward distance reset must be preserved", 1, climbs.size)
+        assertEquals(1000.0, climbs.single().distanceMeters, 1.0)
+        assertEquals(60.0, climbs.single().elevationGainMeters, 1.0)
     }
 }

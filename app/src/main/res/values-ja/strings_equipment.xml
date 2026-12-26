@@ -25,4 +25,7 @@
     <string name="equipment_tpms_front_legend">前輪</string>
     <string name="equipment_tpms_rear_legend">後輪</string>
     <string name="equipment_tpms_unspecified_legend">ホイールセンサー</string>
+    <string name="equipment_tpms_reset_baseline_confirm_title">タイヤ空気圧の基準値をリセットしますか？</string>
+    <string name="equipment_tpms_reset_baseline_confirm_message">連携されたホイールセンサーの保存済み空気圧基準値を消去します。新しい基準値は次回のライドで自動的に学習されます。</string>
+    <string name="equipment_name_required">名前を入力してください</string>
 </resources>

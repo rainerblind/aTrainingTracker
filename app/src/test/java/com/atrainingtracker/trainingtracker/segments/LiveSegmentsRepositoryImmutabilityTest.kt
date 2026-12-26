@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -125,6 +126,7 @@ class LiveSegmentsRepositoryImmutabilityTest {
      * and no setter methods exist.
      */
     @Test
+    @Tst("TST-MAP-067.2", "TST-GEO-005.4")
     fun testLiveSegmentMath_allDeclaredFieldsAreFinal_noSettersExist() {
         val mathClass = LiveSegmentMath::class.java
 
@@ -157,6 +159,7 @@ class LiveSegmentsRepositoryImmutabilityTest {
      * new instances and leaves the input LiveSegment and LiveSegmentMath instances untouched.
      */
     @Test
+    @Tst("TST-MAP-067.2", "TST-GEO-005.4")
     fun testProcessLiveSegmentUpdate_preservesImmutability_doesNotInPlaceMutate() {
         val initialSegment = repository.calculateInitialLiveSegmentState(sampleSegment)
         assertNotNull(initialSegment)

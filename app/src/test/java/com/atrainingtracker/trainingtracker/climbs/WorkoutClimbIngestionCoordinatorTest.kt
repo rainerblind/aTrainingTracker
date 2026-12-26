@@ -305,4 +305,41 @@ class WorkoutClimbIngestionCoordinatorTest {
             // Expected
         }
     }
+
+    @Test
+    @Tst("TST-CLM-012.1", "TST-GEO-005.4")
+    fun extractAndPersistClimbs_handlesEmptyShortPointsAndExceptionFallback() = runBlocking {
+        // 1. Empty / single point track returns emptyList without hitting DB
+        val emptyResult = WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+            context = mockContext,
+            workoutId = 201L
+        ) { emptyList() }
+        assertTrue(emptyResult.isEmpty())
+
+        val singleResult = WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+            context = mockContext,
+            workoutId = 202L
+        ) { listOf(PathPoint(0.0, LatLng(47.0, 11.0), 500.0)) }
+        assertTrue(singleResult.isEmpty())
+        coVerify(exactly = 0) { mockClimbsDb.insertClimbsWithDeduplicationBatch(any(), any()) }
+
+        // 2. Provider exception is swallowed when rethrowErrors = false and rethrown when rethrowErrors = true
+        val swallowed = WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+            context = mockContext,
+            workoutId = 203L,
+            rethrowErrors = false
+        ) { throw IllegalStateException("boom") }
+        assertTrue(swallowed.isEmpty())
+
+        try {
+            WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+                context = mockContext,
+                workoutId = 204L,
+                rethrowErrors = true
+            ) { throw IllegalStateException("boom") }
+            fail("Expected IllegalStateException when rethrowErrors=true")
+        } catch (_: IllegalStateException) {
+            // Expected
+        }
+    }
 }

@@ -88,6 +88,9 @@ fun EquipmentTabsScreen(
     val allSensors by viewModel.allRemoteSensors.collectAsState()
     val bikeSensors by viewModel.bikeSensors.collectAsState()
     val shoeSensors by viewModel.shoeSensors.collectAsState()
+    val bikeSportTypes by viewModel.bikeSportTypes.collectAsState()
+    val runSportTypes by viewModel.runSportTypes.collectAsState()
+    val detailedStatsSheet by viewModel.detailedStatsSheet.collectAsState()
     val selectedCircumferenceHistory by viewModel.selectedCircumferenceHistory.collectAsState()
     val selectedFootPodCalibrationHistory by viewModel.selectedFootPodCalibrationHistory.collectAsState()
 
@@ -102,12 +105,10 @@ fun EquipmentTabsScreen(
         onDispose {
             viewModel.observeCircumferenceHistory(null)
             viewModel.observeFootPodCalibrationHistory(null)
+            viewModel.dismissDetailedStats()
         }
     }
     var itemToDelete by remember { mutableStateOf<EquipmentItem?>(null) }
-
-    // State for the Stats Sheet
-    var statsToShow by remember { mutableStateOf<Pair<String, List<StatsData>>?>(null) }
 
     // State for creating new equipment
     var isAddingNew by remember { mutableStateOf(false) }
@@ -145,11 +146,7 @@ fun EquipmentTabsScreen(
                             items = bikes,
                             emptyMessage = stringResource(R.string.equipment_no_bikes),
                             onConfigClick = { itemToConfigure = it },
-                            onStatsClick = { item ->
-                                val periods = viewModel.getDetailedStats(item.name, item.id, item.firstUsed)
-                                val allStats = listOf(item.statsData) + periods
-                                statsToShow = Pair(item.name, allStats)
-                            },
+                            onStatsClick = { item -> viewModel.loadDetailedStats(item) },
                             onDelete = { itemToDelete = it },
                             appBarOffsetPx = connection.appBarOffset,
                             headerHeightPx = appBarMaxHeightPx.toFloat()
@@ -160,11 +157,7 @@ fun EquipmentTabsScreen(
                             items = shoes,
                             emptyMessage = stringResource(R.string.equipment_no_shoes),
                             onConfigClick = { itemToConfigure = it },
-                            onStatsClick = { item ->
-                                val periods = viewModel.getDetailedStats(item.name, item.id, item.firstUsed)
-                                val allStats = listOf(item.statsData) + periods
-                                statsToShow = Pair(item.name, allStats)
-                            },
+                            onStatsClick = { item -> viewModel.loadDetailedStats(item) },
                             onDelete = { itemToDelete = it },
                             appBarOffsetPx = connection.appBarOffset,
                             headerHeightPx = appBarMaxHeightPx.toFloat()
@@ -255,7 +248,7 @@ fun EquipmentTabsScreen(
     if (isAddingNew) {
         val isBikeTab = pagerState.currentPage == 0
         val availableSensors = if (isBikeTab) bikeSensors else shoeSensors
-        val availableSportTypes = if (isBikeTab) viewModel.bikeSportTypes else viewModel.runSportTypes
+        val availableSportTypes = if (isBikeTab) bikeSportTypes else runSportTypes
 
         // Create a blank template
         val newItem = EquipmentItem(
@@ -319,7 +312,7 @@ fun EquipmentTabsScreen(
     itemToConfigure?.let { item ->
         // Determine which sensor list to use
         val availableSensors = if (item.isBike) bikeSensors else shoeSensors
-        val availableSportTypes = if (item.isBike) viewModel.bikeSportTypes else viewModel.runSportTypes
+        val availableSportTypes = if (item.isBike) bikeSportTypes else runSportTypes
         val historyRecords = if (item.isBike) selectedCircumferenceHistory else emptyList()
         val footPodHistoryRecords = if (!item.isBike) selectedFootPodCalibrationHistory else emptyList()
 
@@ -349,11 +342,11 @@ fun EquipmentTabsScreen(
     }
 
     // Show Stats Sheet
-    statsToShow?.let { (name, data) ->
+    detailedStatsSheet?.let { (name, data) ->
         RichStatsSheet(
             title = name,
             periodStats = data,
-            onDismiss = { statsToShow = null },
+            onDismiss = { viewModel.dismissDetailedStats() },
             onStatsClick = { onNavigateToWorkouts(it) }
         )
     }

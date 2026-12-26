@@ -279,6 +279,97 @@ BUILD_CONFIG_FILES = frozenset({
     "app/src/play/AndroidManifest.xml",
     "app/src/opensource/AndroidManifest.xml",
 })
+# Canonical gate/governance control-plane paths whose edits auto-classify/escalate
+# tickets to tier-a for second-vendor Stage 6 Cold Review (ATT-10509 / Q50-11).
+CONTROL_PLANE_EXACT_PATHS = (
+    "tools/auto_gate.py",
+    "tools/po_weekly_session.py",
+    "tools/verify_requirement_governance.py",
+    ".agents/rules/aspice_governance.md",
+)
+CONTROL_PLANE_JIRA_UTIL_PATH = "tools/jira_util.py"
+CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS = frozenset({
+    "_require_agent2_role",
+    "check_gate",
+    "_verify_stage_subtask_has_agent2_pass",
+    "gate_verdict",
+    "validate_gate_verdict_content",
+    "_verify_bug_stage5_fix_evidence",
+    "_has_non_fix_bug_resolution",
+    "verify_stage2_id_reservations",
+    "final_review_verdict",
+    "parse_final_review_verdict_cli_args",
+    "verify_stage6_pass_verdict",
+    "validate_stage6_review_structure",
+    "validate_clean_review_text",
+    "count_final_review_bounces",
+    "_resolve_bounce_stage_ids",
+    "_validate_stage6_probe_window_and_reuse",
+    "extract_stage6_probe_ids",
+    "normalize_stage6_quota_probe",
+    "_normalize_probe_id",
+    "_sanitize_provenance_token",
+    "infer_vendor_for_model",
+    "parse_stage6_provenance_fields",
+    "parse_stage6_provenance_from_comments",
+    "get_stage6_provenance",
+    "parse_actor_provenance_from_comments",
+    "resolve_actor_agentapi_metadata",
+    "resolve_agentapi_conversation_provenance",
+    "_die_stage6",
+    "_resolve_auto_gate_repo_root",
+    "_enforce_auto_gate_before_stage6",
+    "_evaluate_auto_gate_status",
+    "_has_verified_ticket_evidence_bundle",
+    "append_post_hoc_rereview_queue_row",
+    "insert_post_hoc_rereview_queue_row_lines",
+    "_resolve_auto_escalated_origin_tier",
+    "_evaluate_qa_gate_progression",
+})
+CONTROL_PLANE_JIRA_VERDICT_CONST_PREFIXES = (
+    "ALLOWED_STAGE6_",
+    "CANONICAL_STAGE6_",
+    "KNOWN_STAGE6_",
+    "KNOWN_PLAN_MODEL_",
+    "MAX_STAGE6_",
+    "STAGE6_",
+    "FINAL_REVIEW_",
+    "ACTOR_PROVENANCE_",
+)
+CONTROL_PLANE_JIRA_VERDICT_CONSTANTS = frozenset({
+    "MAX_STAGE6_BOUNCES",
+    "STAGE6_OUTAGE_PROBE_STALL_MINUTES",
+    "STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS",
+    "STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES",
+    "ALLOWED_STAGE6_VENDORS",
+    "ALLOWED_STAGE6_FALLBACK_REASONS",
+    "CANONICAL_STAGE6_MODELS",
+    "KNOWN_PLAN_MODEL_METADATA",
+    "KNOWN_STAGE6_PLAN_MODEL_VENDORS",
+    "KNOWN_STAGE6_PROVENANCE_KEYS",
+    "STAGE6_PROVENANCE_KEY_BOUNDARY_RE",
+    "STAGE6_PROVENANCE_LINE_RE",
+    "STAGE6_PROBE_UUID_RE",
+    "STAGE6_PROBE_TRUNCATED_UUID_RE",
+    "STAGE6_PROBE_CONV_TOKEN_RE",
+    "STAGE6_PROBE_CONTEXT_TOKEN_RE",
+    "FINAL_REVIEW_BOUNCE_RE",
+    "FINAL_REVIEW_PASS_TAG",
+    "FINAL_REVIEW_ESCALATED_TAG",
+    "FINAL_REVIEW_PASS_RE",
+    "FINAL_REVIEW_ESCALATED_RE",
+    "ACTOR_PROVENANCE_LINE_RE",
+})
+_CONTROL_PLANE_JIRA_FN_ALT = "|".join(re.escape(n) for n in sorted(CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS))
+_CONTROL_PLANE_JIRA_CONST_PREFIX_ALT = "|".join(re.escape(p) for p in CONTROL_PLANE_JIRA_VERDICT_CONST_PREFIXES)
+_JIRA_VERDICT_DIFF_TOKEN_RE = re.compile(
+    r"""["'](?:final[-_]review[-_]verdict|gate[-_]verdict)["']"""
+    rf"""|\bdef\s+(?:{_CONTROL_PLANE_JIRA_FN_ALT})\b"""
+    rf"""|\b(?:{_CONTROL_PLANE_JIRA_FN_ALT})\s*\("""
+    rf"""|\b(?:{_CONTROL_PLANE_JIRA_CONST_PREFIX_ALT})[A-Z0-9_]+\b"""
+)
+_AUTO_ESCALATION_REASON_TOKENS = ("att-10509", "auto-classification", "control-plane")
+_UNIFIED_HUNK_RE = re.compile(r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$")
 _JVM_PKG_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;?", re.MULTILINE)
 _JVM_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.*]*)\s*;?", re.MULTILINE)
 _JVM_DECL_RE = re.compile(
@@ -1178,6 +1269,9 @@ def lint_ticket_deliverables(ticket_key, tier, repo_root=REPO_ROOT):
             cand = os.path.join(repo_root, "docs", "engineering", sub, suffix)
             if os.path.isfile(cand):
                 paths.append(cand)
+        combined_cand = os.path.join(repo_root, "docs", "engineering", "tickets", f"{ticket_key}.md")
+        if os.path.isfile(combined_cand):
+            paths.append(combined_cand)
 
     errors = []
     for p in paths:
@@ -3395,6 +3489,23 @@ def run_android_tests(
     }
 
 
+def _strip_leading_rel_prefix(path_str):
+    s = str(path_str or "").replace("\\", "/")
+    while s.startswith(("/", "./")):
+        if s.startswith("./"):
+            s = s[2:]
+        else:
+            s = s[1:]
+    return s
+
+
+def _is_control_plane_jira_constant(name):
+    return bool(name) and (
+        name in CONTROL_PLANE_JIRA_VERDICT_CONSTANTS
+        or name.startswith(CONTROL_PLANE_JIRA_VERDICT_CONST_PREFIXES)
+    )
+
+
 def _normalize_repo_rel_path(path, repo_root=REPO_ROOT):
     """Normalize an absolute, worktree, or relative path to forward-slash repo-relative form."""
     raw = str(path or "").strip().replace("\\", "/")
@@ -3403,10 +3514,259 @@ def _normalize_repo_rel_path(path, repo_root=REPO_ROOT):
     for base in {os.path.abspath(repo_root), os.path.realpath(repo_root)}:
         norm_base = base.replace("\\", "/").rstrip("/") + "/"
         if raw.startswith(norm_base):
-            return raw[len(norm_base):].lstrip("./")
+            return _strip_leading_rel_prefix(raw[len(norm_base):])
     if "/app/src/" in raw:
-        return "app/src/" + raw.rsplit("/app/src/", 1)[1].lstrip("./")
-    return raw.lstrip("./")
+        return "app/src/" + _strip_leading_rel_prefix(raw.rsplit("/app/src/", 1)[1])
+    return _strip_leading_rel_prefix(raw)
+
+
+def _jira_util_ast_verdict_spans(jira_util_path):
+    """
+    Return [(start_lineno, end_lineno, symbol_name), ...] for verdict enforcement
+    functions, module-level Stage 6/verdict constants (including multi-line assignments),
+    and gate-verdict/final-review-verdict CLI dispatch branches in tools/jira_util.py.
+    """
+    if not jira_util_path or not os.path.isfile(jira_util_path):
+        return []
+    try:
+        with open(jira_util_path, "r", encoding="utf-8", errors="replace") as fh:
+            src = fh.read()
+        tree = ast.parse(src, filename=jira_util_path)
+    except (OSError, SyntaxError):
+        return []
+    spans = []
+    verdict_cli_cmds = frozenset({"gate-verdict", "gate_verdict", "final-review-verdict", "final_review_verdict"})
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            end_ln = getattr(node, "end_lineno", None) or node.lineno
+            for tgt in targets:
+                if isinstance(tgt, ast.Name) and _is_control_plane_jira_constant(tgt.id):
+                    spans.append((node.lineno, end_ln, tgt.id))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS:
+            end_ln = getattr(node, "end_lineno", None) or node.lineno
+            spans.append((node.lineno, end_ln, node.name))
+        elif isinstance(node, ast.If) and node.body:
+            matched_cmd = None
+            for sub in ast.walk(node.test):
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and sub.value in verdict_cli_cmds:
+                    matched_cmd = sub.value
+                    break
+            if matched_cmd:
+                start_ln = getattr(node.test, "lineno", node.lineno)
+                end_ln = getattr(node.body[-1], "end_lineno", None) or node.body[-1].lineno
+                spans.append((start_ln, end_ln, matched_cmd))
+    return spans
+
+
+def _collect_jira_util_diff_text(repo_root=REPO_ROOT, base_ref="develop"):
+    """
+    Collect unified diff hunks (-U0) for tools/jira_util.py directly from
+    git merge-base(base_ref, HEAD) against the working tree so hunk coordinates
+    always match working-tree AST spans even when uncommitted lines shift commits.
+    """
+    if base_ref:
+        try:
+            mb = subprocess.run(
+                ["git", "-C", repo_root, "merge-base", base_ref, "HEAD"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            merge_base = (mb.stdout or "").strip()
+            if mb.returncode == 0 and merge_base:
+                proc = subprocess.run(
+                    ["git", "-C", repo_root, "diff", "-U0", merge_base, "--", CONTROL_PLANE_JIRA_UTIL_PATH],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+                if proc.returncode == 0:
+                    return proc.stdout or ""
+        except Exception:
+            pass
+    try:
+        proc = subprocess.run(
+            ["git", "-C", repo_root, "diff", "-U0", "HEAD", "--", CONTROL_PLANE_JIRA_UTIL_PATH],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout or ""
+    except Exception:
+        pass
+    chunks = []
+    for cmd in (
+        ["git", "-C", repo_root, "diff", "-U0", "--", CONTROL_PLANE_JIRA_UTIL_PATH],
+        ["git", "-C", repo_root, "diff", "-U0", "--cached", "--", CONTROL_PLANE_JIRA_UTIL_PATH],
+    ):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+            if proc.returncode == 0 and proc.stdout:
+                chunks.append(proc.stdout)
+        except Exception:
+            pass
+    return "\n".join(chunks)
+
+
+def _find_prior_auto_escalation_origin_tier(ticket_key, repo_root=REPO_ROOT):
+    """
+    Inspect docs/engineering/metrics/tier_changes.jsonl for an authentic prior ATT-10509
+    control-plane auto-escalation record (action='escalate', new_tier='tier-a',
+    previous_tier in ('tier-b', 'tier-c')) for ticket_key.
+    Returns 'tier-b' | 'tier-c' if the latest tier-a transition was a control-plane
+    auto-escalation, else None.
+    """
+    if not ticket_key or not repo_root:
+        return None
+    rel_log = os.path.join("docs", "engineering", "metrics", "tier_changes.jsonl")
+    candidate_paths = [os.path.join(repo_root, rel_log)]
+    # In a linked git worktree (.git is a file), also fall back to primary repo tier_changes.jsonl
+    if os.path.isfile(os.path.join(repo_root, ".git")):
+        try:
+            proc = subprocess.run(
+                ["git", "-C", repo_root, "rev-parse", "--git-common-dir"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            common_dir = (proc.stdout or "").strip()
+            if proc.returncode == 0 and common_dir:
+                abs_common = common_dir if os.path.isabs(common_dir) else os.path.abspath(os.path.join(repo_root, common_dir))
+                primary_root = os.path.dirname(abs_common)
+                primary_log = os.path.join(primary_root, rel_log)
+                if primary_log not in candidate_paths:
+                    candidate_paths.append(primary_log)
+        except Exception:
+            pass
+
+    for log_path in candidate_paths:
+        if not os.path.isfile(log_path):
+            continue
+        latest_origin = None
+        saw_ticket = False
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if not isinstance(rec, dict) or rec.get("issue_key") != ticket_key:
+                        continue
+                    saw_ticket = True
+                    new_t = str(rec.get("new_tier") or "").strip().lower()
+                    prev_t = str(rec.get("previous_tier") or "").strip().lower()
+                    action = str(rec.get("action") or "").strip().lower()
+                    reason_l = str(rec.get("reason") or "").strip().lower()
+                    if new_t == "tier-a":
+                        if (
+                            action == "escalate"
+                            and prev_t in ("tier-b", "tier-c")
+                            and any(tok in reason_l for tok in _AUTO_ESCALATION_REASON_TOKENS)
+                        ):
+                            latest_origin = prev_t
+                        else:
+                            latest_origin = None
+                    elif new_t in ("tier-b", "tier-c"):
+                        latest_origin = None
+        except OSError:
+            continue
+        if saw_ticket:
+            return latest_origin
+    return None
+
+
+def _diff_touches_jira_verdict_paths(diff_text, jira_util_path=None):
+    """Return sorted matched verdict function/dispatch labels if diff_text touches gate-verdict/final-review-verdict paths."""
+    if not diff_text:
+        return []
+    spans = _jira_util_ast_verdict_spans(jira_util_path)
+    matched = set()
+    in_hunk = False
+    for raw_line in diff_text.splitlines():
+        m_hunk = _UNIFIED_HUNK_RE.match(raw_line)
+        if m_hunk:
+            in_hunk = True
+            new_start = int(m_hunk.group(3))
+            new_len = int(m_hunk.group(4) or "1")
+            context = (m_hunk.group(5) or "").strip()
+            for fn in CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS:
+                if re.search(rf"\b{re.escape(fn)}\b", context):
+                    matched.add(fn)
+            hunk_lo = new_start
+            hunk_hi = new_start + (max(new_len, 1) - 1) if new_len > 0 else new_start + 1
+            for fn_lo, fn_hi, fn_name in spans:
+                if hunk_lo <= fn_hi and hunk_hi >= fn_lo:
+                    matched.add(fn_name)
+            continue
+        if raw_line.startswith(("diff --git ", "+++ ", "--- ", "index ")):
+            in_hunk = False
+            continue
+        if in_hunk and raw_line.startswith(("+", "-")):
+            for m_tok in _JIRA_VERDICT_DIFF_TOKEN_RE.finditer(raw_line[1:]):
+                tok = re.sub(r"^def\s+", "", m_tok.group(0).strip("\"'(").strip()).strip()
+                if tok:
+                    matched.add(tok)
+    return sorted(matched)
+
+
+def detect_control_plane_touches(
+    changed_files,
+    repo_root=REPO_ROOT,
+    base_ref="develop",
+    jira_util_diff_text=None,
+):
+    """
+    ATT-10509 (Q50-11): Identify whether changed_files touch any gate/governance control-plane paths
+    requiring automatic tier-a classification for second-vendor Stage 6 Cold Review.
+    """
+    exact_set = frozenset(CONTROL_PLANE_EXACT_PATHS)
+    matched_paths = []
+    reasons = []
+    jira_matches = []
+    seen_paths = set()
+    for raw_path in (changed_files or []):
+        norm = _normalize_repo_rel_path(raw_path, repo_root=repo_root)
+        if not norm or norm in seen_paths:
+            continue
+        if norm in exact_set:
+            seen_paths.add(norm)
+            matched_paths.append(norm)
+            reasons.append(norm)
+        elif norm == CONTROL_PLANE_JIRA_UTIL_PATH:
+            seen_paths.add(norm)
+            diff_txt = jira_util_diff_text
+            if diff_txt is None:
+                diff_txt = _collect_jira_util_diff_text(repo_root=repo_root, base_ref=base_ref)
+                if not diff_txt:
+                    try:
+                        proc = subprocess.run(
+                            ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard", "--", CONTROL_PLANE_JIRA_UTIL_PATH],
+                            capture_output=True, text=True, timeout=30, check=False,
+                        )
+                        if proc.returncode == 0 and proc.stdout.strip():
+                            abs_ju = os.path.join(repo_root, CONTROL_PLANE_JIRA_UTIL_PATH)
+                            if os.path.isfile(abs_ju):
+                                with open(abs_ju, "r", encoding="utf-8", errors="replace") as fh:
+                                    if _JIRA_VERDICT_DIFF_TOKEN_RE.search(fh.read()):
+                                        jira_matches = ["untracked:jira_verdict_paths"]
+                    except Exception:
+                        pass
+            if diff_txt and not jira_matches:
+                jira_matches = _diff_touches_jira_verdict_paths(
+                    diff_txt,
+                    jira_util_path=os.path.join(repo_root, CONTROL_PLANE_JIRA_UTIL_PATH),
+                )
+            if jira_matches:
+                matched_paths.append(norm)
+                reasons.append(f"{norm} ({', '.join(jira_matches)})")
+
+    matched_paths.sort()
+    reasons.sort()
+    return {
+        "matched": bool(matched_paths),
+        "paths": matched_paths,
+        "reasons": reasons,
+        "jira_verdict_matches": jira_matches,
+    }
 
 
 def discover_modified_kotlin_files(changed_files, repo_root=REPO_ROOT):
@@ -3976,6 +4336,7 @@ def run_automated_gates(
     junit_cache_dir=None,
     junit_cache_max_entries=None,
     defer_wall_clock_benchmarks=True,
+    jira_util_diff_text=None,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
@@ -3991,6 +4352,24 @@ def run_automated_gates(
     commit_sha = get_head_sha(repo_root)
     integrated_commit = resolve_integrated_commit_for_head(repo_root, commit_sha=commit_sha)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+    norm_requested_tier = jira_util.normalize_risk_tier(tier)
+    cp_info = detect_control_plane_touches(
+        files,
+        repo_root=repo_root,
+        base_ref=base_ref,
+        jira_util_diff_text=jira_util_diff_text,
+    )
+    control_plane_touched = bool(cp_info["matched"])
+    prior_auto_esc_origin = (
+        _find_prior_auto_escalation_origin_tier(ticket_key, repo_root=repo_root)
+        if control_plane_touched
+        else None
+    )
+
     selected = select_dependent_tests(
         files,
         repo_root=repo_root,
@@ -4008,22 +4387,123 @@ def run_automated_gates(
 
     checks = []
 
-    # 0. Jira Risk-Tier Cross-Check when --write-bundle, --advance-jira, or explicit jira_tier is set (ATT-10125 / ATT-10278)
+    # 0. Resolve Jira's authoritative risk tier FIRST (before computing auto_escalated_to_tier_a
+    #    or original_risk_tier) so originally tier-a/tier-b tickets can NEVER bypass ATT-10125
+    #    downgrade checks or forge auto_escalated_to_tier_a / original_risk_tier (ATT-10509).
     tier_mismatch_blocked = False
     resolved_jira_tier = None
+    jira_tier_check = None
     if write_bundle or advance_jira or jira_tier is not None:
-        tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = check_tier_against_jira(
-            claimed_tier=tier,
-            ticket_key=ticket_key,
-            repo_root=repo_root,
-            role=role,
-            jira_tier=jira_tier,
-        )
-        checks.append({
+        if jira_tier is None:
+            queried_tier, queried_source, queried_note = resolve_jira_risk_tier(
+                ticket_key, repo_root=repo_root, role=role
+            )
+        else:
+            queried_tier, queried_source, queried_note = jira_tier, "provided", None
+
+        if queried_source == "error":
+            tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = (
+                False,
+                True,
+                queried_note,
+                None,
+            )
+        elif queried_tier is None:
+            tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = (
+                True,
+                False,
+                queried_note or f"Jira {ticket_key} has no risk tier in customfield_10206/labels; using CLI --tier '{norm_requested_tier}'.",
+                None,
+            )
+        else:
+            norm_jira = jira_util.normalize_risk_tier(queried_tier)
+            resolved_jira_tier = norm_jira
+            if (
+                norm_jira == "tier-a"
+                and control_plane_touched
+                and prior_auto_esc_origin in ("tier-b", "tier-c")
+            ):
+                if jira_util.RISK_TIER_RANK[norm_requested_tier] < jira_util.RISK_TIER_RANK[prior_auto_esc_origin]:
+                    tier_ok = False
+                    tier_mismatch_blocked = True
+                    tier_msg = (
+                        f"BLOCKED: CLI --tier '{norm_requested_tier}' downgrades previously auto-escalated "
+                        f"Jira {ticket_key} origin tier '{prior_auto_esc_origin}' (Jira '{norm_jira}', {queried_source}). "
+                        f"Re-run with --tier {prior_auto_esc_origin} or --tier tier-a (ATT-10125, ATT-10509)."
+                    )
+                else:
+                    tier_ok = True
+                    tier_mismatch_blocked = False
+                    tier_msg = (
+                        f"Jira tier verified: '{norm_jira}' ({queried_source}; previously auto-escalated from "
+                        f"'{prior_auto_esc_origin}' via ATT-10509, CLI '--tier {norm_requested_tier}' allowed)."
+                    )
+            else:
+                tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = check_tier_against_jira(
+                    claimed_tier=norm_requested_tier,
+                    ticket_key=ticket_key,
+                    repo_root=repo_root,
+                    role=role,
+                    jira_tier=norm_jira,
+                    jira_tier_source=queried_source,
+                )
+        jira_tier_check = {
             "name": "jira_tier_crosscheck",
             "passed": tier_ok,
             "details": tier_msg,
+        }
+
+    if control_plane_touched:
+        effective_tier = "tier-a"
+        if tier_mismatch_blocked:
+            auto_escalated_to_tier_a = False
+            original_risk_tier = (
+                prior_auto_esc_origin
+                if (resolved_jira_tier == "tier-a" and prior_auto_esc_origin in ("tier-b", "tier-c"))
+                else (resolved_jira_tier or norm_requested_tier)
+            )
+        elif resolved_jira_tier == "tier-a":
+            if prior_auto_esc_origin in ("tier-b", "tier-c"):
+                auto_escalated_to_tier_a = True
+                original_risk_tier = prior_auto_esc_origin
+            else:
+                auto_escalated_to_tier_a = False
+                original_risk_tier = "tier-a"
+        elif resolved_jira_tier in ("tier-b", "tier-c"):
+            auto_escalated_to_tier_a = True
+            original_risk_tier = (
+                norm_requested_tier if norm_requested_tier in ("tier-b", "tier-c") else resolved_jira_tier
+            )
+        else:
+            if (
+                prior_auto_esc_origin in ("tier-b", "tier-c")
+                and jira_util.RISK_TIER_RANK[norm_requested_tier] >= jira_util.RISK_TIER_RANK[prior_auto_esc_origin]
+            ):
+                auto_escalated_to_tier_a = True
+                original_risk_tier = prior_auto_esc_origin
+            else:
+                auto_escalated_to_tier_a = norm_requested_tier != "tier-a"
+                original_risk_tier = norm_requested_tier
+    else:
+        effective_tier = norm_requested_tier
+        original_risk_tier = (
+            resolved_jira_tier if (tier_mismatch_blocked and resolved_jira_tier) else norm_requested_tier
+        )
+        auto_escalated_to_tier_a = False
+
+    if control_plane_touched:
+        checks.append({
+            "name": "control_plane_tier_escalation",
+            "passed": True,
+            "details": (
+                f"Auto-escalated '{original_risk_tier}' -> 'tier-a' for second-vendor Stage 6 Cold Review: "
+                f"{', '.join(cp_info['reasons'])}"
+                if auto_escalated_to_tier_a
+                else f"Control-plane path(s) touched ({', '.join(cp_info['reasons'])}); 'tier-a' second-vendor Stage 6 Cold Review enforced."
+            ),
         })
+    if jira_tier_check is not None:
+        checks.append(jira_tier_check)
 
     # 1. Dependent Tests (with --write-bundle / --advance-jira --skip-tests guard & optional suite ceiling)
     suite_count = len(selected["android_tests"])
@@ -4263,8 +4743,18 @@ def run_automated_gates(
             "details": "All safety linters passed." if not linter_errors else "; ".join(linter_errors),
         })
 
-    # 3. Deliverable Placeholder & Link Lint
-    deliv_ok, deliv_msgs = lint_ticket_deliverables(ticket_key, tier, repo_root=repo_root)
+    # 3. Deliverable Placeholder & Link Lint (origin-tier aware for auto-escalated Tier B/C)
+    if auto_escalated_to_tier_a and original_risk_tier == "tier-c":
+        deliv_lint_tier = "tier-c"
+    elif (auto_escalated_to_tier_a or tier_mismatch_blocked) and original_risk_tier == "tier-b":
+        has_tier_a_docs = (
+            os.path.isfile(os.path.join(repo_root, "docs", "engineering", "analysis", f"{ticket_key}_analysis.md"))
+            and os.path.isfile(os.path.join(repo_root, "docs", "engineering", "plans", f"{ticket_key}_plan.md"))
+        )
+        deliv_lint_tier = "tier-a" if has_tier_a_docs else "tier-b"
+    else:
+        deliv_lint_tier = effective_tier
+    deliv_ok, deliv_msgs = lint_ticket_deliverables(ticket_key, deliv_lint_tier, repo_root=repo_root)
     checks.append({
         "name": "deliverable_lint",
         "passed": deliv_ok,
@@ -4272,7 +4762,7 @@ def run_automated_gates(
     })
 
     # 4. LoC Budget Check (monolith ratchet + Stage 3 plan declared ceilings)
-    loc_ok, loc_info = check_loc_budgets(ticket_key, tier, files, repo_root=repo_root)
+    loc_ok, loc_info = check_loc_budgets(ticket_key, effective_tier, files, repo_root=repo_root)
     checks.append({
         "name": "loc_budgets",
         "passed": loc_ok,
@@ -4321,7 +4811,12 @@ def run_automated_gates(
     result = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
-        "risk_tier": tier,
+        "risk_tier": effective_tier,
+        "original_risk_tier": original_risk_tier,
+        "auto_escalated_to_tier_a": auto_escalated_to_tier_a,
+        "control_plane_touched": control_plane_touched,
+        "control_plane_matches": list(cp_info["paths"]),
+        "control_plane_reasons": list(cp_info["reasons"]),
         "jira_risk_tier": resolved_jira_tier,
         "tier_mismatch_blocked": tier_mismatch_blocked,
         "commit_sha": commit_sha,
@@ -5037,6 +5532,13 @@ def build_evidence_bundle(
     }
     if resolved_integrated:
         summary["integrated_commit"] = resolved_integrated
+    if result.get("control_plane_touched") or result.get("auto_escalated_to_tier_a"):
+        if result.get("original_risk_tier"):
+            summary["original_risk_tier"] = result.get("original_risk_tier")
+        if result.get("auto_escalated_to_tier_a"):
+            summary["auto_escalated_to_tier_a"] = True
+        if result.get("control_plane_matches"):
+            summary["control_plane_matches"] = list(result.get("control_plane_matches"))
     # ATT-10510 / Q50-12: Record producing actor's agentapi / env model provenance when available
     actor_meta = _resolve_actor_provenance_for_bundle(result)
     for k_meta in ("author_model", "author_vendor", "author_plan_model", "author_conv_id"):
@@ -5187,14 +5689,26 @@ def _resolve_actor_provenance_for_bundle(result=None):
     return out
 
 
-def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
-    """Post structured gate table to Jira and advance Tier B/C to Final Review (Agent) on PASS."""
+def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1", repo_root=None):
+    """Post structured gate table to Jira, auto-escalate control-plane tickets to tier-a, and advance Tier B/C (or auto-escalated) to Final Review (Agent) on PASS."""
     if result.get("skip_tests_blocked") or result.get("tier_mismatch_blocked"):
         return False
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import jira_util
+
+    if (result.get("auto_escalated_to_tier_a") or result.get("control_plane_touched")) and result.get("jira_risk_tier") != "tier-a":
+        reasons = result.get("control_plane_reasons") or result.get("control_plane_matches") or ["control-plane path"]
+        esc_reason = (
+            f"ATT-10509 auto-classification: diff touches gate/governance control-plane path(s) "
+            f"({', '.join(reasons)}); escalated to tier-a for second-vendor Stage 6 Cold Review."
+        )
+        set_kwargs = {"reason": esc_reason, "role": role}
+        if repo_root is not None:
+            set_kwargs["repo_root"] = repo_root
+        jira_util.set_risk_tier(result["ticket_key"], "tier-a", **set_kwargs)
+        result["jira_risk_tier"] = "tier-a"
 
     report = render_gate_report_markdown(result, bundle_rel_dir=bundle_rel_dir)
     if role == "agent1":
@@ -5209,7 +5723,9 @@ def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
                 prov_parts.append(f"plan_model={actor_meta['author_plan_model']}")
             report = f"{report}\n[ACTOR-PROVENANCE {' '.join(prov_parts)}]"
     jira_util.add_comment(result["ticket_key"], report, role=role)
-    if result["verdict"] == "PASS" and result["risk_tier"] in ("tier-b", "tier-c"):
+    if result["verdict"] == "PASS" and (
+        result["risk_tier"] in ("tier-b", "tier-c") or result.get("auto_escalated_to_tier_a")
+    ):
         jira_util.transition_issue(result["ticket_key"], "final review (agent)", role=role, inject_context=False)
         print(f"AUTO_GATE_ADVANCED: {result['ticket_key']} ({result['risk_tier']}) passed automated gates and moved to 'Final Review (Agent)'.")
         return True
@@ -5368,7 +5884,7 @@ def main(argv=None):
         if not b_ok:
             result["verdict"] = "FAIL"
     if args.advance_jira and not result.get("skip_tests_blocked") and not result.get("tier_mismatch_blocked"):
-        advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role)
+        advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role, repo_root=REPO_ROOT)
 
     if result.get("flake_events"):
         flake_names = ", ".join(ev["test_id"] for ev in result["flake_events"])

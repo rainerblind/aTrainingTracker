@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "eae747e2ef60ff6b9076ca35c24e266583c015ca",
+  "files": {
+    "evidence_summary.json": "64a285c6048b2ff284850d53aeec07ae008bd0758164f2a5906eae77e8cd86d7",
+    "junit_summary.json": "42165a8186518bc2882472cbfaaab90cf6dca05b16988461c4275dbac4a6d237",
+    "screenshots/01_share_sheet_light_ready.png": "cef561c05cfd0a783cea82f9229f89e5cffe561c6caaa5f19c3346f0b167092c",
+    "screenshots/02_share_sheet_dark_ready.png": "91a43988709d354466c6e57196327bc89b3c17da3f86cf37eaf78dda8b8992a1",
+    "screenshots/03_share_sheet_amoled_error.png": "df0f3c5543686bb2f12ce1e789bd2c6131a67529be26265b62c494333d76cb50",
+    "screenshots/04_share_sheet_de_130pct_error.png": "a7e1cec9d092fdc09d7e71ebc53ba3f49859511a2eba953157730d60436455b6",
+    "screenshots/05_share_sheet_pl_130pct_error.png": "3ed4e4783897c8d0abe74baa992edc72efe5d05da4c21d1cf2b170e751ea3022",
+    "screenshots/06_live_emulator_sporting_journey.png": "2b2a9cf577f21105113fe4f2fd4591dbb593b92d7e76bf6b233ea9e3977001bb",
+    "screenshots/07_live_emulator_share_sheet.png": "43b8efb3c0308e33db3125598c23c127c6b183e92cf060d4a8f5358986de6752"
+  },
+  "generated_by": {
+    "script_sha256": "3e54c2a030b1d560856d6f4b2015febfc5ed018ac65fb9568def6ec55cc43da2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "8524108e1ba45cc24c07fe936e4b5666b673a006",
+  "integrated_source_tree_sha": "b042f4b65c3927076bdd33ea40f89b5c104b676aa5d3fe69a0f31c58598381ac",
+  "integrated_sprint": "sprint/2026-12-26_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "eae747e2ef60ff6b9076ca35c24e266583c015ca",
+  "run_started_utc": "2026-12-26T11:29:15.191281+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10269"
+}

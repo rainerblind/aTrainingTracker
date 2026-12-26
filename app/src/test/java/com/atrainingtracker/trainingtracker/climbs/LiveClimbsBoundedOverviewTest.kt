@@ -223,17 +223,13 @@ class LiveClimbsBoundedOverviewTest {
         mockRoutes: RoutesRepository,
         mockClimbsDb: ClimbsDatabaseManager,
         repoScope: TestScope
-    ): LiveClimbsRepository {
-        val ctor = LiveClimbsRepository::class.java.getDeclaredConstructor(
-            Context::class.java,
-            BANALServiceRepository::class.java,
-            RoutesRepository::class.java,
-            ClimbsDatabaseManager::class.java,
-            kotlinx.coroutines.CoroutineScope::class.java
-        )
-        ctor.isAccessible = true
-        return ctor.newInstance(context, mockBanal, mockRoutes, mockClimbsDb, repoScope)
-    }
+    ): LiveClimbsRepository = LiveClimbsRepository(
+        context = context,
+        banalRepository = mockBanal,
+        routesRepository = mockRoutes,
+        climbsDb = mockClimbsDb,
+        scope = repoScope
+    )
 
     private fun buildLongAndShortClimbs(): Triple<Climb, Climb, Climb> {
         val fullPoints = List(120) { i ->

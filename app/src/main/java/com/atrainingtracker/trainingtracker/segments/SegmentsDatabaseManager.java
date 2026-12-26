@@ -35,6 +35,7 @@ import com.atrainingtracker.banalservice.BSportType;
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager;
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter;
+import com.atrainingtracker.banalservice.sensor.formater.GradeFormatter;
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper;
@@ -49,7 +50,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabaseManager.SegmentsDbHelper> {
@@ -60,7 +60,8 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
     private static volatile SegmentsDatabaseManager cInstance;
     private final Context mContext;
 
-    private SegmentsDatabaseManager(@NonNull Context context) {
+    @androidx.annotation.VisibleForTesting
+    SegmentsDatabaseManager(@NonNull Context context) {
         super(new SegmentsDbHelper(context.getApplicationContext()));
         this.mContext = context.getApplicationContext();
     }
@@ -160,6 +161,7 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
                 DistanceFormatter df = new DistanceFormatter();
                 TimeFormatter tf = new TimeFormatter();
                 AltitudeFormatter af = new AltitudeFormatter();
+                GradeFormatter gf = new GradeFormatter();
 
                 return new SegmentSummary(
                         segmentId,
@@ -173,8 +175,8 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
                         df.format_with_units(distance),
                         distance,
                         avgGrade,
-                        String.format(Locale.getDefault(), "Ø %.1f%%", avgGrade),
-                        String.format(Locale.getDefault(), "%.1f%% Max", maxGrade),
+                        gf.formatAverage(avgGrade),
+                        gf.formatMax(maxGrade),
                         elevationGain,
                         af.format_with_units(elevationGain),
                         af.format_with_units(elevLow),
@@ -202,6 +204,7 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
             DistanceFormatter df = new DistanceFormatter();
             TimeFormatter tf = new TimeFormatter();
             AltitudeFormatter af = new AltitudeFormatter();
+            GradeFormatter gf = new GradeFormatter();
 
             int strava_id_index = cursor.getColumnIndexOrThrow(Segments.STRAVA_SEGMENT_ID);
             int activity_type_index = cursor.getColumnIndexOrThrow(Segments.ACTIVITY_TYPE);
@@ -262,8 +265,8 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
                                 df.format_with_units(distance),
                                 distance,
                                 avgGrade,
-                                String.format(Locale.getDefault(), "Ø %.1f%%", avgGrade),
-                                String.format(Locale.getDefault(), "%.1f%% Max", maxGrade),
+                                gf.formatAverage(avgGrade),
+                                gf.formatMax(maxGrade),
                                 elevation_gain,
                                 af.format_with_units(elevation_gain),
                                 af.format_with_units(elevLow),
@@ -555,6 +558,37 @@ public class SegmentsDatabaseManager extends BaseDatabaseManager<SegmentsDatabas
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // some high level helper methods
     ////////////////////////////////////////////////////////////////////////////////////////////////
+
+    /**
+     * Callback for streaming persisted segment stream elevation points without exposing cursors (`§2.5`).
+     */
+    @FunctionalInterface
+    public interface SegmentElevationPointConsumer {
+        void accept(double latitude, double longitude, double altitude);
+    }
+
+    /**
+     * Streams non-null `(latitude, longitude, altitude)` samples from `SegmentStreams` (`§2.5`, `REQ-GEO-005.3`).
+     */
+    public void forEachSegmentElevationPoint(@NonNull SegmentElevationPointConsumer consumer) {
+        SQLiteDatabase db = getDatabase();
+        try (Cursor c = db.query(
+                Segments.TABLE_SEGMENT_STREAMS,
+                new String[]{Segments.LATITUDE, Segments.LONGITUDE, Segments.ALTITUDE},
+                Segments.LATITUDE + " IS NOT NULL AND " + Segments.LONGITUDE + " IS NOT NULL AND "
+                        + Segments.ALTITUDE + " IS NOT NULL",
+                null, null, null, null)) {
+            if (c == null) {
+                return;
+            }
+            int latIdx = c.getColumnIndexOrThrow(Segments.LATITUDE);
+            int lngIdx = c.getColumnIndexOrThrow(Segments.LONGITUDE);
+            int elevIdx = c.getColumnIndexOrThrow(Segments.ALTITUDE);
+            while (c.moveToNext()) {
+                consumer.accept(c.getDouble(latIdx), c.getDouble(lngIdx), c.getDouble(elevIdx));
+            }
+        }
+    }
 
     /**
      * Deletes all tables and effectively resets the database.

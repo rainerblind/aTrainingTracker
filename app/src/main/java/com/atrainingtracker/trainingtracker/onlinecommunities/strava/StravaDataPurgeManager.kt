@@ -28,7 +28,6 @@ import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.StravaRoutesSyncWorker
-import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.segments.StravaSegmentsSyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -111,14 +110,12 @@ object StravaDataPurgeManager {
             Log.e(TAG, "Failed to purge StravaUploadDbHelper", e)
         }
 
-        // 3. Segments.db: Wipe starred segments and streams & clear in-memory cache
+        // 3. Segments.db: Wipe starred segments and streams & clear in-memory cache via repository (§2.5)
         try {
-            val segmentsDb = SegmentsDatabaseManager.getInstance(context)
-            segmentsDb.deleteAllTables()
-            SegmentsRepository.getInstance(context).clearSegmentsCache()
-            Log.d(TAG, "Purged SegmentsDatabaseManager and cleared SegmentsRepository cache")
+            SegmentsRepository.getInstance(context).purgeAllSegmentsData()
+            Log.d(TAG, "Purged segments database and cleared SegmentsRepository cache")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to purge SegmentsDatabaseManager", e)
+            Log.e(TAG, "Failed to purge segments via SegmentsRepository", e)
         }
 
         // 4. Routes.db: Delete all Strava-origin routes (points cascade-delete) & refresh in-memory cache

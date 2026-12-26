@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.GradeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
@@ -58,6 +59,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.atomic.AtomicLong
 
+@Suppress("ConstructorParameterNaming")
 data class SegmentSummary @JvmOverloads constructor(
     val stravaId: Long,
     val name: String,
@@ -106,6 +108,7 @@ private fun StravaSegment.toSummary(): SegmentSummary {
     val tf = TimeFormatter()
     val df = DistanceFormatter()
     val af = AltitudeFormatter()
+    val gf = GradeFormatter()
     val locale = java.util.Locale.getDefault()
     val elevationGain = this.totalElevationGain ?: (this.elevationHigh - this.elevationLow)
 
@@ -121,8 +124,8 @@ private fun StravaSegment.toSummary(): SegmentSummary {
         distance = df.format_with_units(this.distance),
         distance_raw = this.distance,
         averageGrade_raw = this.averageGrade,
-        averageGrade = String.format(locale, "Ø %.1f%%", this.averageGrade),
-        maxGrade = String.format(locale, "%.1f%% Max", this.maximumGrade),
+        averageGrade = gf.formatAverage(this.averageGrade, locale),
+        maxGrade = gf.formatMax(this.maximumGrade, locale),
         elevationGain_raw = elevationGain,
         elevationGain = af.format_with_units(elevationGain),
         elevationMin = af.format_with_units(this.elevationLow),
@@ -136,6 +139,7 @@ private val json = Json {
     coerceInputValues = true
 }
 
+@Suppress("TooGenericExceptionCaught")
 class SegmentsRepository internal constructor(
     private val context: Context,
     private val segmentsDbProvider: () -> SegmentsDatabaseManager = {
@@ -639,11 +643,19 @@ class SegmentsRepository internal constructor(
      * Clears the in-memory cache of segments, fencing all in-flight refreshes/syncs against
      * resurrecting purged entries in DB or memory while preserving post-purge syncs (REQ-EXP-057.4.1).
      */
-    fun clearSegmentsCache() {
+    fun clearSegmentsCache() = resetSegmentsState(wipeDb = false)
+
+    /**
+     * Atomically purges all persisted segment tables and fences in-memory caches (`§2.5`, `REQ-GEO-005.3`).
+     */
+    fun purgeAllSegmentsData() = resetSegmentsState(wipeDb = true)
+
+    private fun resetSegmentsState(wipeDb: Boolean) {
         val mySeq: Long
         synchronized(dbWriteLock) {
             clearGeneration.incrementAndGet()
             mySeq = opSequence.incrementAndGet()
+            if (wipeDb) segmentsDb.deleteAllTables()
             _allSegmentsWithPath.value = emptyList()
         }
         repositoryScope.launch {
@@ -653,9 +665,17 @@ class SegmentsRepository internal constructor(
                 }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                Log.e(TAG, "Failed to synchronize clearSegmentsCache", e)
+                Log.e(TAG, "Failed to synchronize segment cache reset (wipeDb=$wipeDb)", e)
             }
         }
+    }
+
+    /**
+     * Streams persisted segment `(latitude, longitude, altitude)` samples for elevation cache seeding
+     * without exposing SQLite managers or cursors (`§2.5`, `REQ-GEO-005.3`).
+     */
+    fun forEachSegmentElevationPoint(consumer: (lat: Double, lng: Double, altitude: Double) -> Unit) {
+        segmentsDb.forEachSegmentElevationPoint { lat, lng, alt -> consumer(lat, lng, alt) }
     }
 
     @androidx.annotation.VisibleForTesting
@@ -742,3 +762,4 @@ class SegmentsRepository internal constructor(
         }
     }
 }
+

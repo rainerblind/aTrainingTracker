@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,6 +152,12 @@ fun SportingJourneyScreen(
     val proManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
     val effectiveTier by proManager.effectiveTier.collectAsState()
     var showShareSheet by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            SportingJourneyPhotoThumbnailCache.clear()
+        }
+    }
 
     SportingJourneyScreenContent(
         uiState = uiState,

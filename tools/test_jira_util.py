@@ -3,6 +3,7 @@
 Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week routing (ATT-9899).
 """
 
+import contextlib
 import io
 import json
 import os
@@ -5720,6 +5721,810 @@ class TestAtt10279LockModeAndHttpTimeout(unittest.TestCase):
         self.assertEqual(res, {"ok": True})
         self.assertEqual(captured["timeout"], jira_util.DEFAULT_HTTP_TIMEOUT_SEC)
         self.assertGreater(captured["timeout"], 0)
+
+
+class TestAtt10509QaAuditAutoEscalatedTier(unittest.TestCase):
+    """ATT-10509 / TST-PRO-185.3: qa-audit accepts auto-escalated tier-a tickets lacking Gate 3 / 4-stage docs."""
+
+    @tst("TST-PRO-185.3")
+    def test_qa_audit_accepts_auto_escalated_tier_c_to_tier_a_ticket(self):
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.email", "t@e.com"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.name", "Test"], cwd=tmpdir)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10509: Q50-11 control-plane auto-tier"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            agent2_id = "acc-agent2"
+            res = {
+                "ticket_key": "ATT-10509",
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_touched": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+                "commit_sha": head_sha,
+                "run_started_utc": "2026-12-26T08:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 3},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "3 passed"}],
+            }
+            ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=tmpdir)
+            self.assertTrue(ok, msgs)
+
+            # Record authentic ATT-10509 auto-escalation provenance in tier_changes.jsonl
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "actor_role": "agent1",
+                    "issue_key": "ATT-10509",
+                    "previous_tier": "tier-c",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: diff touches control-plane path (tools/auto_gate.py)",
+                }) + "\n")
+
+            fake_issue = {
+                "key": "ATT-10509",
+                "fields": {
+                    "summary": "Q50-11 control-plane auto-tier",
+                    "description": "",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-a"],
+                    "customfield_10206": {"value": "Tier A (High Risk)"},
+                    "subtasks": [],
+                    "comment": {
+                        "total": 2,
+                        "comments": [
+                            {"author": {"displayName": "AI Agent 1"}, "body": "[auto-gate:ATT-10509:deadbeef:PASS]"},
+                            {"author": {"displayName": "AI Agent 2"}, "body": "[FINAL REVIEW (AGENT) — PASS]\n* *Pros*: Solid\n* *Cons*: None\n* *Würdest du das freigeben?*: JA\n[ROLE: agent2]"},
+                        ],
+                    },
+                },
+            }
+            out_file = os.path.join(tmpdir, "qa_audit_10509.md")
+            fake_cfg = {
+                "JIRA_URL": "https://example.atlassian.net",
+                "JIRA_QA_USER": "qa@example.com",
+                "JIRA_QA_TOKEN": "tok-qa",
+                "JIRA_AGENT1_USER": "a1@example.com",
+                "JIRA_AGENT2_USER": "a2@example.com",
+                "JIRA_AGENT2_ACCOUNT_ID": agent2_id,
+            }
+            fake_sprints = [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}]
+
+            def _fake_jira_req(url, *args, **kwargs):
+                if url.endswith("/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                if "/comment" in url:
+                    return fake_issue["fields"]["comment"]
+                return {}
+
+            with patch("jira_util.get_config", return_value=fake_cfg), \
+                 patch("jira_util.jira_request", side_effect=_fake_jira_req), \
+                 patch("jira_util.fetch_all_sprint_issues", return_value=[fake_issue]), \
+                 patch("jira_util.create_issue", return_value="ATT-19999"), \
+                 patch("jira_util.paged_jql_search", return_value=[]):
+                _, results = jira_util.qa_audit(
+                    sprint_arg="605",
+                    sample_size=1,
+                    out_path=out_file,
+                    role="qa",
+                    repo_root=tmpdir,
+                    allow_detached=True,
+                )
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0]["deliv_pass"], results[0])
+            self.assertTrue(results[0]["gate_pass"], results[0])
+            self.assertTrue(results[0]["compliant"], results[0])
+            with open(out_file, "r", encoding="utf-8") as fh:
+                report_txt = fh.read()
+            self.assertIn("tier-a auto-escalated from tier-c fast lane", report_txt)
+            self.assertIn("tier-a auto-escalated from tier-c: auto_gate + Stage 6 verified; Gate 3 subtask not required", report_txt)
+            self.assertNotIn("Gate 3 plan subtask + auto_gate", report_txt)
+
+    @tst("TST-PRO-185.3")
+    def test_resolve_auto_escalated_origin_tier_rejects_forged_bundles_and_formats_gate_lines(self):
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key = "ATT-19509"
+            bdir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets", key)
+            os.makedirs(bdir, exist_ok=True)
+            ev_path = os.path.join(bdir, "evidence_summary.json")
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            log_path = os.path.join(metrics_dir, "tier_changes.jsonl")
+
+            # 1. Forged raw evidence_summary.json without manifest.json MUST be rejected
+            forged = {
+                "ticket_key": key,
+                "verdict": "PASS",
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+            }
+            with open(ev_path, "w", encoding="utf-8") as fh:
+                json.dump(forged, fh)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 2. Build genuine SHA-256 verified bundle, but WITHOUT escalation provenance -> rejected
+            res = {
+                "ticket_key": key,
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_touched": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-12-26T08:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 1},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "1 passed"}],
+            }
+            ok, _, _ = auto_gate.build_evidence_bundle(res, repo_root=tmpdir)
+            self.assertTrue(ok)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 3. With Jira escalation comment provenance (no tier_changes.jsonl entry) -> accepted
+            esc_comments = [{
+                "body": "Risk tier escalated: `tier-c` -> `tier-a` (ATT-9540). Rationale: ATT-10509 auto-classification: control-plane.",
+            }]
+            self.assertEqual(
+                jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir, parent_comments=esc_comments),
+                "tier-c",
+            )
+
+            # 4. Contradicting tier_changes.jsonl (originally assigned tier-a) overrides comment and rejects
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({"action": "assign", "issue_key": key, "new_tier": "tier-a", "previous_tier": None, "reason": "High risk"}) + "\n")
+            self.assertIsNone(
+                jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir, parent_comments=esc_comments)
+            )
+
+            # 5. Origin downgrade (tier_changes.jsonl says tier-b -> tier-a, bundle claims tier-c) -> rejected
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": key,
+                    "previous_tier": "tier-b",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: control-plane",
+                }) + "\n")
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 6. Authentic tier-c -> tier-a record in tier_changes.jsonl -> accepted
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": key,
+                    "previous_tier": "tier-c",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: control-plane",
+                }) + "\n")
+            self.assertEqual(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir), "tier-c")
+
+            # 7. Tampering with evidence_summary.json breaks SHA-256 manifest -> rejected
+            with open(ev_path, "r", encoding="utf-8") as fh:
+                tampered = json.load(fh)
+            tampered["original_risk_tier"] = "tier-b"
+            with open(ev_path, "w", encoding="utf-8") as fh:
+                json.dump(tampered, fh)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 8. Non-canonical control_plane_matches in freshly signed bundle -> rejected
+            res_bad_cp = dict(res, control_plane_matches=["docs/notes.md"])
+            ok2, _, _ = auto_gate.build_evidence_bundle(res_bad_cp, repo_root=tmpdir)
+            self.assertTrue(ok2)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 9. _format_qa_tier_deliverable_and_gate_lines reports accurate gate text
+            d_b, g_b = jira_util._format_qa_tier_deliverable_and_gate_lines(
+                key, "tier-a", True, True, deliv_details={"combined_ticket_doc": True}, auto_escalated_origin="tier-b"
+            )
+            self.assertIn("tier-a auto-escalated from tier-b", d_b)
+            self.assertIn("Gate 3 subtask not required", g_b)
+            self.assertNotIn("Gate 3 plan subtask", g_b)
+            _, g_a = jira_util._format_qa_tier_deliverable_and_gate_lines(key, "tier-a", True, True)
+            self.assertIn("Gate 3 plan subtask", g_a)
+
+
+class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
+    """ATT-10505 (Q50-06): Weekly QA sample frame (resolved + FR(Human), ceremony exclusion, full pool persistence)."""
+
+    @tst("TST-PRO-186.1")
+    def test_weekly_qa_pool_jql_uses_resolved_and_final_review_human_and_draw_cli_finalizes(self):
+        jql = jira_util._build_weekly_qa_pool_jql("2026-12-07", "2026-12-14")
+        self.assertIn('status = "Erledigt" AND resolved >= "2026-12-07" AND resolved < "2026-12-14"', jql)
+        self.assertIn('status = "Final Review (Human)" AND updated >= "2026-12-07" AND updated < "2026-12-14"', jql)
+        self.assertNotIn('status in ("Final Review (Human)", "Erledigt") AND updated', jql)
+
+        pool_creation = [
+            {"key": f"ATT-{10100 + i}", "fields": {"summary": f"Item {i}", "labels": [t], "issuetype": {"name": "Feature"}}}
+            for i, t in enumerate(["tier-a", "tier-a", "tier-b", "tier-b", "tier-c", "tier-c"], start=1)
+        ]
+        with patch("jira_util.is_weekly_qa_sample_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], pool_creation]) as mock_search, \
+             patch("jira_util.create_issue", return_value="ATT-10399") as mock_create:
+            created = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+        self.assertEqual(created, "ATT-10399")
+        self.assertIn('resolved >=', mock_search.call_args_list[1].args[0])
+        creation_desc = mock_create.call_args.kwargs["description"]
+        self.assertIn("Provisional Creation-Time Preview", creation_desc)
+        self.assertIn("draw-weekly-qa-sample", creation_desc)
+
+        pool_final = pool_creation + [
+            {"key": "ATT-10300", "fields": {"summary": "Late week resolved", "labels": ["tier-a"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10301", "fields": {"summary": "Late week FR(Human)", "labels": ["tier-b"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-10346", "fields": {"summary": "Review & Retro - 2026-12-10_01_Früh", "labels": [], "issuetype": {"name": "Feature"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "qa_audits", "weekly_qa_2026_KW50_pool.json")
+            stdout_buf = io.StringIO()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=pool_final) as mock_draw_search, \
+                 patch("jira_util.update_issue_description") as mock_upd_desc, \
+                 contextlib.redirect_stdout(stdout_buf):
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW50", "--ticket", "ATT-10399", "--persist", "--out-meta", meta_file, "--json"],
+                    active_role="qa",
+                )
+            self.assertIn('resolved >= "2026-12-07" AND resolved < "2026-12-14"', mock_draw_search.call_args.args[0])
+            cli_out = json.loads(stdout_buf.getvalue())
+            self.assertEqual(cli_out["week"], "2026-KW50")
+            self.assertEqual(cli_out["seed"], 202650)
+            self.assertEqual(cli_out["population_size"], 8)
+            self.assertEqual(cli_out["ceremony_excluded_count"], 1)
+            self.assertTrue(os.path.isfile(meta_file))
+            mock_upd_desc.assert_called_once()
+            updated_desc = mock_upd_desc.call_args.args[1]
+            self.assertIn("Finalized Audit-Time Sample", updated_desc)
+            self.assertIn("ATT-10300 (tier-a)", updated_desc)
+            self.assertIn("ATT-10301 (tier-b)", updated_desc)
+
+    @tst("TST-PRO-186.2")
+    def test_weekly_qa_sample_excludes_ceremony_tickets_from_product_strata(self):
+        product_only = [
+            {"key": "ATT-10101", "fields": {"summary": "Sensor fix", "labels": ["tier-a"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10102", "fields": {"summary": "BLE retry", "labels": ["tier-a"], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10505", "fields": {"summary": "Q50-06: Fix sample frame (exclude ceremony Review & Retro)", "labels": ["tier-b"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-10104", "fields": {"summary": "Chart axis", "labels": ["tier-b"], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10105", "fields": {"summary": "Docs tweak", "labels": ["tier-c"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-8431", "fields": {"summary": "PO Systemtest SYS-VRF-005", "labels": ["human-execution"], "issuetype": {"name": "Feature"}}},
+        ]
+        ceremony_items = [
+            {"key": "ATT-10346", "fields": {"summary": "Review & Retro - 2026-12-10_01_Früh", "labels": [], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10390", "fields": {"summary": "Sprint Review & Retro (2026-12-11)", "labels": [], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10536", "fields": {"summary": "Wochen Review & Retro - 2026-KW50", "labels": ["weekly-retro"], "issuetype": {"name": "Verbesserung"}}},
+        ]
+        res_pure = jira_util.select_stratified_weekly_qa_sample(product_only, seed=202650)
+        res_mixed = jira_util.select_stratified_weekly_qa_sample(product_only + ceremony_items, seed=202650)
+
+        self.assertEqual(res_mixed["population_size"], 6)
+        self.assertEqual(res_mixed["tier_counts"], {"tier-a": 2, "tier-b": 2, "tier-c": 1, "unlabeled": 1})
+        self.assertEqual(res_mixed["selected_keys"], res_pure["selected_keys"])
+        pool_keys = {e["key"] for e in res_mixed["candidate_pool"]}
+        self.assertIn("ATT-10505", pool_keys)
+        self.assertIn("ATT-8431", pool_keys)
+        for ck in ("ATT-10346", "ATT-10390", "ATT-10536"):
+            self.assertNotIn(ck, pool_keys)
+            self.assertNotIn(ck, res_mixed["selected_keys"])
+        self.assertEqual(res_mixed["ceremony_excluded_count"], 3)
+        self.assertEqual([c["key"] for c in res_mixed["ceremony_pool"]], ["ATT-10346", "ATT-10390", "ATT-10536"])
+        self.assertEqual(len(res_mixed["ceremony_sample"]), 1)
+        self.assertIn(res_mixed["ceremony_sample"][0]["key"], {"ATT-10346", "ATT-10390", "ATT-10536"})
+
+    @tst("TST-PRO-186.3")
+    def test_weekly_qa_sample_persists_full_candidate_pool_and_reproduces_identically(self):
+        tickets = [
+            {"key": f"ATT-{10200 + i}", "fields": {"summary": f"Ticket {i}", "labels": [t], "issuetype": {"name": "Verbesserung"}}}
+            for i, t in enumerate(["tier-a", "tier-a", "tier-a", "tier-b", "tier-b", "tier-b", "tier-c", "tier-c"], start=1)
+        ] + [
+            {"key": "ATT-10299", "fields": {"summary": "Review & Retro - 2026-12-12_02_Spät", "labels": [], "issuetype": {"name": "Feature"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "weekly_qa_2026_KW50_pool.json")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=tickets), \
+                 patch("jira_util.update_issue_description") as mock_upd:
+                meta = jira_util.draw_weekly_qa_sample(
+                    week="2026-KW50", ticket_key="ATT-10399", role="qa", out_meta=meta_file, persist_jira=True
+                )
+            with open(meta_file, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            desc = mock_upd.call_args.args[1]
+
+        self.assertEqual(len(loaded["candidate_pool"]), 8)
+        for entry in loaded["candidate_pool"]:
+            self.assertIn(f"{entry['key']} ({entry['tier']})", desc)
+        self.assertIn("Excluded Ceremony Pool (`M=1`", desc)
+        self.assertIn("ATT-10299", desc)
+
+        reproduced = jira_util.select_stratified_weekly_qa_sample(loaded["candidate_pool"], seed=loaded["seed"])
+        self.assertEqual(reproduced["selected_keys"], loaded["selected_keys"])
+        self.assertEqual(reproduced["tier_counts"], loaded["tier_counts"])
+        self.assertEqual(reproduced["allocated_counts"], loaded["allocated_counts"])
+        self.assertEqual(reproduced["candidate_pool"], loaded["candidate_pool"])
+
+        jira_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(jira_path, "r", encoding="utf-8") as fh:
+            self.assertLessEqual(sum(1 for _ in fh), 13540)
+
+    @tst("TST-PRO-186.1")
+    def test_draw_weekly_qa_sample_rejects_invalid_week_missing_ticket_and_conflicting_meta_flags(self):
+        # Finding 1: malformed or out-of-range ISO week raises ValueError (no silent today fallback)
+        for bad_week in ("invalid", "2026-KW99", "2025-KW53", "2026-12-10", ""):
+            with self.assertRaises(ValueError):
+                jira_util.draw_weekly_qa_sample(week=bad_week, role="qa")
+            with self.assertRaises(SystemExit) as cm:
+                jira_util._run_draw_weekly_qa_sample_cli(["draw-weekly-qa-sample", "--week", bad_week, "--no-meta"], active_role="qa")
+            self.assertEqual(cm.exception.code, 1)
+
+        # Finding 2: persist_jira=True / --persist without --ticket raises ValueError (exit 1) and N=0 brief includes --ticket <KEY>
+        with self.assertRaises(ValueError):
+            jira_util.draw_weekly_qa_sample(week="2026-KW50", ticket_key="", persist_jira=True, role="qa")
+        with self.assertRaises(SystemExit) as cm_persist:
+            jira_util._run_draw_weekly_qa_sample_cli(["draw-weekly-qa-sample", "--week", "2026-KW50", "--persist", "--no-meta"], active_role="qa")
+        self.assertEqual(cm_persist.exception.code, 1)
+
+        empty_desc = jira_util.build_weekly_qa_sample_description("2026-KW50", "docs/engineering/qa_audits/weekly_qa_2026_KW50.md", sample_info={"seed": 202650})
+        self.assertIn("--week 2026-KW50 --ticket <KEY> --persist", empty_desc)
+
+        # Finding 3b: mutually exclusive --out-meta and --no-meta rejected by argparse (exit 2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm_excl:
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW50", "--out-meta", "/tmp/pool.json", "--no-meta"], active_role="qa"
+                )
+        self.assertEqual(cm_excl.exception.code, 2)
+
+    @tst("TST-PRO-186.3")
+    def test_missing_candidate_pool_not_mislabeled_and_bug_with_ceremony_summary_reproduces(self):
+        # Finding 3a: missing/incomplete candidate_pool must NOT fall back to selected
+        partial_desc = jira_util.build_weekly_qa_sample_description(
+            "2026-KW50",
+            "docs/engineering/qa_audits/weekly_qa_2026_KW50.md",
+            sample_info={
+                "seed": 202650,
+                "population_size": 20,
+                "target_sample_size": 5,
+                "tier_counts": {"tier-a": 10, "tier-b": 10, "tier-c": 0},
+                "allocated_counts": {"tier-a": 2, "tier-b": 3, "tier-c": 0},
+                "selected": [{"key": "ATT-1", "tier": "tier-a", "summary": "S1"}],
+            },
+        )
+        self.assertIn("Unavailable/incomplete", partial_desc)
+        self.assertNotIn("*Full Candidate Pool (`N=20`)*: ATT-1 (tier-a)\n", partial_desc)
+
+        # Finding 4: Bug with ceremony-like summary retains issuetype in candidate_pool and reproduces identically
+        bug_pool = [
+            {"key": "ATT-10500", "fields": {"summary": "Review & Retro - 2026-12-10 broken", "labels": ["tier-b"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10501", "fields": {"summary": "Normal fix", "labels": ["tier-a"], "issuetype": {"name": "Feature"}}},
+        ]
+        res1 = jira_util.select_stratified_weekly_qa_sample(bug_pool, seed=202650)
+        self.assertEqual(res1["population_size"], 2)
+        self.assertEqual(res1["ceremony_excluded_count"], 0)
+        res2 = jira_util.select_stratified_weekly_qa_sample(res1["candidate_pool"], seed=202650)
+        self.assertEqual(res2["population_size"], 2)
+        self.assertEqual(res2["ceremony_excluded_count"], 0)
+        self.assertEqual(res2["selected_keys"], res1["selected_keys"])
+        self.assertEqual(res2["candidate_pool"], res1["candidate_pool"])
+
+
+class TestATT10503QuotaProbeCapAndTruncation(unittest.TestCase):
+    """ATT-10503 (Q50-04): Raise quota_probe cap >=512, preserve separate probe IDs, and warn on truncation without mid-UUID cuts."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_long_quota_probe_roundtrip_separate_probe_ids_and_truncation_warning(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        sonnet_id = "9df38fd0-72b6-4270-b013-112233445566"
+        opus_id = "a4054600-02e8-4655-b75f-ac6902f9b3b3"
+        rev_id = "b29ea435-a45b-4fab-b701-42fa8fb86af7"
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "ATT-10503 quota_probe roundtrip",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+
+        # 1. >=250 and >400 char quota_probe with full UUIDs + Opus stall evidence survives roundtrip intact with zero warnings
+        long_qp = (
+            f"swarm(models,all=true)@2026-12-26T11:00:00Z:sonnet=100%,opus=100%;"
+            f"3m_parallel_stalled_0_steps:claude-sonnet-5-5-high(M405)={sonnet_id}_0_steps_185s;"
+            f"claude-opus-5-5-high(M402)={opus_id}_0_steps_185s_opus_stall_evidence_preserved;"
+            f"extra_context=full_dual_probe_telemetry_verified_beyond_400_chars_" + ("x" * 100)
+        )
+        self.assertGreaterEqual(len(long_qp), 250)
+        self.assertGreater(len(long_qp), 400)
+        self.assertLessEqual(len(long_qp), 512)
+
+        stderr_ok = io.StringIO()
+        with contextlib.redirect_stderr(stderr_ok):
+            norm_qp = jira_util.normalize_stage6_quota_probe(long_qp)
+            res = jira_util.final_review_verdict(
+                "ATT-10503", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe=long_qp, reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-26T11:00:00Z", now_utc="2026-12-26T11:03:10Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+        self.assertEqual(res, "PASS")
+        self.assertEqual(stderr_ok.getvalue(), "")
+        self.assertEqual(norm_qp, long_qp)
+
+        posted = mock_comment.call_args[0][1]
+        parsed = jira_util.parse_stage6_provenance_from_comments([{"body": posted}])
+        self.assertEqual(len(parsed), 1)
+        row = parsed[0]
+        self.assertEqual(row["quota_probe"], long_qp)
+        self.assertIn(opus_id, row["quota_probe"])
+        self.assertIn("opus_stall_evidence_preserved", row["quota_probe"])
+        self.assertEqual(row["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(row["opus_probe_conv_id"], opus_id)
+        self.assertEqual(row["probe_conv_id"], sonnet_id)
+        self.assertEqual(jira_util.extract_stage6_probe_ids(row), {"9df38fd0", "a4054600"})
+
+        # 2. >512 char input emits stderr warning, avoids mid-UUID truncation, and keeps separate probe IDs intact
+        mid_uuid_span = ("a" * 485) + f";opus_M402={opus_id};tail_evidence"
+        self.assertGreater(len(mid_uuid_span), 512)
+        stderr_warn = io.StringIO()
+        with contextlib.redirect_stderr(stderr_warn):
+            truncated = jira_util._sanitize_provenance_token(mid_uuid_span)
+        self.assertIn("truncated token", stderr_warn.getvalue())
+        self.assertLessEqual(len(truncated), 512)
+        self.assertNotIn("a4054600-", truncated)
+        self.assertEqual(truncated, "a" * 485)
+
+        mock_comment.reset_mock()
+        stderr_verdict = io.StringIO()
+        with contextlib.redirect_stderr(stderr_verdict):
+            res2 = jira_util.final_review_verdict(
+                "ATT-10503", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe=mid_uuid_span, reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-26T11:00:00Z", now_utc="2026-12-26T11:03:10Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+        self.assertEqual(res2, "PASS")
+        self.assertIn("truncated token", stderr_verdict.getvalue())
+        parsed2 = jira_util.parse_stage6_provenance_from_comments([{"body": mock_comment.call_args[0][1]}])[0]
+        self.assertEqual(parsed2["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(parsed2["opus_probe_conv_id"], opus_id)
+        self.assertEqual(parsed2["probe_conv_id"], sonnet_id)
+
+
+class TestATT10508ExportTestEvidenceLintFlags(unittest.TestCase):
+    """ATT-10508 Bounce 1 (Finding 2): jira_util.py export-test-evidence parses and forwards --lint-* flags within 13,540 LoC."""
+
+    def test_export_test_evidence_cli_forwards_lint_flags_and_enforces_errors(self):
+        import subprocess
+        import sys
+
+        jira_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(jira_path, "r", encoding="utf-8") as fh:
+            self.assertLessEqual(sum(1 for _ in fh), 13540)
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "test-results")
+            out_dir = os.path.join(tmp_root, "out")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-Sample.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0"?><testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase name="testA" classname="Sample"/></testsuite>'
+                )
+            custom_xml = os.path.join(tmp_root, "custom-lint.xml")
+            with open(custom_xml, "w", encoding="utf-8") as fh:
+                fh.write('<?xml version="1.0" encoding="UTF-8"?><issues format="6"></issues>\n')
+            custom_base = os.path.join(tmp_root, "custom-baseline.xml")
+            with open(custom_base, "w", encoding="utf-8") as fh:
+                fh.write('<?xml version="1.0" encoding="UTF-8"?><issues format="6"></issues>\n')
+
+            res_ok = subprocess.run(
+                [
+                    sys.executable, jira_path, "export-test-evidence",
+                    "--target", "generic_lint_cli",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--lint-status", "PASS",
+                    "--lint-errors", "0",
+                    "--lint-seconds", "12.5",
+                    "--lint-xml", custom_xml,
+                    "--lint-baseline", custom_base,
+                ],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            with open(os.path.join(out_dir, "generic_lint_cli.json"), "r", encoding="utf-8") as fh:
+                data_ok = json.load(fh)
+            self.assertEqual(data_ok["lint_status"], "PASS")
+            self.assertEqual(data_ok["lint_errors"], 0)
+            self.assertEqual(data_ok["lint_seconds"], 12.5)
+
+            # Error XML forwarded via --lint-xml fails closed unless --allow-failure is passed
+            with open(custom_xml, "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0" encoding="UTF-8"?><issues format="6">'
+                    '<issue id="NewApi" severity="Error" message="API 34"><location file="src/main/Foo.kt" line="7"/></issue>'
+                    '</issues>\n'
+                )
+            res_fail = subprocess.run(
+                [
+                    sys.executable, jira_path, "export-test-evidence",
+                    "--target", "generic_lint_cli",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--lint-seconds", "14.0",
+                    "--lint-xml", custom_xml,
+                ],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertNotEqual(res_fail.returncode, 0)
+            self.assertIn("Android Lint failed", res_fail.stderr)
+
+
+class TestATT10507RetroExtractionAndCeremonyHygiene(unittest.TestCase):
+    """ATT-10507 (Q50-08): Delivery Summary heading extraction, empty-body warn/fail, ceremony labeling, deterministic close-retro assignee, and show_issue exemption."""
+
+    def test_delivery_summary_extraction_handles_real_retro_headings_and_warns_or_fails_on_empty_body(self):
+        repo_root = os.path.abspath(os.path.join(TOOLS_DIR, ".."))
+        retros_dir = os.path.join(repo_root, "docs", "engineering", "retros")
+
+        # 1. Real retro with standard Delivered Scope & Velocity Summary + table rows
+        att9996 = os.path.join(retros_dir, "Sprint_Review_and_Retro_ATT-9996.md")
+        out_9996 = jira_util.extract_retro_highlights_markdown(att9996, require_complete=True)
+        self.assertIn("ATT-9990", out_9996)
+        self.assertIn("Delivered Scope & Velocity Summary", out_9996)
+
+        # 2. Real retros with Executive Summary headings & ### subsections extract real body (not heading-only)
+        for fname, expected_tok in (
+            ("Sprint_Review_and_Retro_ATT-10439.md", "Story Point Velocity"),
+            ("Sprint_Review_and_Retro_ATT-10535.md", "Delivered Tickets"),
+        ):
+            fpath = os.path.join(retros_dir, fname)
+            stderr_buf = io.StringIO()
+            with patch("sys.stderr", stderr_buf):
+                extracted = jira_util.extract_retro_highlights_markdown(fpath, require_complete=False)
+            self.assertIn("h4. Delivery Summary", extracted)
+            self.assertIn(expected_tok, extracted)
+            self.assertNotIn("WARNING: Delivery Summary", stderr_buf.getvalue())
+
+        # 3. Heading-only / placeholder Delivery Summary body warns loudly (non-strict) and fails loudly (strict & post-weekly-rollup)
+        for bad_body in ("### Subheading Only Without Body", "TBD"):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                bad_path = os.path.join(tmpdir, "Sprint_Review_and_Retro_ATT-10507.md")
+                with open(bad_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Retro ATT-10507\n\n"
+                        f"## 1. Delivered Scope & Velocity Summary\n{bad_body}\n\n"
+                        "## 3. Retrospective Insights & Proposals\n- Proposal body with enough text.\n\n"
+                        "## 4. QA Findings & Corrective Actions\n- QA Audit 2/2 COMPLIANT cleanly.\n\n"
+                        "## 5. Per-Sprint Risk Review\n- RISK-001..012 stable and reviewed.\n"
+                    )
+                stderr_warn = io.StringIO()
+                with patch("sys.stderr", stderr_warn):
+                    non_strict = jira_util.extract_retro_highlights_markdown(bad_path, require_complete=False)
+                self.assertIn("WARNING: Delivery Summary section missing or empty", stderr_warn.getvalue())
+                self.assertNotIn("h4. Delivery Summary", non_strict)
+
+                with self.assertRaises(ValueError) as ctx:
+                    jira_util.extract_retro_highlights_markdown(bad_path, require_complete=True)
+                self.assertIn("Delivery Summary", str(ctx.exception))
+
+                stderr_rollup = io.StringIO()
+                with patch("sys.stderr", stderr_rollup), \
+                     patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                     patch("jira_util.jira_request", return_value={"values": [{"id": 1}]}), \
+                     patch("jira_util.resolve_sprint_object", return_value={"id": 605, "name": "2026-12-26_01_Früh"}):
+                    with self.assertRaises(SystemExit) as sysexit:
+                        jira_util.post_weekly_retro_rollup(
+                            sprint_arg="2026-12-26_01_Früh", retro_file=bad_path, role="coordinator"
+                        )
+                    self.assertNotEqual(sysexit.exception.code, 0)
+                self.assertIn("Delivery Summary", stderr_rollup.getvalue())
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    @patch("jira_util.add_to_active_sprint")
+    @patch("jira_util.update_issue_description")
+    @patch("jira_util.create_issue", return_value="ATT-10999")
+    @patch("jira_util.add_label")
+    @patch("jira_util.jira_request")
+    def test_ensure_retro_ticket_adds_ceremony_label_idempotently(
+        self, mock_req, mock_add_label, mock_create, _mock_desc, _mock_sprint_add, _mock_cfg
+    ):
+        def make_req(sprint_issues):
+            def _fn(url, method="GET", payload=None, role="coordinator"):
+                if url.endswith("/rest/agile/1.0/board"):
+                    return {"values": [{"id": 1}]}
+                if "/rest/agile/1.0/board/1/sprint" in url and "issue" not in url:
+                    return {"values": [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}]}
+                if "/rest/agile/1.0/sprint/605/issue" in url:
+                    return {"issues": sprint_issues, "total": len(sprint_issues)}
+                return {}
+            return _fn
+
+        # 1. Existing retro ticket without 'ceremony' label -> adds 'ceremony'
+        mock_req.side_effect = make_req([
+            {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "labels": ["process", "retro"],
+                },
+            }
+        ])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10950")
+        mock_add_label.assert_called_once_with("ATT-10950", ["ceremony"], role="coordinator")
+        mock_create.assert_not_called()
+
+        # 2. Existing retro ticket already carrying 'ceremony' label -> idempotent no-op
+        mock_add_label.reset_mock()
+        mock_req.side_effect = make_req([
+            {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "status": {"name": "Zu erledigen"},
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "labels": ["ceremony", "process", "retro"],
+                },
+            }
+        ])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10950")
+        mock_add_label.assert_not_called()
+
+        # 3. Missing retro ticket -> create_issue receives 'ceremony' label
+        mock_req.side_effect = make_req([])
+        self.assertEqual(jira_util.ensure_retro_ticket(role="coordinator"), "ATT-10999")
+        self.assertIn("ceremony", mock_create.call_args.kwargs["labels"])
+
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    @patch("jira_util.jira_request")
+    def test_close_retro_adds_ceremony_label_and_sets_coordinator_assignee_when_unassigned(
+        self, mock_req, _mock_cfg
+    ):
+        def run_close(retro_labels, retro_assignee):
+            label_puts = []
+            assignee_puts = []
+            retro_issue = {
+                "key": "ATT-10950",
+                "fields": {
+                    "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": list(retro_labels),
+                    "assignee": retro_assignee,
+                    "customfield_10020": [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}],
+                    "comment": {"comments": [{"body": "h2. Quantitative Sprint Process Metrics (PA 4.1 & PA 4.2)"}]},
+                },
+            }
+
+            def fake_req(url, method="GET", payload=None, role="coordinator"):
+                if "/rest/api/2/issue/ATT-10950/assignee" in url and method == "PUT":
+                    assignee_puts.append(payload)
+                    return {}
+                if "/rest/api/2/issue/ATT-10950" in url and "/transitions" not in url and "/comment" not in url:
+                    if method == "PUT":
+                        label_puts.append(payload)
+                        return {}
+                    return retro_issue
+                if "/rest/api/3/search/jql" in url or "/rest/api/2/search" in url:
+                    return {
+                        "issues": [{
+                            "key": "ATT-10812",
+                            "fields": {
+                                "summary": "Wochen Review & Retro - 2026-KW52",
+                                "status": {"name": "Zu erledigen"},
+                                "labels": ["weekly-retro"],
+                            },
+                        }],
+                        "isLast": True,
+                    }
+                if "/rest/api/3/issue/ATT-10812/comment" in url:
+                    return {
+                        "comments": [{
+                            "author": {"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"], "displayName": "AI Coordinator"},
+                            "body": (
+                                "h3. [Schicht-Retro-Rollup: 2026-12-26_01_Früh] (ATT-10950)\n"
+                                "h4. Delivery Summary\n* Delivered 2/2 tickets cleanly onto sprint branch.\n"
+                                "h4. Proposals & Retrospective Insights\n* Proposal P1: Deterministic close-retro assignee.\n"
+                                "h4. QA Findings & Corrective Actions\n* QA Audit 2/2 COMPLIANT with zero open CAs.\n"
+                                "h4. Risk Review\n* RISK-001..012 reviewed and stable with zero High-exposure risks."
+                            ),
+                        }],
+                        "total": 1,
+                    }
+                if "/rest/api/3/issue/ATT-10950/transitions" in url:
+                    if method == "GET":
+                        return {"transitions": [{"id": "41", "name": "Erledigt", "to": {"name": "Erledigt"}}]}
+                    return {}
+                return {}
+
+            mock_req.side_effect = fake_req
+            with tempfile.TemporaryDirectory() as tmpdir:
+                rdir = os.path.join(tmpdir, "docs", "engineering", "retros")
+                os.makedirs(rdir, exist_ok=True)
+                with open(os.path.join(rdir, "Sprint_Review_and_Retro_ATT-10950.md"), "w", encoding="utf-8") as fh:
+                    fh.write("# Retro\n\n## 1. Delivery Summary\n- Done.\n")
+                self.assertTrue(jira_util.close_retro_ticket("ATT-10950", role="coordinator", repo_root=tmpdir))
+            return label_puts, assignee_puts
+
+        # Unassigned without ceremony label -> sets ceremony label and coordinator accountId
+        lbl_puts, asgn_puts = run_close([], None)
+        self.assertEqual(lbl_puts, [{"fields": {"labels": ["ceremony"]}}])
+        self.assertEqual(asgn_puts, [{"accountId": jira_util.ROLE_ACCOUNT_IDS["coordinator"]}])
+
+        # Already labeled & assigned -> preserves existing assignee and skips redundant label PUT
+        lbl_puts2, asgn_puts2 = run_close(["ceremony", "retro"], {"accountId": "existing-coord-id"})
+        self.assertEqual(lbl_puts2, [])
+        self.assertEqual(asgn_puts2, [])
+
+    @patch("sys.stdout", new_callable=io.StringIO)
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_show_issue_suppresses_fixversion_warning_on_completed_ceremony_ticket(
+        self, _mock_cfg, mock_req, mock_stdout
+    ):
+        mock_req.return_value = {
+            "key": "ATT-10950",
+            "fields": {
+                "summary": "Review & Retro - Schicht 2026-12-26_01_Früh",
+                "issuetype": {"name": "Feature", "subtask": False},
+                "status": {"name": "Erledigt"},
+                "labels": ["ceremony"],
+                "fixVersions": [],
+                "description": "Ceremony retro",
+                "comment": {"comments": []},
+            },
+        }
+        jira_util.show_issue("ATT-10950")
+        out = mock_stdout.getvalue()
+        self.assertIn("Exempt: Ceremony ticket", out)
+        self.assertNotIn("WARNING: Mandatory field missing", out)
 
 
 if __name__ == "__main__":

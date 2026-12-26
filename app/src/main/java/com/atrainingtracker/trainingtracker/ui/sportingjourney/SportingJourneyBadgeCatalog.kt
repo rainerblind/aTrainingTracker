@@ -19,7 +19,9 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.content.Context
+import android.content.res.Resources
 import com.atrainingtracker.R
+import java.util.IllegalFormatException
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -524,7 +526,9 @@ internal object SportingJourneyBadgeCatalog {
 
     internal fun str(context: Context, resId: Int, fallback: String): String = try {
         context.getString(resId).takeIf { it.isNotBlank() } ?: fallback
-    } catch (_: Throwable) {
+    } catch (_: Resources.NotFoundException) {
+        fallback
+    } catch (_: RuntimeException) {
         fallback
     }
 
@@ -538,10 +542,10 @@ internal object SportingJourneyBadgeCatalog {
         val template = str(context, resId, fallback)
         return try {
             String.format(locale, template, *args)
-        } catch (_: Throwable) {
+        } catch (_: IllegalFormatException) {
             try {
                 String.format(locale, fallback, *args)
-            } catch (_: Throwable) {
+            } catch (_: IllegalFormatException) {
                 fallback
             }
         }

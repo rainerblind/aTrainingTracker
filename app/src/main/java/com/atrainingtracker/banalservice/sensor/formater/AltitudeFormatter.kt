@@ -24,6 +24,7 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 class AltitudeFormatter : MyFormatter<Number> {
     override fun format(value: Number?): String {
@@ -94,5 +95,23 @@ class AltitudeFormatter : MyFormatter<Number> {
             }
             MyUnits.METRIC -> String.format(locale, "%dm", meters.roundToInt())
         }
+    }
+
+    /**
+     * Formats an altitude/ascent value in meters as a grouped whole number with units
+     * (`"88,450 m"`, `"290,190 ft"`) honoring explicit [unit] and [locale] (`REQ-SPT-010.2`).
+     */
+    fun formatWholeWithUnits(
+        meters: Double,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val safeMeters = if (meters.isFinite()) meters else 0.0
+        val value = when (unit) {
+            MyUnits.IMPERIAL -> (safeMeters / BANALService.METER_PER_FOOT).roundToLong()
+            MyUnits.METRIC -> safeMeters.roundToLong()
+        }
+        val unitSuffix = if (unit == MyUnits.IMPERIAL) "ft" else "m"
+        return "${String.format(locale, "%,d", value)} $unitSuffix"
     }
 }

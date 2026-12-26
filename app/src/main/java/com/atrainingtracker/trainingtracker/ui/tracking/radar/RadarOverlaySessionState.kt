@@ -271,7 +271,7 @@ private fun rememberPresenceEnvelopeState(
     nowMsProvider: () -> Long,
     ghostPruneRevision: Long
 ): List<RadarFadingGhostTarget> {
-    remember(
+    val ingestedGhosts = remember(
         effectiveRadarState,
         standstillHeldIds,
         maxRangeMeters,
@@ -295,8 +295,9 @@ private fun rememberPresenceEnvelopeState(
             isSharpRiderTurn = isSharpTurn,
             nowMs = syncedClockMs
         ) { targetId, fallbackRange -> coastSession.evaluateRangeMeters(targetId, fallbackRange) }
+        if (isConnectedAndActive) presenceSession.currentFadingGhosts() else emptyList()
     }
-    return remember(effectiveRadarState, standstillHeldIds, isConnectedAndActive, isSmartOverlay, ghostPruneRevision) {
+    return remember(ingestedGhosts, isConnectedAndActive, ghostPruneRevision) {
         if (isConnectedAndActive) presenceSession.currentFadingGhosts() else emptyList()
     }
 }

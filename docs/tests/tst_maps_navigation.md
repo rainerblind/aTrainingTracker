@@ -1,7 +1,7 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.77  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 90
+**Total Tests**: 91
 
 ---
 
@@ -1363,6 +1363,27 @@
   • Verify `CropCoordinator.mutex` serializes concurrent crop/export critical sections cleanly.
   • Verify all 8 target-package entries removed from `app/source-reading-baseline.txt`, all 39 target-package entries removed from `app/tst-annotation-baseline.txt`, and `CRITICAL_SUBSYSTEMS` in `tools/generate_test_evidence.py` includes `physiology`, `geo`, and `elevation` with passing Python unit tests.
 
+### TST-GEO-005: **Climb Math Hardening, GeoMath Consolidation, Segment Encapsulation & Test/Baseline Governance Verification Suite** [Verified]
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-GEO-005` (`REQ-GEO-005.1`..`REQ-GEO-005.4`)
+- **Component**: `Climb.kt`, `ClimbDetector.kt`, `ClimbDeduplicator.kt`, `GeoMath.kt`, `MapUtils.kt`, `GradeFormatter.kt`, `MetricFormatterContext.kt`, `LiveClimbSheet.kt`, `ClimbOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SportingJourneyInsightsSections.kt`, `SegmentsDatabaseManager.java`, `SegmentsRepository.kt`, `LiveSegmentsRepository.kt`, `StravaSegmentsSyncWorker.kt`, `LiveClimbsRepository.kt`, `WorkoutClimbIngestionCoordinator.kt`, `StravaDataPurgeManager.kt`, `ElevationCacheDatabaseManager.kt`, `AttFusedDemResolver.kt`, `tools/generate_test_evidence.py`, `tools/check_static_analysis_baselines.py`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/ClimbDetectorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/ClimbDeduplicatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/ClimbCategorizationFormulaTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/ClimbNormalizationTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/WorkoutClimbIngestionCoordinatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/LiveClimbsRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/LiveClimbsBoundedOverviewTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/geo/GeoMathTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/segments/LiveSegmentsRepositoryContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/segments/SegmentsDatabaseManagerPrTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaDataPurgeManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/database/ElevationCacheDatabaseManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/climbs/ClimbTitleLocalizationScreenshotTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyInsightsUiTest.kt`, `tools/test_check_static_analysis_baselines.py`, `tools/test_generate_test_evidence.py`
+- **Verification Evidence**: Post-Bounce-1/5 targeted Gradle `:app:testDebugUnitTest --rerun` (`479/479 PASS` across `80` suites covering `climbs.*`, `segments.*`, `geo.*`, `ui.climbs.*`, `ui.routes.*`, `ui.sportingjourney.*`, `GradeFormatterTest`, `ElevationCacheDatabaseManagerTest`, `StravaDataPurgeManagerTest`; `0` new compiler warnings on modified files), Python `tools/test_generate_test_evidence.py` + `tools/test_check_static_analysis_baselines.py` + `tools/test_verify_requirement_governance.py` (`229/229 PASS`), `check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-26_01_Früh` PASS (`Detekt 7527->7387`, `PMD 60->58`), refreshed Light/Dark German screenshot `ATT-10251_climb_titles_light_dark.png` inspected via `read_file`, and machine-generated bundle `docs/engineering/test_evidence/tickets/ATT-10251/` (`ATT-10251`).
+- **Jira**: `ATT-10251` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Climb Math & Edge-Case Hardening (`TST-GEO-005.1`, `ClimbDetectorTest`, `ClimbDeduplicatorTest`, `ClimbCategorizationFormulaTest`, `ClimbNormalizationTest`)*:
+  • Verify `ClimbDetector.detectClimbs()` skips `NaN`/`Infinity` altitude/distance/coordinate points, breaks safely on negative `deltaDist`, trims trailing steep summit spikes to preserve valid prior sub-climbs while still rejecting uniform-ramp post-summit calibration snaps, and guards `calculateFietsIndex()` / `fromScore()` / `fromFormula()` against negative gain and non-finite inputs.
+  • Verify `ClimbDeduplicator.computeDistanceMeters()` clamps `a.coerceIn(0.0, 1.0)` on antipodal coordinates, `GeoBoundingBox` + `ClimbDeduplicator` handle `±180°` antimeridian wraparound accurately, and `Climb.normalizedPathPoints` lazily caches the mapped instance across repeated accesses while returning the identical `pathPoints` reference when already zero-based.
+  2. *`GeoMath` Migration, `GradeFormatter` & Dynamic Climb Titles (`TST-GEO-005.2`, `GeoMathTest`, `MapStabilityAndGeometryResilienceTest`, `ClimbDetailLocalizationTest`, `LiveClimbSheetLayoutTest`)*:
+  • Verify `GeoMath.latitudeDegreeInMeters` and `GeoMath.longitudeDegreeInMeters` match WGS-84 ellipsoid formula values across equatorial, mid-latitude, and polar edge cases (plus non-finite guards), `MapUtils.calculateOrthogonalLine` delegates cleanly, and `SegmentHelper.java` is removed.
+  • Verify `GradeFormatter` formats percentage, average (`Ø`), and max grades locale-aware (`en` dot vs `de` comma) and `LiveClimbSheet`/`ClimbOnMapScreen`/`RouteOnMapScreen` dynamically adapt auto-generated `" @ "` climb titles to active locale/units.
+  3. *`§2.5` Encapsulation & Detekt/PMD Ratchet (`TST-GEO-005.3`, `StravaDataPurgeManagerTest`, `ElevationCacheDatabaseManagerTest`, `check_static_analysis_baselines.py`, `:app:detekt`)*:
+  • Verify `StravaDataPurgeManager.executeLocalDataPurge()` delegates segment wipe to `SegmentsRepository.purgeAllSegmentsData()`, `ElevationCacheDatabaseManager.seedFromSegments(SegmentsRepository)` seeds stream elevations without importing `SegmentsDatabaseManager`, `app/pmd-baseline.xml` drops from `60 -> 58`, `app/detekt-baseline.xml` drops monotonically with `0` `:app:detekt` issues, and `test_check_static_analysis_baselines.py` passes at the new lower ceilings.
+  4. *Test Hygiene, `@Tst` Adoption & Kover `critical_packages` (`TST-GEO-005.4`, `LiveSegmentsRepositoryContractTest`, `SegmentsDatabaseManagerPrTest`, `WorkoutClimbIngestionCoordinatorTest`, `StaticTestHygieneContractTest`, `SourceTextReadingAuditContractTest`, `test_generate_test_evidence.py`)*:
+  • Verify `LiveSegmentsRepositoryContractTest` runs behavioral flow/immutability assertions with zero `File.readText()`, `SegmentsDatabaseManagerPrTest`/`LiveClimbsRepositoryTest`/`LiveClimbsBoundedOverviewTest` instantiate without constructor reflection, all `10` unannotated `segments/`/`climbs/` test files adopt `@Tst`, `app/source-reading-baseline.txt` (`-1`) and `app/tst-annotation-baseline.txt` (`-10`) ratchet down, `WorkoutClimbIngestionCoordinatorTest` covers empty/exception fallback paths, and `CRITICAL_SUBSYSTEMS` tracks `segments` & `climbs`.
+
 ### TST-MAP-072: **Full-Screen Workout Map Mode, Workout Details Parity & Optional Technical Track Sheet Verification Suite** [Verified]
 - **Priority**: Medium
 - **Type**: Functional
@@ -1760,3 +1781,5 @@
 | `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `TST-CLM-012` (`TST-CLM-012.1`–`TST-CLM-012.6`) to `[Verified]` with method-level `@Tst` coverage (`90/90 PASS` across 9 targeted unit/contract suites). |
 | `1.0.76` | 2026-12-25 | Lane 3 Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Added `[Planned]` `TST-GEO-004` (`TST-GEO-004.1`–`TST-GEO-004.4`) verifying KW50 Finding `G-10` route matching optimization/correctness, layer decoupling, `PowerPhysiologyCalculator` monolith/Detekt ratchet, `CropCoordinator` tests, `§5.4`/`@Tst` hygiene, and Kover `critical_packages`. |
 | `1.0.77` | 2026-12-25 | Lane 2 Escalation Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Promoted `TST-GEO-004` (`TST-GEO-004.1`–`TST-GEO-004.4`) to `[Verified]` with method-level `@Tst` coverage (`748/748` Android PASS across `80` suites, `:app:detekt` `0` issues with `-263` baseline burn-down `7,790 -> 7,527`, `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python tests / `676/676` across `10` suites in `auto_gate.py` PASS, and live `emulator-5554` smoke PASS). |
+| `1.0.78` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Added `[Planned]` `TST-GEO-005` (`TST-GEO-005.1`–`TST-GEO-005.4`) specifying verification for KW50 Findings `G-13`..`G-16` (`ATT-10184`): climb math hardening, `GeoMath` degree-to-meter migration, `GradeFormatter`, `§2.5` encapsulation, Detekt/PMD ratchets, `@Tst`/`§5.4`/reflection cleanup, and Kover `critical_packages`. |
+| `1.0.79` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Promoted `TST-GEO-005` (`TST-GEO-005.1`–`TST-GEO-005.4`) to `[Verified]` with method-level `@Tst` coverage (`251/251 PASS` across `35` targeted Android unit/UI/contract suites, `35/35 PASS` Python tests, `check_static_analysis_baselines.py --require-pmd` PASS, and Light/Dark DE climb title screenshot `ATT-10251_climb_titles_light_dark.png`). |

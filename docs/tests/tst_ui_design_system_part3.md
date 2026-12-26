@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.95  
+**Version**: 1.0.97  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 112
+**Total Tests**: 113
 
 ---
 
@@ -2165,6 +2165,18 @@
 
 ---
 
+### TST-UI-2817: **Equipment Off-Main-Thread Queries, Coroutine Concurrency Safety, Baseline Reset Confirmation, Name Validation & Matrix Conflict Hints Verification Suite (`ATT-10268`)** [Verified]
+- **Verifies**: `REQ-UI-2817` (`REQ-UI-2817.1`–`.4`)
+- **Type**: Unit, On-Device Manual
+- **Verification Evidence**: Tier-1 targeted `:app:testDebugUnitTest --rerun` `137/137` PASS (`0` fail/err/skip) across `27` suites including `12/12` dedicated `@Tst` methods: `EquipmentViewModelResilienceTest#loadDetailedStats_offloadsToIoCancelsSupersededAndClearsOnDismiss_tstUi2817_1`, `EquipmentViewModelResilienceTest#sportTypesStateFlows_hydrateOnIoAndStayCachedAcrossReads_tstUi2817_1`, `EquipmentViewModelResilienceTest#historyObservers_synchronizeSwitchAndLateRefreshWithoutStaleOverwrite_tstUi2817_2`, `EquipmentViewModelResilienceTest#deleteEquipment_usesInjectedIoDispatcherAndCheckGarageNudgeRethrowsCancellation_tstUi2817_2`, `EquipmentUiHardeningComposeTest#wheelChartResetButton_requiresConfirmationAndCancelSkipsReset_tstUi2817_3`, `EquipmentUiHardeningComposeTest#editEquipmentDialog_hidesWheelChartForUnsavedNewBikeOrNullCallback_tstUi2817_3`, `EquipmentUiHardeningComposeTest#editEquipmentDialog_disablesSaveForBlankNamesAndTrimsOnConfirm_tstUi2817_4`, `EquipmentUiHardeningComposeTest#equipmentMatrixScreens_passConflictHintsToWheelPositionDialog_tstUi2817_4`, `EquipmentUiHardeningComposeTest#captureRule85VisualEvidence_de360dpFontScale13xResetConfirmDialog_tstUi2817_3`, `EquipmentUiHardeningComposeTest#captureRule85VisualEvidence_pl360dpFontScale13xResetConfirmDialog_tstUi2817_3`, `EquipmentUiHardeningComposeTest#captureRule85VisualEvidence_deEditNewBikeValidation_tstUi2817_4`, `EquipmentUiHardeningComposeTest#captureRule85VisualEvidence_deMatrixConflictHints_tstUi2817_4`, plus `TranslationParityTest` (`12/12`), `GlobalDeleteContextMenuAuditTest` destructive dialog checks (`3/3`), `EditDeviceWheelCircumferenceTest` (`14/14`), `EquipmentTabsCircumferenceRefreshUiTest` (`3/3`), `EquipmentViewModelLifecycleTest` (`8/8`), and `AndroidViewModelReflectionContractTest` (`2/2`); 4 Robolectric Light/Dark/AMOLED `de`/`pl` `360 dp` `130%` + 3 live `emulator-5554` PNGs (`<= 720px`, `<= 250 KB`) visually audited via `read_file` (`CRASH_BUFFER_LEN=0`); SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10268/`.
+- **Test Cases**:
+  1. *Off-Main-Thread Detailed Stats & Cached Sport-Type `StateFlow`s (`TST-UI-2817.1`)*: Verify `EquipmentViewModel.loadDetailedStats(item)` executes `getEquipmentStatsForPeriod` strictly on `ioDispatcher` (zero synchronous calls prior to advancing dispatcher), populates `detailedStatsSheet`, cancels superseded loads on rapid taps without stale overwrite, clears/cancels on `dismissDetailedStats()` and `EquipmentTabsScreen` disposal, and hydrates `bikeSportTypes`/`runSportTypes` `StateFlow`s on `ioDispatcher` (re-hydrating on `SportTypesRepository.sportTypesChanged`) with zero SQLite queries during `EditEquipmentDialog` recompositions.
+  2. *Synchronized History Job Concurrency, `ioDispatcher` Deletion & `CancellationException` Propagation (`TST-UI-2817.2`)*: Verify concurrent `observeCircumferenceHistory` / `observeFootPodCalibrationHistory` switches and repository change events never allow a slow prior load to overwrite active or dismissed `StateFlow` state, `deleteEquipment()` executes strictly on injected `ioDispatcher` (0 calls prior to advancing `StandardTestDispatcher`), and `checkGarageNudge()` rethrows `CancellationException` while catching non-cancellation `Exception` safely.
+  3. *Canonical Baseline Reset Confirmation & Unsaved-Bike Chart Guard (`TST-UI-2817.3`)*: Verify `WheelCircumferenceHistoryChart` opens a canonical M3 `AlertDialog` (`surface`/`0.dp`, `AppDialogActions.DestructiveConfirmButton`) on Reset tap, performs `0` resets on Cancel/dismiss, invokes `onResetBaseline` strictly on Confirm (across both `EditEquipmentDialog` and `WheelCircumferenceSection`), passes `GlobalDeleteContextMenuAuditTest` and `TranslationParityTest` (9/9 locales), and hides `WheelCircumferenceHistoryChart` in `EditEquipmentDialog` when `item.id <= 0L` or `onResetBaseline == null`.
+  4. *Non-Blank Trimmed Equipment Names, Matrix Wheel `conflictHints`, `Rule 8.5` Visuals & Live Emulator Smoke (`TST-UI-2817.4`)*: Verify `EditEquipmentDialog` disables Save on empty/whitespace names, shows `equipment_name_required` error state after clearing, trims leading/trailing spaces on Save, and `EquipmentViewModel` rejects blank names; verify both `EquipmentSportSensorMatrix` and `EquipmentSensorMatrixScreen` pass `conflictHints` to `WheelPositionSelectionDialog` displaying the occupied sensor swap hint; inspect compressed `Rule 8.5` Light/Dark/AMOLED + `de`/`pl` `360 dp` `130%` PNGs of the confirmation dialog & `EditEquipmentDialog` validation via `read_file` and verify `0` crashes on live `emulator-5554`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2258,3 +2270,5 @@
 | `1.0.93` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Stage 6 Bounce 1/5 heal on `TST-UI-2815`: fixed `EditKnownLocationDialog.kt:118` KDoc `@Preview` token, re-verified `DeadCodeEliminationContractTest` (`6/6`), `UiReflectionOnlyTestAuditContractTest` (`5/5`), and `StaticTestHygieneContractTest` (`5/5`) (`16/16` fresh PASS), and documented exact `SourceTextReadingAuditContractTest` scope (`0` violations in 5 target packages; pre-existing `ATT-10892` `ZoneBackgroundTintAlphaTest.kt` out of scope). |
 | `1.0.94` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Added `[Planned]` `TST-UI-2816` (`.1`–`.4`, symmetric with `REQ-UI-2816` `v1.0.70`) covering `ATT-10178` `G-07`/`G-08`/`G-09` unit & Robolectric Compose UI verification, `Rule 8.5` Light/Dark/AMOLED PNGs, and live `emulator-5554` checks. |
 | `1.0.95` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Promoted `TST-UI-2816` (`.1`–`.4`, symmetric with `REQ-UI-2816` `v1.0.71`) to `[Verified]` with 23 verbatim passing `@Tst` method citations (`259/259` PASS across `45` Tier-1 suites), 4 optimized `Rule 8.5` Light/AMOLED/emulator PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10260/`. |
+| `1.0.96` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Added `[Planned]` `TST-UI-2817` (`.1`–`.4`, symmetric with `REQ-UI-2817` `v1.0.72`) covering off-main-thread detailed stats & sport-type `StateFlow` hydration, synchronized history load concurrency & `ioDispatcher`/`CancellationException` guards, canonical M3 baseline reset confirmation & unsaved-bike chart hiding, non-blank trimmed equipment names, matrix wheel `conflictHints`, 9-locale parity, `Rule 8.5` stress-locale PNGs, and live `emulator-5554` smoke verification. |
+| `1.0.97` | 2026-12-26 | Lane 1 Author (`ATT-10268`, `--as agent1`) | `ATT-10268` | Promoted `TST-UI-2817` (`.1`–`.4`, symmetric with `REQ-UI-2817` `v1.0.73`) to `[Verified]` with 12 verbatim passing `@Tst` method citations (`137/137` PASS across `27` Tier-1 suites), 7 compressed `Rule 8.5` Light/Dark/AMOLED `de`/`pl` + live `emulator-5554` PNGs inspected via `read_file` (`CRASH_BUFFER_LEN=0`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10268/`. |

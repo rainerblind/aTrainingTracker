@@ -20,14 +20,17 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -135,4 +138,51 @@ class SportingJourneyViewModelTest {
         val vm = constructor.newInstance(application)
         org.junit.Assert.assertNotNull(vm)
     }
+
+    @Tst("TST-SPT-014.3")
+    @Test
+    fun testLoadData_failureClearsLoadingAndSupersededCancelNeverClobbersActiveLoad_tstSpt014_3() =
+        runTest(testDispatcher) {
+            // 1. Repository exception MUST clear isLoading back to false (no permanent loading trap)
+            coEvery { repository.loadJourneyData(any(), any()) } throws IllegalStateException("Corrupt SQLite page")
+            val failingVm = SportingJourneyViewModel(application, repository)
+            assertTrue(failingVm.uiState.value.isLoading)
+            advanceUntilIdle()
+            assertFalse("Repository failure must clear isLoading to false", failingVm.uiState.value.isLoading)
+
+            // 2. Rapid filter switch snapshots filters and superseded cancelled load never clobbers newer active load
+            val firstLoadGate = CompletableDeferred<SportingJourneyData>()
+            val secondLoadGate = CompletableDeferred<SportingJourneyData>()
+            coEvery {
+                repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+            } coAnswers { firstLoadGate.await() }
+            coEvery {
+                repository.loadJourneyData(SportingHorizon.Year(2026), SportingSportFilter.ALL)
+            } coAnswers { secondLoadGate.await() }
+
+            val raceVm = SportingJourneyViewModel(application, repository)
+            runCurrent()
+            assertTrue("Initial load should be in progress", raceVm.uiState.value.isLoading)
+
+            // Supersede first load before it finishes
+            raceVm.setHorizon(SportingHorizon.Year(2026))
+            runCurrent()
+            assertEquals(SportingHorizon.Year(2026), raceVm.uiState.value.horizon)
+            assertTrue(
+                "Cancelled first load's finally block must NOT clobber newer active load's isLoading=true",
+                raceVm.uiState.value.isLoading
+            )
+
+            // Complete second load
+            secondLoadGate.complete(
+                SportingJourneyData(
+                    horizon = SportingHorizon.Year(2026),
+                    sportFilter = SportingSportFilter.ALL,
+                    isLoading = false
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Active load completion must clear isLoading", raceVm.uiState.value.isLoading)
+            assertEquals(SportingHorizon.Year(2026), raceVm.uiState.value.horizon)
+        }
 }

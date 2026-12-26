@@ -23,7 +23,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
+import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -274,7 +276,16 @@ class ElevationCacheDatabaseManagerTest {
         }
         sDb.insert(SegmentsDatabaseManager.Segments.TABLE_SEGMENT_STREAMS, null, cv1)
 
-        val seededCount = cacheDb.seedFromSegments(segmentsDb)
+        val segmentsRepo = SegmentsRepository(
+            context = context,
+            segmentsDbProvider = { segmentsDb },
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        val seededCount = try {
+            cacheDb.seedFromSegments(segmentsRepo)
+        } finally {
+            segmentsRepo.cancelScope()
+        }
         assertEquals(1, seededCount)
         assertEquals(1L, cacheDb.getCacheCount())
 
@@ -441,7 +452,16 @@ class ElevationCacheDatabaseManagerTest {
         sDb.insert(SegmentsDatabaseManager.Segments.TABLE_SEGMENT_STREAMS, null, cv1)
         sDb.insert(SegmentsDatabaseManager.Segments.TABLE_SEGMENT_STREAMS, null, cv2)
 
-        cacheDb.seedFromSegments(segmentsDb)
+        val segmentsRepo = SegmentsRepository(
+            context = context,
+            segmentsDbProvider = { segmentsDb },
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        try {
+            cacheDb.seedFromSegments(segmentsRepo)
+        } finally {
+            segmentsRepo.cancelScope()
+        }
 
         // DEM_CACHE must be intact
         val itemDem = cacheDb.getElevationItem(latDem, lonDem)

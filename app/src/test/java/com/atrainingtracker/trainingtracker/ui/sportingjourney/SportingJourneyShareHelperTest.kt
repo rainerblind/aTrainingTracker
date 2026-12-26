@@ -18,17 +18,27 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import android.app.Application
 import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Locale
 
 /**
- * Unit verification suite for [SportingJourneyShareHelper] (REQ-SPT-004, REQ-SPT-005.5, TST-SPT-006.3).
+ * Unit and Robolectric verification suite for [SportingJourneyShareHelper]
+ * (REQ-SPT-004, REQ-SPT-005.5, REQ-SPT-010.2, TST-SPT-006.3, TST-SPT-014.2).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class SportingJourneyShareHelperTest {
 
     private fun sampleData(): SportingJourneyData {
@@ -151,5 +161,76 @@ class SportingJourneyShareHelperTest {
             locale = Locale.US
         )
         assertTrue("Expected OPEN SOURCE label in share text: $shareText", shareText.contains("OPEN SOURCE"))
+    }
+
+    @Tst("TST-SPT-014.2")
+    @Test
+    fun testBuildShareText_usesLocalizedTierHorizonAndCanonicalUnitsAcrossLocales_tstSpt014_2() {
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+        val data = sampleData()
+
+        // 1. German real resources: localized tier (GOLD-SPONSOR / PIONIER), localized All-Time ("Gesamt"), " h" unit
+        val deContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", fontScale = 1.0f)
+        val deGold = SportingJourneyShareHelper.buildShareText(
+            context = deContext,
+            data = data,
+            tier = SupporterTier.GOLD,
+            isMetric = true,
+            locale = Locale.GERMANY
+        )
+        assertTrue("Expected localized German Gold tier: $deGold", deGold.contains("GOLD-SPONSOR"))
+        assertTrue("Expected localized German All-Time horizon ('Gesamt'): $deGold", deGold.contains("Gesamt"))
+        assertTrue("Expected active time with ' h' suffix: $deGold", deGold.contains("1.322,0 h"))
+        assertTrue("Expected canonical German km distance: $deGold", deGold.contains("20.529,0 km"))
+        assertTrue("Expected canonical German meter elevation: $deGold", deGold.contains("88.450 m"))
+        assertFalse("Must not leak hardcoded English 'All-Time': $deGold", deGold.contains("All-Time"))
+        assertFalse("Must never duplicate 'h h': $deGold", deGold.contains("h h"))
+
+        val dePioneer = SportingJourneyShareHelper.buildShareText(
+            context = deContext,
+            data = data,
+            tier = SupporterTier.PIONEER,
+            isMetric = false,
+            locale = Locale.GERMANY
+        )
+        assertTrue("Expected localized German Pioneer tier: $dePioneer", dePioneer.contains("PIONIER"))
+        assertTrue("Expected canonical Imperial miles in German formatting: $dePioneer", dePioneer.contains("12.756,1 mi"))
+        assertTrue("Expected canonical Imperial feet in German formatting: $dePioneer", dePioneer.contains("290.190 ft"))
+
+        // 2. Polish & Japanese real resources: zero hardcoded English tier or horizon literals
+        val plContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "pl", fontScale = 1.0f)
+        val plText = SportingJourneyShareHelper.buildShareText(
+            context = plContext,
+            data = data,
+            tier = SupporterTier.FREE,
+            isMetric = true,
+            locale = Locale.forLanguageTag("pl")
+        )
+        assertFalse("Polish share text must not leak English 'All-Time': $plText", plText.contains("All-Time"))
+        assertFalse("Polish share text must not leak English 'ATHLETE': $plText", plText.contains("ATHLETE"))
+        assertTrue("Polish active time must include ' h' unit: $plText", plText.contains(" h"))
+
+        val jaContext = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "ja", fontScale = 1.0f)
+        val jaText = SportingJourneyShareHelper.buildShareText(
+            context = jaContext,
+            data = data,
+            tier = SupporterTier.GOLD,
+            isMetric = true,
+            locale = Locale.JAPAN
+        )
+        assertFalse("Japanese share text must not leak English 'All-Time': $jaText", jaText.contains("All-Time"))
+        assertFalse("Japanese share text must not leak English 'GOLD SPONSOR': $jaText", jaText.contains("GOLD SPONSOR"))
+        assertTrue("Japanese active time must include ' h' unit: $jaText", jaText.contains("1,322.0 h"))
+
+        // 3. Relaxed mock fallback must never produce "h h"
+        val mockFallback = SportingJourneyShareHelper.buildShareText(
+            context = mockk(relaxed = true),
+            data = data,
+            tier = SupporterTier.GOLD,
+            isMetric = true,
+            locale = Locale.US
+        )
+        assertTrue("Fallback active time must contain '1,322.0 h': $mockFallback", mockFallback.contains("1,322.0 h"))
+        assertFalse("Fallback active time must NEVER duplicate 'h h': $mockFallback", mockFallback.contains("h h"))
     }
 }

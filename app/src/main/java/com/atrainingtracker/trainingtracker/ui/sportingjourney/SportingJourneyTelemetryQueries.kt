@@ -66,11 +66,17 @@ private const val FLAT_SERIES_DEFAULT_PAD_FRACTION = 0.10
 private const val FLAT_SERIES_MIN_PAD = 0.5
 private const val MIN_AXIS_SPAN_EPSILON = 1e-6
 
-private data class ChannelFidelitySnapshot(
+private data class ChannelAndRadarSnapshot(
     val channelCoverage: List<SensorChannelCoverage> = emptyList(),
     val multiSensorWorkoutsCount: Int = 0,
     val multiSensorCoveragePct: Int = 0,
-    val averageChannelsPerSession: Double = 0.0
+    val averageChannelsPerSession: Double = 0.0,
+    val radarTelemetry: RadarSafetyTelemetry? = null
+)
+
+private data class PhysiologyExtremaSnapshot(
+    val aerobicEfficiency: AerobicEfficiencyEvolution? = null,
+    val cardioOutput: CardioOutputSummary? = null
 )
 
 private data class WorkoutEfRecord(
@@ -104,16 +110,15 @@ internal object SportingJourneyTelemetryQueries {
             activeDeviceLinks = activeDeviceLinks,
             deviceMetaById = deviceMetaById
         )
-        val fidelity = queryChannelCoverageAndFidelity(db, schema, filter, totalWorkouts)
-        val radar = queryRadarTelemetry(db, schema, filter)
+        val fidelityAndRadar = queryChannelFidelityAndRadar(db, schema, filter, totalWorkouts)
         return SportingSensorTelemetry(
             totalWorkouts = totalWorkouts,
             protocolBreakdown = protocolBreakdown,
-            channelCoverage = fidelity.channelCoverage,
-            multiSensorWorkoutsCount = fidelity.multiSensorWorkoutsCount,
-            multiSensorCoveragePct = fidelity.multiSensorCoveragePct,
-            averageChannelsPerSession = fidelity.averageChannelsPerSession,
-            radarTelemetry = radar
+            channelCoverage = fidelityAndRadar.channelCoverage,
+            multiSensorWorkoutsCount = fidelityAndRadar.multiSensorWorkoutsCount,
+            multiSensorCoveragePct = fidelityAndRadar.multiSensorCoveragePct,
+            averageChannelsPerSession = fidelityAndRadar.averageChannelsPerSession,
+            radarTelemetry = fidelityAndRadar.radarTelemetry
         )
     }
 
@@ -127,12 +132,11 @@ internal object SportingJourneyTelemetryQueries {
     ): SportingPhysiologyEvolution {
         if (totalWorkouts <= 0) return SportingPhysiologyEvolution()
         val hrv = buildHrvReadinessEvolution(hrvSamples, filter.horizon)
-        val ef = queryAerobicEfficiencyEvolution(db, schema, filter, speedAvgCol)
-        val cardio = queryCardioOutputSummary(db, schema, filter, speedAvgCol)
+        val combined = queryAerobicEfficiencyAndCardioOutput(db, schema, filter, speedAvgCol)
         return SportingPhysiologyEvolution(
             hrvReadiness = hrv,
-            aerobicEfficiency = ef,
-            cardioOutput = cardio
+            aerobicEfficiency = combined.aerobicEfficiency,
+            cardioOutput = combined.cardioOutput
         )
     }
 
@@ -142,10 +146,8 @@ internal object SportingJourneyTelemetryQueries {
         filter: InsightQueryFilter
     ): Set<Long> {
         val query = "SELECT ${schema.idCol} AS wid FROM ${schema.table} WHERE ${filter.whereSql}"
-        return try {
+        return runRecoverableSql(emptySet()) {
             db.rawQuery(query, filter.argsArray).use { cursor -> readWorkoutIdsCursor(cursor) }
-        } catch (_: Throwable) {
-            emptySet()
         }
     }
 
@@ -199,12 +201,16 @@ internal object SportingJourneyTelemetryQueries {
         )
     }
 
-    private fun queryChannelCoverageAndFidelity(
+    /**
+     * Consolidates per-workout channel coverage/fidelity and radar safety aggregates into a single
+     * `ExtremumValues` JOIN scan (`REQ-SPT-009.1`, `REQ-SPT-010.3`).
+     */
+    private fun queryChannelFidelityAndRadar(
         db: SQLiteDatabase,
         schema: InsightQuerySchema,
         filter: InsightQueryFilter,
         totalWorkouts: Int
-    ): ChannelFidelitySnapshot {
+    ): ChannelAndRadarSnapshot {
         val st = "e.${schema.extremaSensorTypeCol}"
         val et = "e.${schema.extremaTypeCol}"
         val v = "e.${schema.extremaValueCol}"
@@ -225,73 +231,128 @@ internal object SportingJourneyTelemetryQueries {
                          AND $v >= $MIN_VALID_ALTITUDE_M AND $v <= $MAX_VALID_ALTITUDE_M THEN 1 ELSE 0 END) AS has_baro,
                 MAX(CASE WHEN $st IN ('${SensorType.RADAR_VEHICLE_COUNT.name}', '${SensorType.RADAR_THREAT_COUNT.name}',
                                       '${SensorType.RADAR_APPROACH_SPEED_mps.name}')
-                         AND $v >= 0 THEN 1 ELSE 0 END) AS has_radar
+                         AND $v >= 0 THEN 1 ELSE 0 END) AS has_radar,
+                COALESCE(
+                    MAX(CASE WHEN $st = '${SensorType.RADAR_VEHICLE_COUNT.name}'
+                             AND $et = '${ExtremaType.MAX.name}' AND $v >= 0 THEN $v END),
+                    MAX(CASE WHEN $st = '${SensorType.RADAR_VEHICLE_COUNT.name}'
+                             AND $et = '${ExtremaType.END.name}' AND $v >= 0 THEN $v END)
+                ) AS veh_count,
+                COALESCE(
+                    MAX(CASE WHEN $st = '${SensorType.RADAR_LARGE_VEHICLE_COUNT.name}'
+                             AND $et = '${ExtremaType.MAX.name}' AND $v >= 0 THEN $v END),
+                    MAX(CASE WHEN $st = '${SensorType.RADAR_LARGE_VEHICLE_COUNT.name}'
+                             AND $et = '${ExtremaType.END.name}' AND $v >= 0 THEN $v END),
+                    0
+                ) AS large_veh_count,
+                MAX(CASE WHEN $st = '${SensorType.RADAR_APPROACH_SPEED_mps.name}'
+                         AND $et = '${ExtremaType.MAX.name}'
+                         AND $v > 0 AND $v <= $MAX_VALID_APPROACH_SPEED_MPS THEN $v END) AS max_approach_mps
             FROM ${schema.table} w
             INNER JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
             WHERE ${filter.whereSqlJoined}
             GROUP BY w.${schema.idCol}
         """.trimIndent()
-        return try {
+        return runRecoverableSql(ChannelAndRadarSnapshot()) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
-                parseChannelFidelityCursor(cursor, totalWorkouts)
+                parseChannelAndRadarCursor(cursor, totalWorkouts)
             }
-        } catch (_: Throwable) {
-            ChannelFidelitySnapshot()
         }
     }
 
-    private fun parseChannelFidelityCursor(cursor: Cursor, totalWorkouts: Int): ChannelFidelitySnapshot {
-        val hrIdx = cursor.getColumnIndexOrThrow("has_hr")
-        val pwrIdx = cursor.getColumnIndexOrThrow("has_pwr")
-        val cadIdx = cursor.getColumnIndexOrThrow("has_cad")
-        val baroIdx = cursor.getColumnIndexOrThrow("has_baro")
-        val radarIdx = cursor.getColumnIndexOrThrow("has_radar")
-        var hrCnt = 0
-        var pwrCnt = 0
-        var cadCnt = 0
-        var baroCnt = 0
-        var radarCnt = 0
+    private class ChannelRadarIndices(cursor: Cursor) {
+        val hr = cursor.getColumnIndexOrThrow("has_hr")
+        val pwr = cursor.getColumnIndexOrThrow("has_pwr")
+        val cad = cursor.getColumnIndexOrThrow("has_cad")
+        val baro = cursor.getColumnIndexOrThrow("has_baro")
+        val radar = cursor.getColumnIndexOrThrow("has_radar")
+        val veh = cursor.getColumnIndexOrThrow("veh_count")
+        val largeVeh = cursor.getColumnIndexOrThrow("large_veh_count")
+        val speed = cursor.getColumnIndexOrThrow("max_approach_mps")
+    }
+
+    private fun parseChannelAndRadarCursor(cursor: Cursor, totalWorkouts: Int): ChannelAndRadarSnapshot {
+        val idx = ChannelRadarIndices(cursor)
+        val counts = IntArray(CHANNEL_KINDS_COUNT)
         var multiSensorCnt = 0
         var totalChannelsAccum = 0
         var sessionsWithAnyChannel = 0
+        var radarWorkouts = 0
+        var totalVehicles = 0.0
+        var totalLargeVehicles = 0.0
+        var peakApproachMps: Double? = null
         while (cursor.moveToNext()) {
-            val h = cursor.getInt(hrIdx)
-            val p = cursor.getInt(pwrIdx)
-            val c = cursor.getInt(cadIdx)
-            val b = cursor.getInt(baroIdx)
-            val r = cursor.getInt(radarIdx)
+            val h = cursor.getInt(idx.hr)
+            val p = cursor.getInt(idx.pwr)
+            val c = cursor.getInt(idx.cad)
+            val b = cursor.getInt(idx.baro)
+            val r = cursor.getInt(idx.radar)
             val channelSum = h + p + c + b + r
             if (channelSum > 0) {
                 sessionsWithAnyChannel++
                 totalChannelsAccum += channelSum
             }
             if (channelSum >= MULTI_SENSOR_MIN_CHANNELS) multiSensorCnt++
-            hrCnt += h
-            pwrCnt += p
-            cadCnt += c
-            baroCnt += b
-            radarCnt += r
+            counts[IDX_HR] += h
+            counts[IDX_PWR] += p
+            counts[IDX_CAD] += c
+            counts[IDX_BARO] += b
+            counts[IDX_RADAR] += r
+            val vehCount = getNullableDouble(cursor, idx.veh)
+            val maxSpeed = getNullableDouble(cursor, idx.speed)?.takeIf { it > 0.0 }
+            if (vehCount != null || maxSpeed != null) {
+                radarWorkouts++
+                if (vehCount != null) totalVehicles += vehCount
+                totalLargeVehicles += getNullableDouble(cursor, idx.largeVeh) ?: 0.0
+                peakApproachMps = updateNullableMax(peakApproachMps, maxSpeed)
+            }
         }
-        val coverage = buildList {
-            addChannelIfPresent(SensorChannelKind.HEART_RATE, hrCnt, totalWorkouts)
-            addChannelIfPresent(SensorChannelKind.POWER, pwrCnt, totalWorkouts)
-            addChannelIfPresent(SensorChannelKind.CADENCE, cadCnt, totalWorkouts)
-            addChannelIfPresent(SensorChannelKind.BAROMETER, baroCnt, totalWorkouts)
-            addChannelIfPresent(SensorChannelKind.RADAR, radarCnt, totalWorkouts)
-        }
-        val multiPct = toClampedPct(multiSensorCnt, totalWorkouts)
-        val avgChannels = if (sessionsWithAnyChannel > 0) {
-            totalChannelsAccum.toDouble() / sessionsWithAnyChannel.toDouble()
-        } else {
-            0.0
-        }
-        return ChannelFidelitySnapshot(
-            channelCoverage = coverage,
+        return ChannelAndRadarSnapshot(
+            channelCoverage = buildChannelCoverageList(counts, totalWorkouts),
             multiSensorWorkoutsCount = multiSensorCnt,
-            multiSensorCoveragePct = multiPct,
-            averageChannelsPerSession = avgChannels
+            multiSensorCoveragePct = toClampedPct(multiSensorCnt, totalWorkouts),
+            averageChannelsPerSession = if (sessionsWithAnyChannel > 0) {
+                totalChannelsAccum.toDouble() / sessionsWithAnyChannel.toDouble()
+            } else {
+                0.0
+            },
+            radarTelemetry = buildRadarSafetyTelemetry(
+                radarWorkouts, totalVehicles, totalLargeVehicles, peakApproachMps
+            )
         )
     }
+
+    private fun buildChannelCoverageList(counts: IntArray, totalWorkouts: Int): List<SensorChannelCoverage> =
+        buildList {
+            addChannelIfPresent(SensorChannelKind.HEART_RATE, counts[IDX_HR], totalWorkouts)
+            addChannelIfPresent(SensorChannelKind.POWER, counts[IDX_PWR], totalWorkouts)
+            addChannelIfPresent(SensorChannelKind.CADENCE, counts[IDX_CAD], totalWorkouts)
+            addChannelIfPresent(SensorChannelKind.BAROMETER, counts[IDX_BARO], totalWorkouts)
+            addChannelIfPresent(SensorChannelKind.RADAR, counts[IDX_RADAR], totalWorkouts)
+        }
+
+    private fun buildRadarSafetyTelemetry(
+        radarWorkouts: Int,
+        totalVehicles: Double,
+        totalLargeVehicles: Double,
+        peakApproachMps: Double?
+    ): RadarSafetyTelemetry? = if (radarWorkouts > 0) {
+        RadarSafetyTelemetry(
+            radarWorkoutsCount = radarWorkouts,
+            totalVehiclesTracked = totalVehicles.roundToInt().coerceAtLeast(0),
+            largeVehiclesTracked = totalLargeVehicles.roundToInt().coerceAtLeast(0),
+            maxApproachSpeedMps = peakApproachMps
+        ).takeIf { it.hasContent }
+    } else {
+        null
+    }
+
+    private const val CHANNEL_KINDS_COUNT = 5
+    private const val IDX_HR = 0
+    private const val IDX_PWR = 1
+    private const val IDX_CAD = 2
+    private const val IDX_BARO = 3
+    private const val IDX_RADAR = 4
 
     private fun MutableList<SensorChannelCoverage>.addChannelIfPresent(
         kind: SensorChannelKind,
@@ -301,70 +362,6 @@ internal object SportingJourneyTelemetryQueries {
         if (count > 0 && totalWorkouts > 0) {
             add(SensorChannelCoverage(kind, count, toClampedPct(count, totalWorkouts)))
         }
-    }
-
-    private fun queryRadarTelemetry(
-        db: SQLiteDatabase,
-        schema: InsightQuerySchema,
-        filter: InsightQueryFilter
-    ): RadarSafetyTelemetry? {
-        val st = "e.${schema.extremaSensorTypeCol}"
-        val et = "e.${schema.extremaTypeCol}"
-        val v = "e.${schema.extremaValueCol}"
-        val query = """
-            SELECT
-                COUNT(*) AS radar_cnt,
-                IFNULL(SUM(veh_count), 0) AS total_veh,
-                IFNULL(SUM(large_veh_count), 0) AS total_large_veh,
-                MAX(max_approach_mps) AS peak_approach_mps
-            FROM (
-                SELECT
-                    w.${schema.idCol},
-                    COALESCE(
-                        MAX(CASE WHEN $st = '${SensorType.RADAR_VEHICLE_COUNT.name}'
-                                 AND $et = '${ExtremaType.MAX.name}' AND $v >= 0 THEN $v END),
-                        MAX(CASE WHEN $st = '${SensorType.RADAR_VEHICLE_COUNT.name}'
-                                 AND $et = '${ExtremaType.END.name}' AND $v >= 0 THEN $v END)
-                    ) AS veh_count,
-                    COALESCE(
-                        MAX(CASE WHEN $st = '${SensorType.RADAR_LARGE_VEHICLE_COUNT.name}'
-                                 AND $et = '${ExtremaType.MAX.name}' AND $v >= 0 THEN $v END),
-                        MAX(CASE WHEN $st = '${SensorType.RADAR_LARGE_VEHICLE_COUNT.name}'
-                                 AND $et = '${ExtremaType.END.name}' AND $v >= 0 THEN $v END),
-                        0
-                    ) AS large_veh_count,
-                    MAX(CASE WHEN $st = '${SensorType.RADAR_APPROACH_SPEED_mps.name}'
-                             AND $et = '${ExtremaType.MAX.name}'
-                             AND $v > 0 AND $v <= $MAX_VALID_APPROACH_SPEED_MPS THEN $v END) AS max_approach_mps
-                FROM ${schema.table} w
-                INNER JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
-                WHERE ${filter.whereSqlJoined}
-                  AND $st IN ('${SensorType.RADAR_VEHICLE_COUNT.name}', '${SensorType.RADAR_LARGE_VEHICLE_COUNT.name}',
-                              '${SensorType.RADAR_APPROACH_SPEED_mps.name}')
-                GROUP BY w.${schema.idCol}
-                HAVING veh_count IS NOT NULL OR max_approach_mps IS NOT NULL
-            )
-        """.trimIndent()
-        return try {
-            db.rawQuery(query, filter.argsArray).use { cursor -> parseRadarCursor(cursor) }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun parseRadarCursor(cursor: Cursor): RadarSafetyTelemetry? {
-        if (!cursor.moveToFirst()) return null
-        val radarCnt = cursor.getInt(cursor.getColumnIndexOrThrow("radar_cnt"))
-        val totalVeh = cursor.getDouble(cursor.getColumnIndexOrThrow("total_veh")).roundToInt().coerceAtLeast(0)
-        val largeVeh = cursor.getDouble(cursor.getColumnIndexOrThrow("total_large_veh")).roundToInt().coerceAtLeast(0)
-        val speedIdx = cursor.getColumnIndexOrThrow("peak_approach_mps")
-        val maxSpeed = if (!cursor.isNull(speedIdx)) cursor.getDouble(speedIdx).takeIf { it > 0.0 } else null
-        return RadarSafetyTelemetry(
-            radarWorkoutsCount = radarCnt,
-            totalVehiclesTracked = totalVeh,
-            largeVehiclesTracked = largeVeh,
-            maxApproachSpeedMps = maxSpeed
-        ).takeIf { it.hasContent }
     }
 
     fun buildHrvReadinessEvolution(
@@ -441,12 +438,17 @@ internal object SportingJourneyTelemetryQueries {
             }
     }
 
-    private fun queryAerobicEfficiencyEvolution(
+    /**
+     * Consolidates Aerobic Efficiency (`EF`) and Cardio/Output baselines into a single `LEFT JOIN`
+     * pass ordered chronologically (`w.timeStart ASC`) so workouts with zero `ExtremumValues` rows
+     * still contribute `SPEED_AVERAGE_mps` (`REQ-SPT-009.2`, `REQ-SPT-010.3`).
+     */
+    private fun queryAerobicEfficiencyAndCardioOutput(
         db: SQLiteDatabase,
         schema: InsightQuerySchema,
         filter: InsightQueryFilter,
         speedAvgCol: String
-    ): AerobicEfficiencyEvolution? {
+    ): PhysiologyExtremaSnapshot {
         val isMonthly = filter.horizon is SportingHorizon.Year
         val bucketExpr = bucketSqlExpr(schema.timeStartCol, isMonthly)
         val st = "e.${schema.extremaSensorTypeCol}"
@@ -466,25 +468,26 @@ internal object SportingJourneyTelemetryQueries {
                          AND $et = '${ExtremaType.AEROBIC_DECOUPLING.name}' THEN $v END) AS spd_dec,
                 MAX(CASE WHEN $st = '${SensorType.POWER.name}' AND $et = '${ExtremaType.AVG.name}'
                          AND $v > 0 AND $v <= $MAX_VALID_POWER_WATTS THEN $v END) AS avg_pwr,
+                MAX(CASE WHEN $st = '${SensorType.POWER.name}' AND $et = '${ExtremaType.MAX.name}'
+                         AND $v > 0 AND $v <= $MAX_VALID_POWER_WATTS THEN $v END) AS max_pwr,
                 MAX(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.AVG.name}'
-                         AND $v >= $MIN_VALID_HR_BPM AND $v <= $MAX_VALID_HR_BPM THEN $v END) AS avg_hr
+                         AND $v >= $MIN_VALID_HR_BPM AND $v <= $MAX_VALID_HR_BPM THEN $v END) AS avg_hr,
+                MAX(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.MAX.name}'
+                         AND $v >= $MIN_VALID_HR_BPM AND $v <= $MAX_VALID_HR_BPM THEN $v END) AS max_hr
             FROM ${schema.table} w
-            INNER JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
+            LEFT JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
             WHERE ${filter.whereSqlJoined} AND w.${schema.timeStartCol} IS NOT NULL
             GROUP BY w.${schema.idCol}
             ORDER BY w.${schema.timeStartCol} ASC
         """.trimIndent()
-        val records = try {
+        return runRecoverableSql(PhysiologyExtremaSnapshot()) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
-                parseEfRecordsCursor(cursor, filter.sportFilter, isMonthly)
+                parseEfAndCardioCursor(cursor, filter.sportFilter, isMonthly)
             }
-        } catch (_: Throwable) {
-            return null
         }
-        return aggregateEfRecords(records, isMonthly)
     }
 
-    private class EfCursorIndices(cursor: Cursor) {
+    private class EfCardioCursorIndices(cursor: Cursor) {
         val bkt = cursor.getColumnIndexOrThrow("bkt")
         val spd = cursor.getColumnIndexOrThrow("avg_spd")
         val pwrEf = cursor.getColumnIndexOrThrow("stored_pwr_ef")
@@ -492,25 +495,63 @@ internal object SportingJourneyTelemetryQueries {
         val pwrDec = cursor.getColumnIndexOrThrow("pwr_dec")
         val spdDec = cursor.getColumnIndexOrThrow("spd_dec")
         val pwr = cursor.getColumnIndexOrThrow("avg_pwr")
+        val maxPwr = cursor.getColumnIndexOrThrow("max_pwr")
         val hr = cursor.getColumnIndexOrThrow("avg_hr")
+        val maxHr = cursor.getColumnIndexOrThrow("max_hr")
     }
 
-    private fun parseEfRecordsCursor(
+    private fun parseEfAndCardioCursor(
         cursor: Cursor,
         sportFilter: SportingSportFilter,
         isMonthly: Boolean
-    ): List<WorkoutEfRecord> {
-        val idx = EfCursorIndices(cursor)
-        val records = mutableListOf<WorkoutEfRecord>()
+    ): PhysiologyExtremaSnapshot {
+        val idx = EfCardioCursorIndices(cursor)
+        val efRecords = mutableListOf<WorkoutEfRecord>()
+        val hrValues = mutableListOf<Double>()
+        var peakHr: Double? = null
+        val pwrValues = mutableListOf<Double>()
+        var peakPwr: Double? = null
+        val speedValues = mutableListOf<Double>()
+        val hrByBucket = LinkedHashMap<Int, MutableList<Double>>()
         while (cursor.moveToNext()) {
-            parseSingleEfRow(cursor, idx, sportFilter, isMonthly)?.let { records.add(it) }
+            parseSingleEfRow(cursor, idx, sportFilter, isMonthly)?.let { efRecords.add(it) }
+            val bkt = if (!cursor.isNull(idx.bkt)) cursor.getInt(idx.bkt) else null
+            getNullableDouble(cursor, idx.hr)?.let { hr ->
+                hrValues.add(hr)
+                if (bkt != null && isValidBucketKey(bkt, isMonthly)) {
+                    hrByBucket.getOrPut(bkt) { mutableListOf() }.add(hr)
+                }
+            }
+            peakHr = updateNullableMax(peakHr, getNullableDouble(cursor, idx.maxHr))
+            getNullableDouble(cursor, idx.pwr)?.let { pwrValues.add(it) }
+            peakPwr = updateNullableMax(peakPwr, getNullableDouble(cursor, idx.maxPwr))
+            getNullableDouble(cursor, idx.spd)
+                ?.takeIf { it in MIN_VALID_SPEED_MPS..MAX_VALID_SPEED_MPS }
+                ?.let { speedValues.add(it) }
         }
-        return records
+        val hrSeries = hrByBucket.entries
+            .sortedBy { it.key }
+            .map { (k, list) -> PhysiologyTrendPoint(k, isMonthly, list.average(), list.size) }
+        val cardio = CardioOutputSummary(
+            hrTrackedCount = hrValues.size,
+            avgHrBpm = hrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
+            peakHrBpm = peakHr?.roundToInt(),
+            powerTrackedCount = pwrValues.size,
+            avgPowerWatts = pwrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
+            peakPowerWatts = peakPwr?.roundToInt(),
+            speedTrackedCount = speedValues.size,
+            avgSpeedMps = speedValues.takeIf { it.isNotEmpty() }?.average(),
+            hrSeries = hrSeries
+        ).takeIf { it.hasContent }
+        return PhysiologyExtremaSnapshot(
+            aerobicEfficiency = aggregateEfRecords(efRecords, isMonthly),
+            cardioOutput = cardio
+        )
     }
 
     private fun parseSingleEfRow(
         cursor: Cursor,
-        idx: EfCursorIndices,
+        idx: EfCardioCursorIndices,
         sportFilter: SportingSportFilter,
         isMonthly: Boolean
     ): WorkoutEfRecord? {
@@ -587,87 +628,6 @@ internal object SportingJourneyTelemetryQueries {
             efDelta = computeSeriesOrHalfDelta(series, allVals),
             avgDecouplingPct = if (decouplingVals.isNotEmpty()) decouplingVals.average() else null,
             series = series
-        ).takeIf { it.hasContent }
-    }
-
-    private fun queryCardioOutputSummary(
-        db: SQLiteDatabase,
-        schema: InsightQuerySchema,
-        filter: InsightQueryFilter,
-        speedAvgCol: String
-    ): CardioOutputSummary? {
-        val isMonthly = filter.horizon is SportingHorizon.Year
-        val bucketExpr = bucketSqlExpr(schema.timeStartCol, isMonthly)
-        val st = "e.${schema.extremaSensorTypeCol}"
-        val et = "e.${schema.extremaTypeCol}"
-        val v = "e.${schema.extremaValueCol}"
-        val query = """
-            SELECT
-                $bucketExpr AS bkt,
-                w.$speedAvgCol AS avg_spd,
-                MAX(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.AVG.name}'
-                         AND $v >= $MIN_VALID_HR_BPM AND $v <= $MAX_VALID_HR_BPM THEN $v END) AS avg_hr,
-                MAX(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.MAX.name}'
-                         AND $v >= $MIN_VALID_HR_BPM AND $v <= $MAX_VALID_HR_BPM THEN $v END) AS max_hr,
-                MAX(CASE WHEN $st = '${SensorType.POWER.name}' AND $et = '${ExtremaType.AVG.name}'
-                         AND $v > 0 AND $v <= $MAX_VALID_POWER_WATTS THEN $v END) AS avg_pwr,
-                MAX(CASE WHEN $st = '${SensorType.POWER.name}' AND $et = '${ExtremaType.MAX.name}'
-                         AND $v > 0 AND $v <= $MAX_VALID_POWER_WATTS THEN $v END) AS max_pwr
-            FROM ${schema.table} w
-            LEFT JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
-            WHERE ${filter.whereSqlJoined} AND w.${schema.timeStartCol} IS NOT NULL
-            GROUP BY w.${schema.idCol}
-        """.trimIndent()
-        return try {
-            db.rawQuery(query, filter.argsArray).use { cursor ->
-                parseCardioOutputCursor(cursor, isMonthly)
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun parseCardioOutputCursor(cursor: Cursor, isMonthly: Boolean): CardioOutputSummary? {
-        val bktIdx = cursor.getColumnIndexOrThrow("bkt")
-        val spdIdx = cursor.getColumnIndexOrThrow("avg_spd")
-        val avgHrIdx = cursor.getColumnIndexOrThrow("avg_hr")
-        val maxHrIdx = cursor.getColumnIndexOrThrow("max_hr")
-        val avgPwrIdx = cursor.getColumnIndexOrThrow("avg_pwr")
-        val maxPwrIdx = cursor.getColumnIndexOrThrow("max_pwr")
-        val hrValues = mutableListOf<Double>()
-        var peakHr: Double? = null
-        val pwrValues = mutableListOf<Double>()
-        var peakPwr: Double? = null
-        val speedValues = mutableListOf<Double>()
-        val hrByBucket = LinkedHashMap<Int, MutableList<Double>>()
-        while (cursor.moveToNext()) {
-            val bkt = if (!cursor.isNull(bktIdx)) cursor.getInt(bktIdx) else null
-            getNullableDouble(cursor, avgHrIdx)?.let { hr ->
-                hrValues.add(hr)
-                if (bkt != null && isValidBucketKey(bkt, isMonthly)) {
-                    hrByBucket.getOrPut(bkt) { mutableListOf() }.add(hr)
-                }
-            }
-            peakHr = updateNullableMax(peakHr, getNullableDouble(cursor, maxHrIdx))
-            getNullableDouble(cursor, avgPwrIdx)?.let { pwrValues.add(it) }
-            peakPwr = updateNullableMax(peakPwr, getNullableDouble(cursor, maxPwrIdx))
-            getNullableDouble(cursor, spdIdx)
-                ?.takeIf { it in MIN_VALID_SPEED_MPS..MAX_VALID_SPEED_MPS }
-                ?.let { speedValues.add(it) }
-        }
-        val hrSeries = hrByBucket.entries
-            .sortedBy { it.key }
-            .map { (k, list) -> PhysiologyTrendPoint(k, isMonthly, list.average(), list.size) }
-        return CardioOutputSummary(
-            hrTrackedCount = hrValues.size,
-            avgHrBpm = hrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
-            peakHrBpm = peakHr?.roundToInt(),
-            powerTrackedCount = pwrValues.size,
-            avgPowerWatts = pwrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
-            peakPowerWatts = peakPwr?.roundToInt(),
-            speedTrackedCount = speedValues.size,
-            avgSpeedMps = speedValues.takeIf { it.isNotEmpty() }?.average(),
-            hrSeries = hrSeries
         ).takeIf { it.hasContent }
     }
 

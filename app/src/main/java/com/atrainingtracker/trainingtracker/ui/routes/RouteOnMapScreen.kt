@@ -772,12 +772,13 @@ fun RouteClimbsBreakdownSection(
                             val climbTitle = stringResource(R.string.climb_title)
                             val climbDisplayName = if (climb.name.isBlank()) {
                                 stringResource(R.string.climb_route_counter, index + 1, climbs.size)
-                            } else if (climb.name.contains(" @ ")) {
-                                val distFormatted = formatters.distance.format_with_units(climb.distanceMeters)
-                                val gradeFormatted = String.format(currentLocale, "%.1f%%", climb.avgGradePercent)
-                                "$climbTitle $distFormatted @ $gradeFormatted"
                             } else {
-                                climb.name
+                                climb.resolveDisplayTitle(
+                                    climbTitlePrefix = climbTitle,
+                                    distanceFormatter = formatters.distance,
+                                    gradeFormatter = formatters.grade,
+                                    locale = currentLocale
+                                )
                             }
                             Text(
                                 text = climbDisplayName,

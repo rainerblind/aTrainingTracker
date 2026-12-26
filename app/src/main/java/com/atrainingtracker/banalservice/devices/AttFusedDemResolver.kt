@@ -27,7 +27,7 @@ import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.HgtDemReader
-import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
+import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,7 +58,7 @@ class AttFusedDemResolver @JvmOverloads constructor(
         } else {
             { db ->
                 db.seedFromRoutes(RoutesDatabaseManager.getInstance(context))
-                db.seedFromSegments(SegmentsDatabaseManager.getInstance(context))
+                db.seedFromSegments(SegmentsRepository.getInstance(context))
             }
         },
         localHgtLookup = if (Build.VERSION.SDK_INT == 0) {

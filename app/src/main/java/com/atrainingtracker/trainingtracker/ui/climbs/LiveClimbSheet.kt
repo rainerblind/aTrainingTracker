@@ -59,6 +59,7 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.getElevationGradeColor
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -151,8 +152,14 @@ fun ClimbHeader(
                 tint = MaterialTheme.colorScheme.primary
             )
 
+            val gradeFormatter = LocalMetricFormatter.current.grade
             Text(
-                text = climb.name.ifBlank { stringResource(R.string.climb_title) },
+                text = climb.resolveDisplayTitle(
+                    climbTitlePrefix = stringResource(R.string.climb_title),
+                    distanceFormatter = distanceFormatter,
+                    gradeFormatter = gradeFormatter,
+                    locale = currentLocale ?: java.util.Locale.getDefault()
+                ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -201,7 +208,7 @@ fun ClimbLiveDetails(
     altitudeFormatter: AltitudeFormatter,
     modifier: Modifier = Modifier
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val remDistStr = if (liveClimb.status == LiveClimbStatus.FINISHED) {
         distanceFormatter.format_with_units(0)
     } else {
@@ -212,7 +219,10 @@ fun ClimbLiveDetails(
     } else {
         altitudeFormatter.format_with_units(liveClimb.remainingElevationGain)
     }
-    val gradeStr = String.format(currentLocale, "%.1f%%", liveClimb.currentGradePercent)
+    val gradeStr = LocalMetricFormatter.current.grade.formatWithUnits(
+        liveClimb.currentGradePercent,
+        currentLocale
+    )
 
     Row(
         modifier = modifier.fillMaxWidth(),

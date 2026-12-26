@@ -362,4 +362,6 @@
     <string name="sporting_journey_physiology_trend_hr">FC</string>
     <string name="sporting_journey_physiology_trend_tap_hint">Touchez ou glissez la courbe pour inspecter</string>
     <string name="sporting_journey_physiology_trend_readout">%1$s · %2$s (%3$d)</string>
+    <string name="sporting_journey_card_preview_error">Aperçu indisponible</string>
+    <string name="sporting_journey_card_preview_retry">Réessayer</string>
 </resources>

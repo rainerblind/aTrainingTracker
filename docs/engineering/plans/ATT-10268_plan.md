@@ -1,0 +1,56 @@
+# Stage 3: Implementation Plan - ATT-10268: `ui/equipment/` Off-Main-Thread Queries, Concurrency Safety, Baseline Reset Confirmation, Name Validation & Matrix Conflict Hints
+
+**Ticket**: [ATT-10268](https://atrainingtracker.atlassian.net/browse/ATT-10268) (`3 SP`, `Bug`, `severity-critical`, `tier-a`) | **Parent Epic**: [ATT-8119](https://atrainingtracker.atlassian.net/browse/ATT-8119) | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-26_01_Früh` | **Requirements**: `REQ-UI-2817` (`.1`–`.4`) | **Tests**: `TST-UI-2817` (`.1`–`.4`)  
+**Branch**: `feature/ATT-10268` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-26 | **Code Lock (`Rule 4.1`)**: Zero `app/src/` edits prior to Gate 3 `PASS`
+
+---
+
+## 1. Architecture, Target LoC Budgets & Living Docs (`REQ-PRO-114`, `REQ-PRO-129.2`)
+* **SWE.2 (`docs/architecture.md`) & SWE.3 (`docs/architecture/detailed_design/`)**: Unchanged — zero new subsystems, foreground services, DB managers, or repositories.
+
+| File | Current LoC | Target Cap | Action |
+| :--- | :---: | :---: | :--- |
+| `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt` | `676` | `<= 760` | Offload stats & sport types to `StateFlow`, add leaf locks + generation guards, `ioDispatcher` in `deleteEquipment`, rethrow cancellation in `checkGarageNudge`, trim/non-blank guards |
+| `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentTabsScreen.kt` | `834` | `<= 855` | Collect `detailedStatsSheet`, `bikeSportTypes`, `runSportTypes`; call `loadDetailedStats`/`dismissDetailedStats` (incl. `DisposableEffect`) |
+| `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/WheelCircumferenceHistoryChart.kt` | `870` | `<= 925` | Gate `WheelChartResetBaselineButton` behind canonical M3 confirmation `AlertDialog` (`REQ-UI-2807`) |
+| `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EditEquipmentDialog.kt` | `617` | `<= 650` | Hide wheel chart/reset when `item.id <= 0L || onResetBaseline == null`; disable Save on blank trimmed name + `equipment_name_required` supporting text; trim on Save |
+| `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorMatrixScreen.kt` | `733` | `<= 765` | Compute and pass `conflictHints` via `computeWheelPositionConflictHints` in both `EquipmentSensorMatrixScreen` and `EquipmentSportSensorMatrix` |
+| `app/src/main/res/values*/strings_equipment.xml` (9 locales) | `28` ea. | `<= 35` ea. | Add 3 localized keys (`equipment_tpms_reset_baseline_confirm_title`, `equipment_tpms_reset_baseline_confirm_message`, `equipment_name_required`) |
+
+---
+
+## 2. Invariants, Concurrency/Dispatcher Ownership, Failure/Rollback & UI Consistency (`ATT-10186`)
+* **Invariants & Reachability (`Rule 81`)**: Preserve `@JvmOverloads` single-`Application` constructor (`AndroidViewModelReflectionContractTest`), `REQ-SET-134` reactive sport-type updates on `SportTypesRepository.sportTypesChanged`, `REQ-SEN-036.4`/`038.3` silent `-1.0` reset with `0` fake `2105 mm` rows, `REQ-SEN-040.5` `item.isBike` guard for `frameType == 0` Strava bikes, `REQ-UI-2808` smartphone/HRM exclusion, `WheelCircumferenceHistoryChart` public signature parity, `0` DB migrations, Detekt `0` new findings (`<= 120` chars/line), and live production callers (`ATrainingTrackerApp.kt:642,657,672`, `DevicesTabbedScreen.kt:283,300`, `WheelCircumferenceSection.kt:152`; zero island composables or public `*DatabaseManager`/`Cursor` getters).
+* **Concurrency & Dispatcher Ownership**:
+  * **Detailed Stats (`statsLock = Any()`)**: Leaf-only monitor guards `statsLoadJob`, `statsLoadGeneration`, and `_detailedStatsSheet.value`. `loadDetailedStats(item)` cancels prior `statsLoadJob`, increments generation, runs `getDetailedStats(...)` off-lock on `ioDispatcher`, and publishes strictly under `statsLock` iff `statsLoadGeneration == generation`. `dismissDetailedStats()` increments generation, cancels `statsLoadJob`, and clears `_detailedStatsSheet`.
+  * **Sport Types & Cached Sensors**: `@Synchronized loadEquipment()` hydrates `_bikeSportTypes` and `_runSportTypes` on `ioDispatcher` alongside `_bikes`/`_shoes`/`_bikeSensors`/`_shoeSensors`; `bikeSensorsList`/`runSensorsList` return `_bikeSensors.value`/`_shoeSensors.value` without synchronous SQLite fallbacks.
+  * **History Observers (`historyLock = Any()`, `footPodHistoryLock = Any()`)**: Leaf-only monitors guard `observedHistoryEquipmentId`/`historyLoadJob`/`historyLoadGeneration`/`_selectedCircumferenceHistory.value` and symmetric foot-pod fields; SQLite reads execute strictly off-lock on `ioDispatcher`, and publication requires matching `(observedId, generation)` under lock. `resetCircumferenceBaseline()` delegates post-reset refresh to `refreshObservedCircumferenceHistory(equipmentId)`.
+  * **Deletion & Garage Nudge**: `deleteEquipment()` launches on injected `ioDispatcher` (not hardcoded `Dispatchers.IO`); `checkGarageNudge()` launches on `ioDispatcher`, catches `Exception` (never `Throwable`), calls `e.rethrowIfCancellation()`, and logs safely via `runCatching { Log.w(...) }`.
+* **Failure, Degradation & Rollback**: `loadDetailedStats()` catches non-cancellation `Exception` (`e.rethrowIfCancellation()`), logs via `runCatching { Log.e(...) }`, and avoids crashing or opening corrupt sheets; `EquipmentTabsScreen`'s `DisposableEffect(viewModel)` calls `dismissDetailedStats()` alongside history observer teardown. `addEquipment()`/`updateEquipment()` defensively trim names and early-return on blank trimmed input. Isolated on `feature/ATT-10268` with `0` DB/ABI changes; single-commit revert restores baseline cleanly.
+* **UI Consistency (`docs/design_guidelines.md §2.8, §4, §5.3, REQ-UI-2807`)**: Reset confirmation uses concise centered M3 `AlertDialog` (`containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`) with `AppDialogActions.DestructiveConfirmButton` (`R.string.reset_defaults_dialog_confirm`, red borderless M3 `TextButton`) + neutral `TextButton` (`R.string.Cancel`, `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`), passing `GlobalDeleteContextMenuAuditTest` and fitting `360 dp` at `130%` font scale in `de`/`pl`. No `FilterChip` binary toggles, no raw `Switch`/nested cards, zero decorative Unicode emojis (`ATT-5400`).
+
+---
+
+## 3. Atomic Implementation Steps & Test Contract (Stage 4 — Strictly Post-Gate-3 `PASS`)
+1. **Step 1 (`EquipmentViewModel.kt` — `REQ-UI-2817.1`, `.2`, `.4`)**:
+   * Convert `bikeSportTypes`/`runSportTypes` to `StateFlow<List<SimpleSportTypeInfo>>` hydrated in `loadEquipment()` on `ioDispatcher`; drop synchronous SQLite fallbacks in `bikeSensorsList`/`runSensorsList`.
+   * Add `detailedStatsSheet: StateFlow<Pair<String, List<StatsData>>?>`, `loadDetailedStats(item)`, and `dismissDetailedStats()` guarded by `statsLock` + `statsLoadGeneration`.
+   * Synchronize `observeCircumferenceHistory` / `refreshObservedCircumferenceHistory` (and `observeFootPodCalibrationHistory` / `refreshObservedFootPodCalibrationHistory`) under `historyLock`/`footPodHistoryLock` + generation counters; route `resetCircumferenceBaseline()` post-reset refresh through `refreshObservedCircumferenceHistory(equipmentId)`.
+   * Switch `deleteEquipment()` to `ioDispatcher`; change `checkGarageNudge()` catch to `Exception` + `e.rethrowIfCancellation()`; trim and reject blank names in `addEquipment()`/`updateEquipment()`.
+2. **Step 2 (`EquipmentTabsScreen.kt` — `REQ-UI-2817.1`)**:
+   * Collect `bikeSportTypes`, `runSportTypes`, and `detailedStatsSheet` via `collectAsState()`.
+   * Replace synchronous `onStatsClick` calls with `viewModel.loadDetailedStats(item)`; invoke `viewModel.dismissDetailedStats()` on `RichStatsSheet` dismiss and inside `DisposableEffect(viewModel)`.
+3. **Step 3 (`values*/strings_equipment.xml` — 9 locales, `REQ-UI-2817.3`, `.4`)**:
+   * Add `equipment_tpms_reset_baseline_confirm_title`, `equipment_tpms_reset_baseline_confirm_message`, and `equipment_name_required` across `values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`.
+4. **Step 4 (`WheelCircumferenceHistoryChart.kt` & `EditEquipmentDialog.kt` — `REQ-UI-2817.3`, `.4`)**:
+   * In `WheelChartResetBaselineButton`, open canonical M3 `AlertDialog` (`testTag("wheel_circumference_reset_confirm_dialog")`, confirm `testTag("wheel_circumference_reset_confirm_button")`, cancel `testTag("wheel_circumference_reset_cancel_button")`) before invoking `onResetBaseline()`.
+   * In `EditEquipmentDialog`, pass `equipmentId = item.id` into `EquipmentHistoryChartSection` and render `WheelCircumferenceHistoryChart` strictly when `isBike && equipmentId > 0L && onResetBaseline != null` (passing `onResetBaseline` directly without a silent no-op lambda).
+   * In `EditEquipmentDialog`, compute `trimmedName = name.trim()`, `isNameValid = trimmedName.isNotEmpty()`, track `nameTouched`, show `isError = nameTouched && !isNameValid` + `equipment_name_required` `supportingText`, pass `saveEnabled = isNameValid` to `AppDialogActions.SaveCancel`, and emit `name = trimmedName` on Save (`testTag("edit_equipment_name_field")`).
+5. **Step 5 (`EquipmentSensorMatrixScreen.kt` — `REQ-UI-2817.4`)**:
+   * Compute `conflictHints = computeWheelPositionConflictHints(target.sensor.id, target.equipment.linkedDeviceIds.toSet(), target.equipment.linkedDeviceWheelPositions, lookupSensors)` in both `EquipmentSensorMatrixScreen` (`lookupSensors = bikeSensors.ifEmpty { sensors }`) and `EquipmentSportSensorMatrix` (`lookupSensors = sensors`) and pass to `WheelPositionSelectionDialog`.
+6. **Step 6 (Unit, Robolectric UI, Contract Tests, `Rule 8.5` Visuals & Live Emulator Smoke)**:
+   * Add `EquipmentViewModelResilienceTest.kt` (`@Tst("TST-UI-2817.1")`, `@Tst("TST-UI-2817.2")`) and `EquipmentUiHardeningComposeTest.kt` (`@Tst("TST-UI-2817.3")`, `@Tst("TST-UI-2817.4")`, capturing Light/Dark/AMOLED + `de`/`pl` `360 dp` `130%` PNGs of the reset confirmation dialog & `EditEquipmentDialog` blank-name error for `read_file` audit).
+   * Update 3 existing assertions impacted intentionally by the fixes: `EquipmentViewModelLifecycleTest.kt:215,222` (`bikeSportTypes.value`), `EquipmentTabsCircumferenceRefreshUiTest.kt:140` (confirm dialog), `EditDeviceWheelCircumferenceTest.kt:165` (confirm dialog).
+   * Execute Tier-1 verification + Detekt + governance + live `emulator-5554` smoke (`EquipmentTabsScreen` stats tap, new bike vs. edit bike reset confirm dialog, blank-name Save disabled, `DevicesTabbedScreen` Bikes matrix wheel conflict hint, `0` crashes in `logcat -b crash -d`):
+     `python3 tools/parallel_sprint_lock.py -- ./gradlew :app:testDebugUnitTest --rerun --tests "com.atrainingtracker.trainingtracker.ui.equipment.*" --tests "com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceWheelCircumferenceTest" --tests "com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest" --tests "com.atrainingtracker.trainingtracker.localization.TranslationParityTest" --tests "com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest" && python3 tools/parallel_sprint_lock.py -- ./gradlew :app:detekt && python3 tools/verify_requirement_governance.py`

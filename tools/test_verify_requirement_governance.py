@@ -10252,7 +10252,8 @@ class TestAtt10664WeeklyGovernanceAndRiskCompaction(unittest.TestCase):
                 fh.write("v1\n")
             subprocess.check_call(["git", "add", "a.txt"], cwd=tmpdir, env=env)
             subprocess.check_call(["git", "commit", "-m", "ATT-1: c1"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
-            subprocess.check_call(["git", "tag", "-a", "sprint/2026-12-24_03_Nacht", "-m", "sprint tag"], cwd=tmpdir, env=env)
+            env_t1 = dict(env, GIT_COMMITTER_DATE="2026-12-24T22:00:00Z")
+            subprocess.check_call(["git", "tag", "-a", "sprint/2026-12-24_03_Nacht", "-m", "sprint tag"], cwd=tmpdir, env=env_t1)
 
             with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
                 fh.write("v2\n")

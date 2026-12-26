@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TextSnippet
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,8 +53,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -74,15 +80,56 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetCon
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val CARD_ASPECT_RATIO = 0.8f
 private const val PREVIEW_MAX_HEIGHT_DP = 360
 private const val PREVIEW_CORNER_RADIUS_DP = 12
 private const val SEGMENT_HEIGHT_DP = 36
 private const val ACTION_ICON_SIZE_DP = 18
+private const val ERROR_ICON_SIZE_DP = 32
 private const val LOADING_SPINNER_SIZE_DP = 28
 private const val SURFACE_DARK_THRESHOLD = 0.5
+
+/**
+ * Coordinates safe native [Bitmap] disposal between Compose's [DisposableEffect] and off-thread
+ * PNG compression so a preview bitmap is never recycled while drawn or exported (`REQ-SPT-010.1`).
+ */
+internal class PreviewBitmapHandle(val bitmap: Bitmap) {
+    private val lock = Any()
+    private var inUseByExport = false
+    private var disposeRequested = false
+
+    fun tryPinForExport(): Bitmap? = synchronized(lock) {
+        if (disposeRequested || bitmap.isRecycled) null else bitmap.also { inUseByExport = true }
+    }
+
+    fun releaseExportPin() = synchronized(lock) {
+        inUseByExport = false
+        recycleIfEligibleLocked()
+    }
+
+    fun dispose() = synchronized(lock) {
+        disposeRequested = true
+        recycleIfEligibleLocked()
+    }
+
+    private fun recycleIfEligibleLocked() {
+        if (disposeRequested && !inUseByExport && !bitmap.isRecycled) bitmap.recycle()
+    }
+}
+
+private sealed interface PreviewRenderState {
+    data object Loading : PreviewRenderState
+    data class Ready(val handle: PreviewBitmapHandle) : PreviewRenderState
+    data object Error : PreviewRenderState
+}
 
 /**
  * Modal bottom sheet presenting a live rendered Athlete Passport PNG preview, a Material 3
@@ -96,7 +143,9 @@ fun SportingJourneyShareSheet(
     tier: SupporterTier,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = resolveIsImperial(),
+    cardRenderer: suspend (Context, SportingJourneyData, SupporterTier, PassportCardTheme, Boolean, Locale) -> Bitmap =
+        SportingJourneyCardRenderer::renderBitmap
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -108,18 +157,18 @@ fun SportingJourneyShareSheet(
     }
 
     var selectedTheme by remember { mutableStateOf(defaultTheme) }
-    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var renderState by remember { mutableStateOf<PreviewRenderState>(PreviewRenderState.Loading) }
+    var retryNonce by remember { mutableIntStateOf(0) }
     var isExporting by remember { mutableStateOf(false) }
 
-    LaunchedEffect(data, tier, selectedTheme, isImperial, locale) {
-        previewBitmap = SportingJourneyCardRenderer.renderBitmap(
-            context = context,
-            data = data,
-            tier = tier,
-            theme = selectedTheme,
-            isImperial = isImperial,
-            locale = locale
-        )
+    val activeHandle = (renderState as? PreviewRenderState.Ready)?.handle
+    DisposableEffect(activeHandle) { onDispose { activeHandle?.dispose() } }
+
+    LaunchedEffect(data, tier, selectedTheme, isImperial, locale, retryNonce) {
+        renderState = PreviewRenderState.Loading
+        renderState = renderPreviewBitmapState {
+            cardRenderer(context, data, tier, selectedTheme, isImperial, locale)
+        }
     }
 
     AppModalBottomSheet(
@@ -131,38 +180,78 @@ fun SportingJourneyShareSheet(
     ) {
         SportingJourneyShareSheetBody(
             selectedTheme = selectedTheme,
-            previewBitmap = previewBitmap,
+            previewBitmap = activeHandle?.bitmap,
             isExporting = isExporting,
-            onSelectTheme = { selectedTheme = it },
+            previewError = renderState is PreviewRenderState.Error,
+            onRetryPreview = { retryNonce++ },
+            onSelectTheme = { if (!isExporting) selectedTheme = it },
             onShareImage = {
-                val bitmap = previewBitmap ?: return@SportingJourneyShareSheetBody
+                val handle = activeHandle ?: return@SportingJourneyShareSheetBody
                 if (isExporting) return@SportingJourneyShareSheetBody
-                isExporting = true
-                scope.launch {
-                    try {
-                        SportingJourneyShareHelper.sharePassportImage(
-                            context = context,
-                            bitmap = bitmap,
-                            data = data,
-                            tier = tier
-                        )
-                    } finally {
-                        isExporting = false
-                        onDismissRequest()
-                    }
+                launchPinnedPassportExport(
+                    scope = scope,
+                    handle = handle,
+                    onExportStateChanged = { isExporting = it },
+                    onFinished = onDismissRequest
+                ) { pinnedBitmap ->
+                    SportingJourneyShareHelper.sharePassportImage(
+                        context, pinnedBitmap, data, tier, isImperial = isImperial, locale = locale
+                    )
                 }
             },
             onShareText = {
-                SportingJourneyShareHelper.sharePassport(context, data, tier)
+                SportingJourneyShareHelper.sharePassport(context, data, tier, isImperial = isImperial, locale = locale)
                 onDismissRequest()
             }
         )
     }
 }
 
+internal fun launchPinnedPassportExport(
+    scope: CoroutineScope,
+    handle: PreviewBitmapHandle,
+    onExportStateChanged: (Boolean) -> Unit,
+    onFinished: () -> Unit,
+    exportAction: suspend (Bitmap) -> Unit
+) {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (!isActive) return@launch
+        val pinnedBitmap = handle.tryPinForExport() ?: return@launch
+        onExportStateChanged(true)
+        try {
+            exportAction(pinnedBitmap)
+        } finally {
+            handle.releaseExportPin()
+            onExportStateChanged(false)
+            onFinished()
+        }
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+private suspend fun renderPreviewBitmapState(render: suspend () -> Bitmap): PreviewRenderState {
+    var rendered: Bitmap? = null
+    return try {
+        rendered = render()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val handle = PreviewBitmapHandle(rendered)
+        rendered = null
+        PreviewRenderState.Ready(handle)
+    } catch (ce: CancellationException) {
+        rendered?.takeIf { !it.isRecycled }?.recycle()
+        throw ce
+    } catch (_: OutOfMemoryError) {
+        rendered?.takeIf { !it.isRecycled }?.recycle()
+        PreviewRenderState.Error
+    } catch (_: Exception) {
+        rendered?.takeIf { !it.isRecycled }?.recycle()
+        PreviewRenderState.Error
+    }
+}
+
 /**
  * Stateless presentation body of [SportingJourneyShareSheet] for deterministic Compose UI
- * verification and Light/Dark/AMOLED Preview rendering (`REQ-SPT-006`).
+ * verification and Light/Dark/AMOLED Preview rendering (`REQ-SPT-006`, `REQ-SPT-010.1`).
  */
 @Composable
 fun SportingJourneyShareSheetBody(
@@ -172,9 +261,12 @@ fun SportingJourneyShareSheetBody(
     onSelectTheme: (PassportCardTheme) -> Unit,
     onShareImage: () -> Unit,
     onShareText: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewError: Boolean = false,
+    onRetryPreview: () -> Unit = {}
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
+    val safeBitmap = previewBitmap?.takeIf { !it.isRecycled }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -184,16 +276,19 @@ fun SportingJourneyShareSheetBody(
     ) {
         PassportThemeSegmentedRow(
             selectedTheme = selectedTheme,
+            enabled = !isExporting,
             palette = palette,
             onSelectTheme = onSelectTheme
         )
         PassportPreviewFrame(
-            previewBitmap = previewBitmap,
-            palette = palette
+            previewBitmap = safeBitmap,
+            previewError = previewError,
+            palette = palette,
+            onRetryPreview = onRetryPreview
         )
         Spacer(modifier = Modifier.height(4.dp))
         PassportShareActionStack(
-            canShareImage = previewBitmap != null && !isExporting,
+            canShareImage = safeBitmap != null && !isExporting,
             isExporting = isExporting,
             onShareImage = onShareImage,
             onShareText = onShareText
@@ -205,6 +300,7 @@ fun SportingJourneyShareSheetBody(
 @Composable
 private fun PassportThemeSegmentedRow(
     selectedTheme: PassportCardTheme,
+    enabled: Boolean,
     palette: TTColor.SportingJourneyPalette,
     onSelectTheme: (PassportCardTheme) -> Unit
 ) {
@@ -227,6 +323,7 @@ private fun PassportThemeSegmentedRow(
             SegmentedButton(
                 selected = selectedTheme == themeOption,
                 onClick = { onSelectTheme(themeOption) },
+                enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                 icon = {},
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -256,7 +353,9 @@ private fun PassportThemeSegmentedRow(
 @Composable
 private fun PassportPreviewFrame(
     previewBitmap: Bitmap?,
-    palette: TTColor.SportingJourneyPalette
+    previewError: Boolean,
+    palette: TTColor.SportingJourneyPalette,
+    onRetryPreview: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -267,17 +366,20 @@ private fun PassportPreviewFrame(
         color = palette.statSurface,
         border = BorderStroke(1.dp, palette.cardBorder)
     ) {
-        if (previewBitmap != null) {
-            Image(
-                bitmap = previewBitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.sporting_journey_card_preview_cd),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("sporting_journey_share_preview_image")
-            )
-        } else {
-            Box(
+        when {
+            previewBitmap != null && !previewBitmap.isRecycled -> {
+                val imageBitmap = remember(previewBitmap) { previewBitmap.asImageBitmap() }
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = stringResource(R.string.sporting_journey_card_preview_cd),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("sporting_journey_share_preview_image")
+                )
+            }
+            previewError -> PassportPreviewErrorPlaceholder(onRetryPreview = onRetryPreview)
+            else -> Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("sporting_journey_share_preview_loading"),
@@ -293,35 +395,62 @@ private fun PassportPreviewFrame(
 }
 
 @Composable
+private fun PassportPreviewErrorPlaceholder(onRetryPreview: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp).testTag("sporting_journey_share_preview_error"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Default.BrokenImage, contentDescription = null,
+            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(ERROR_ICON_SIZE_DP.dp)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.sporting_journey_card_preview_error),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = onRetryPreview,
+            shape = RoundedCornerShape(PREVIEW_CORNER_RADIUS_DP.dp),
+            modifier = Modifier.testTag("sporting_journey_share_preview_retry")
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.sporting_journey_card_preview_retry),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun PassportShareActionStack(
     canShareImage: Boolean,
     isExporting: Boolean,
     onShareImage: () -> Unit,
     onShareText: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = onShareImage,
             enabled = canShareImage,
             shape = RoundedCornerShape(PREVIEW_CORNER_RADIUS_DP.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sporting_journey_share_image_cta")
+            modifier = Modifier.fillMaxWidth().testTag("sporting_journey_share_image_cta")
         ) {
             if (isExporting) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp)
-                )
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp))
             } else {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = null,
-                    modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp)
-                )
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp))
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -336,13 +465,10 @@ private fun PassportShareActionStack(
             onClick = onShareText,
             enabled = !isExporting,
             shape = RoundedCornerShape(PREVIEW_CORNER_RADIUS_DP.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sporting_journey_share_text_cta")
+            modifier = Modifier.fillMaxWidth().testTag("sporting_journey_share_text_cta")
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.TextSnippet,
-                contentDescription = null,
+                Icons.AutoMirrored.Filled.TextSnippet, contentDescription = null,
                 modifier = Modifier.size(ACTION_ICON_SIZE_DP.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -357,19 +483,20 @@ private fun PassportShareActionStack(
     }
 }
 
-@Preview(name = "Share Sheet Light", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyShareSheetLightPreview() {
-    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
-        AppBottomSheetContent(
-            title = "Share Athlete Passport",
-            onDismissRequest = {},
-            icon = Icons.Default.Share
-        ) {
+private fun ShareSheetPreviewWrapper(
+    darkTheme: Boolean,
+    amoled: Boolean,
+    selectedTheme: PassportCardTheme,
+    previewError: Boolean = false
+) {
+    ATrainingTrackerTheme(darkTheme = darkTheme, amoled = amoled) {
+        AppBottomSheetContent("Share Athlete Passport", onDismissRequest = {}, icon = Icons.Default.Share) {
             SportingJourneyShareSheetBody(
-                selectedTheme = PassportCardTheme.CLEAN_LIGHT,
+                selectedTheme = selectedTheme,
                 previewBitmap = null,
                 isExporting = false,
+                previewError = previewError,
                 onSelectTheme = {},
                 onShareImage = {},
                 onShareText = {}
@@ -377,45 +504,25 @@ private fun SportingJourneyShareSheetLightPreview() {
         }
     }
 }
+
+@Preview(name = "Share Sheet Light", showBackground = true, widthDp = 360)
+@Composable
+private fun SportingJourneyShareSheetLightPreview() =
+    ShareSheetPreviewWrapper(darkTheme = false, amoled = false, selectedTheme = PassportCardTheme.CLEAN_LIGHT)
 
 @Preview(name = "Share Sheet Dark", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyShareSheetDarkPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
-        AppBottomSheetContent(
-            title = "Share Athlete Passport",
-            onDismissRequest = {},
-            icon = Icons.Default.Share
-        ) {
-            SportingJourneyShareSheetBody(
-                selectedTheme = PassportCardTheme.DARK_OBSIDIAN,
-                previewBitmap = null,
-                isExporting = false,
-                onSelectTheme = {},
-                onShareImage = {},
-                onShareText = {}
-            )
-        }
-    }
-}
+private fun SportingJourneyShareSheetDarkPreview() =
+    ShareSheetPreviewWrapper(darkTheme = true, amoled = false, selectedTheme = PassportCardTheme.DARK_OBSIDIAN)
 
 @Preview(name = "Share Sheet AMOLED", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyShareSheetAmoledPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        AppBottomSheetContent(
-            title = "Share Athlete Passport",
-            onDismissRequest = {},
-            icon = Icons.Default.Share
-        ) {
-            SportingJourneyShareSheetBody(
-                selectedTheme = PassportCardTheme.DARK_OBSIDIAN,
-                previewBitmap = null,
-                isExporting = false,
-                onSelectTheme = {},
-                onShareImage = {},
-                onShareText = {}
-            )
-        }
-    }
-}
+private fun SportingJourneyShareSheetAmoledPreview() =
+    ShareSheetPreviewWrapper(darkTheme = true, amoled = true, selectedTheme = PassportCardTheme.DARK_OBSIDIAN)
+
+@Preview(name = "Share Sheet Error", showBackground = true, widthDp = 360)
+@Composable
+private fun SportingJourneyShareSheetErrorPreview() =
+    ShareSheetPreviewWrapper(
+        darkTheme = false, amoled = false, selectedTheme = PassportCardTheme.CLEAN_LIGHT, previewError = true
+    )

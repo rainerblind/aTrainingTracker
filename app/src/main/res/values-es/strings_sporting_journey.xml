@@ -362,4 +362,6 @@
     <string name="sporting_journey_physiology_trend_hr">FC</string>
     <string name="sporting_journey_physiology_trend_tap_hint">Toca o desliza el gráfico para inspeccionar</string>
     <string name="sporting_journey_physiology_trend_readout">%1$s · %2$s (%3$d)</string>
+    <string name="sporting_journey_card_preview_error">Vista previa no disponible</string>
+    <string name="sporting_journey_card_preview_retry">Reintentar</string>
 </resources>

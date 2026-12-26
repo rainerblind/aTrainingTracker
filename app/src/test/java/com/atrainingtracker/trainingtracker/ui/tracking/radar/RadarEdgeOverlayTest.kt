@@ -6454,4 +6454,130 @@ class RadarEdgeOverlayTest {
         )
         assertTrue("ATT-10926 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
+
+    /**
+     * TST-TRK-112.3 / .6 (ATT-10953): Regression test verifying that expired fading ghosts unmount
+     * cleanly via `ghostPruneRevision` after `2_500 ms` without re-ingesting or resetting a
+     * concurrently fading-in active vehicle's presence ramp, and that `withFrameNanos` stops
+     * with `0` idle presence ticks once settled.
+     */
+    @Test
+    @Tst("TST-TRK-112.3", "TST-TRK-112.6")
+    fun presenceEnvelopeState_prunesExpiredGhostWithoutResettingConcurrentRampingTarget_tstTrk112() {
+        composeTestRule.mainClock.autoAdvance = false
+        val firstCar = RadarTarget(
+            targetId = 61,
+            rangeMeters = 120.0f,
+            approachSpeedMps = 0.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val secondCar = RadarTarget(
+            targetId = 62,
+            rangeMeters = 135.0f,
+            approachSpeedMps = 0.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.5f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var liveState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(firstCar),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var presenceTicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).height(540.dp)) {
+                    val session = rememberRadarOverlaySessionState(
+                        radarState = liveState,
+                        isSmartOverlay = true,
+                        onPresenceFrameTick = { presenceTicks++ }
+                    )
+                    RadarEdgeOverlay(
+                        radarState = liveState,
+                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        sessionState = session
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Establish firstCar (id=61) at 1.0f
+        composeTestRule.mainClock.advanceTimeBy(2_700L)
+        composeTestRule.waitForIdle()
+        assertEquals(
+            1.0f,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_61")
+                .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey](),
+            0.01f
+        )
+
+        // Drop firstCar past 500 ms dropout hold so it becomes a frozen 2_500 ms fading ghost
+        composeTestRule.runOnIdle {
+            liveState = liveState.copy(
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 4_300L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_61").assertIsDisplayed()
+
+        // Advance 1_200 ms into ghost fade-out, then introduce secondCar (id=62) in passing lane
+        composeTestRule.mainClock.advanceTimeBy(1_200L)
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            liveState = liveState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(secondCar),
+                lastUpdateRealtimeMs = 6_100L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val secondStartAlpha = composeTestRule.onNodeWithTag("RadarFullScreenMarker_62")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertEquals(0.25f, secondStartAlpha, 0.05f)
+
+        // Advance 1_500 ms: ghost id=61 (total ~2_700 ms > 2_500 ms) must prune & unmount cleanly,
+        // while active target id=62 continues ramping uninterrupted to ~0.70f (never reset to 0.25f)
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_61").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_62").assertIsDisplayed()
+        val secondMidAlpha = composeTestRule.onNodeWithTag("RadarFullScreenMarker_62")
+            .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey]()
+        assertTrue(
+            "Concurrent active target must continue ramping smoothly past ghost prune (~0.70f, got $secondMidAlpha)",
+            secondMidAlpha in 0.60f..0.78f
+        )
+
+        // Settle secondCar to 1.0f and verify zero idle withFrameNanos presence ticks afterwards
+        composeTestRule.mainClock.advanceTimeBy(1_200L)
+        composeTestRule.waitForIdle()
+        assertEquals(
+            1.0f,
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_62")
+                .fetchSemanticsNode().config[RadarMarkerPresenceAlphaProviderKey](),
+            0.01f
+        )
+        val ticksAtSettled = presenceTicks
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.waitForIdle()
+        assertEquals("Settled target after ghost prune must emit 0 idle presence ticks", ticksAtSettled, presenceTicks)
+    }
 }

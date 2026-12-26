@@ -25,4 +25,7 @@
     <string name="equipment_tpms_front_legend">Front Wheel</string>
     <string name="equipment_tpms_rear_legend">Rear Wheel</string>
     <string name="equipment_tpms_unspecified_legend">Wheel sensor</string>
+    <string name="equipment_tpms_reset_baseline_confirm_title">Reset Tire Pressure Baseline?</string>
+    <string name="equipment_tpms_reset_baseline_confirm_message">This clears the saved tire pressure baseline for linked wheel sensors. New baseline values will be learned automatically on your next ride.</string>
+    <string name="equipment_name_required">Please enter a name</string>
 </resources>

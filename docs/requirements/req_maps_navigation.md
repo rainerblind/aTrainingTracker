@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.77  
+**Version**: 1.0.79  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 95
+**Total Requirements**: 96
 
 ---
 
@@ -673,6 +673,25 @@
   - *Given* `RouteDivergenceDetector`, `RouteAutoDetector`, and `RouteSegmentMatcher` with empty paths, multi-segment closer intersections, concurrent dismissals, distant segments, and duplicate start/end vertices, *When* evaluated, *Then* no Null-Island `(0.0, 0.0)` is leaked, true minimum segment distance wins ranking, thread-safe dismissal pruning holds under contention, and duplicate vertices skip zero-length spans cleanly.
   - *Given* the 7 target packages and `app/detekt-baseline.xml` / test baselines / `generate_test_evidence.py`, *When* static architecture, Detekt, test-hygiene, and Kover evidence checks run, *Then* `0` upward `ui.*` imports remain in the 7 packages, `PowerPhysiologyCalculator` units stay `<= 600 LoC` with `0` new Detekt violations, target source-reading & `@Tst` baselines drop to `0`, and `CRITICAL_SUBSYSTEMS` includes `physiology`, `geo`, and `elevation`.
 - **Invariants**: `0` `strings*.xml` modifications; `0` SQLite schema changes; 100% Play & OpenSource flavor compilation and golden-value preservation across `PowerPhysiologyCalculator`.
+
+### REQ-GEO-005: Climb Math Hardening, GeoMath Consolidation, Segment Repository Encapsulation & Test/Static-Analysis Governance (`ATT-10251`) [Verified]
+- **Tests**: `TST-GEO-005`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `Climb.kt`, `ClimbDetector.kt`, `ClimbDeduplicator.kt`, `GeoMath.kt`, `MapUtils.kt`, `GradeFormatter.kt`, `MetricFormatterContext.kt`, `LiveClimbSheet.kt`, `ClimbOnMapScreen.kt`, `RouteOnMapScreen.kt`, `SportingJourneyInsightsSections.kt`, `SegmentsDatabaseManager.java`, `SegmentsRepository.kt`, `LiveSegmentsRepository.kt`, `StravaSegmentsSyncWorker.kt`, `LiveClimbsRepository.kt`, `WorkoutClimbIngestionCoordinator.kt`, `StravaDataPurgeManager.kt`, `ElevationCacheDatabaseManager.kt`, `AttFusedDemResolver.kt`, `tools/generate_test_evidence.py`, `tools/check_static_analysis_baselines.py`
+- **Rationale**: Remediates KW50 dual-vendor code review Findings `G-13`..`G-16` (`ATT-10184` / `ATT-10251`), eliminating `NaN`/negative-gain/antimeridian edge-case hazards in climb detection and deduplication, retiring legacy `SegmentHelper.java` (`2` PMD violations + unused `SegmentType`), enforcing `§2.5` repository encapsulation and `§1.1` grade formatting, burning down `segments/` & `climbs/` Detekt baseline entries, and closing `§5.4`/reflection/`@Tst`/Kover coverage gaps.
+- **Description**:
+  1. *Climb Detection, FIETS & Spatial Math Edge-Case Safety (`REQ-GEO-005.1`)*: Climb detection and categorization SHALL filter non-finite altitude, distance, and coordinate samples, guard negative distance deltas against dip distortion, trim trailing steep summit spikes to recover valid prior sub-climbs, reject non-finite or non-positive elevation gains in FIETS and formula categorization, clamp Haversine radicands to `[0.0, 1.0]`, handle `±180°` antimeridian wraparound in bounding-box and corridor overlap checks, and cache normalized climb path points lazily.
+  2. *Canonical `GeoMath`, `GradeFormatter` & Dynamic Climb Display Titles (`REQ-GEO-005.2`)*: Geospatial degree-to-meter conversion SHALL reside in canonical `GeoMath` without legacy `SegmentHelper` or unused `SegmentType` types, while segment and climb gradient strings route through a canonical `GradeFormatter` and auto-generated climb display titles adapt to the athlete's active locale and unit system across map and live-climb UI surfaces.
+  3. *Segment Persistence Encapsulation & Static Analysis Burn-Down (`REQ-GEO-005.3`)*: Strava data purge and elevation-cache segment seeding SHALL route exclusively through `SegmentsRepository` without direct segment database access from external managers, while eliminating legacy PMD violations and reducing `segments/` and `climbs/` Detekt baseline debt monotonically with zero new static-analysis findings.
+  4. *Test Hygiene, Traceability & Kover Critical Subsystem Coverage (`REQ-GEO-005.4`)*: Direct verification suites in `segments/` and `climbs/` SHALL replace prohibited source-text reading and constructor reflection with behavioral assertions and internal test constructors, provide `@Tst` traceability across every test file in those packages alongside `WorkoutClimbIngestionCoordinator` and degree-to-meter unit coverage, and include `segments` and `climbs` in Kover critical-subsystem reporting.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* elevation profiles with `NaN`/`Infinity` samples, negative distance deltas, a valid ascent followed by a steep trailing summit spike, negative/zero climb elevation gain, antipodal points, or `±180°` antimeridian crossings, *When* climb detection, FIETS scoring, and deduplication execute, *Then* non-finite samples are skipped, prior valid sub-climbs are recovered, descents score `0.0` (`UNCATEGORIZED`), Haversine distance returns finite meters without `NaN`, and antimeridian bounding boxes/corridors match accurately.
+  - *Given* `GeoMath.latitudeDegreeInMeters`/`longitudeDegreeInMeters`, `GradeFormatter`, `StravaDataPurgeManager`, and `ElevationCacheDatabaseManager.seedFromSegments(SegmentsRepository)`, *When* invoked in unit and Robolectric tests, *Then* `SegmentHelper.java` is removed, `app/pmd-baseline.xml` shrinks by `2` (`60 -> 58`), zero direct `SegmentsDatabaseManager` calls remain outside `segments/` (except schema registry/contracts), and `GradeFormatter` formats average/max/title gradients consistently across locales.
+  - *Given* `segments/` and `climbs/` test suites and static baselines, *When* static hygiene, source-reading, architecture conformance, Detekt, PMD, and Kover evidence tools run, *Then* `LiveSegmentsRepositoryContractTest` removes raw `File.readText()`, `SegmentsDatabaseManagerPrTest`/`LiveClimbsRepositoryTest`/`LiveClimbsBoundedOverviewTest` instantiate without constructor reflection, all `10` unannotated `segments/`/`climbs/` test files adopt `@Tst`, `app/detekt-baseline.xml` shrinks monotonically, and `CRITICAL_SUBSYSTEMS` tracks `segments` and `climbs`.
+- **Invariants**: `0` `strings*.xml` modifications; `0` SQLite schema changes; uniform-ramp post-summit calibration snaps remain rejected in `ClimbDetector`; `Climb.normalizedPathPoints` preserves identity when already zero-based.
 
 ### REQ-RAD-006: Aftermath Map Traffic Hotspot Markers [Verified]
 - **Tests**: `TST-RAD-006`
@@ -1474,3 +1493,5 @@
 | `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) to `[Verified]` following `90/90` Tier-1 targeted unit/contract test PASS across 9 suites and `auto_gate.py` (`tier-a`) verification. |
 | `1.0.76` | 2026-12-25 | Lane 3 Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Added `[Planned]` `REQ-GEO-004` (`REQ-GEO-004.1`–`REQ-GEO-004.4`) for KW50 Finding `G-10` route matching optimization/correctness, pure layer decoupling (`0` upward `ui.*` imports), `PowerPhysiologyCalculator` monolith/Detekt burn-down, and `@Tst`/`§5.4`/Kover `critical_packages` governance. |
 | `1.0.77` | 2026-12-25 | Lane 2 Escalation Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Promoted `REQ-GEO-004` (`REQ-GEO-004.1`–`REQ-GEO-004.4`) to `[Verified]` (`748/748` Android targeted/contract tests PASS across `80` suites, `:app:detekt` `0` issues with `-263` baseline burn-down `7,790 -> 7,527`, `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python baseline/evidence tests / `676/676` across `10` suites in `auto_gate.py` PASS, and live `emulator-5554` boot smoke PASS). |
+| `1.0.78` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Added `[Planned]` `REQ-GEO-005` (`REQ-GEO-005.1`–`REQ-GEO-005.4`) for KW50 Findings `G-13`..`G-16` (`ATT-10184`): climb math edge-case hardening, `SegmentHelper` -> `GeoMath` migration (`-2` PMD), `GradeFormatter` (`§1.1`), `SegmentsRepository` encapsulation (`§2.5`), Detekt burn-down, `§5.4`/reflection/`@Tst` test hygiene, and Kover `critical_packages`. |
+| `1.0.79` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Promoted `REQ-GEO-005` (`REQ-GEO-005.1`–`REQ-GEO-005.4`) to `[Verified]` following targeted unit/UI/contract verification (`251/251` PASS across 35 suites including `ClimbTitleLocalizationScreenshotTest`), Python baseline/evidence verification (`35/35` PASS), `check_static_analysis_baselines.py --require-pmd` PASS (`Detekt 7527->7387`, `PMD 60->58`), and `verify_requirement_governance.py` PASS. |

@@ -212,14 +212,14 @@ class EquipmentViewModelLifecycleTest {
 
         val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(listOf(roadBike), viewModel.bikeSportTypes)
+        assertEquals(listOf(roadBike), viewModel.bikeSportTypes.value)
         verify(exactly = 1) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
 
         every { mockSportRepo.getSportTypes(BSportType.BIKE) } returns listOf(roadBike, gravelBike)
         SportTypesRepository.notifySportTypesChanged()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(listOf(roadBike, gravelBike), viewModel.bikeSportTypes)
+        assertEquals(listOf(roadBike, gravelBike), viewModel.bikeSportTypes.value)
         verify(exactly = 2) { mockEquipmentRepo.getEquipmentItems(BSportType.BIKE) }
     }
 

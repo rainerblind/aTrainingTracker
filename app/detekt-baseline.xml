@@ -11,10 +11,6 @@
     <ID>ComplexCondition:BackupManager.kt$BackupManager$file.name.endsWith("-journal") || file.name.endsWith("-shm") || (!includeWal &amp;&amp; file.name.endsWith("-wal"))</ID>
     <ID>ComplexCondition:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$!(hasPmd || hasPftp) || gatt == null || device.mIsShutDown || device.isGattPaused</ID>
     <ID>ComplexCondition:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$gatt == null || device.mIsShutDown || device.isGattPaused || device.deviceId &lt;= 0L</ID>
-    <ID>ComplexCondition:ClimbDetector.kt$ClimbDetector$(deltaDist &lt;= CALIBRATION_SNAP_DISTANCE_METERS &amp;&amp; kotlin.math.abs(deltaAlt) &gt; MAX_STEP_ALT_DELTA_METERS) || (deltaDist &gt;= 10.0 &amp;&amp; (deltaAlt / deltaDist) * 100.0 &gt; MAX_STEP_GRADE_PERCENT)</ID>
-    <ID>ComplexCondition:ClimbDetector.kt$ClimbDetector$dist &gt;= minLengthMeters &amp;&amp; gain &gt;= minGainMeters &amp;&amp; avgGrade &gt;= minGradePercent &amp;&amp; avgGrade &lt;= MAX_PLAUSIBLE_AVG_GRADE_PERCENT &amp;&amp; !hasCalibrationSnap</ID>
-    <ID>ComplexCondition:ClimbDetector.kt$ClimbDetector$gain &gt;= minGainMeters &amp;&amp; dist &gt;= minLengthMeters &amp;&amp; avgGrade &lt;= MAX_PLAUSIBLE_AVG_GRADE_PERCENT &amp;&amp; !hasCalibrationSnap</ID>
-    <ID>ComplexCondition:ClimbDetector.kt$ClimbDetector$subDist &gt;= minLengthMeters &amp;&amp; subGain &gt;= minGainMeters &amp;&amp; subGrade &gt;= minGradePercent &amp;&amp; subGrade &lt;= MAX_PLAUSIBLE_AVG_GRADE_PERCENT</ID>
     <ID>ComplexCondition:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$e - s == 4 &amp;&amp; str[s] == 'n' &amp;&amp; str[s + 1] == 'u' &amp;&amp; str[s + 2] == 'l' &amp;&amp; str[s + 3] == 'l'</ID>
     <ID>ComplexCondition:CollapsingAppBarNestedScrollConnection.kt$CollapsingAppBarNestedScrollConnection$(delta &lt; 0f &amp;&amp; rawOffset &gt; -appBarMaxHeight) || (delta &gt; 0f &amp;&amp; rawOffset &lt; 0f)</ID>
     <ID>ComplexCondition:ControlTrackingViewModel.kt$ControlTrackingViewModel$(previousMode == TrackingMode.TRACKING || previousMode == TrackingMode.PAUSED) &amp;&amp; (mode == TrackingMode.READY || mode == TrackingMode.IDLE)</ID>
@@ -190,27 +186,6 @@
     <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$latIdx &gt;= 0 &amp;&amp; lonIdx &gt;= 0 &amp;&amp; !cursor.isNull(latIdx) &amp;&amp; !cursor.isNull(lonIdx)</ID>
     <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$row.type == ExportType.FILE &amp;&amp; row.format.isDerivedExportFile() &amp;&amp; row.status != ExportStatus.UNWANTED &amp;&amp; row.status != ExportStatus.WAITING</ID>
     <ID>ComplexCondition:ZonePreviewComponents.kt$enabled &amp;&amp; isOutOfRange &amp;&amp; minAllowed != null &amp;&amp; maxAllowed != null</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distanceOnSegment_raw: Double = 0.0</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distancePastFinish_raw: Double = 0.0</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val distanceToStart_raw: Double = Double.MAX_VALUE</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val remainingDistance_raw: Double = Double.MAX_VALUE</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val segmentOffset_raw: Double = 0.0</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentData$val timeOnSegment_raw: Long = 0L</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val end_a: LatLng</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val end_b: LatLng</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val end_cross_loc: Double = 0.0</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val end_cross_p: Double</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val startTime_ms: Long = -1</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val start_a: LatLng</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val start_b: LatLng</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val start_cross_loc: Double = 0.0</ID>
-    <ID>ConstructorParameterNaming:LiveSegmentsRepository.kt$LiveSegmentMath$val start_cross_n: Double</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val averageGrade_raw: Double</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val climbCategory_raw: Int</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val distance_raw: Double</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val elevationGain_raw: Double</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val map_polyline: String</ID>
-    <ID>ConstructorParameterNaming:SegmentsRepository.kt$SegmentSummary$val prTime_raw: Int</ID>
     <ID>CyclomaticComplexMethod:ATrainingTrackerApp.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ATrainingTrackerApp( activity: MainActivityWithNavigation, drawerController: NavigationDrawerController, modifier: Modifier = Modifier, navController: NavHostController = rememberNavController() )</ID>
     <ID>CyclomaticComplexMethod:ATrainingTrackerMap.kt$@OptIn(MapsComposeExperimentalApi::class) @Composable fun ATrainingTrackerMap( // Global State &amp; Behavior zoomFocus: MapZoomFocus = MapZoomFocus.TRACK_AND_MARKERS, initialBounds: com.google.android.gms.maps.model.LatLngBounds? = null, userBearing: Float = 0f, userSpeed: Float = 0f, bSportType: BSportType = BSportType.UNKNOWN, currentLocationFlow: StateFlow&lt;LatLng?&gt;, boundsFocusTrigger: Long = 0L, // Scrutiny selectedDistance: Double? = null, activeScrubPath: List&lt;PathPoint&gt;? = null, activeScrubPoint: PathPoint? = null, // Visualization Context style: MapStyle = MapStyle(), darkTheme: Boolean? = null, mapTypeOverride: MapType? = null, baseSourceOverride: MapBaseSource? = null, // UI &amp; Callbacks modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onMapClick: ((LatLng) -&gt; Unit)? = null, shouldTakeSnapshot: Boolean = false, onSnapshotReady: (Bitmap) -&gt; Unit = {}, onSnapshotError: (() -&gt; Unit)? = null, savedCameraStateProvider: (() -&gt; SavedMapCameraState?)? = null, onSaveCameraState: ((SavedMapCameraState) -&gt; Unit)? = null, // Modular Data Layers (DSL) content: MapContentScope.() -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:ActiveFilterChipsRow.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActiveFilterChipsRow( criteria: WorkoutFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveYear: () -&gt; Unit, onRemoveMonth: () -&gt; Unit, onRemoveDateRange: () -&gt; Unit, onRemoveBSportType: () -&gt; Unit = {}, onRemoveSport: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveCommute: () -&gt; Unit, onRemoveTrainer: () -&gt; Unit, onRemoveRace: () -&gt; Unit = {}, onRemoveEpic: () -&gt; Unit = {}, onRemoveSource: () -&gt; Unit = {}, onRemoveGpsTrack: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveDurationRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveStartLocation: () -&gt; Unit = {}, onRemoveCluster: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, sportName: String? = null, equipmentName: String? = null, modifier: Modifier = Modifier )</ID>
@@ -248,8 +223,6 @@
     <ID>CyclomaticComplexMethod:BleDisStringSanitizer.kt$BleDisStringSanitizer$@JvmStatic fun sanitizeExistingDevicesTable(db: SQLiteDatabase): Int</ID>
     <ID>CyclomaticComplexMethod:CardioPowerTrendsCard.kt$@Composable private fun CardioPowerTrendCanvas( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, metric: CardioTrendMetric, yDomain: Pair&lt;Double, Double&gt;, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun computeOutlierResilientDomain( values: List&lt;Double&gt;, metric: CardioTrendMetric ): Pair&lt;Double, Double&gt;</ID>
-    <ID>CyclomaticComplexMethod:ClimbDeduplicator.kt$ClimbDeduplicator$fun isDuplicateOrOverlapping( climbA: Climb, climbB: Climb, thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS ): Boolean</ID>
-    <ID>CyclomaticComplexMethod:ClimbDetector.kt$ClimbDetector$fun detectClimbs( points: List&lt;PathPoint&gt;, minLengthMeters: Double = DEFAULT_MIN_LENGTH_METERS, minGradePercent: Double = DEFAULT_MIN_GRADE_PERCENT, minGainMeters: Double = DEFAULT_MIN_GAIN_METERS, routeId: Long? = null, context: Context? = null ): List&lt;Climb&gt;</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$fun deserializePathPoints(str: String): List&lt;PathPoint&gt;</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>CyclomaticComplexMethod:ClusterFilterCriteria.kt$ClusterFilterCriteria$fun matches( cluster: WorkoutCluster, linkedEquipment: Set&lt;String&gt; = emptySet(), elevationGainMeters: Double? = null ): Boolean</ID>
@@ -363,10 +336,7 @@
     <ID>CyclomaticComplexMethod:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun executeBulkCloudRecovery( context: Context, entries: List&lt;CloudWorkoutSourceScanner.CloudRemoteEntry&gt;, cacheDirName: String, downloadingStatusResId: Int, format: String, listener: ProgressListener? = null, uploadToStrava: Boolean = TrainingApplication.uploadImportedWorkoutsToStrava(), existingSnapshotProvider: () -&gt; ExistingWorkoutsSnapshot = { ExistingWorkoutsSnapshot.create(context) }, downloader: suspend (CloudWorkoutSourceScanner.CloudRemoteEntry, File) -&gt; Boolean ): RecoveryResult</ID>
     <ID>CyclomaticComplexMethod:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun persistParsedWorkout( context: Context, baseFileName: String, parsedWorkout: ParsedWorkoutData, source: WorkoutSource, uploadToStrava: Boolean, listener: ProgressListener? ): ImportResult</ID>
     <ID>CyclomaticComplexMethod:LegacyImportEngine.kt$LegacyImportEngine$private suspend fun recalculateStats( context: Context, workoutId: Long, baseFileName: String, points: List&lt;LatLng&gt;, altitudes: List&lt;Double&gt;, distances: List&lt;Double&gt;, bSportType: BSportType, foundSensors: Set&lt;SensorType&gt; = emptySet(), parsedLaps: List&lt;ParsedLap&gt; = emptyList(), workoutNotes: String? = null, workoutName: String? = null, firstTime: String? = null, lastTime: String? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, listener: ProgressListener? = null, sessionNormalizedPowerWatts: Double? = null, sessionIntensityFactor: Double? = null, sessionTss: Double? = null, sessionWorkKj: Double? = null )</ID>
-    <ID>CyclomaticComplexMethod:LiveClimbsRepository.kt$LiveClimbsRepository$fun updateTracking(location: LatLng, bearing: Double? = null)</ID>
-    <ID>CyclomaticComplexMethod:LiveClimbsRepository.kt$LiveClimbsRepository$private fun evaluateClimbProgress( current: LiveClimbData, location: LatLng ): LiveClimbData?</ID>
     <ID>CyclomaticComplexMethod:LiveMmpCurveChart.kt$@Composable private fun LiveMmpCurveCanvas( curveData: LiveMmpCurveData, breakthroughs: List&lt;MmpBreakthroughInfo&gt;, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:LiveSegmentsRepository.kt$LiveSegmentsRepository$internal fun processLiveSegmentUpdate( liveSegment: LiveSegment, currentLocation: LatLng, currentBearing: Double, currentDistance: Double ): LiveSegment</ID>
     <ID>CyclomaticComplexMethod:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore$fun onActiveTick( workoutId: Long, activeTimeSec: Long? = null, totalTimeSec: Long? = null, distanceM: Double? = null, avgSpeedMps: Double? = null, ascentM: Long? = null, descentM: Long? = null, hrSampleBpm: Double? = null, powerSampleWatts: Double? = null, cadenceSampleRpm: Double? = null, authoritativeAvgHrBpm: Double? = null, authoritativeAvgHrCount: Int? = null, authoritativeAvgPowerWatts: Double? = null, authoritativeAvgPowerCount: Int? = null, authoritativeAvgCadenceRpm: Double? = null, authoritativeAvgCadenceCount: Int? = null, requireActiveSession: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:LiveWorkoutCardStateStore.kt$fun applyLiveSnapshot( workoutData: WorkoutData, snapshot: LiveWorkoutCardSnapshot?, extremaLabels: LiveExtremaLabels = LiveExtremaLabels.Default, formatters: MetricFormatterContext = MetricFormatterContext() ): WorkoutData</ID>
     <ID>CyclomaticComplexMethod:LocationNameResolver.kt$LocationNameResolver$@JvmStatic fun isPlaceholderName(name: String?): Boolean</ID>
@@ -475,7 +445,6 @@
     <ID>CyclomaticComplexMethod:RrBeatNormalization.kt$RrBeatNormalization$@JvmStatic fun reconstructBundle( rrListMs: List&lt;Double&gt;, packetArrivalMs: Long, previousBeatTimestampMs: Double, previousNormalRrMs: Double, packetCounter: Int, protocol: ProtocolType ): NormalizedBundle</ID>
     <ID>CyclomaticComplexMethod:SafDirectoryScanner.kt$SafDirectoryScanner$private suspend fun scanDirectoryRecursive( directory: DocumentFile, targetFormat: String, currentDepth: Int, maxDepth: Int, visitedUris: MutableSet&lt;Uri&gt;, result: MutableList&lt;Pair&lt;String, Uri&gt;&gt;, cancelSignal: (() -&gt; Boolean)? )</ID>
     <ID>CyclomaticComplexMethod:SecureZipExtractor.kt$SecureZipExtractor$private fun extractArchiveInternal( archiveFile: File, destDir: File, allowedTopLevelDirs: Set&lt;String&gt;?, maxEntryCount: Int, maxSingleFileBytes: Long, maxTotalUncompressedBytes: Long ): List&lt;File&gt;</ID>
-    <ID>CyclomaticComplexMethod:SegmentsRepository.kt$SegmentsRepository$private suspend fun syncStarredSegmentsWorker(bSportType: BSportType)</ID>
     <ID>CyclomaticComplexMethod:SegmentsTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SegmentsTabsScreen( segmentsWithPath: List&lt;SegmentWithPath&gt;, pagerState: PagerState, bikeListState: LazyListState, runListState: LazyListState, isStravaConnected: Boolean, onConnectToStrava: () -&gt; Unit, isRefreshing: (BSportType) -&gt; Boolean, onRefresh: (BSportType) -&gt; Unit, onSegmentClick: (Long) -&gt; Unit, sortOrder: SegmentSortOrder, scrollToTop: Boolean, onSortOrderChange: (SegmentSortOrder) -&gt; Unit, isLocationAvailable: Boolean, filterCriteria: SegmentFilterCriteria, onFilterApply: (SegmentFilterCriteria) -&gt; Unit, onFilterClear: () -&gt; Unit, onFilterUpdate: ((SegmentFilterCriteria) -&gt; SegmentFilterCriteria) -&gt; Unit, onMenuClick: (() -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$private fun buildSamplesCsv(context: Context, fileBaseName: String, includeGps: Boolean): String</ID>
     <ID>CyclomaticComplexMethod:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$suspend fun createBundle( context: Context, fileBaseName: String, includeGps: Boolean, symptomNotes: String ): Result&lt;File&gt;</ID>
@@ -546,7 +515,6 @@
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun updateGnssPosition( eastMeters: Double, northMeters: Double, accuracyMeters: Double, timestampMs: Long = currentTimestampMs, isStationary: Boolean = false, decoupleVelocity: Boolean = false ): Boolean</ID>
     <ID>CyclomaticComplexMethod:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$@JvmStatic @JvmOverloads fun generateWorkoutName( context: Context, sportType: BSportType?, startLocation: MyLocation?, endLocation: MyLocation?, distanceBetweenEndpoints: Float = Float.MAX_VALUE, distanceTotalMeters: Double = 0.0 ): String?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$suspend fun extractAndPersistClimbs( context: Context, workoutId: Long, refreshLiveClimbs: Boolean = true, trackPointsProvider: suspend (Long) -&gt; List&lt;PathPoint&gt; ): List&lt;Long&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$fun getOrCompute(clusterId: Long, previewPaths: List&lt;String&gt;): List&lt;List&lt;LatLng&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutClusterCorridorDetector.kt$WorkoutClusterCorridorDetector$fun detectCorridors( workouts: List&lt;WorkoutData&gt;, baseClusterName: String, corridorThresholdMeters: Double = 500.0, decodedPaths: Map&lt;Long, List&lt;LatLng&gt;&gt;? = null ): List&lt;ClusterCorridorVariant&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$@JvmStatic fun backfillAltitudeExtrema(context: Context, db: SQLiteDatabase)</ID>
@@ -660,7 +628,6 @@
     <ID>FunctionParameterNaming:WorkoutRepository.kt$WorkoutRepository$timeTotal_s: Int</ID>
     <ID>InstanceOfCheckForException:ImportEngine.kt$ImportEngine$e is InterruptedException</ID>
     <ID>InstanceOfCheckForException:SegmentListViewModel.kt$SegmentListViewModel$e is CancellationException</ID>
-    <ID>InstanceOfCheckForException:SegmentsRepository.kt$SegmentsRepository$e is CancellationException</ID>
     <ID>InstanceOfCheckForException:WorkoutRepository.kt$WorkoutRepository$e is java.util.concurrent.CancellationException</ID>
     <ID>LargeClass:BANALServiceRepository.kt$BANALServiceRepository</ID>
     <ID>LargeClass:BackupRestoreViewModel.kt$BackupRestoreViewModel : AndroidViewModel</ID>
@@ -738,8 +705,6 @@
     <ID>LongMethod:CardioPowerDynamicsRow.kt$@Composable internal fun CardioPowerDynamicsRow( data: WorkoutDetailsData, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:CardioPowerTrendsCard.kt$@Composable fun CardioPowerTrendsCard( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, selectedMetric: CardioTrendMetric, selectedTimeRange: MetricsTimeRange, yDomain: Pair&lt;Double, Double&gt;, onSelectMetric: (CardioTrendMetric) -&gt; Unit, onSelectTimeRange: (MetricsTimeRange) -&gt; Unit, onInfoClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:CardioPowerTrendsCard.kt$@Composable private fun CardioPowerTrendCanvas( points: List&lt;CardioPlotPoint&gt;, rollingPoints: List&lt;CardioPlotPoint&gt;, metric: CardioTrendMetric, yDomain: Pair&lt;Double, Double&gt;, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:ClimbDeduplicator.kt$ClimbDeduplicator$fun isDuplicateOrOverlapping( climbA: Climb, climbB: Climb, thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS ): Boolean</ID>
-    <ID>LongMethod:ClimbDetector.kt$ClimbDetector$fun detectClimbs( points: List&lt;PathPoint&gt;, minLengthMeters: Double = DEFAULT_MIN_LENGTH_METERS, minGradePercent: Double = DEFAULT_MIN_GRADE_PERCENT, minGainMeters: Double = DEFAULT_MIN_GAIN_METERS, routeId: Long? = null, context: Context? = null ): List&lt;Climb&gt;</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbDetails( climb: Climb, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbHeader( climb: Climb, modifier: Modifier = Modifier, routeIndex: Int? = null, totalRouteClimbs: Int? = null, bSportType: BSportType = BSportType.BIKE )</ID>
     <ID>LongMethod:ClimbOnMapScreen.kt$@Composable fun ClimbOnMapScreen( climb: Climb, modifier: Modifier = Modifier, routeIndex: Int? = null, totalRouteClimbs: Int? = null, bSportType: BSportType = BSportType.BIKE, useStatusBarsPadding: Boolean = false, showMap: Boolean = true, onHeaderHeightMeasured: ((Dp) -&gt; Unit)? = null )</ID>
@@ -889,11 +854,8 @@
     <ID>LongMethod:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun executeBulkCloudRecovery( context: Context, entries: List&lt;CloudWorkoutSourceScanner.CloudRemoteEntry&gt;, cacheDirName: String, downloadingStatusResId: Int, format: String, listener: ProgressListener? = null, uploadToStrava: Boolean = TrainingApplication.uploadImportedWorkoutsToStrava(), existingSnapshotProvider: () -&gt; ExistingWorkoutsSnapshot = { ExistingWorkoutsSnapshot.create(context) }, downloader: suspend (CloudWorkoutSourceScanner.CloudRemoteEntry, File) -&gt; Boolean ): RecoveryResult</ID>
     <ID>LongMethod:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun persistParsedWorkout( context: Context, baseFileName: String, parsedWorkout: ParsedWorkoutData, source: WorkoutSource, uploadToStrava: Boolean, listener: ProgressListener? ): ImportResult</ID>
     <ID>LongMethod:LegacyImportEngine.kt$LegacyImportEngine$private suspend fun recalculateStats( context: Context, workoutId: Long, baseFileName: String, points: List&lt;LatLng&gt;, altitudes: List&lt;Double&gt;, distances: List&lt;Double&gt;, bSportType: BSportType, foundSensors: Set&lt;SensorType&gt; = emptySet(), parsedLaps: List&lt;ParsedLap&gt; = emptyList(), workoutNotes: String? = null, workoutName: String? = null, firstTime: String? = null, lastTime: String? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, listener: ProgressListener? = null, sessionNormalizedPowerWatts: Double? = null, sessionIntensityFactor: Double? = null, sessionTss: Double? = null, sessionWorkKj: Double? = null )</ID>
-    <ID>LongMethod:LiveClimbsRepository.kt$LiveClimbsRepository$fun updateTracking(location: LatLng, bearing: Double? = null)</ID>
-    <ID>LongMethod:LiveClimbsRepository.kt$LiveClimbsRepository$private fun evaluateClimbProgress( current: LiveClimbData, location: LatLng ): LiveClimbData?</ID>
     <ID>LongMethod:LiveMmpCurveChart.kt$@Composable fun LiveMmpCurveChart( curveData: LiveMmpCurveData, modifier: Modifier = Modifier, referencePoints: Map&lt;Int, Double&gt; = emptyMap() )</ID>
     <ID>LongMethod:LiveMmpCurveChart.kt$@Composable private fun LiveMmpCurveCanvas( curveData: LiveMmpCurveData, breakthroughs: List&lt;MmpBreakthroughInfo&gt;, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:LiveSegmentsRepository.kt$LiveSegmentsRepository$internal fun processLiveSegmentUpdate( liveSegment: LiveSegment, currentLocation: LatLng, currentBearing: Double, currentDistance: Double ): LiveSegment</ID>
     <ID>LongMethod:LiveWorkoutCardStateStore.kt$fun applyLiveSnapshot( workoutData: WorkoutData, snapshot: LiveWorkoutCardSnapshot?, extremaLabels: LiveExtremaLabels = LiveExtremaLabels.Default, formatters: MetricFormatterContext = MetricFormatterContext() ): WorkoutData</ID>
     <ID>LongMethod:LocationCalibrationBadge.kt$@Composable fun LocationCalibrationBadge( status: LocationCalibrationStatus?, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ManualClusterScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ManualClusterScreen( viewModel: WorkoutClustersViewModel, onBack: () -&gt; Unit )</ID>
@@ -1039,7 +1001,6 @@
     <ID>LongMethod:SegmentLiveDetails.kt$@Composable fun SegmentLiveDetails( liveSegmentData: LiveSegmentData, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:SegmentOnMapScreen.kt$@Composable fun SegmentOnMapScreen( segmentSummary: SegmentSummary?, segment: MapSegment?, backgroundPaths: List&lt;MappablePath&gt; = emptyList(), candidateRoutes: List&lt;RouteWithPath&gt; = emptyList(), onRouteClick: ((Long) -&gt; Unit)? = null, modifier: Modifier = Modifier, useStatusBarsPadding: Boolean = true, showMap: Boolean = true, onHeaderHeightMeasured: ((Dp) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:SegmentRoutesSection.kt$@Composable fun SegmentRoutesSection( matchingRoutes: List&lt;SegmentMatchedRoute&gt;, modifier: Modifier = Modifier, onRouteClick: ((Long) -&gt; Unit)? = null )</ID>
-    <ID>LongMethod:SegmentsRepository.kt$SegmentsRepository$private suspend fun syncStarredSegmentsWorker(bSportType: BSportType)</ID>
     <ID>LongMethod:SegmentsTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SegmentsTabsScreen( segmentsWithPath: List&lt;SegmentWithPath&gt;, pagerState: PagerState, bikeListState: LazyListState, runListState: LazyListState, isStravaConnected: Boolean, onConnectToStrava: () -&gt; Unit, isRefreshing: (BSportType) -&gt; Boolean, onRefresh: (BSportType) -&gt; Unit, onSegmentClick: (Long) -&gt; Unit, sortOrder: SegmentSortOrder, scrollToTop: Boolean, onSortOrderChange: (SegmentSortOrder) -&gt; Unit, isLocationAvailable: Boolean, filterCriteria: SegmentFilterCriteria, onFilterApply: (SegmentFilterCriteria) -&gt; Unit, onFilterClear: () -&gt; Unit, onFilterUpdate: ((SegmentFilterCriteria) -&gt; SegmentFilterCriteria) -&gt; Unit, onMenuClick: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$suspend fun createBundle( context: Context, fileBaseName: String, includeGps: Boolean, symptomNotes: String ): Result&lt;File&gt;</ID>
     <ID>LongMethod:SensorDiagnosticShareSheet.kt$@Composable fun SensorDiagnosticShareSheetContent( fileBaseName: String, includeGps: Boolean, onIncludeGpsChange: (Boolean) -&gt; Unit, notes: String, onNotesChange: (String) -&gt; Unit, isPackaging: Boolean, onShareClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
@@ -1230,7 +1191,6 @@
     <ID>LongParameterList:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$( endpointTolerance: Float, apexTolerance: Float, distanceTolerance: Float, altitudePositionTolerance: Float, useSportTypeForClustering: Boolean, useAltitudePosForClustering: Boolean, isImperial: Boolean, context: Context )</ID>
     <ID>LongParameterList:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$( eastM: Double, northM: Double, accuracyMeters: Double, timestampMs: Long, hasTrustedGpsSpeed: Boolean, gpsSpeedMps: Double, bearingDeg: Double?, isWheelMoving: Boolean, isStationary: Boolean, isStationaryByClassifier: Boolean, activeMotionModeOrSteps: Boolean )</ID>
     <ID>LongParameterList:AutoImportManager.kt$AutoImportManager$( context: Context, sourceLabel: String, entries: List&lt;CloudFileItem&gt;, existingSnapshot: ExistingWorkoutsSnapshot, tempDir: File, format: String, syncHealthConnect: Boolean, uploadToStrava: Boolean, counters: SyncCounters, downloader: suspend (Context, CloudFileItem, File) -&gt; Boolean )</ID>
-    <ID>LongParameterList:ClimbDeduplicator.kt$ClimbDeduplicator$( idA: Long, boxA: GeoBoundingBox, startLatA: Double, startLngA: Double, endLatA: Double, endLngA: Double, gainA: Double, idB: Long, boxB: GeoBoundingBox, startLatB: Double, startLngB: Double, endLatB: Double, endLngB: Double, gainB: Double, thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS )</ID>
     <ID>LongParameterList:DebugHeapWatchdog.kt$DebugHeapWatchdog$( baseDir: File, safeName: String, wallClockMs: Long, elapsedSec: Long, usedBytes: Long, maxBytes: Long, ratio: Double, nativeBytes: Long, activeSensorCount: Int )</ID>
     <ID>LongParameterList:DeviceSearchPeriodicRetryCoordinator.kt$DeviceSearchPeriodicRetryCoordinator$( current: MyRemoteDevice, deviceId: Long, remoteDevices: MutableMap&lt;Long, MyRemoteDevice&gt;, deviceTries: MutableMap&lt;MyRemoteDevice, Int&gt;, searchQueue: Deque&lt;MyRemoteDevice&gt;, currentlySearchingSupplier: Supplier&lt;MyRemoteDevice?&gt;, detachAndGiveUpDevice: Runnable, searchNextRunnable: Runnable )</ID>
     <ID>LongParameterList:DeviceSearchPeriodicRetryCoordinator.kt$DeviceSearchPeriodicRetryCoordinator$( current: MyRemoteDevice, deviceId: Long, success: Boolean, remoteDevices: MutableMap&lt;Long, MyRemoteDevice&gt;, deviceTries: MutableMap&lt;MyRemoteDevice, Int&gt;, searchQueue: Deque&lt;MyRemoteDevice&gt;, currentlySearchingSupplier: Supplier&lt;MyRemoteDevice?&gt;, detachAndGiveUpDevice: Runnable, searchNextRunnable: Runnable )</ID>
@@ -1277,9 +1237,6 @@
     <ID>LoopWithTooManyJumpStatements:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$while</ID>
     <ID>LoopWithTooManyJumpStatements:AutoImportManager.kt$AutoImportManager$for</ID>
     <ID>LoopWithTooManyJumpStatements:BackupManager.kt$BackupManager$for</ID>
-    <ID>LoopWithTooManyJumpStatements:ClimbDeduplicator.kt$ClimbDeduplicator$for</ID>
-    <ID>LoopWithTooManyJumpStatements:ClimbDetector.kt$ClimbDetector$for</ID>
-    <ID>LoopWithTooManyJumpStatements:ClimbDetector.kt$ClimbDetector$while</ID>
     <ID>LoopWithTooManyJumpStatements:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$while</ID>
     <ID>LoopWithTooManyJumpStatements:DatabaseBackfillManager.kt$DatabaseBackfillManager$for</ID>
     <ID>LoopWithTooManyJumpStatements:EditEquipmentDialog.kt$for</ID>
@@ -1583,32 +1540,6 @@
     <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$5.0</ID>
     <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$8.0</ID>
     <ID>MagicNumber:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$80.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.CAT_1$64000.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.CAT_2$32000.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.CAT_3$16000.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.CAT_4$8000.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$0.5</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$10.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$1000.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$3.5</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$5.0</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.Companion$6.5</ID>
-    <ID>MagicNumber:Climb.kt$ClimbCategory.HC$80000.0</ID>
-    <ID>MagicNumber:Climb.kt$GeoBoundingBox$0.01</ID>
-    <ID>MagicNumber:Climb.kt$GeoBoundingBox$111_000.0</ID>
-    <ID>MagicNumber:Climb.kt$GeoBoundingBox$4.0</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$0.01</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$0.5</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$0.50</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$111_000.0</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$15</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$25.0</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$360.0</ID>
-    <ID>MagicNumber:ClimbDeduplicator.kt$ClimbDeduplicator$6371000.0</ID>
-    <ID>MagicNumber:ClimbDetector.kt$ClimbDetector$10.0</ID>
-    <ID>MagicNumber:ClimbDetector.kt$ClimbDetector$100.0</ID>
-    <ID>MagicNumber:ClimbDetector.kt$ClimbDetector$20.0</ID>
-    <ID>MagicNumber:ClimbDetector.kt$ClimbDetector$5.0</ID>
     <ID>MagicNumber:ClimbOnMapScreen.kt$1000.0</ID>
     <ID>MagicNumber:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$10L</ID>
     <ID>MagicNumber:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$15</ID>
@@ -2198,8 +2129,6 @@
     <ID>MagicNumber:LiveClimbSheet.kt$47.504</ID>
     <ID>MagicNumber:LiveClimbSheet.kt$47.506</ID>
     <ID>MagicNumber:LiveClimbSheet.kt$47.508</ID>
-    <ID>MagicNumber:LiveClimbsRepository.kt$LiveClimbsRepository$45.0</ID>
-    <ID>MagicNumber:LiveClimbsRepository.kt$LiveClimbsRepository$5000L</ID>
     <ID>MagicNumber:LiveMmpCurveChart.kt$10f</ID>
     <ID>MagicNumber:LiveMmpCurveChart.kt$1200</ID>
     <ID>MagicNumber:LiveMmpCurveChart.kt$234.0</ID>
@@ -2224,10 +2153,6 @@
     <ID>MagicNumber:LiveMmpCurveChart.kt$MmpBenchmark.FTP_20M$1200</ID>
     <ID>MagicNumber:LiveMmpCurveChart.kt$MmpBenchmark.SPRINT_5S$5</ID>
     <ID>MagicNumber:LiveMmpCurveChart.kt$MmpBenchmark.VO2MAX_5M$300</ID>
-    <ID>MagicNumber:LiveSegmentsRepository.kt$LiveSegmentsRepository$1000</ID>
-    <ID>MagicNumber:LiveSegmentsRepository.kt$LiveSegmentsRepository$45.0</ID>
-    <ID>MagicNumber:LiveSegmentsRepository.kt$LiveSegmentsRepository$6</ID>
-    <ID>MagicNumber:LiveSegmentsRepository.kt$LiveSegmentsRepository$60</ID>
     <ID>MagicNumber:LiveWorkoutCardStateStore.kt$0.001</ID>
     <ID>MagicNumber:LocationCalibrationBadge.kt$0.3048</ID>
     <ID>MagicNumber:ManualClusterScreen.kt$0.45f</ID>
@@ -2888,11 +2813,6 @@
     <ID>MagicNumber:SearchSettingsDialog.kt$60</ID>
     <ID>MagicNumber:SecureZipExtractor.kt$SecureZipExtractor$8192</ID>
     <ID>MagicNumber:SegmentRoutesSection.kt$1000.0</ID>
-    <ID>MagicNumber:SegmentsRepository.kt$SegmentsRepository$1000L</ID>
-    <ID>MagicNumber:SegmentsRepository.kt$SegmentsRepository$24</ID>
-    <ID>MagicNumber:SegmentsRepository.kt$SegmentsRepository$30</ID>
-    <ID>MagicNumber:SegmentsRepository.kt$SegmentsRepository$60</ID>
-    <ID>MagicNumber:SegmentsRepository.kt$SegmentsRepository$7</ID>
     <ID>MagicNumber:SensorFieldStyle.kt$SensorFieldStyle.Companion$0.15f</ID>
     <ID>MagicNumber:SensorFieldStyle.kt$SensorFieldStyle.Companion$1.5f</ID>
     <ID>MagicNumber:SensorFieldView.kt$0.72f</ID>
@@ -3297,12 +3217,6 @@
     <ID>MagicNumber:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$10.0</ID>
     <ID>MagicNumber:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$1000.0</ID>
     <ID>MagicNumber:WorkoutCardUiState.kt$WorkoutCardUiState.Companion$0.5f</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$1.6</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$100.0</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$15.0</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$18.0</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$2.2</ID>
-    <ID>MagicNumber:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$35.0</ID>
     <ID>MagicNumber:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$0.30</ID>
     <ID>MagicNumber:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$500.0</ID>
     <ID>MagicNumber:WorkoutClusterCorridorUi.kt$ColoredPolylinePath$5f</ID>
@@ -3998,10 +3912,6 @@
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for segment detail peeks framing SegmentHeader and full 3-row SegmentDetails without cut-offs. */</ID>
     <ID>MaxLineLength:BottomSheetDesign.kt$BottomSheetDesign$/** Calibrated baseline for single workout detail peeks in analytical map screens (Heatmap &amp; Period Map) cleanly framing WorkoutHeader. */</ID>
     <ID>MaxLineLength:CardioPowerTrendsCard.kt$val initialPoint = CardioPowerTrendsPlotMath.findNearestPoint(down.position.x, leftPad, plotW, currentPointsState)</ID>
-    <ID>MaxLineLength:Climb.kt$ClimbCategory.Companion$return entries.firstOrNull { it.name.equals(code, ignoreCase = true) || it.code.equals(code, ignoreCase = true) } ?: UNCATEGORIZED</ID>
-    <ID>MaxLineLength:ClimbDeduplicator.kt$ClimbDeduplicator$val samplePoints = shorterPoints.filterIndexed { index, _ -&gt; index % step == 0 || index == shorterPoints.lastIndex }</ID>
-    <ID>MaxLineLength:ClimbDetector.kt$ClimbDetector$// Non-physical vertical step jump: |deltaAlt| &gt; 25.0m within short distance (&lt;= 50m) or sustained gradient &gt; 45% over &gt;= 10m</ID>
-    <ID>MaxLineLength:ClimbDetector.kt$ClimbDetector$if</ID>
     <ID>MaxLineLength:ClimbsDatabaseManager.kt$ClimbsDatabaseManager$*</ID>
     <ID>MaxLineLength:ClimbsDatabaseManager.kt$ClimbsDbHelper$db.execSQL("CREATE INDEX IF NOT EXISTS idx_climbs_start ON $TABLE_CLIMBS ($COLUMN_START_LAT, $COLUMN_START_LNG)")</ID>
     <ID>MaxLineLength:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$Log.e(TAG, "Error continuing Dropbox folder listing for $path, keeping ${allEntries.size} entries", e)</ID>
@@ -4573,22 +4483,8 @@
     <ID>MaxLineLength:LifecycleUtils.kt$LifecycleUtils$logWarning(tag, "BroadcastReceiver unregistration failed (lifecycle state error): ${receiver.javaClass.simpleName} - ${e.message}", e)</ID>
     <ID>MaxLineLength:LifecycleUtils.kt$LifecycleUtils$logWarning(tag, "BroadcastReceiver unregistration failed (unexpected error): ${receiver.javaClass.simpleName} - ${t.message}", t)</ID>
     <ID>MaxLineLength:LifecycleUtils.kt$LifecycleUtils$logWarning(tag, "BroadcastReceiver unregistration skipped (receiver was not registered or already unregistered): ${receiver.javaClass.simpleName} - ${e.message}", e)</ID>
-    <ID>MaxLineLength:LiveClimbsRepository.kt$LiveClimbsRepository$Location.distanceBetween(location.latitude, location.longitude, p0.latLng.latitude, p0.latLng.longitude, results)</ID>
-    <ID>MaxLineLength:LiveClimbsRepository.kt$LiveClimbsRepository$distanceToStart = if (distToStart &lt;= CLIMB_START_GATE_THRESHOLD_METERS) 0.0 else distToStart</ID>
-    <ID>MaxLineLength:LiveClimbsRepository.kt$LiveClimbsRepository$if</ID>
-    <ID>MaxLineLength:LiveClimbsRepository.kt$LiveClimbsRepository$status = if (distToStart &lt;= CLIMB_START_GATE_THRESHOLD_METERS) LiveClimbStatus.ON_CLIMB else LiveClimbStatus.APPROACHING</ID>
     <ID>MaxLineLength:LiveMmpCurveChart.kt$@Preview(name = "Live MMP Populated Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true, widthDp = 380)</ID>
     <ID>MaxLineLength:LiveMmpCurveChart.kt$val labelX = x.coerceIn(leftPadding + halfLabel, (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(leftPadding + halfLabel))</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegment$// data class that encapsulates all data for a live segment (summary, path, time and distances, as well as the math details)</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository$&amp;&amp;</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository$if</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository$if (DEBUG) Log.i(TAG, " Off-segment deviation (${distanceToSegment}m): ${liveSegment.staticData.summary.name}")</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository$if (DEBUG) Log.i(TAG, " We are far enough away from the finish line: ${liveSegment.staticData.summary.name}")</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository$val distanceOnSegment = projection?.alongTrackDistance ?: (currentDistance - updatedMath.startDistance)</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_DISTANCE_THRESHOLD = 50 // m distance between the current location and the segment to decide whether we are on the segment</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_END_DISTANCE_THRESHOLD = 500 // m distance between the current location and the finish line to show that we are approaching the finish line</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_POST_END_DISTANCE_THRESHOLD = 250 // m distance after the finish line and the current location to mark this segment as far far away</ID>
-    <ID>MaxLineLength:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_START_DISTANCE_THRESHOLD = 250 // m distance between the current location and the start line to show that we are approaching a segment start</ID>
     <ID>MaxLineLength:LiveSparklineBuffer.kt$LiveSparklineBuffer$*</ID>
     <ID>MaxLineLength:LiveSparklineBuffer.kt$LiveSparklineBuffer$private val fullWorkoutBuffer: ArrayList&lt;Float&gt; = ArrayList(if (horizonSeconds &lt;= 0) MAX_FULL_WORKOUT_SAMPLES + 2 else 0)</ID>
     <ID>MaxLineLength:LiveSparklineBuffer.kt$LiveSparklineBuffer$val firstLock = if (System.identityHashCode(previous.lock) &lt; System.identityHashCode(this.lock)) previous.lock else this.lock</ID>
@@ -5045,11 +4941,6 @@
     <ID>MaxLineLength:SecureZipExtractor.kt$SecureZipExtractor$throw SecurityException("Invalid backup entry outside whitelisted directories: $rawEntryName")</ID>
     <ID>MaxLineLength:SecureZipExtractor.kt$SecureZipExtractor$throw SecurityException("Symbolic links are strictly prohibited in backup archives: $rawEntryName")</ID>
     <ID>MaxLineLength:SecureZipExtractor.kt$SecureZipExtractor$val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir</ID>
-    <ID>MaxLineLength:SegmentsRepository.kt$SegmentsRepository$"altitude" -&gt; effortRows[i].put(SegmentsDatabaseManager.Segments.ALTITUDE, element.jsonPrimitive.double)</ID>
-    <ID>MaxLineLength:SegmentsRepository.kt$SegmentsRepository$"distance" -&gt; effortRows[i].put(SegmentsDatabaseManager.Segments.DISTANCE, element.jsonPrimitive.double)</ID>
-    <ID>MaxLineLength:SegmentsRepository.kt$SegmentsRepository$*</ID>
-    <ID>MaxLineLength:SegmentsRepository.kt$SegmentsRepository$// unfortunately, the detailedSegment does not contain the pr_time directly, so we have to copy it from the original segment.</ID>
-    <ID>MaxLineLength:SegmentsRepository.kt$SegmentsRepository$latLng = LatLng(row.getAsDouble(SegmentsDatabaseManager.Segments.LATITUDE), row.getAsDouble(SegmentsDatabaseManager.Segments.LONGITUDE))</ID>
     <ID>MaxLineLength:SensorBatteryNotificationManager.kt$SensorBatteryNotificationManager$putExtra(MainActivityWithNavigation.SELECTED_FRAGMENT, MainActivityWithNavigation.SelectedFragment.SENSORS.name)</ID>
     <ID>MaxLineLength:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$// 1b. Raw smartphone sidecar (contains GNSS lat/lon rows -&gt; strictly gated by includeGps, REQ-EXP-045.4)</ID>
     <ID>MaxLineLength:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$if</ID>
@@ -5256,7 +5147,6 @@
     <ID>MaxLineLength:StravaOAuthCallbackActivity.kt$StravaOAuthCallbackActivity$if</ID>
     <ID>MaxLineLength:StravaOAuthCallbackActivity.kt$StravaOAuthCallbackActivity.Companion$const val StravaOAuthSuccess = "com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaOAuthSuccess"</ID>
     <ID>MaxLineLength:StravaRoutesSyncWorker.kt$StravaRoutesSyncWorker$val refreshedToken = com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper.getRefreshedAccessToken()</ID>
-    <ID>MaxLineLength:StravaSegmentsSyncWorker.kt$StravaSegmentsSyncWorker$val refreshedToken = com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper.getRefreshedAccessToken()</ID>
     <ID>MaxLineLength:StravaSyncScheduler.kt$StravaSyncScheduler$Log.d(tag, "Automated Strava $entityLabel sync cancelled (connected=$stravaConnected, enabled=$enabled).")</ID>
     <ID>MaxLineLength:StravaUploader.kt$StravaUploader$// First of all, we have to update the sport type. Thereby, query Strava several times to make sure that the sport type is correct.</ID>
     <ID>MaxLineLength:StravaUploader.kt$StravaUploader$// Modern Strava API uses sport_type, though type still works for some legacy types. We send both for maximum compatibility.</ID>
@@ -5675,9 +5565,6 @@
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$else -&gt; context.getString(R.string.workout_name_round_trip_with_distance, fallbackName, formattedDistance)</ID>
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$else -&gt; context.getString(R.string.workout_name_round_trip_with_distance, startName, formattedDistance)</ID>
     <ID>MaxLineLength:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$val formattedDistance = if (distanceTotalMeters &gt; 0.0) formatSessionDistance(context, distanceTotalMeters) else null</ID>
-    <ID>MaxLineLength:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$// REQ-CLM-009.2: Reject if DEM gain &lt; 15m, DEM grade &lt; 2.2%, or barometric drift exceeds threshold</ID>
-    <ID>MaxLineLength:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$if</ID>
-    <ID>MaxLineLength:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$val demAvgGrade = if (climb.distanceMeters &gt; 0) (demGain / climb.distanceMeters) * 100.0 else 0.0</ID>
     <ID>MaxLineLength:WorkoutClusterDatabaseManager.kt$WorkoutCluster$* Determines whether this cluster represents a point-to-point (A-&gt;B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).</ID>
     <ID>MaxLineLength:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$bSportType = safeEnumValueOf(cursor.getString(cursor.getColumnIndexOrThrow(WorkoutClusterContract.COLUMN_SPORT_TYPE)), BSportType.UNKNOWN)</ID>
     <ID>MaxLineLength:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$hasCounter = if (hasCounterIdx != -1 &amp;&amp; !cursor.isNull(hasCounterIdx)) cursor.getInt(hasCounterIdx) == 1 else true</ID>
@@ -6140,15 +6027,9 @@
     <ID>MaxLineLength:ZoneValidator.kt$ZoneValidator$"Non-monotonic heart rate boundaries: Z${i + 1} ($v bpm) must be at least 1 bpm greater than Z$i ($prev bpm)"</ID>
     <ID>MayBeConst:ControlTrackingViewModel.kt$ControlTrackingViewModel.Companion$val TAG = "ControlTrackingViewModel"</ID>
     <ID>MayBeConst:EquipmentRepository.kt$EquipmentRepository.Companion$private val TAG = "EquipmentRepository"</ID>
-    <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_DISTANCE_THRESHOLD = 50 // m distance between the current location and the segment to decide whether we are on the segment</ID>
-    <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_END_DISTANCE_THRESHOLD = 500 // m distance between the current location and the finish line to show that we are approaching the finish line</ID>
-    <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_POST_END_DISTANCE_THRESHOLD = 250 // m distance after the finish line and the current location to mark this segment as far far away</ID>
-    <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val SEGMENT_START_DISTANCE_THRESHOLD = 250 // m distance between the current location and the start line to show that we are approaching a segment start</ID>
-    <ID>MayBeConst:LiveSegmentsRepository.kt$LiveSegmentsRepository.Companion$val TAG = "LiveSegmentsRepository"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val EXTRA_RESUME_INTERRUPTED_WORKOUT = "com.atrainingtracker.EXTRA_RESUME_INTERRUPTED_WORKOUT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT = "SELECTED_FRAGMENT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT_ID = "SELECTED_FRAGMENT_ID"</ID>
-    <ID>MayBeConst:SegmentsRepository.kt$SegmentsRepository.Companion$val TAG = "SegmentsRepository"</ID>
     <ID>MayBeConst:SportTypesRepository.kt$SportTypesRepository.Companion$private val TAG = "SportTypesRepository"</ID>
     <ID>NestedBlockDepth:AthleteProfileViewModel.kt$AthleteProfileViewModel$private fun buildDailyTrainingLoadsMap(workoutSamples: List&lt;WorkoutTrainingLoadSample&gt;): Map&lt;String, Double&gt;</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeAfterRestore(context: Context)</ID>
@@ -6160,7 +6041,6 @@
     <ID>NestedBlockDepth:BackupManager.kt$BackupManager$private fun zipFolder(folder: File, internalPath: String, zos: ZipOutputStream, includeWal: Boolean = false)</ID>
     <ID>NestedBlockDepth:BatchMetadataLoader.kt$BatchMetadataLoader$private fun resolveLocationNamesBatch( extremaList: List&lt;WorkoutSummariesDatabaseManager.ExtremaRecord&gt; ): Map&lt;LatLng, String&gt;</ID>
     <ID>NestedBlockDepth:BleDisStringSanitizer.kt$BleDisStringSanitizer$@JvmStatic fun sanitizeExistingDevicesTable(db: SQLiteDatabase): Int</ID>
-    <ID>NestedBlockDepth:ClimbDetector.kt$ClimbDetector$fun detectClimbs( points: List&lt;PathPoint&gt;, minLengthMeters: Double = DEFAULT_MIN_LENGTH_METERS, minGradePercent: Double = DEFAULT_MIN_GRADE_PERCENT, minGainMeters: Double = DEFAULT_MIN_GAIN_METERS, routeId: Long? = null, context: Context? = null ): List&lt;Climb&gt;</ID>
     <ID>NestedBlockDepth:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$fun deserializePathPoints(str: String): List&lt;PathPoint&gt;</ID>
     <ID>NestedBlockDepth:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>NestedBlockDepth:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$fun listDropboxEntries( dbxClient: DbxClientV2, format: String, includeWorkoutsRoot: Boolean = false, includeZip: Boolean = false, onStatus: ((String) -&gt; Unit)? = null ): List&lt;CloudRemoteEntry&gt;</ID>
@@ -6213,8 +6093,6 @@
     <ID>NestedBlockDepth:KnownLocationsViewModel.kt$KnownLocationsViewModel$@VisibleForTesting internal fun groupSportStartsByLocation( locations: List&lt;KnownLocationItem&gt;, workouts: List&lt;WorkoutData&gt; ): Map&lt;Long, SportStartsCount&gt;</ID>
     <ID>NestedBlockDepth:LegacyImportEngine.kt$LegacyImportEngine$internal fun schedulePostImportCommunityUpload( context: Context, workoutId: Long, baseFileName: String, exportManager: ExportManager = ExportManager(context) )</ID>
     <ID>NestedBlockDepth:LegacyImportEngine.kt$LegacyImportEngine$private suspend fun recalculateStats( context: Context, workoutId: Long, baseFileName: String, points: List&lt;LatLng&gt;, altitudes: List&lt;Double&gt;, distances: List&lt;Double&gt;, bSportType: BSportType, foundSensors: Set&lt;SensorType&gt; = emptySet(), parsedLaps: List&lt;ParsedLap&gt; = emptyList(), workoutNotes: String? = null, workoutName: String? = null, firstTime: String? = null, lastTime: String? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, listener: ProgressListener? = null, sessionNormalizedPowerWatts: Double? = null, sessionIntensityFactor: Double? = null, sessionTss: Double? = null, sessionWorkKj: Double? = null )</ID>
-    <ID>NestedBlockDepth:LiveClimbsRepository.kt$LiveClimbsRepository$fun updateTracking(location: LatLng, bearing: Double? = null)</ID>
-    <ID>NestedBlockDepth:LiveSegmentsRepository.kt$LiveSegmentsRepository$internal fun processLiveSegmentUpdate( liveSegment: LiveSegment, currentLocation: LatLng, currentBearing: Double, currentDistance: Double ): LiveSegment</ID>
     <ID>NestedBlockDepth:MainActivityWithNavigation.kt$MainActivityWithNavigation$@VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) internal fun handleIntent(intent: Intent?)</ID>
     <ID>NestedBlockDepth:MapInitialLocationResolver.kt$MapInitialLocationResolver$private fun getSystemLastKnownLocation(context: Context): LatLng?</ID>
     <ID>NestedBlockDepth:MapLayers.kt$@Composable fun ScrubMarkerLayer( selectedDistance: Double?, activePath: List&lt;PathPoint&gt;, scrubIconLeft: BitmapDescriptor?, scrubIconRight: BitmapDescriptor?, activeScrubPoint: PathPoint? = null )</ID>
@@ -6330,14 +6208,12 @@
     <ID>NewLineAtEndOfFile:GpxImportActivity.kt$com.atrainingtracker.trainingtracker.activities.GpxImportActivity.kt</ID>
     <ID>NewLineAtEndOfFile:GpxRouteImporter.kt$com.atrainingtracker.trainingtracker.routes.GpxRouteImporter.kt</ID>
     <ID>NewLineAtEndOfFile:LapSummaryDialog.kt$com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog.kt</ID>
-    <ID>NewLineAtEndOfFile:LiveSegmentsRepository.kt$com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository.kt</ID>
     <ID>NewLineAtEndOfFile:PeriodData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodData.kt</ID>
     <ID>NewLineAtEndOfFile:RemoteDevices.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RemoteDevices.kt</ID>
     <ID>NewLineAtEndOfFile:ResearchButton.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ResearchButton.kt</ID>
     <ID>NewLineAtEndOfFile:RichStatsSheet.kt$com.atrainingtracker.trainingtracker.ui.components.stats.RichStatsSheet.kt</ID>
     <ID>NewLineAtEndOfFile:RoutesRepository.kt$com.atrainingtracker.trainingtracker.repositories.RoutesRepository.kt</ID>
     <ID>NewLineAtEndOfFile:SearchArea.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SearchArea.kt</ID>
-    <ID>NewLineAtEndOfFile:SegmentsRepository.kt$com.atrainingtracker.trainingtracker.segments.SegmentsRepository.kt</ID>
     <ID>NewLineAtEndOfFile:SensorFieldState.kt$com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState.kt</ID>
     <ID>NewLineAtEndOfFile:SensorFieldView.kt$com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldView.kt</ID>
     <ID>NewLineAtEndOfFile:SensorGridScreen.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreen.kt</ID>
@@ -6430,10 +6306,6 @@
     <ID>ReturnCount:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$@JvmStatic fun onDisCharacteristicRead( device: MyBTLEDevice, gatt: BluetoothGatt?, snapshot: BluetoothGattCharacteristic? ): Boolean</ID>
     <ID>ReturnCount:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun computeOutlierResilientDomain( values: List&lt;Double&gt;, metric: CardioTrendMetric ): Pair&lt;Double, Double&gt;</ID>
     <ID>ReturnCount:CardioPowerTrendsPlotMath.kt$CardioPowerTrendsPlotMath$fun findNearestPoint( touchX: Float, leftPad: Float, plotW: Float, points: List&lt;CardioPlotPoint&gt; ): CardioPlotPoint?</ID>
-    <ID>ReturnCount:Climb.kt$GeoBoundingBox$fun overlaps(other: GeoBoundingBox, marginMeters: Double = 100.0): Boolean</ID>
-    <ID>ReturnCount:ClimbDeduplicator.kt$ClimbDeduplicator$fun isDuplicateOrOverlapping( climbA: Climb, climbB: Climb, thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS ): Boolean</ID>
-    <ID>ReturnCount:ClimbDeduplicator.kt$ClimbDeduplicator$fun preFilterMetadata( idA: Long, boxA: GeoBoundingBox, startLatA: Double, startLngA: Double, endLatA: Double, endLngA: Double, gainA: Double, idB: Long, boxB: GeoBoundingBox, startLatB: Double, startLngB: Double, endLatB: Double, endLngB: Double, gainB: Double, thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS ): MetadataPreFilterResult</ID>
-    <ID>ReturnCount:ClimbDetector.kt$ClimbDetector$private fun hasPostSummitCalibrationSnap(points: List&lt;PathPoint&gt;, peakIdx: Int): Boolean</ID>
     <ID>ReturnCount:ClimbsDatabaseManager.kt$ClimbsDatabaseManager$private fun findDuplicateMatch( db: SQLiteDatabase, candMeta: ClimbMetadata, candidates: List&lt;ClimbMetadata&gt;, thresholdMeters: Float, pathCache: MutableMap&lt;Long, List&lt;PathPoint&gt;&gt; ): ClimbMetadata?</ID>
     <ID>ReturnCount:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>ReturnCount:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$suspend fun downloadDropboxWithRetry( dbxClient: DbxClientV2, pathLower: String, targetFile: File, maxRetries: Int = 3, delayFn: suspend (Long) -&gt; Unit = ::delay ): Boolean</ID>
@@ -6466,7 +6338,6 @@
     <ID>ReturnCount:EditWorkoutViewModel.kt$EditWorkoutViewModel$fun saveChanges(): Boolean</ID>
     <ID>ReturnCount:EditWorkoutViewModel.kt$EditWorkoutViewModel$private fun fetchClusterSuggestions(workout: WorkoutData)</ID>
     <ID>ReturnCount:ElevationCacheDatabaseManager.kt$ElevationCacheDatabaseManager$@Synchronized fun getElevationItem(latE5: Int, lonE5: Int, toleranceE5: Int = 2): ElevationCacheItem?</ID>
-    <ID>ReturnCount:ElevationCacheDatabaseManager.kt$ElevationCacheDatabaseManager$@Synchronized fun seedFromSegments(segmentsDatabaseManager: SegmentsDatabaseManager? = null): Int</ID>
     <ID>ReturnCount:ElevationProfile.kt$@Composable fun ElevationProfile( pathPoints: List&lt;PathPoint&gt;, currentDistance: Double?, minAltitudeOverride: Double? = null, maxAltitudeOverride: Double? = null, onDistanceSelected: (Double?) -&gt; Unit = {}, showZoomControls: Boolean = false, xAxisDomain: ProfileXAxisDomain = ProfileXAxisDomain.DISTANCE, bSportType: BSportType = BSportType.BIKE, onPointSelected: ((PathPoint?) -&gt; Unit)? = null, zoomScale: Float = 1.0f, startDist: Double = 0.0, onZoomChanged: ((zoomScale: Float, startDist: Double) -&gt; Unit)? = null, isPanMode: Boolean = false, showScrubbingBadge: Boolean = true, modifier: Modifier = Modifier, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, climbs: List&lt;Climb&gt; = emptyList(), smoothingSigma: Double? = null, fillParentHeight: Boolean = false, climbGradientShading: Boolean = false, segmentColorProvider: ((Double) -&gt; Color)? = null, fixedHeight: androidx.compose.ui.unit.Dp? = null, showEmptyState: Boolean = false, alignWithTelemetryCharts: Boolean = false, overlaySeries: List&lt;TelemetrySourceSeries&gt; = emptyList(), enabledOverlayIds: Set&lt;String&gt; = emptySet(), onToggleOverlay: ((String) -&gt; Unit)? = null, clearSelectionOnDragEnd: Boolean = true, headerTitle: String? = null )</ID>
     <ID>ReturnCount:ElevationProfileOverlayComponents.kt$internal fun calculateElevationBoundsWithOverlays( pathPoints: List&lt;PathPoint&gt;, minAltitudeOverride: Double?, maxAltitudeOverride: Double?, activeOverlaySeries: List&lt;TelemetrySourceSeries&gt; ): ElevationBounds</ID>
     <ID>ReturnCount:ElevationProfilePathSanitizer.kt$ElevationProfilePathSanitizer$fun appendMonotonicLivePathPoint( existing: List&lt;PathPoint&gt;, candidate: PathPoint, appendFn: (List&lt;PathPoint&gt;, PathPoint) -&gt; SnapshotChunkedList&lt;PathPoint&gt; ): List&lt;PathPoint&gt;</ID>
@@ -6571,9 +6442,6 @@
     <ID>ReturnCount:LauncherIconVariant.kt$LauncherIconVariant$fun isUnlocked(effectiveTier: SupporterTier, isPioneer: Boolean): Boolean</ID>
     <ID>ReturnCount:LegacyImportEngine.kt$LegacyImportEngine$internal suspend fun persistParsedWorkout( context: Context, baseFileName: String, parsedWorkout: ParsedWorkoutData, source: WorkoutSource, uploadToStrava: Boolean, listener: ProgressListener? ): ImportResult</ID>
     <ID>ReturnCount:LegacyImportEngine.kt$LegacyImportEngine$suspend fun importWorkoutFileResult( context: Context, file: File, parser: WorkoutParser, listener: ProgressListener? = null, uploadToStrava: Boolean = TrainingApplication.uploadImportedWorkoutsToStrava() ): ImportResult</ID>
-    <ID>ReturnCount:LiveClimbsRepository.kt$LiveClimbsRepository$fun updateTracking(location: LatLng, bearing: Double? = null)</ID>
-    <ID>ReturnCount:LiveClimbsRepository.kt$LiveClimbsRepository$private fun evaluateClimbProgress( current: LiveClimbData, location: LatLng ): LiveClimbData?</ID>
-    <ID>ReturnCount:LiveSegmentsRepository.kt$LiveSegmentsRepository$internal fun calculateInitialLiveSegmentState(segmentWithPath: SegmentWithPath): LiveSegment?</ID>
     <ID>ReturnCount:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore.Companion$private fun extractDouble(values: ContentValues, key: String): Double?</ID>
     <ID>ReturnCount:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore.Companion$private fun extractLong(values: ContentValues, key: String): Long?</ID>
     <ID>ReturnCount:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore.Companion$private fun extractRoundedLong(values: ContentValues, key: String): Long?</ID>
@@ -6823,7 +6691,6 @@
     <ID>ReturnCount:StravaHelper.kt$StravaHelper$internal fun shouldPurgeOnRefreshError(code: Int, errorBody: String): Boolean</ID>
     <ID>ReturnCount:StravaOAuthStateManager.kt$StravaOAuthStateManager$@JvmOverloads fun validateAndConsumeState(incomingState: String?, context: Context? = null): Boolean</ID>
     <ID>ReturnCount:StravaRoutesSyncWorker.kt$StravaRoutesSyncWorker$override suspend fun doWork(): Result</ID>
-    <ID>ReturnCount:StravaSegmentsSyncWorker.kt$StravaSegmentsSyncWorker$override suspend fun doWork(): Result</ID>
     <ID>ReturnCount:StravaUploader.kt$StravaUploader$internal fun resolveUploadFile(exportInfo: ExportInfo, baseDir: File = getBaseDirFile(mContext)): File</ID>
     <ID>ReturnCount:StravaUploader.kt$StravaUploader$internal open fun doUpdate(exportInfo: ExportInfo, isDuplicate: Boolean = false): ExportResult</ID>
     <ID>ReturnCount:StravaUploader.kt$StravaUploader$internal open fun downloadAndImportStravaPhotos( fileBaseName: String, activityId: String, activityJson: JSONObject? )</ID>
@@ -7156,7 +7023,6 @@
     <ID>TooGenericExceptionCaught:SampleClockSynchronizer.kt$SampleClockSynchronizer$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:SecureZipExtractor.kt$SecureZipExtractor$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SegmentListViewModel.kt$SegmentListViewModel$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:SegmentsRepository.kt$SegmentsRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SensorQuotaReconciliationManager.kt$SensorQuotaReconciliationManager$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$e: Exception</ID>
@@ -7175,7 +7041,6 @@
     <ID>TooGenericExceptionCaught:StravaHelper.kt$StravaHelper$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StravaHelper.kt$StravaHelper$e: RuntimeException</ID>
     <ID>TooGenericExceptionCaught:StravaRoutesSyncWorker.kt$StravaRoutesSyncWorker$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:StravaSegmentsSyncWorker.kt$StravaSegmentsSyncWorker$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StravaSyncScheduler.kt$StravaSyncScheduler$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StravaUploader.kt$StravaUploader$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SupporterBillingClient.kt$SupporterBillingClient$t: Throwable</ID>
@@ -7190,7 +7055,6 @@
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:TrackingViewModel.kt$TrackingViewModel$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:TrackingViewsRepository.kt$TrackingViewsRepository$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:WorkoutClimbIngestionCoordinator.kt$WorkoutClimbIngestionCoordinator$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterRepository.kt$WorkoutClusterRepository$t: Throwable</ID>
@@ -7297,8 +7161,6 @@
     <ID>UseCheckOrError:TrackingTabGridContent.kt$throw IllegalStateException("Context must be a ComponentActivity")</ID>
     <ID>UseRequire:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$throw IllegalArgumentException("A sport type with name '$trimmedName' already exists")</ID>
     <ID>VariableNaming:BaseMappableListViewModel.kt$BaseMappableListViewModel$protected val _sortOrder = MutableStateFlow(initialSortOrder)</ID>
-    <ID>VariableNaming:LiveSegmentsRepository.kt$LiveSegmentsRepository$val end_cross_loc = PolylineProgressTracker.crossProduct(endGate.gateStart, endGate.gateEnd, currentLocation)</ID>
-    <ID>VariableNaming:LiveSegmentsRepository.kt$LiveSegmentsRepository$val start_cross_loc = PolylineProgressTracker.crossProduct(startGate.gateStart, startGate.gateEnd, currentLocation)</ID>
     <ID>VariableNaming:WorkoutClusterRepository.kt$WorkoutClusterRepository$private val DEBUG = com.atrainingtracker.trainingtracker.TrainingApplication.getDebug(true)</ID>
     <ID>WildcardImport:ActivityTypeSelectionDialog.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ActivityTypeSelectionDialog.kt$import androidx.compose.material3.*</ID>
@@ -7420,7 +7282,6 @@
     <ID>WildcardImport:LapEditBottomSheet.kt$import com.google.maps.android.compose.*</ID>
     <ID>WildcardImport:LapSplitVisualizer.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:LapSplitVisualizer.kt$import androidx.compose.material3.*</ID>
-    <ID>WildcardImport:LiveClimbsRepository.kt$import kotlinx.coroutines.flow.*</ID>
     <ID>WildcardImport:MapBehaviors.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:MapDetailLayout.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:MapDetailLayout.kt$import androidx.compose.material3.*</ID>
@@ -7454,7 +7315,6 @@
     <ID>WildcardImport:SearchSettingsDialog.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:SearchSettingsDialog.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:SearchSettingsDialog.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:SegmentsRepository.kt$import kotlinx.serialization.json.*</ID>
     <ID>WildcardImport:SensorDiagnosticShareSheet.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:SensorDiagnosticShareSheet.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:SensorDiagnosticShareSheet.kt$import androidx.compose.runtime.*</ID>

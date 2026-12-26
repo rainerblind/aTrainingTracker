@@ -124,21 +124,13 @@ class LiveClimbsRepositoryTest {
         TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
         SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
 
-        // Instantiate repository using reflection or test constructor
-        val constructor = LiveClimbsRepository::class.java.getDeclaredConstructor(
-            Context::class.java,
-            BANALServiceRepository::class.java,
-            RoutesRepository::class.java,
-            ClimbsDatabaseManager::class.java,
-            kotlinx.coroutines.CoroutineScope::class.java
-        )
-        constructor.isAccessible = true
-        repository = constructor.newInstance(
-            mockContext,
-            mockBanalRepo,
-            mockRoutesRepo,
-            mockClimbsDb,
-            testScope
+        // Instantiate repository via internal test constructor
+        repository = LiveClimbsRepository(
+            context = mockContext,
+            banalRepository = mockBanalRepo,
+            routesRepository = mockRoutesRepo,
+            climbsDb = mockClimbsDb,
+            scope = testScope
         )
     }
 

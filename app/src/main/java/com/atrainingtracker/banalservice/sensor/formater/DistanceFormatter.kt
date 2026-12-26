@@ -166,6 +166,26 @@ class DistanceFormatter : MyFormatter<Number> {
         }
     }
 
+    /**
+     * Formats a distance in meters with fixed decimal precision (`"20,529.0 km"`, `"12,756.1 mi"`,
+     * `"4,200 mi"`) honoring explicit [unit] and [locale] (`REQ-SPT-010.2`).
+     */
+    fun formatWithPrecision(
+        meters: Double,
+        decimals: Int,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val safeMeters = if (meters.isFinite()) meters else 0.0
+        val pattern = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
+        val value = when (unit) {
+            MyUnits.IMPERIAL -> safeMeters / BANALService.METER_PER_MILE
+            MyUnits.METRIC -> safeMeters / METERS_PER_KILOMETER
+        }
+        val unitSuffix = if (unit == MyUnits.IMPERIAL) "mi" else "km"
+        return "${String.format(locale, pattern, value)} $unitSuffix"
+    }
+
     companion object {
         private const val METERS_PER_KILOMETER = 1000.0
         private const val METERS_THRESHOLD_KM = 1000

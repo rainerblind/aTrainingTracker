@@ -62,11 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
-import kotlin.math.roundToLong
 
 private const val METERS_PER_KM = 1000.0
 private const val HERO_CORNER_RADIUS_DP = 16
@@ -83,7 +84,7 @@ private const val KICKER_LETTER_SPACING_SP = 0.8f
  */
 internal fun resolveIsImperial(): Boolean = try {
     TrainingApplication.getUnit() == MyUnits.IMPERIAL
-} catch (_: Throwable) {
+} catch (_: RuntimeException) {
     false
 }
 
@@ -501,30 +502,22 @@ internal fun formatJourneyDistance(
     decimals: Int,
     isImperial: Boolean,
     locale: Locale
-): String {
-    val pattern = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
-    val value = if (isImperial) {
-        (distanceKm * METERS_PER_KM) / BANALService.METER_PER_MILE
-    } else {
-        distanceKm
-    }
-    val unit = if (isImperial) "mi" else "km"
-    return "${String.format(locale, pattern, value)} $unit"
-}
+): String = DistanceFormatter().formatWithPrecision(
+    meters = distanceKm * METERS_PER_KM,
+    decimals = decimals,
+    unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC,
+    locale = locale
+)
 
 internal fun formatJourneyElevation(
     elevationMeters: Int,
     isImperial: Boolean,
     locale: Locale
-): String {
-    val value = if (isImperial) {
-        (elevationMeters / BANALService.METER_PER_FOOT).roundToLong()
-    } else {
-        elevationMeters.toLong()
-    }
-    val unit = if (isImperial) "ft" else "m"
-    return "${String.format(locale, "%,d", value)} $unit"
-}
+): String = AltitudeFormatter().formatWholeWithUnits(
+    meters = elevationMeters.toDouble(),
+    unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC,
+    locale = locale
+)
 
 private fun formatVerticalRatio(
     elevationMetersPerKm: Double,

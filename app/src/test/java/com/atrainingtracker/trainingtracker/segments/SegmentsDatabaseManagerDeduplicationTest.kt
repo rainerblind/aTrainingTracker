@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaMap
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaSegment
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager.Segments
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +95,7 @@ class SegmentsDatabaseManagerDeduplicationTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testGetAllSegmentSummaries_deduplicatesDuplicateRows() {
         val cursor = mockk<Cursor>(relaxed = true)
         // Simulate two cursor rows with identical strava_segment_id = 999L
@@ -131,6 +133,7 @@ class SegmentsDatabaseManagerDeduplicationTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testAddOrUpdateSegment_whenLegacyDuplicatesExist_prunesSecondaryRows() {
         val cursor = mockk<Cursor>(relaxed = true)
         // Two existing rows: rowId 10 and rowId 11 for the same Strava ID 500
@@ -192,6 +195,7 @@ class SegmentsDatabaseManagerDeduplicationTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testInsertSegmentStreams_clearsExistingStreamsBeforeInserting() {
         val rows = listOf(ContentValues(), ContentValues())
 

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.getValue
@@ -28,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -42,7 +45,14 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -247,6 +257,263 @@ class SportingJourneyShareSheetUiTest {
                 GoldenScreenshotOutput.saveBitmapPng(
                     composeRule.onRoot().captureToImage().asAndroidBitmap(),
                     "$screenshotDir/$filename"
+                )
+            }
+        )
+    }
+
+    @Tst("TST-SPT-014.1")
+    @Test
+    fun testShareSheet_recyclesSupersededAndDismissedBitmapsAndShowsErrorRetry_tstSpt014_1() {
+        // 1. Verify PreviewBitmapHandle defers recycle while an export is pinned
+        val exportBitmap = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+        val handle = PreviewBitmapHandle(exportBitmap)
+        assertTrue(handle.tryPinForExport() === exportBitmap)
+        handle.dispose()
+        assertFalse("Bitmap must NOT be recycled while pinned by active PNG export", exportBitmap.isRecycled)
+        assertNull("Disposed handle must reject subsequent export pins", handle.tryPinForExport())
+        handle.releaseExportPin()
+        assertTrue("Bitmap must recycle immediately once export releases its pin", exportBitmap.isRecycled)
+
+        // 1b. Verify launchPinnedPassportExport never strands inUseByExport when scope is already cancelled
+        val preCancelledBmp = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+        val preCancelledHandle = PreviewBitmapHandle(preCancelledBmp)
+        val cancelledScope = CoroutineScope(Dispatchers.Unconfined + Job().apply { cancel() })
+        var preCancelledActionRan = false
+        var preCancelledExportState = false
+        launchPinnedPassportExport(
+            scope = cancelledScope,
+            handle = preCancelledHandle,
+            onExportStateChanged = { preCancelledExportState = it },
+            onFinished = {}
+        ) { preCancelledActionRan = true }
+        assertFalse("Pre-cancelled scope must not execute export action", preCancelledActionRan)
+        assertFalse("Pre-cancelled scope must not flip exporting state", preCancelledExportState)
+        preCancelledHandle.dispose()
+        assertTrue(
+            "Pre-cancelled scope must never strand inUseByExport=true; dispose() must recycle immediately",
+            preCancelledBmp.isRecycled
+        )
+
+        // 1c. Verify launchPinnedPassportExport releases pin via finally when scope cancels mid-export
+        val midCancelBmp = Bitmap.createBitmap(32, 40, Bitmap.Config.ARGB_8888)
+        val midCancelHandle = PreviewBitmapHandle(midCancelBmp)
+        val activeScope = CoroutineScope(Dispatchers.Unconfined + Job())
+        val exportGate = CompletableDeferred<Unit>()
+        var midExportFlag = false
+        launchPinnedPassportExport(
+            scope = activeScope,
+            handle = midCancelHandle,
+            onExportStateChanged = { midExportFlag = it },
+            onFinished = {}
+        ) { exportGate.await() }
+        assertTrue("Export must pin synchronously before suspension", midExportFlag)
+        midCancelHandle.dispose()
+        assertFalse("Bitmap must stay live while suspended export holds pin", midCancelBmp.isRecycled)
+        activeScope.cancel()
+        assertFalse("Mid-export cancellation must reset exporting flag in finally", midExportFlag)
+        assertTrue("Mid-export cancellation must release pin in finally and recycle disposed bitmap", midCancelBmp.isRecycled)
+
+        // 2. Verify live SportingJourneyShareSheet recycles superseded/dismissed bitmaps and recovers via Retry
+        val renderedBitmaps = mutableListOf<Bitmap>()
+        var failNextRender = false
+        var showSheet by mutableStateOf(true)
+        val data = sampleData()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                if (showSheet) {
+                    SportingJourneyShareSheet(
+                        data = data,
+                        tier = SupporterTier.GOLD,
+                        onDismissRequest = { showSheet = false },
+                        isImperial = false,
+                        cardRenderer = { _, _, _, _, _, _ ->
+                            if (failNextRender) {
+                                throw IllegalStateException("Simulated Canvas OOM/failure")
+                            }
+                            Bitmap.createBitmap(64, 80, Bitmap.Config.ARGB_8888).also { renderedBitmaps.add(it) }
+                        }
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals(1, renderedBitmaps.size)
+        val firstBitmap = renderedBitmaps[0]
+        assertFalse("Initial active preview bitmap must stay live", firstBitmap.isRecycled)
+        composeRule.onNodeWithTag("sporting_journey_share_preview_image").assertIsDisplayed()
+
+        // Toggle theme -> supersedes and recycles firstBitmap
+        composeRule.onNodeWithTag("sporting_journey_share_theme_dark").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, renderedBitmaps.size)
+        val secondBitmap = renderedBitmaps[1]
+        assertTrue("Superseded preview bitmap must be recycled on theme switch", firstBitmap.isRecycled)
+        assertFalse("Newly rendered bitmap must remain live", secondBitmap.isRecycled)
+
+        // Trigger render error on next theme toggle -> recycles secondBitmap, shows error + Retry, keeps Text CTA enabled
+        failNextRender = true
+        composeRule.onNodeWithTag("sporting_journey_share_theme_light").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Previous bitmap must recycle when entering error state", secondBitmap.isRecycled)
+        composeRule.onNodeWithTag("sporting_journey_share_preview_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("sporting_journey_share_preview_retry").assertIsDisplayed()
+        composeRule.onNodeWithTag("sporting_journey_share_image_cta").assertIsNotEnabled()
+        composeRule.onNodeWithTag("sporting_journey_share_text_cta").assertIsEnabled()
+
+        // Retry recovers preview cleanly
+        failNextRender = false
+        composeRule.onNodeWithTag("sporting_journey_share_preview_retry").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, renderedBitmaps.size)
+        val thirdBitmap = renderedBitmaps[2]
+        assertFalse("Recovered bitmap must stay live", thirdBitmap.isRecycled)
+        composeRule.onNodeWithTag("sporting_journey_share_preview_image").assertIsDisplayed()
+        composeRule.onNodeWithTag("sporting_journey_share_image_cta").assertIsEnabled()
+
+        // Dismiss sheet -> disposes and recycles active bitmap
+        composeRule.runOnIdle { showSheet = false }
+        composeRule.waitForIdle()
+        assertTrue("Active preview bitmap must recycle when sheet is dismissed", thirdBitmap.isRecycled)
+    }
+
+    @Tst("TST-SPT-014.1")
+    @Test
+    fun testShareSheetErrorState_visualAuditLightDarkAmoledAndStressLocales_tstSpt014_1() {
+        val evidenceDir = "docs/engineering/test_evidence/tickets/ATT-10269/screenshots"
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+        val data = sampleData()
+        val lightCard = SportingJourneyCardRenderer.renderBitmapSync(
+            baseContext, data, SupporterTier.GOLD, PassportCardTheme.CLEAN_LIGHT, isImperial = false, locale = Locale.US
+        )
+        val darkCard = SportingJourneyCardRenderer.renderBitmapSync(
+            baseContext, data, SupporterTier.GOLD, PassportCardTheme.DARK_OBSIDIAN, isImperial = false, locale = Locale.US
+        )
+
+        var darkApp by mutableStateOf(false)
+        var amoledApp by mutableStateOf(false)
+        var previewErr by mutableStateOf(false)
+        var cardBmp by mutableStateOf<Bitmap?>(lightCard)
+        var cardTheme by mutableStateOf(PassportCardTheme.CLEAN_LIGHT)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = darkApp, amoled = amoledApp) {
+                AppBottomSheetContent(
+                    title = stringResource(R.string.sporting_journey_share_preview_title),
+                    onDismissRequest = {},
+                    icon = Icons.Default.Share
+                ) {
+                    SportingJourneyShareSheetBody(
+                        selectedTheme = cardTheme,
+                        previewBitmap = cardBmp,
+                        isExporting = false,
+                        previewError = previewErr,
+                        onSelectTheme = {},
+                        onShareImage = {},
+                        onShareText = {}
+                    )
+                }
+            }
+        }
+
+        // Light ready
+        composeRule.waitForIdle()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$evidenceDir/01_share_sheet_light_ready.png"
+        )
+
+        // Dark ready
+        composeRule.runOnIdle {
+            darkApp = true
+            amoledApp = false
+            cardTheme = PassportCardTheme.DARK_OBSIDIAN
+            cardBmp = darkCard
+            previewErr = false
+        }
+        composeRule.waitForIdle()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$evidenceDir/02_share_sheet_dark_ready.png"
+        )
+
+        // AMOLED error + Retry state
+        composeRule.runOnIdle {
+            darkApp = true
+            amoledApp = true
+            cardBmp = null
+            previewErr = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sporting_journey_share_preview_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("sporting_journey_share_preview_retry").assertIsDisplayed()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$evidenceDir/03_share_sheet_amoled_error.png"
+        )
+
+        lightCard.recycle()
+        darkCard.recycle()
+    }
+
+    @Tst("TST-SPT-014.1")
+    @Test
+    fun testShareSheetErrorState_stressLocalesDeAndPlAt130PercentZeroOverflow_tstSpt014_1() {
+        val evidenceDir = "docs/engineering/test_evidence/tickets/ATT-10269/screenshots"
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+
+        // Stress locales de & pl @ 130% font scale on 360dp error+Retry state
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = baseContext,
+            locales = listOf("de", "pl"),
+            content = { localeTag, _ ->
+                ATrainingTrackerTheme(darkTheme = (localeTag == "pl"), amoled = false) {
+                    AppBottomSheetContent(
+                        title = stringResource(R.string.sporting_journey_share_preview_title),
+                        onDismissRequest = {},
+                        icon = Icons.Default.Share
+                    ) {
+                        SportingJourneyShareSheetBody(
+                            selectedTheme = if (localeTag == "pl") PassportCardTheme.DARK_OBSIDIAN else PassportCardTheme.CLEAN_LIGHT,
+                            previewBitmap = null,
+                            isExporting = false,
+                            previewError = true,
+                            onSelectTheme = {},
+                            onShareImage = {},
+                            onShareText = {}
+                        )
+                    }
+                }
+            },
+            verify = { localeTag, _ ->
+                val containerBounds = composeRule.onNodeWithTag("sporting_journey_share_sheet_body")
+                    .getUnclippedBoundsInRoot()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("sporting_journey_share_preview_retry"),
+                    label = "$localeTag/preview_retry",
+                    containerBounds = containerBounds
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("sporting_journey_share_image_cta"),
+                    label = "$localeTag/share_image_cta",
+                    containerBounds = containerBounds
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("sporting_journey_share_text_cta"),
+                    label = "$localeTag/share_text_cta",
+                    containerBounds = containerBounds
+                )
+                val filename = if (localeTag == "de") {
+                    "04_share_sheet_de_130pct_error.png"
+                } else {
+                    "05_share_sheet_pl_130pct_error.png"
+                }
+                GoldenScreenshotOutput.saveBitmapPng(
+                    composeRule.onRoot().captureToImage().asAndroidBitmap(),
+                    "$evidenceDir/$filename"
                 )
             }
         )

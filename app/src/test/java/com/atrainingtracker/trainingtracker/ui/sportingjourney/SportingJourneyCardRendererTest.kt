@@ -21,15 +21,23 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 import android.app.Application
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -258,5 +266,51 @@ class SportingJourneyCardRendererTest {
         assertEquals(1080, osBitmap.width)
         assertEquals(1350, osBitmap.height)
         assertFalse("OPEN_SOURCE Smaragd passport card must visually differ from FREE card", osBitmap.sameAs(freeBitmap))
+    }
+
+    @Tst("TST-SPT-014.1")
+    @Test
+    fun testDrawTierEmblem_mutatesDrawableWithoutMutatingSharedState_tstSpt014_1() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val resId = requireNotNull(resolveSupporterEmblemRes(SupporterTier.GOLD))
+        val sharedDrawable = requireNotNull(ContextCompat.getDrawable(context, resId))
+        val sentinelBounds = Rect(1, 2, 33, 44)
+        sharedDrawable.bounds = sentinelBounds
+
+        val rendered = SportingJourneyCardRenderer.renderBitmapSync(
+            context = context,
+            data = richJourneyData(),
+            tier = SupporterTier.GOLD,
+            theme = PassportCardTheme.DARK_OBSIDIAN,
+            isImperial = false,
+            locale = Locale.US
+        )
+        assertNotNull(rendered)
+        assertEquals(
+            "Rendering the tier emblem must mutate its drawable copy instead of mutating shared bounds",
+            sentinelBounds,
+            sharedDrawable.bounds
+        )
+        rendered.recycle()
+
+        // Pre-cancelled coroutine must abort via CancellationException without leaking a bitmap
+        runBlocking {
+            val cancelled = Job().apply { cancel() }
+            try {
+                withContext(cancelled) {
+                    SportingJourneyCardRenderer.renderBitmap(
+                        context = context,
+                        data = richJourneyData(),
+                        tier = SupporterTier.GOLD,
+                        theme = PassportCardTheme.CLEAN_LIGHT,
+                        isImperial = false,
+                        locale = Locale.US
+                    )
+                }
+                fail("Pre-cancelled renderBitmap must throw CancellationException")
+            } catch (_: CancellationException) {
+                // Expected
+            }
+        }
     }
 }

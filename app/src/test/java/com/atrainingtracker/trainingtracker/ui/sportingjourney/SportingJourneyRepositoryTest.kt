@@ -22,20 +22,26 @@ import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.content.res.Configuration
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -674,6 +680,130 @@ class SportingJourneyRepositoryTest {
                 PodiumPlacement(PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, 8),
                 Locale.JAPAN
             )
+        )
+    }
+
+    @Tst("TST-SPT-014.3")
+    @Test
+    fun testLoadJourneyData_respectsCancellationPropagatesErrorAndPreservesConsolidatedMetrics_tstSpt014_3() = runTest {
+        // 1. Pre-cancelled scope must abort cooperatively via ensureActive()
+        val preCancelled = Job().apply { cancel() }
+        try {
+            withContext(preCancelled) {
+                repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+            }
+            fail("Pre-cancelled loadJourneyData must throw CancellationException")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+
+        // 2. runRecoverableSql must return fallback on SQLiteException but propagate Error & CancellationException
+        assertEquals(42, runRecoverableSql(42) { throw SQLiteException("Simulated lock") })
+        try {
+            runRecoverableSql(0) { throw OutOfMemoryError("Fatal JVM error") }
+            fail("runRecoverableSql must never swallow JVM Error")
+        } catch (_: OutOfMemoryError) {
+            // Expected
+        }
+        try {
+            runRecoverableSql(0) { throw CancellationException("Cancelled") }
+            fail("runRecoverableSql must rethrow CancellationException")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+
+        // 3. Chunked SQL WHERE workoutID IN (...) handles > 500 IDs and filters out unmatched workouts
+        ActiveDevicesDbHelper.resetForTesting(null)
+        context.deleteDatabase(ActiveDevicesDbHelper.DB_NAME)
+        val activeDb = ActiveDevicesDbHelper.getInstance(context).writableDatabase
+        activeDb.beginTransaction()
+        try {
+            for (wid in 1L..550L) {
+                val cv = ContentValues().apply {
+                    put(ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID, wid)
+                    put(ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID, (wid % 5L) + 1L)
+                }
+                activeDb.insert(ActiveDevicesDbHelper.ActiveDevices.TABLE, null, cv)
+            }
+            // Extra workout outside filtered set must NOT be returned
+            val extra = ContentValues().apply {
+                put(ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID, 9999L)
+                put(ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID, 77L)
+            }
+            activeDb.insert(ActiveDevicesDbHelper.ActiveDevices.TABLE, null, extra)
+            activeDb.setTransactionSuccessful()
+        } finally {
+            activeDb.endTransaction()
+        }
+        val filteredIds = (1L..550L).toSet()
+        val links = loadActiveDeviceLinks(context, filteredIds)
+        assertEquals("Chunked IN query must return all 550 matching rows across batches", 550, links.size)
+        assertTrue("Unmatched workout ID 9999 must be excluded by SQL WHERE", links.none { it.workoutId == 9999L })
+        ActiveDevicesDbHelper.resetForTesting(null)
+        context.deleteDatabase(ActiveDevicesDbHelper.DB_NAME)
+
+        // 4. Consolidated EF+Cardio LEFT JOIN, Radar gating, and Temp Min+Max tie-breaker parity
+        val db = dbManager.database
+        // Workout with speedAverage = 8.5 and ZERO ExtremumValues rows -> MUST still populate CardioOutput!
+        val speedOnlyId = db.insert(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.WORKOUT_NAME, "Speed Only Ride")
+                put(WorkoutSummaries.B_SPORT, "BIKE")
+                put(WorkoutSummaries.TIME_START, "2026-01-10 08:00:00")
+                put(WorkoutSummaries.TIME_ACTIVE_s, 3600L)
+                put(WorkoutSummaries.DISTANCE_TOTAL_m, 30_600.0)
+                put(WorkoutSummaries.SPEED_AVERAGE_mps, 8.5)
+                put(WorkoutSummaries.ASCENDING, 200)
+                put(WorkoutSummaries.CLUSTER_ID, 0)
+                put(WorkoutSummaries.FINISHED, 1)
+            }
+        )
+        assertTrue(speedOnlyId > 0)
+
+        // Two workouts tied at coldest MIN temp (-2.0°C) -> newer w.timeStart DESC MUST win
+        val olderColdId = insertTestWorkout("Older Frost", "BIKE", "2026-01-05 07:00:00", 3600, 20_000.0, 100, 0)
+        val newerColdId = insertTestWorkout("Newer Frost", "BIKE", "2026-02-05 07:00:00", 3600, 20_000.0, 100, 0)
+        listOf(olderColdId, newerColdId).forEach { wid ->
+            db.insert(
+                WorkoutSummaries.TABLE_EXTREMA_VALUES,
+                null,
+                ContentValues().apply {
+                    put(WorkoutSummaries.WORKOUT_ID, wid)
+                    put(WorkoutSummaries.SENSOR_TYPE, SensorType.TEMPERATURE.name)
+                    put(WorkoutSummaries.EXTREMA_TYPE, ExtremaType.MIN.name)
+                    put(WorkoutSummaries.VALUE, -2.0)
+                }
+            )
+        }
+        // Radar large vehicle count WITHOUT veh_count or max_approach_mps must NOT count as a radar-tracked ride
+        db.insert(
+            WorkoutSummaries.TABLE_EXTREMA_VALUES,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.WORKOUT_ID, olderColdId)
+                put(WorkoutSummaries.SENSOR_TYPE, SensorType.RADAR_LARGE_VEHICLE_COUNT.name)
+                put(WorkoutSummaries.EXTREMA_TYPE, ExtremaType.MAX.name)
+                put(WorkoutSummaries.VALUE, 3.0)
+            }
+        )
+
+        val data = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val cardio = requireNotNull(data.physiologyEvolution.cardioOutput) {
+            "LEFT JOIN must preserve CardioOutput for speed-only workouts with zero ExtremumValues rows"
+        }
+        assertEquals(1, cardio.speedTrackedCount)
+        assertEquals(8.5, requireNotNull(cardio.avgSpeedMps), 0.01)
+
+        val coldest = requireNotNull(data.personalInsights.temperatureExtremes?.coldest)
+        assertEquals("Tie-breaker must keep most recent workout (w.timeStart DESC)", newerColdId, coldest.workoutId)
+        assertEquals("Newer Frost", coldest.workoutName)
+
+        assertEquals(
+            "Orphan RADAR_LARGE_VEHICLE_COUNT without veh_count/speed must NOT increment radar summary",
+            null,
+            data.sensorTelemetry.radarTelemetry
         )
     }
 }

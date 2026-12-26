@@ -24,8 +24,10 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.ceil
@@ -141,26 +143,44 @@ internal object SportingJourneyInsightQueries {
         return spotlight.takeIf { it.hasContent }
     }
 
-    fun queryConsistencyStreaks(
+    /**
+     * Loads distinct local workout dates once so both badge streak and consistency streak
+     * calculators share a single `SELECT DISTINCT date(...)` scan (`REQ-SPT-010.3`).
+     */
+    fun queryDistinctActiveLocalDates(
         db: SQLiteDatabase,
         schema: InsightQuerySchema,
-        filter: InsightQueryFilter,
-        today: LocalDate
-    ): SportingConsistencyStreaks? {
+        filter: InsightQueryFilter
+    ): List<LocalDate>? {
         val query = """
             SELECT DISTINCT date(${schema.timeStartCol}, 'localtime') AS local_day
             FROM ${schema.table}
             WHERE ${filter.whereSql} AND ${schema.timeStartCol} IS NOT NULL
             ORDER BY local_day ASC
         """.trimIndent()
-        val dates = try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, filter.argsArray).use { cursor -> readLocalDates(cursor) }
-        } catch (_: Throwable) {
-            return null
         }
+    }
+
+    fun computeConsistencyStreaks(
+        dates: List<LocalDate>?,
+        today: LocalDate
+    ): SportingConsistencyStreaks? {
+        if (dates == null) return null
         val streaks = SportingJourneyCalculator.calculateConsistencyStreaks(dates, today)
         return streaks.takeIf { it.hasContent }
     }
+
+    fun queryConsistencyStreaks(
+        db: SQLiteDatabase,
+        schema: InsightQuerySchema,
+        filter: InsightQueryFilter,
+        today: LocalDate
+    ): SportingConsistencyStreaks? = computeConsistencyStreaks(
+        dates = queryDistinctActiveLocalDates(db, schema, filter),
+        today = today
+    )
 
     private fun readLocalDates(cursor: Cursor): List<LocalDate> {
         val dates = mutableListOf<LocalDate>()
@@ -192,12 +212,10 @@ internal object SportingJourneyInsightQueries {
             GROUP BY ${schema.equipmentIdCol}
             ORDER BY sum_dist DESC, cnt DESC
         """.trimIndent()
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 findTopResolvedEquipment(cursor, equipmentLookup)
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -212,10 +230,8 @@ internal object SportingJourneyInsightQueries {
             FROM ${schema.table}
             WHERE ${filter.whereSql} AND ${schema.commuteCol} = 1
         """.trimIndent()
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, filter.argsArray).use { cursor -> readCommuteImpactCursor(cursor) }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -233,30 +249,40 @@ internal object SportingJourneyInsightQueries {
         }
     }
 
+    /**
+     * Queries coldest (`MIN`) and hottest (`MAX`) plausible outdoor temperatures in a single
+     * consolidated `ExtremumValues` scan ordered by `w.timeStart DESC` so ties deterministically
+     * pick the most recent session (`REQ-SPT-007.4`, `REQ-SPT-010.3`).
+     */
     fun queryTemperatureExtremes(
         db: SQLiteDatabase,
         schema: InsightQuerySchema,
         filter: InsightQueryFilter,
         locale: Locale
     ): SportingTemperatureExtremes? {
-        val coldest = querySingleTemperatureExtreme(
-            db = db,
-            schema = schema,
-            filter = filter,
-            extremaType = ExtremaType.MIN.name,
-            ascendingOrder = true,
-            locale = locale
-        )
-        val hottest = querySingleTemperatureExtreme(
-            db = db,
-            schema = schema,
-            filter = filter,
-            extremaType = ExtremaType.MAX.name,
-            ascendingOrder = false,
-            locale = locale
-        )
-        val result = SportingTemperatureExtremes(coldest = coldest, hottest = hottest)
-        return result.takeIf { it.hasContent }
+        val minTemp = SportingJourneyCalculator.OUTDOOR_TEMP_MIN_C
+        val maxTemp = SportingJourneyCalculator.OUTDOOR_TEMP_MAX_C
+        val query = """
+            SELECT w.${schema.idCol} AS w_id,
+                   w.${schema.nameCol} AS w_name,
+                   w.${schema.timeStartCol} AS w_time,
+                   e.${schema.extremaTypeCol} AS ext_type,
+                   e.${schema.extremaValueCol} AS temp_val
+            FROM ${schema.table} w
+            INNER JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
+            WHERE ${filter.whereSqlJoined}
+              AND e.${schema.extremaSensorTypeCol} = '${SensorType.TEMPERATURE.name}'
+              AND e.${schema.extremaTypeCol} IN ('${ExtremaType.MIN.name}', '${ExtremaType.MAX.name}')
+              AND e.${schema.extremaValueCol} >= $minTemp
+              AND e.${schema.extremaValueCol} <= $maxTemp
+            ORDER BY w.${schema.timeStartCol} DESC
+        """.trimIndent()
+        val displayFormat = SimpleDateFormat("d MMM yyyy", locale)
+        return runRecoverableSql(null) {
+            db.rawQuery(query, filter.argsArray).use { cursor ->
+                readTemperatureExtremesCursor(cursor, displayFormat)
+            }
+        }
     }
 
     fun queryPhotoMemories(
@@ -284,12 +310,10 @@ internal object SportingJourneyInsightQueries {
             LIMIT ${MAX_PHOTO_MEMORIES * PHOTO_QUERY_OVERSAMPLE}
         """.trimIndent()
         val displayFormat = SimpleDateFormat("d MMM yyyy", locale)
-        return try {
+        return runRecoverableSql(emptyList()) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readPhotoMemoriesCursor(cursor, displayFormat, photoFileExists)
             }
-        } catch (_: Throwable) {
-            emptyList()
         }
     }
 
@@ -369,10 +393,8 @@ internal object SportingJourneyInsightQueries {
             ORDER BY COALESCE(NULLIF(TRIM(r.${RaceResultsSchema.RACE_DATE}), ''), w.${schema.timeStartCol}) DESC
         """.trimIndent()
         val argsArr = if (args.isEmpty()) null else args.toTypedArray()
-        return try {
+        return runRecoverableSql(RaceResultsSnapshot()) {
             db.rawQuery(query, argsArr).use { cursor -> parseRaceResultsCursor(cursor, locale) }
-        } catch (_: Throwable) {
-            RaceResultsSnapshot()
         }
     }
 
@@ -502,36 +524,44 @@ internal object SportingJourneyInsightQueries {
             LIMIT $MAX_EPIC_HIGHLIGHTS
         """.trimIndent()
         val displayFormat = SimpleDateFormat("d MMM yyyy", locale)
-        val epics = mutableListOf<SportingEpicHighlight>()
-        try {
+        return runRecoverableSql(emptyList()) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(schema.idCol)
-                val nameIdx = cursor.getColumnIndexOrThrow(schema.nameCol)
-                val timeIdx = cursor.getColumnIndexOrThrow(schema.timeStartCol)
-                val distIdx = cursor.getColumnIndexOrThrow(schema.distanceCol)
-                val ascIdx = cursor.getColumnIndexOrThrow(schema.ascendingCol)
-                val descIdx = cursor.getColumnIndexOrThrow(schema.descriptionCol)
-                val goalIdx = cursor.getColumnIndexOrThrow(schema.goalCol)
-                while (cursor.moveToNext()) {
-                    val workoutId = cursor.getLong(idIdx)
-                    val description = getNullableString(cursor, descIdx)?.trim()?.takeIf { it.isNotEmpty() }
-                    val goal = getNullableString(cursor, goalIdx)?.trim()?.takeIf { it.isNotEmpty() }
-                    val callout = (description ?: goal)?.take(STORY_CALLOUT_MAX_CHARS)
-                    epics.add(
-                        SportingEpicHighlight(
-                            workoutId = workoutId,
-                            name = getNullableString(cursor, nameIdx)?.trim().orEmpty(),
-                            dateFormatted = formatRawDate(getNullableString(cursor, timeIdx), displayFormat),
-                            storyCallout = callout,
-                            distanceKm = cursor.getDouble(distIdx) / INSIGHT_METERS_PER_KM,
-                            elevationM = cursor.getInt(ascIdx).coerceAtLeast(0),
-                            photoFilePath = queryFirstPhotoForWorkout(db, schema, workoutId, photoFileExists)
-                        )
-                    )
-                }
+                readEpicHighlightsCursor(cursor, db, schema, displayFormat, photoFileExists)
             }
-        } catch (_: Throwable) {
-            return emptyList()
+        }
+    }
+
+    private fun readEpicHighlightsCursor(
+        cursor: Cursor,
+        db: SQLiteDatabase,
+        schema: InsightQuerySchema,
+        displayFormat: SimpleDateFormat,
+        photoFileExists: (String) -> Boolean
+    ): List<SportingEpicHighlight> {
+        val epics = mutableListOf<SportingEpicHighlight>()
+        val idIdx = cursor.getColumnIndexOrThrow(schema.idCol)
+        val nameIdx = cursor.getColumnIndexOrThrow(schema.nameCol)
+        val timeIdx = cursor.getColumnIndexOrThrow(schema.timeStartCol)
+        val distIdx = cursor.getColumnIndexOrThrow(schema.distanceCol)
+        val ascIdx = cursor.getColumnIndexOrThrow(schema.ascendingCol)
+        val descIdx = cursor.getColumnIndexOrThrow(schema.descriptionCol)
+        val goalIdx = cursor.getColumnIndexOrThrow(schema.goalCol)
+        while (cursor.moveToNext()) {
+            val workoutId = cursor.getLong(idIdx)
+            val description = getNullableString(cursor, descIdx)?.trim()?.takeIf { it.isNotEmpty() }
+            val goal = getNullableString(cursor, goalIdx)?.trim()?.takeIf { it.isNotEmpty() }
+            val callout = (description ?: goal)?.take(STORY_CALLOUT_MAX_CHARS)
+            epics.add(
+                SportingEpicHighlight(
+                    workoutId = workoutId,
+                    name = getNullableString(cursor, nameIdx)?.trim().orEmpty(),
+                    dateFormatted = formatRawDate(getNullableString(cursor, timeIdx), displayFormat),
+                    storyCallout = callout,
+                    distanceKm = cursor.getDouble(distIdx) / INSIGHT_METERS_PER_KM,
+                    elevationM = cursor.getInt(ascIdx).coerceAtLeast(0),
+                    photoFilePath = queryFirstPhotoForWorkout(db, schema, workoutId, photoFileExists)
+                )
+            )
         }
         return epics
     }
@@ -551,12 +581,10 @@ internal object SportingJourneyInsightQueries {
             ORDER BY ${schema.photoIdCol} ASC
             LIMIT $MAX_EPIC_PHOTO_CANDIDATES
         """.trimIndent()
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, arrayOf(workoutId.toString())).use { cursor ->
                 findFirstExistingPhotoPath(cursor, photoFileExists)
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -568,62 +596,46 @@ internal object SportingJourneyInsightQueries {
         return null
     }
 
-    private fun querySingleTemperatureExtreme(
-        db: SQLiteDatabase,
-        schema: InsightQuerySchema,
-        filter: InsightQueryFilter,
-        extremaType: String,
-        ascendingOrder: Boolean,
-        locale: Locale
-    ): SportingTemperatureExtreme? {
-        val direction = if (ascendingOrder) "ASC" else "DESC"
-        val minTemp = SportingJourneyCalculator.OUTDOOR_TEMP_MIN_C
-        val maxTemp = SportingJourneyCalculator.OUTDOOR_TEMP_MAX_C
-        val query = """
-            SELECT w.${schema.idCol} AS w_id,
-                   w.${schema.nameCol} AS w_name,
-                   w.${schema.timeStartCol} AS w_time,
-                   e.${schema.extremaValueCol} AS temp_val
-            FROM ${schema.table} w
-            INNER JOIN ${schema.extremaTable} e ON w.${schema.idCol} = e.${schema.extremaWorkoutIdCol}
-            WHERE ${filter.whereSqlJoined}
-              AND e.${schema.extremaSensorTypeCol} = '${SensorType.TEMPERATURE.name}'
-              AND e.${schema.extremaTypeCol} = '$extremaType'
-              AND e.${schema.extremaValueCol} >= $minTemp
-              AND e.${schema.extremaValueCol} <= $maxTemp
-            ORDER BY e.${schema.extremaValueCol} $direction, w.${schema.timeStartCol} DESC
-            LIMIT 1
-        """.trimIndent()
-        val displayFormat = SimpleDateFormat("d MMM yyyy", locale)
-        return try {
-            db.rawQuery(query, filter.argsArray).use { cursor ->
-                readTemperatureExtremeCursor(cursor, displayFormat)
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun readTemperatureExtremeCursor(
+    private fun readTemperatureExtremesCursor(
         cursor: Cursor,
         displayFormat: SimpleDateFormat
-    ): SportingTemperatureExtreme? {
-        if (!cursor.moveToFirst()) return null
-        val temp = cursor.getDouble(cursor.getColumnIndexOrThrow("temp_val"))
-        return if (SportingJourneyCalculator.isPlausibleOutdoorTemperature(temp)) {
-            SportingTemperatureExtreme(
-                tempCelsius = temp,
-                workoutId = cursor.getLong(cursor.getColumnIndexOrThrow("w_id")),
-                workoutName = getNullableString(cursor, cursor.getColumnIndexOrThrow("w_name"))?.trim().orEmpty(),
-                dateFormatted = formatRawDate(
-                    getNullableString(cursor, cursor.getColumnIndexOrThrow("w_time")),
-                    displayFormat
-                )
-            )
-        } else {
-            null
+    ): SportingTemperatureExtremes? {
+        val idIdx = cursor.getColumnIndexOrThrow("w_id")
+        val nameIdx = cursor.getColumnIndexOrThrow("w_name")
+        val timeIdx = cursor.getColumnIndexOrThrow("w_time")
+        val typeIdx = cursor.getColumnIndexOrThrow("ext_type")
+        val tempIdx = cursor.getColumnIndexOrThrow("temp_val")
+        var coldest: SportingTemperatureExtreme? = null
+        var hottest: SportingTemperatureExtreme? = null
+
+        while (cursor.moveToNext()) {
+            if (cursor.isNull(tempIdx) || cursor.isNull(typeIdx)) continue
+            val temp = cursor.getDouble(tempIdx)
+            if (SportingJourneyCalculator.isPlausibleOutdoorTemperature(temp)) {
+                val extType = cursor.getString(typeIdx)
+                if (extType == ExtremaType.MIN.name && (coldest == null || temp < coldest.tempCelsius)) {
+                    coldest = readTemperatureExtremeRow(cursor, idIdx, nameIdx, timeIdx, temp, displayFormat)
+                } else if (extType == ExtremaType.MAX.name && (hottest == null || temp > hottest.tempCelsius)) {
+                    hottest = readTemperatureExtremeRow(cursor, idIdx, nameIdx, timeIdx, temp, displayFormat)
+                }
+            }
         }
+        return SportingTemperatureExtremes(coldest = coldest, hottest = hottest).takeIf { it.hasContent }
     }
+
+    private fun readTemperatureExtremeRow(
+        cursor: Cursor,
+        idIdx: Int,
+        nameIdx: Int,
+        timeIdx: Int,
+        tempCelsius: Double,
+        displayFormat: SimpleDateFormat
+    ): SportingTemperatureExtreme = SportingTemperatureExtreme(
+        tempCelsius = tempCelsius,
+        workoutId = cursor.getLong(idIdx),
+        workoutName = getNullableString(cursor, nameIdx)?.trim().orEmpty(),
+        dateFormatted = formatRawDate(getNullableString(cursor, timeIdx), displayFormat)
+    )
 
     private fun findTopResolvedEquipment(
         cursor: Cursor,
@@ -705,21 +717,23 @@ internal object SportingJourneyInsightQueries {
         if (raw.isNullOrBlank()) return null
         return try {
             LocalDate.parse(raw.trim().take(ISO_DATE_PREFIX_LENGTH))
-        } catch (_: Throwable) {
+        } catch (_: DateTimeParseException) {
             null
         }
+    }
+
+    private fun parseDateOrNull(format: SimpleDateFormat, value: String) = try {
+        format.parse(value)
+    } catch (_: ParseException) {
+        null
     }
 
     private fun formatLocalDateStr(raw: String, displayFormat: SimpleDateFormat): String {
         val localDateTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
         val localDateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-        return try {
-            val parsed = runCatching { localDateTimeFormat.parse(raw) }.getOrNull()
-                ?: runCatching { localDateOnlyFormat.parse(raw.take(ISO_DATE_PREFIX_LENGTH)) }.getOrNull()
-            parsed?.let { displayFormat.format(it) } ?: raw
-        } catch (_: Throwable) {
-            raw
-        }
+        val parsed = parseDateOrNull(localDateTimeFormat, raw)
+            ?: parseDateOrNull(localDateOnlyFormat, raw.take(ISO_DATE_PREFIX_LENGTH))
+        return parsed?.let { displayFormat.format(it) } ?: raw
     }
 
     private fun formatRawDate(raw: String?, displayFormat: SimpleDateFormat): String {
@@ -728,13 +742,9 @@ internal object SportingJourneyInsightQueries {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         val dateOnlyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-        return try {
-            val parsed = runCatching { dbDateFormat.parse(raw) }.getOrNull()
-                ?: runCatching { dateOnlyFormat.parse(raw.take(ISO_DATE_PREFIX_LENGTH)) }.getOrNull()
-            parsed?.let { displayFormat.format(it) } ?: raw
-        } catch (_: Throwable) {
-            raw
-        }
+        val parsed = parseDateOrNull(dbDateFormat, raw)
+            ?: parseDateOrNull(dateOnlyFormat, raw.take(ISO_DATE_PREFIX_LENGTH))
+        return parsed?.let { displayFormat.format(it) } ?: raw
     }
 
     private fun getNullableInt(cursor: Cursor, idx: Int): Int? =

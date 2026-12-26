@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -43,9 +44,12 @@ import com.atrainingtracker.trainingtracker.ui.theme.LightSurface
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.surfaceContainerLowLight
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.time.Month
 import java.time.format.TextStyle
+import java.util.IllegalFormatException
 import java.util.Locale
 
 private const val FRAME_INSET = 28f
@@ -191,7 +195,8 @@ object SportingJourneyCardRenderer {
     const val CARD_HEIGHT: Int = 1350
 
     /**
-     * Renders the Athlete Passport PNG card off-screen on [Dispatchers.Default].
+     * Renders the Athlete Passport PNG card off-screen on [Dispatchers.Default], recycling the
+     * native buffer immediately if the coroutine is cancelled before returning (`REQ-SPT-010.1`).
      */
     suspend fun renderBitmap(
         context: Context,
@@ -201,11 +206,19 @@ object SportingJourneyCardRenderer {
         isImperial: Boolean = resolveIsImperial(),
         locale: Locale = Locale.getDefault()
     ): Bitmap = withContext(Dispatchers.Default) {
-        renderBitmapSync(context, data, tier, theme, isImperial, locale)
+        val bitmap = renderBitmapSync(context, data, tier, theme, isImperial, locale)
+        if (!isActive) {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+            ensureActive()
+        }
+        bitmap
     }
 
     /**
      * Synchronous deterministic renderer for direct unit verification and worker threads.
+     * Recycles the allocated [Bitmap] if drawing throws before completion (`REQ-SPT-010.1`).
      */
     fun renderBitmapSync(
         context: Context,
@@ -216,18 +229,25 @@ object SportingJourneyCardRenderer {
         locale: Locale = Locale.getDefault()
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val palette = resolveCardPalette(theme)
-        val content = buildCardContent(context, data, tier, isImperial, locale)
+        var completed = false
+        try {
+            val canvas = Canvas(bitmap)
+            val palette = resolveCardPalette(theme)
+            val content = buildCardContent(context, data, tier, isImperial, locale)
 
-        drawBackground(canvas, palette)
-        drawHeader(canvas, context, tier, content, palette, locale)
-        drawHeroDistanceBlock(canvas, content, palette)
-        drawCoreMetricsGrid(canvas, content, palette)
-        drawDataAccentSection(canvas, data, content, palette)
-        drawFooterWatermark(canvas, content, palette)
-
-        return bitmap
+            drawBackground(canvas, palette)
+            drawHeader(canvas, context, tier, content, palette, locale)
+            drawHeroDistanceBlock(canvas, content, palette)
+            drawCoreMetricsGrid(canvas, content, palette)
+            drawDataAccentSection(canvas, data, content, palette)
+            drawFooterWatermark(canvas, content, palette)
+            completed = true
+            return bitmap
+        } finally {
+            if (!completed && !bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
     }
 
     private fun resolveCardPalette(theme: PassportCardTheme): CardPalette = when (theme) {
@@ -366,8 +386,10 @@ object SportingJourneyCardRenderer {
         val drawableRes = resolveSupporterEmblemRes(tier)
         val drawable = drawableRes?.let { resId ->
             try {
-                ContextCompat.getDrawable(context, resId)
-            } catch (_: Throwable) {
+                ContextCompat.getDrawable(context, resId)?.mutate()
+            } catch (_: Resources.NotFoundException) {
+                null
+            } catch (_: RuntimeException) {
                 null
             }
         }
@@ -861,7 +883,7 @@ object SportingJourneyCardRenderer {
             locale, data.hiddenGems.ritualPercentage, RITUAL_PERCENT_MAX - data.hiddenGems.ritualPercentage
         )
         return CardContent(
-            tierLabel = resolveTierLabel(context, tier),
+            tierLabel = SportingJourneyShareHelper.resolveLocalizedTierLabel(context, tier, locale),
             sportLabel = resolveSportLabel(context, data.sportFilter),
             horizonTitle = resolveHorizonTitle(context, data.horizon, locale),
             archetypeTitle = data.athleteArchetype?.let { resolveArchetypeTitle(context, it.id) },
@@ -938,16 +960,6 @@ object SportingJourneyCardRenderer {
         SportingSportFilter.RUNNING -> str(context, R.string.sporting_journey_sport_running, "Running")
     }
 
-    private fun resolveTierLabel(context: Context, tier: SupporterTier): String = when (tier) {
-        SupporterTier.PIONEER -> str(context, R.string.sporting_journey_tier_pioneer, "Pioneer")
-        SupporterTier.DIAMOND -> str(context, R.string.sporting_journey_tier_diamond, "Diamond Sponsor")
-        SupporterTier.GOLD -> str(context, R.string.sporting_journey_tier_gold, "Gold Sponsor")
-        SupporterTier.SILVER -> str(context, R.string.sporting_journey_tier_silver, "Silver Supporter")
-        SupporterTier.BRONZE -> str(context, R.string.sporting_journey_tier_bronze, "Bronze Supporter")
-        SupporterTier.OPEN_SOURCE -> str(context, R.string.sporting_journey_tier_open_source, "Open Source")
-        SupporterTier.FREE -> str(context, R.string.sporting_journey_tier_athlete, "Athlete")
-    }
-
     private fun resolveArchetypeTitle(context: Context, id: AthleteArchetypeId): String = when (id) {
         AthleteArchetypeId.DAWN_CLIMBER ->
             str(context, R.string.sporting_journey_archetype_dawn_climber_title, "Dawn Climber")
@@ -963,35 +975,27 @@ object SportingJourneyCardRenderer {
 
     private fun str(context: Context, resId: Int, fallback: String): String = try {
         context.getString(resId).takeIf { it.isNotBlank() } ?: fallback
-    } catch (_: Throwable) {
+    } catch (_: Resources.NotFoundException) {
+        fallback
+    } catch (_: RuntimeException) {
         fallback
     }
 
-    private fun str1(context: Context, resId: Int, fallback: String, locale: Locale, arg1: Any): String {
-        val template = str(context, resId, fallback)
-        return try {
-            String.format(locale, template, arg1)
-        } catch (_: Throwable) {
-            try {
-                String.format(locale, fallback, arg1)
-            } catch (_: Throwable) {
-                fallback
-            }
+    private fun formatSafe(locale: Locale, template: String, fallback: String, vararg args: Any): String = try {
+        String.format(locale, template, *args)
+    } catch (_: IllegalFormatException) {
+        try {
+            String.format(locale, fallback, *args)
+        } catch (_: IllegalFormatException) {
+            fallback
         }
     }
 
-    private fun str2(context: Context, resId: Int, fallback: String, locale: Locale, arg1: Any, arg2: Any): String {
-        val template = str(context, resId, fallback)
-        return try {
-            String.format(locale, template, arg1, arg2)
-        } catch (_: Throwable) {
-            try {
-                String.format(locale, fallback, arg1, arg2)
-            } catch (_: Throwable) {
-                fallback
-            }
-        }
-    }
+    private fun str1(context: Context, resId: Int, fallback: String, locale: Locale, arg1: Any): String =
+        formatSafe(locale, str(context, resId, fallback), fallback, arg1)
+
+    private fun str2(context: Context, resId: Int, fallback: String, locale: Locale, arg1: Any, arg2: Any): String =
+        formatSafe(locale, str(context, resId, fallback), fallback, arg1, arg2)
 
     @Suppress("LongParameterList")
     private fun str3(
@@ -1002,16 +1006,5 @@ object SportingJourneyCardRenderer {
         arg1: Any,
         arg2: Any,
         arg3: Any
-    ): String {
-        val template = str(context, resId, fallback)
-        return try {
-            String.format(locale, template, arg1, arg2, arg3)
-        } catch (_: Throwable) {
-            try {
-                String.format(locale, fallback, arg1, arg2, arg3)
-            } catch (_: Throwable) {
-                fallback
-            }
-        }
-    }
+    ): String = formatSafe(locale, str(context, resId, fallback), fallback, arg1, arg2, arg3)
 }

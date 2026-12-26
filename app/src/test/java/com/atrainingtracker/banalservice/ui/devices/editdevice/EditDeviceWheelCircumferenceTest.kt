@@ -161,8 +161,11 @@ class EditDeviceWheelCircumferenceTest {
         composeTestRule.onNodeWithText("700 x 32 (2155 mm)").performClick()
         assertEquals(2155, updatedCircumference)
 
-        // Clicking unified reset baseline button triggers callback once
+        // Clicking unified reset baseline button opens confirmation dialog before triggering callback (REQ-UI-2817.3)
         composeTestRule.onNodeWithTag("wheel_circumference_reset_baseline_button").performClick()
+        assertEquals(0, resetClicks)
+        composeTestRule.onNodeWithTag("wheel_circumference_reset_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_circumference_reset_confirm_button").performClick()
         assertEquals(1, resetClicks)
     }
 

@@ -1137,9 +1137,12 @@ def show_issue(issue_key, role="agent1"):
             else:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None on subtask (per Core Rule 8.3)")
         else:
-            # For parent tickets, only completed issues without FixVersion trigger warning
+            # For parent tickets, only non-ceremony completed issues without FixVersion trigger warning
             is_terminal = status.lower() in ("erledigt", "done", "closed", "abgeschlossen")
-            if is_terminal:
+            is_ceremony = is_ceremony_retro_ticket(issue) or ("ceremony" in {str(l).strip().lower() for l in (labels or [])})
+            if is_terminal and is_ceremony:
+                print(f"\n*Lösungsversion (Fix Version/s)*: None (Exempt: Ceremony ticket)")
+            elif is_terminal:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None (WARNING: Mandatory field missing on completed issue!)")
             else:
                 print(f"\n*Lösungsversion (Fix Version/s)*: None (In-Sprint / Set upon completion per Rule 8.3)")
@@ -3437,7 +3440,7 @@ def extract_stage6_probe_ids(prov_or_text):
     return ids
 
 
-def _sanitize_provenance_token(value, max_len=400):
+def _sanitize_provenance_token(value, max_len=512):
     """Sanitize a single provenance tag value so [STAGE6-PROVENANCE ...] remains single-line and space-delimited."""
     if value is None:
         return None
@@ -3445,7 +3448,21 @@ def _sanitize_provenance_token(value, max_len=400):
     if not cleaned:
         return None
     if len(cleaned) > max_len:
-        cleaned = cleaned[:max_len]
+        orig_len = len(cleaned)
+        cut = max_len
+        for m in STAGE6_PROBE_UUID_RE.finditer(cleaned):
+            if m.start() < cut < m.end():
+                cut = m.start()
+                break
+        if cut < orig_len and cleaned[cut] not in ";,_":
+            lo = max(0, cut - 128)
+            for sep in (";", ",", "_"):
+                idx = cleaned.rfind(sep, lo, cut)
+                if idx > 0:
+                    cut = idx
+                    break
+        cleaned = cleaned[:cut].rstrip("_;,") or cleaned[:max_len]
+        print(f"Warning: _sanitize_provenance_token truncated token ({orig_len} -> {len(cleaned)} chars, cap={max_len}).", file=sys.stderr)
     return cleaned
 
 
@@ -5733,6 +5750,9 @@ def ensure_retro_ticket(role="agent1"):
     def _handle_existing_retro(issue):
         summary = issue.get("fields", {}).get("summary", "")
         status = issue.get("fields", {}).get("status", {}).get("name", "Unknown")
+        existing_lbls = {str(l).strip().lower() for l in (issue.get("fields", {}).get("labels") or []) if str(l).strip()}
+        if "ceremony" not in existing_lbls:
+            add_label(issue["key"], ["ceremony"], role=role)
         if _is_bare_retro_summary(summary, sprint_short_id, sprint_name):
             update_issue_summary(issue["key"], normalized_summary, role=role)
             print(
@@ -5759,7 +5779,7 @@ def ensure_retro_ticket(role="agent1"):
         f"*Sprint*: {sprint_short_id} (id {sprint_id})\n"
         f"*Branch*: sprint/{sprint_short_id} -> develop\n"
     )
-    labels = ["process", "retro", "review", f"sprint-{sprint_short_id}"]
+    labels = ["ceremony", "process", "retro", "review", f"sprint-{sprint_short_id}"]
     new_key = create_issue(
         summary=summary,
         description=initial_desc,
@@ -7049,7 +7069,7 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
         parent_key="ATT-232",
         role=role,
         add_to_sprint=False,
-        labels=["process", "retro", "weekly-retro"],
+        labels=["ceremony", "process", "retro", "weekly-retro"],
         rank_top=False,
         points=1.0,
     )
@@ -7121,8 +7141,13 @@ _NON_COORDINATOR_DISP_RE = re.compile(r"\b(?:agent\s*[12]|implementer|reviewer|a
 
 
 def _has_substantive_section_body(body_lines):
-    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars)."""
-    kept = [str(ln or "").strip() for ln in (body_lines or ()) if str(ln or "").strip() and not _RETRO_PLACEHOLDER_RE.match(str(ln or "").strip())]
+    """Returns True if section body has non-placeholder text (>= 10 alphanumeric chars, excluding headings)."""
+    kept = []
+    for raw in (body_lines or ()):
+        s = str(raw or "").strip()
+        if not s or _RETRO_PLACEHOLDER_RE.match(s) or re.match(r"^(?:#{1,6}|h[1-6]\.)\s+", s):
+            continue
+        kept.append(s)
     return len(re.sub(r"[^A-Za-z0-9]", "", "\n".join(kept))) >= 10
 
 
@@ -7324,6 +7349,7 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     if not retro_file_path or not os.path.isfile(retro_file_path):
         if require_complete:
             raise ValueError(f"Retro file not found: {retro_file_path}")
+        print(f"WARNING: Retro file not found for Delivery Summary extraction: {retro_file_path}", file=sys.stderr)
         return ""
     with open(retro_file_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
@@ -7351,13 +7377,31 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
             _flush()
             heading = stripped[3:].strip()
             low = heading.lower()
-            if ("sprint review" in low or "delivered" in low or "delivery" in low) and "risk" not in low:
+            if (
+                "delivery_summary" not in sections
+                and "risk" not in low
+                and any(
+                    tok in low
+                    for tok in (
+                        "sprint review", "delivered", "delivery", "planned vs. completed",
+                        "story point velocity", "story-point velocity", "velocity summary",
+                        "scope summary", "shipped scope", "executive summary", "sprint summary",
+                        "sprint velocity",
+                    )
+                )
+            ):
                 cur_key, cur_heading = "delivery_summary", heading
-            elif any(tok in low for tok in ("proposal", "retrospective", "insight", "improvement")):
+            elif "proposals" not in sections and any(
+                tok in low for tok in ("proposal", "retrospective", "insight", "improvement", "what went well")
+            ):
                 cur_key, cur_heading = "proposals", heading
-            elif any(tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")):
+            elif "qa_findings" not in sections and any(
+                tok in low for tok in ("qa findings", "qa audit", "corrective action", "spot-check")
+            ):
                 cur_key, cur_heading = "qa_findings", heading
-            elif any(tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")):
+            elif "risk_review" not in sections and any(
+                tok in low for tok in ("risk review", "risk register", "per-sprint risk", "per-schicht risk")
+            ):
                 cur_key, cur_heading = "risk_review", heading
             continue
         if stripped.startswith("### ") and "risk_review" not in sections and cur_key != "risk_review":
@@ -7380,6 +7424,8 @@ def extract_retro_highlights_markdown(retro_file_path, require_complete=False):
     missing = [label for key, label, _ in required_specs if key not in sections]
     if require_complete and missing:
         raise ValueError(f"Retro file '{retro_file_path}' missing or empty required section(s): {', '.join(missing)}")
+    if "delivery_summary" not in sections:
+        print(f"WARNING: Delivery Summary section missing or empty in '{retro_file_path}'.", file=sys.stderr)
 
     out = []
     if title:
@@ -7686,7 +7732,7 @@ def close_retro_ticket(
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(_tools_dir, ".."))
 
-    url = f"{base}/rest/api/2/issue/{retro_key}?fields=summary,issuetype,status,labels,comment,parent,customfield_10020"
+    url = f"{base}/rest/api/2/issue/{retro_key}?fields=summary,issuetype,status,labels,assignee,comment,parent,customfield_10020"
     issue_info = jira_request(url, role=role)
     fields = (issue_info or {}).get("fields", {}) or {}
     summary = str(fields.get("summary") or "")
@@ -7792,6 +7838,12 @@ def close_retro_ticket(
         )
         sys.exit(1)
 
+    existing_labels = {str(l).strip().lower() for l in (fields.get("labels") or []) if str(l).strip()}
+    if "ceremony" not in existing_labels:
+        add_label(retro_key, ["ceremony"], role=role)
+    assignee = fields.get("assignee") or {}
+    if not (assignee.get("accountId") or assignee.get("name")):
+        assign_issue(retro_key, role, role=role)
     transition_issue(retro_key, "erledigt", role=role, inject_context=False, allow_retro_close=True)
     print(f"Per-Schicht Review & Retro '{retro_key}' ({summary.strip()}) verified against {weekly_key} and closed.")
     return True
@@ -9215,14 +9267,49 @@ def _extract_weekly_qa_ticket_tier(ticket):
     return "unlabeled"
 
 
+def _weekly_qa_ticket_summary(ticket):
+    fields = (ticket.get("fields") or {}) if isinstance(ticket, dict) else {}
+    summary = ticket.get("summary") if isinstance(ticket, dict) and ticket.get("summary") is not None else fields.get("summary", "")
+    return str(summary or "")
+
+
+def _weekly_qa_ticket_issuetype(ticket):
+    fields = (ticket.get("fields") or {}) if isinstance(ticket, dict) else {}
+    it = ticket.get("issuetype") if isinstance(ticket, dict) and ticket.get("issuetype") is not None else fields.get("issuetype")
+    return {"name": str(it["name"])} if isinstance(it, dict) and it.get("name") else ({"name": str(it)} if isinstance(it, str) and it else {})
+
+
+def _resolve_strict_iso_week(week=None, now=None):
+    """Validate explicit YYYY-KWww/YYYY-Www week strings strictly (no silent today fallback)."""
+    if week is None:
+        ref_dt = now if now is not None else datetime.now()
+        iso_y, iso_w, _ = ref_dt.isocalendar()
+        return f"{iso_y}-KW{iso_w:02d}", iso_y, iso_w
+    m = re.fullmatch(r"(\d{4})-(?:KW|W)(0[1-9]|[1-4]\d|5[0-3])", str(week).strip(), re.IGNORECASE)
+    if not m:
+        raise ValueError(f"Invalid ISO week '{week}' (expected YYYY-KWww).")
+    iso_y, iso_w = int(m.group(1)), int(m.group(2))
+    date.fromisocalendar(iso_y, iso_w, 1)
+    return f"{iso_y}-KW{iso_w:02d}", iso_y, iso_w
+
+
+def _build_weekly_qa_pool_jql(week_start, week_end):
+    """Build JQL selecting ISO-week resolved Erledigt tickets plus active Final Review (Human) tickets in-window.
+    Caveat: Final Review (Human) uses updated in [week_start, week_end), so Monday 05:00 archive-po-acceptance
+    or post-week comments shift updated into next week; run draw-weekly-qa-sample before archive-po-acceptance."""
+    return (
+        'project = ATT AND issuetype in (Feature, Verbesserung, Bug) '
+        f'AND ((status = "Erledigt" AND resolved >= "{week_start}" AND resolved < "{week_end}") '
+        f'OR (status = "Final Review (Human)" AND updated >= "{week_start}" AND updated < "{week_end}")) '
+        'ORDER BY key ASC'
+    )
+
+
 def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min_sample=5, now=None):
     """
-    ATT-10186 / ATT-9548 / KW49 R-04:
-    Select a deterministic, seeded, stratified weekly QA sample of size
-    min(N, max(min_sample, ceil(sample_rate * N))) across tier-a, tier-b, and tier-c
-    (plus unlabeled if present). Guarantees >= 1 ticket from every non-empty stratum
-    when target_sample_size >= len(non_empty_strata) and allocates remaining slots
-    proportionally via largest remainder.
+    ATT-10186 / ATT-10505: Deterministic seeded stratified weekly QA sample across
+    tier-a/tier-b/tier-c (plus unlabeled), excluding ceremony retro tickets into a
+    separate compliance pool and returning the full candidate pool for reproducibility.
     """
     ref_now = now if now is not None else datetime.now()
     if seed is None:
@@ -9232,30 +9319,25 @@ def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min
         resolved_seed = seed
 
     strata = {tier: [] for tier in WEEKLY_QA_STRATA_ORDER}
+    ceremony_raw = []
     for ticket in (tickets or []):
-        tier = _extract_weekly_qa_ticket_tier(ticket)
-        strata[tier].append(ticket)
+        if is_ceremony_retro_ticket(ticket):
+            ceremony_raw.append(ticket)
+        else:
+            strata[_extract_weekly_qa_ticket_tier(ticket)].append(ticket)
     for tier in WEEKLY_QA_STRATA_ORDER:
         strata[tier].sort(key=_weekly_qa_ticket_sort_key)
+    ceremony_raw.sort(key=_weekly_qa_ticket_sort_key)
 
     total_n = sum(len(strata[t]) for t in WEEKLY_QA_STRATA_ORDER)
-    min_req = max(0, int(min_sample))
-    rate = float(sample_rate)
-    if total_n == 0:
-        target_size = 0
-    else:
-        target_size = min(total_n, max(min_req, math.ceil(total_n * rate)))
+    min_req, rate = max(0, int(min_sample)), float(sample_rate)
+    target_size = 0 if total_n == 0 else min(total_n, max(min_req, math.ceil(total_n * rate)))
 
     alloc = {tier: 0 for tier in WEEKLY_QA_STRATA_ORDER}
     non_empty = [t for t in WEEKLY_QA_STRATA_ORDER if strata[t]]
-
     if target_size > 0 and non_empty:
         if target_size <= len(non_empty):
-            ranked = sorted(
-                non_empty,
-                key=lambda t: (-len(strata[t]), WEEKLY_QA_STRATA_ORDER.index(t)),
-            )
-            for t in ranked[:target_size]:
+            for t in sorted(non_empty, key=lambda x: (-len(strata[x]), WEEKLY_QA_STRATA_ORDER.index(x)))[:target_size]:
                 alloc[t] = 1
         else:
             for t in non_empty:
@@ -9263,39 +9345,23 @@ def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min
             remaining = target_size - sum(alloc.values())
             if remaining > 0:
                 cap = {t: len(strata[t]) - alloc[t] for t in non_empty}
-                ideal_extra = {
-                    t: max(0.0, (target_size * len(strata[t]) / total_n) - alloc[t])
+                ideal_extra = {t: max(0.0, (target_size * len(strata[t]) / total_n) - alloc[t]) for t in non_empty}
+                ideal_sum, cap_sum = sum(ideal_extra.values()), sum(cap.values())
+                raw_extra = {
+                    t: (remaining * (ideal_extra[t] / ideal_sum) if ideal_sum > 0 else (remaining * (cap[t] / cap_sum) if cap_sum > 0 else 0.0))
                     for t in non_empty
                 }
-                ideal_sum = sum(ideal_extra.values())
-                if ideal_sum > 0:
-                    raw_extra = {t: remaining * (ideal_extra[t] / ideal_sum) for t in non_empty}
-                else:
-                    cap_sum = sum(cap.values())
-                    raw_extra = {
-                        t: (remaining * (cap[t] / cap_sum) if cap_sum > 0 else 0.0)
-                        for t in non_empty
-                    }
-
-                base_add = {t: min(cap[t], math.floor(raw_extra[t])) for t in non_empty}
-                remainder = {t: raw_extra[t] - base_add[t] for t in non_empty}
+                remainder = {}
                 for t in non_empty:
-                    alloc[t] += base_add[t]
-
+                    add = min(cap[t], math.floor(raw_extra[t]))
+                    alloc[t] += add
+                    remainder[t] = raw_extra[t] - add
                 rem_left = target_size - sum(alloc.values())
                 while rem_left > 0:
                     eligible = [t for t in non_empty if alloc[t] < len(strata[t])]
                     if not eligible:
                         break
-                    best_tier = max(
-                        eligible,
-                        key=lambda t: (
-                            remainder[t],
-                            len(strata[t]) - alloc[t],
-                            len(strata[t]),
-                            -WEEKLY_QA_STRATA_ORDER.index(t),
-                        ),
-                    )
+                    best_tier = max(eligible, key=lambda t: (remainder[t], len(strata[t]) - alloc[t], len(strata[t]), -WEEKLY_QA_STRATA_ORDER.index(t)))
                     alloc[best_tier] += 1
                     remainder[best_tier] -= 1.0
                     rem_left -= 1
@@ -9303,87 +9369,80 @@ def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min
     rng = random.Random(resolved_seed)
     selected_items = []
     for t in WEEKLY_QA_STRATA_ORDER:
-        count = alloc[t]
-        if count <= 0:
+        if alloc[t] <= 0:
             continue
-        drawn = rng.sample(strata[t], count)
-        drawn.sort(key=_weekly_qa_ticket_sort_key)
-        for item in drawn:
-            fields = (item.get("fields") or {}) if isinstance(item, dict) else {}
-            summary = item.get("summary") if isinstance(item, dict) and item.get("summary") is not None else fields.get("summary", "")
-            selected_items.append(
-                {
-                    "key": str((item or {}).get("key") or ""),
-                    "tier": t,
-                    "summary": str(summary or ""),
-                }
-            )
+        drawn = sorted(rng.sample(strata[t], alloc[t]), key=_weekly_qa_ticket_sort_key)
+        selected_items.extend({"key": str((i or {}).get("key") or ""), "tier": t, "summary": _weekly_qa_ticket_summary(i)} for i in drawn)
 
+    candidate_pool = sorted(
+        [{"key": str((i or {}).get("key") or ""), "tier": t, "issuetype": _weekly_qa_ticket_issuetype(i), "summary": _weekly_qa_ticket_summary(i)} for t in WEEKLY_QA_STRATA_ORDER for i in strata[t]],
+        key=_weekly_qa_ticket_sort_key,
+    )
+    ceremony_pool = [{"key": str((i or {}).get("key") or ""), "summary": _weekly_qa_ticket_summary(i)} for i in ceremony_raw]
+    ceremony_sample = random.Random(f"{resolved_seed}-ceremony").sample(ceremony_pool, 1) if ceremony_pool else []
     reported_tiers = [t for t in WEEKLY_QA_STRATA_ORDER if t != "unlabeled" or strata["unlabeled"]]
     return {
-        "seed": resolved_seed,
-        "algorithm": WEEKLY_QA_SAMPLE_ALGORITHM,
-        "population_size": total_n,
-        "sample_rate": rate,
-        "min_sample": min_req,
-        "target_sample_size": target_size,
+        "seed": resolved_seed, "algorithm": WEEKLY_QA_SAMPLE_ALGORITHM, "population_size": total_n,
+        "sample_rate": rate, "min_sample": min_req, "target_sample_size": target_size,
         "tier_counts": {t: len(strata[t]) for t in reported_tiers},
         "allocated_counts": {t: alloc[t] for t in reported_tiers},
-        "selected": selected_items,
-        "selected_keys": [entry["key"] for entry in selected_items],
+        "selected": selected_items, "selected_keys": [e["key"] for e in selected_items],
+        "candidate_pool": candidate_pool, "ceremony_excluded_count": len(ceremony_pool),
+        "ceremony_pool": ceremony_pool, "ceremony_sample": ceremony_sample,
     }
 
 
-def build_weekly_qa_sample_description(
-    week_label,
-    qa_target,
-    sample_info=None,
-    week_start=None,
-    week_end=None,
-):
-    """Build the Weekly Second-Vendor QA Sample Jira brief with visible stratified >=5% seeded sampling details."""
+def build_weekly_qa_sample_description(week_label, qa_target, sample_info=None, week_start=None, week_end=None, finalized=False):
+    """Build the Weekly Second-Vendor QA Sample Jira brief with stratified >=5% sample, ceremony isolation & full pool persistence."""
     info = sample_info or {}
     seed = info.get("seed")
     algorithm = info.get("algorithm") or WEEKLY_QA_SAMPLE_ALGORITHM
-    pop_n = int(info.get("population_size") or 0)
-    target_k = int(info.get("target_sample_size") or 0)
-    tier_counts = info.get("tier_counts") or {}
-    alloc_counts = info.get("allocated_counts") or {}
+    pop_n, target_k = int(info.get("population_size") or 0), int(info.get("target_sample_size") or 0)
+    tier_counts, alloc_counts = info.get("tier_counts") or {}, info.get("allocated_counts") or {}
     selected = info.get("selected") or []
+    raw_pool = info.get("candidate_pool")
+    ceremony_pool, ceremony_sample = info.get("ceremony_pool") or [], info.get("ceremony_sample") or []
 
-    tier_summary = ", ".join(f"`{t}`={tier_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c"))
-    if tier_counts.get("unlabeled", 0) > 0:
-        tier_summary += f", `unlabeled`={tier_counts['unlabeled']}"
-    alloc_summary = ", ".join(f"`{t}`={alloc_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c"))
-    if alloc_counts.get("unlabeled", 0) > 0:
-        alloc_summary += f", `unlabeled`={alloc_counts['unlabeled']}"
+    tier_summary = ", ".join(f"`{t}`={tier_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c") + (("unlabeled",) if tier_counts.get("unlabeled", 0) > 0 else ()))
+    alloc_summary = ", ".join(f"`{t}`={alloc_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c") + (("unlabeled",) if alloc_counts.get("unlabeled", 0) > 0 else ()))
+    ceremony_line = ""
+    if ceremony_pool:
+        c_keys = ", ".join(c["key"] for c in ceremony_pool)
+        c_pick = ", ".join(f"{c['key']}" + (f" ({c['summary']})" if c.get("summary") else "") for c in ceremony_sample) or "None"
+        ceremony_line = f"  * *Excluded Ceremony Pool (`M={len(ceremony_pool)}`, separate compliance check)*: {c_keys} | *Ceremony Sample*: {c_pick}\n"
+    draw_cmd = f"python3 tools/jira_util.py --as qa draw-weekly-qa-sample --week {week_label} --ticket <KEY> --persist"
 
     if pop_n > 0 and selected:
         picks_lines = "\n".join(
-            f"  ** `{entry['key']}` (`{entry['tier']}`)"
-            + (f" — {entry['summary']}" if entry.get("summary") else "")
-            for entry in selected
+            f"  ** `{e['key']}` (`{e['tier']}`)" + (f" — {e['summary']}" if e.get("summary") else "") for e in selected
         )
+        if isinstance(raw_pool, list) and len(raw_pool) == pop_n:
+            pool_line = f"  * *Full Candidate Pool (`N={pop_n}`)*: " + ", ".join(f"{e['key']} ({e['tier']})" for e in raw_pool) + "\n"
+        else:
+            got_n = len(raw_pool) if isinstance(raw_pool, list) else 0
+            pool_line = f"  * *Full Candidate Pool (`N={pop_n}`)*: Unavailable/incomplete (`{got_n}/{pop_n}` candidates provided); run `{draw_cmd}` to persist.\n"
+        sample_heading = "Finalized Audit-Time Sample" if finalized else "Provisional Creation-Time Preview (re-draw at audit time / post-week-close)"
+        finalize_note = "" if finalized else f"  * *Audit-Time Finalization (`Q50-06`)*: Before auditing, run `{draw_cmd}` so late-week `resolved` and `Final Review (Human)` tickets are included.\n"
         sample_block = (
             f"  * *Population (`N={pop_n}`)*: {tier_summary}\n"
             f"  * *Sample Size (`max(5, ceil(0.05 * N)) = {target_k}`)*: {alloc_summary}\n"
-            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` "
-            "(key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`)\n"
-            f"  * *Pre-Selected Stratified Sample*:\n{picks_lines}\n"
+            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` (key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`)\n"
+            f"  * *{sample_heading}*:\n{picks_lines}\n"
+            f"{pool_line}"
+            f"{ceremony_line}{finalize_note}"
         )
     else:
         window_note = f" (`{week_start}` .. `{week_end}`)" if week_start and week_end else ""
         sample_block = (
             f"  * *Formula*: `max(5, ceil(0.05 * N))` (>= 5%, minimum 5 tickets across `tier-a`, `tier-b`, `tier-c`, or all `N` if `N < 5`) + **1 process check**.\n"
-            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` "
-            "(key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`).\n"
-            f"  * *Candidate Pool at Brief Creation*{window_note}: `N=0` completed product tickets matched at generation time; "
-            f"re-run `jira_util.select_stratified_weekly_qa_sample(tickets, seed={seed})` against the final `{week_label}` completed `tier-a`/`tier-b`/`tier-c` pool.\n"
+            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` (key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`).\n"
+            f"  * *Provisional Pool at Creation*{window_note}: `N=0` completed product tickets matched at generation time; finalize at audit time via `{draw_cmd}` or `jira_util.select_stratified_weekly_qa_sample(tickets, seed={seed})` against the final `{week_label}` `resolved` + `Final Review (Human)` pool.\n"
+            f"{ceremony_line}"
         )
 
     return (
         f"h2. Mandatory Weekly Second-Vendor QA Sample ({week_label})\n"
-        f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`, `ATT-10186`).\n"
+        f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`, `ATT-10186`, `ATT-10505`).\n"
         "*Auditor Vendor*: Anthropic Claude (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`), "
         "falling back to Google Gemini ONLY if Claude weekly quota is exhausted (with explicit `quota_probe` & deviation tag).\n\n"
         "h3. Scope & Execution Protocol (SUP.1.BP1 / SUP.1.BP2 / SUP.1.BP4)\n"
@@ -9393,88 +9452,83 @@ def build_weekly_qa_sample_description(
         f"{sample_block}"
         "  * *Plus 1 Process Check*: e.g., `Rule 2.7` allowlist, Stage 6 `[STAGE6-PROVENANCE]` / fallback honesty, `close-retro` rollup routing, or `po_sessions.jsonl`.\n"
         "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit summary/XML totals, and `[STAGE6-PROVENANCE]` tags.\n"
-        f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
+        f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, full candidate pool reference, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
         "5. *Remediation (CL1/CL2 Pragmatism Filter — `Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-232` / `ATT-9494` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only at the `ATT-10410` 3-Strikes threshold).\n"
     )
 
 
 def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
-    """
-    ATT-9546 / ATT-9902 / ATT-10089 / ATT-10186 / Rule 3.5:
-    Ensures one open Weekly Second-Vendor QA Sample ticket exists under Epic ATT-232
-    when overdue (>= 5 days since latest docs/engineering/qa_audits/weekly_qa_*.md),
-    ranked at rank-top. Evaluates local overdue status before querying Jira, and embeds
-    a reproducible seeded stratified >=5% (min 5 across tier-a/tier-b/tier-c) sample.
-    """
+    """ATT-9546 / ATT-10186 / ATT-10505: Ensure one open Weekly QA Sample ticket under ATT-232 when overdue (>=5d)."""
     if not force and not is_weekly_qa_sample_overdue():
         print("Weekly Second-Vendor QA Sample is not overdue (< 5 days).")
         return None
-
     config = get_config(role=role)
     jql = (
         'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
         'AND (labels = "weekly-qa-sample" OR summary ~ "Weekly Second-Vendor QA Sample" '
         'OR summary ~ "Weekly QA Sample") ORDER BY created DESC'
     )
-    existing = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
-    for issue in existing:
+    for issue in paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config):
         fields = issue.get("fields", {}) or {}
         summary = fields.get("summary", "")
         labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
-        if "weekly-qa-sample" in labels or (
-            "qa sample" in summary.lower() and "weekly" in summary.lower()
-        ):
-            status = fields.get("status", {}).get("name", "Unknown")
-            print(f"Weekly Second-Vendor QA Sample ticket already open: {issue['key']} — {summary} [{status}]")
+        if "weekly-qa-sample" in labels or ("qa sample" in summary.lower() and "weekly" in summary.lower()):
+            print(f"Weekly Second-Vendor QA Sample ticket already open: {issue['key']} — {summary} [{fields.get('status', {}).get('name', 'Unknown')}]")
             return issue["key"]
 
     now_dt = datetime.now()
     iso_year, iso_week, _ = now_dt.isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
     week_start_dt = datetime.fromisocalendar(iso_year, iso_week, 1)
-    week_start = week_start_dt.strftime("%Y-%m-%d")
-    week_end = (week_start_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+    week_start, week_end = week_start_dt.strftime("%Y-%m-%d"), (week_start_dt + timedelta(days=7)).strftime("%Y-%m-%d")
     sample_seed = int(f"{iso_year}{iso_week:02d}")
     qa_target = f"docs/engineering/qa_audits/weekly_qa_{iso_year}_KW{iso_week:02d}.md"
-    summary = f"Weekly Second-Vendor QA Sample ({week_label})"
-
-    candidates = []
     try:
-        pool_jql = (
-            'project = ATT AND issuetype in (Feature, Verbesserung, Bug) '
-            'AND status in ("Final Review (Human)", "Erledigt") '
-            f'AND updated >= "{week_start}" AND updated < "{week_end}" ORDER BY key ASC'
-        )
         candidates = paged_jql_search(
-            pool_jql,
-            ["summary", "status", "labels", RISK_TIER_FIELD_ID],
-            role=role,
-            config=config,
+            _build_weekly_qa_pool_jql(week_start, week_end),
+            ["summary", "status", "issuetype", "labels", RISK_TIER_FIELD_ID, "resolutiondate", "updated"],
+            role=role, config=config,
         ) or []
     except Exception:
         candidates = []
 
     sample_info = select_stratified_weekly_qa_sample(candidates, seed=sample_seed, now=now_dt)
-    desc = build_weekly_qa_sample_description(
-        week_label=week_label,
-        qa_target=qa_target,
-        sample_info=sample_info,
-        week_start=week_start,
-        week_end=week_end,
-    )
+    desc = build_weekly_qa_sample_description(week_label=week_label, qa_target=qa_target, sample_info=sample_info, week_start=week_start, week_end=week_end, finalized=False)
     new_key = create_issue(
-        summary=summary,
-        description=desc,
-        issuetype_id="Verbesserung",
-        parent_key="ATT-232",
-        role=role,
-        add_to_sprint=False,
+        summary=f"Weekly Second-Vendor QA Sample ({week_label})", description=desc, issuetype_id="Verbesserung",
+        parent_key="ATT-232", role=role, add_to_sprint=False,
         labels=["process", "qa-sample", "weekly-qa-sample", "dual-vendor", "weekly-review", "tier-c"],
-        rank_top=True,
-        points=2.0,
+        rank_top=True, points=2.0,
     )
     print(f"Created Weekly Second-Vendor QA Sample ticket {new_key} ({week_label}) ranked at top of backlog.")
     return new_key
+
+
+def draw_weekly_qa_sample(week=None, ticket_key=None, role="qa", seed=None, sample_rate=0.05, min_sample=5, out_meta=None, persist_jira=False, now=None):
+    """ATT-10505 (Q50-06): Draw/finalize weekly QA sample at audit time / post-week-close using resolved + Final Review (Human), excluding ceremony tickets and persisting full pool."""
+    if persist_jira and not (ticket_key and str(ticket_key).strip()):
+        raise ValueError("--persist / persist_jira=True requires a non-empty --ticket <KEY>.")
+    week_label, iso_year, iso_week = _resolve_strict_iso_week(week=week, now=now)
+    week_start_dt = datetime.fromisocalendar(iso_year, iso_week, 1)
+    week_start, week_end = week_start_dt.strftime("%Y-%m-%d"), (week_start_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+    sample_seed = int(seed) if seed is not None else int(f"{iso_year}{iso_week:02d}")
+    qa_target = f"docs/engineering/qa_audits/weekly_qa_{iso_year}_KW{iso_week:02d}.md"
+    config = get_config(role=role)
+    candidates = paged_jql_search(
+        _build_weekly_qa_pool_jql(week_start, week_end),
+        ["summary", "status", "issuetype", "labels", RISK_TIER_FIELD_ID, "resolutiondate", "updated"],
+        role=role, config=config,
+    ) or []
+    sample_info = select_stratified_weekly_qa_sample(candidates, seed=sample_seed, sample_rate=sample_rate, min_sample=min_sample, now=week_start_dt)
+    desc = build_weekly_qa_sample_description(week_label=week_label, qa_target=qa_target, sample_info=sample_info, week_start=week_start, week_end=week_end, finalized=True)
+    meta = {"week": week_label, "window": {"start": week_start, "end": week_end}, "drawn_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "qa_target": qa_target, **sample_info}
+    if out_meta:
+        os.makedirs(os.path.dirname(os.path.abspath(out_meta)), exist_ok=True)
+        with open(out_meta, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2, ensure_ascii=False)
+    if persist_jira and ticket_key:
+        update_issue_description(ticket_key, desc, role=role)
+    return meta
 
 
 _BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*bump\s+versionCode\b", re.IGNORECASE)
@@ -10783,7 +10837,8 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
                          merge_results_dirs=None, min_tests=None, allow_failure=False,
                          snapshot_to=None, archive_batch=False, preserve_batches=True,
                          fresh_batches=False, commit_sha=None, repo_root=None,
-                         force=False):
+                         force=False, lint_status=None, lint_errors=None, lint_seconds=None,
+                         lint_xml_paths=None, lint_baseline_path=None):
     """
     REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900 / ATT-10562:
     Exports persistent, version-controlled test and coverage evidence to
@@ -10892,21 +10947,19 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
         return arch_dir, None, {"archived": count, "target": target_id}
 
+    lint_kwargs = {
+        k: v for k, v in (
+            ("lint_status", lint_status), ("lint_errors", lint_errors),
+            ("lint_seconds", lint_seconds), ("lint_xml_paths", lint_xml_paths),
+            ("lint_baseline_path", lint_baseline_path),
+        ) if v is not None
+    }
     md_path, json_path, payload = gte_mod.generate_test_evidence(
-        target_id=target_id,
-        target_type=target_type,
-        repo_root=repo_root,
-        results_dir=test_results_dir,
-        archive_path=archive_path,
-        kover_xml_path=kover_xml_path,
-        out_dir=out_dir,
-        commit_sha=commit_sha,
-        skip_kover=skip_kover,
-        merge_results_dirs=merge_results_dirs,
-        min_tests=min_tests,
-        allow_failure=allow_failure,
-        preserve_batches=preserve_batches,
-        fresh_batches=fresh_batches,
+        target_id=target_id, target_type=target_type, repo_root=repo_root,
+        results_dir=test_results_dir, archive_path=archive_path, kover_xml_path=kover_xml_path,
+        out_dir=out_dir, commit_sha=commit_sha, skip_kover=skip_kover,
+        merge_results_dirs=merge_results_dirs, min_tests=min_tests, allow_failure=allow_failure,
+        preserve_batches=preserve_batches, fresh_batches=fresh_batches, **lint_kwargs,
     )
     return md_path, json_path, payload
 
@@ -11106,59 +11159,32 @@ def resolve_qa_audit_provenance(config=None, model=None, vendor=None, author_ven
     }
 
 
-def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pass, gate_pass, deliv_details=None):
+def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pass, gate_pass, deliv_details=None, auto_escalated_origin=None):
     """Return tier-aware Deliverable and Stage Lifecycle checklist strings for QA audit reports (ATT-9517 / KW48 E-01)."""
+    has_combined = isinstance(deliv_details, dict) and bool(deliv_details.get("combined_ticket_doc"))
     if ticket_tier == "tier-a":
-        deliv_str = (
-            "PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)"
-            if deliv_pass
-            else "FAIL (tier-a: missing stage deliverables in docs/engineering/)"
+        origin = auto_escalated_origin or (
+            "tier-c" if (isinstance(deliv_details, dict) and deliv_details.get("tier_c_fast_lane"))
+            else ("tier-b" if has_combined else None)
         )
-        gate_str = (
-            "PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)"
-            if gate_pass
-            else "FAIL (tier-a: incomplete Gate 3, auto_gate, or Stage 6 progression)"
-        )
+        if origin in ("tier-b", "tier-c"):
+            if origin == "tier-c":
+                deliv_str = "PASS (tier-a auto-escalated from tier-c fast lane: zero stage deliverables required)" if deliv_pass else "FAIL (tier-a auto-escalated from tier-c: unexpected deliverable check failure)"
+            else:
+                deliv_str = (f"PASS (tier-a auto-escalated from tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (tier-a auto-escalated from tier-b: legacy 4-stage deliverables verified)") if deliv_pass else f"FAIL (tier-a auto-escalated from tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
+            gate_str = f"PASS (tier-a auto-escalated from {origin}: auto_gate + Stage 6 verified; Gate 3 subtask not required)" if gate_pass else f"FAIL (tier-a auto-escalated from {origin}: incomplete auto_gate or Stage 6 progression)"
+        else:
+            deliv_str = "PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)" if deliv_pass else "FAIL (tier-a: missing stage deliverables in docs/engineering/)"
+            gate_str = "PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)" if gate_pass else "FAIL (tier-a: incomplete Gate 3, auto_gate, or Stage 6 progression)"
     elif ticket_tier == "tier-b":
-        has_combined = isinstance(deliv_details, dict) and bool(deliv_details.get("combined_ticket_doc"))
-        if deliv_pass:
-            deliv_str = (
-                f"PASS (tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)"
-                if has_combined
-                else "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)"
-            )
-        else:
-            deliv_str = f"FAIL (tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
-        gate_str = (
-            "PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)"
-            if gate_pass
-            else "FAIL (tier-b: incomplete auto_gate or Stage 6 progression)"
-        )
+        deliv_str = (f"PASS (tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)") if deliv_pass else f"FAIL (tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
+        gate_str = "PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)" if gate_pass else "FAIL (tier-b: incomplete auto_gate or Stage 6 progression)"
     elif ticket_tier == "tier-c":
-        deliv_str = (
-            "PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)"
-            if deliv_pass
-            else "FAIL (tier-c: unexpected deliverable check failure)"
-        )
-        gate_str = (
-            "PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)"
-            if gate_pass
-            else "FAIL (tier-c: incomplete auto_gate or Stage 6 progression)"
-        )
+        deliv_str = "PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)" if deliv_pass else "FAIL (tier-c: unexpected deliverable check failure)"
+        gate_str = "PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)" if gate_pass else "FAIL (tier-c: incomplete auto_gate or Stage 6 progression)"
     else:
-        if deliv_pass and isinstance(deliv_details, dict) and deliv_details.get("combined_ticket_doc"):
-            deliv_str = f"PASS (combined docs/engineering/tickets/{ticket_key}.md verified)"
-        else:
-            deliv_str = (
-                "PASS (analysis, specs, plan, walkthrough in docs/engineering/)"
-                if deliv_pass
-                else "FAIL (missing stage deliverables)"
-            )
-        gate_str = (
-            "PASS (sequential subtask progression verified)"
-            if gate_pass
-            else "FAIL (incomplete gate progression)"
-        )
+        deliv_str = (f"PASS (combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (analysis, specs, plan, walkthrough in docs/engineering/)") if deliv_pass else "FAIL (missing stage deliverables)"
+        gate_str = "PASS (sequential subtask progression verified)" if gate_pass else "FAIL (incomplete gate progression)"
     return deliv_str, gate_str
 
 
@@ -11288,6 +11314,7 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
                     r["deliv_pass"],
                     r["gate_pass"],
                     deliv_details=r.get("deliv_details"),
+                    auto_escalated_origin=r.get("auto_escalated_origin"),
                 )
                 lines.extend([
                     f"### Ticket: {k} - {sm}",
@@ -11511,6 +11538,56 @@ def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
     return True
 
 
+_CONTROL_PLANE_CANONICAL_PATHS = frozenset({"tools/auto_gate.py", "tools/po_weekly_session.py", "tools/verify_requirement_governance.py", ".agents/rules/aspice_governance.md", "tools/jira_util.py"})
+_AUTO_ESC_COMMENT_RE = re.compile(r"Risk tier escalated:\s*`?(tier-[bc])`?\s*->\s*`?tier-a`?", re.IGNORECASE)
+_AUTO_ESC_PROVENANCE_TOKENS = ("att-10509", "auto-classification", "control-plane")
+
+
+def _resolve_auto_escalated_origin_tier(ticket_key, repo_root=None, parent_comments=None):
+    """Return authentic original_risk_tier ('tier-b'|'tier-c') only with SHA-256 verified bundle, canonical control_plane_matches, and escalation provenance (ATT-10509)."""
+    if not (repo_root and ticket_key):
+        return None
+    bdir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+    ev_path, mf_path = os.path.join(bdir, "evidence_summary.json"), os.path.join(bdir, "manifest.json")
+    if not (os.path.isfile(ev_path) and os.path.isfile(mf_path) and _has_verified_ticket_evidence_bundle(ticket_key, repo_root)):
+        return None
+    try:
+        with open(mf_path, "r", encoding="utf-8") as mf, open(ev_path, "r", encoding="utf-8") as fh:
+            if "evidence_summary.json" not in ((json.load(mf) or {}).get("files") or {}):
+                return None
+            data = json.load(fh) or {}
+    except Exception:
+        return None
+    orig = str(data.get("original_risk_tier") or "").strip().lower()
+    cp = data.get("control_plane_matches")
+    if not (data.get("auto_escalated_to_tier_a") and data.get("ticket_key") == ticket_key and orig in ("tier-b", "tier-c") and isinstance(cp, list) and cp and all(isinstance(p, str) and p.strip() in _CONTROL_PLANE_CANONICAL_PATHS for p in cp)):
+        return None
+    log_path = os.path.join(repo_root, TIER_CHANGES_REL_PATH)
+    if os.path.isfile(log_path):
+        saw, log_orig = False, None
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="replace") as lf:
+                for raw in lf:
+                    rec = json.loads(raw) if raw.strip() else None
+                    if not isinstance(rec, dict) or rec.get("issue_key") != ticket_key:
+                        continue
+                    saw, nt, pt = True, str(rec.get("new_tier") or "").strip().lower(), str(rec.get("previous_tier") or "").strip().lower()
+                    if nt == "tier-a":
+                        log_orig = pt if (str(rec.get("action") or "").lower() == "escalate" and pt in ("tier-b", "tier-c") and any(k in str(rec.get("reason") or "").lower() for k in _AUTO_ESC_PROVENANCE_TOKENS)) else None
+                    elif nt in ("tier-b", "tier-c"):
+                        log_orig = None
+        except Exception:
+            return None
+        if saw:
+            return orig if (log_orig in ("tier-b", "tier-c") and RISK_TIER_RANK[orig] >= RISK_TIER_RANK[log_orig]) else None
+    for c in (parent_comments or ()):
+        body = extract_text_from_comment_body(c.get("body", "")) if isinstance(c, dict) else str(c or "")
+        m = _AUTO_ESC_COMMENT_RE.search(body)
+        if m and any(k in body.lower() for k in _AUTO_ESC_PROVENANCE_TOKENS) and RISK_TIER_RANK[orig] >= RISK_TIER_RANK[m.group(1).lower()]:
+            return orig
+    return None
+
+
 def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, repo_root=None):
     """
     Evaluate QA Dimension 2 (Stage Subtask Lifecycle Progression) across Lean AAA v2
@@ -11530,6 +11607,8 @@ def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, r
     if ticket_tier == "tier-b":
         if has_auto_gate_or_bundle and has_stage6_pass:
             return True
+    if ticket_tier == "tier-a" and _resolve_auto_escalated_origin_tier(key, repo_root=repo_root, parent_comments=parent_comments) in ("tier-b", "tier-c"):
+        return has_auto_gate_or_bundle and has_stage6_pass
 
     found_gates = _extract_found_gates(subtasks)
     if (
@@ -11803,13 +11882,30 @@ def qa_audit(
             })
             continue
 
+        # Fetch full parent comments first so authentic Jira escalation provenance is available
+        comment_obj = item.get("fields", {}).get("comment") or {}
+        parent_comments = comment_obj.get("comments", []) or []
+        if comment_obj.get("total", len(parent_comments)) > len(parent_comments) and key:
+            try:
+                c_res = jira_request(f"{base}/rest/api/2/issue/{key}/comment", role=role)
+                if c_res.get("comments"):
+                    parent_comments = c_res["comments"]
+            except Exception:
+                pass
+
         # 1. Lifecycle Deliverables (Risk-Tier aware: Tier A = 4 docs, Tier B = 1 combined tickets/<KEY>.md, Tier C = none)
         ticket_tier = get_issue_risk_tier(item)
+        auto_esc_origin = (
+            _resolve_auto_escalated_origin_tier(key, repo_root=repo_root, parent_comments=parent_comments)
+            if ticket_tier == "tier-a"
+            else None
+        )
+        deliv_tier = auto_esc_origin or ticket_tier
         combined_ticket_doc = os.path.isfile(os.path.join(repo_root, "docs", "engineering", "tickets", f"{key}.md"))
-        if ticket_tier == "tier-c":
+        if deliv_tier == "tier-c":
             deliv_checks = {"tier_c_fast_lane": True}
             deliv_pass = True
-        elif ticket_tier == "tier-b" and combined_ticket_doc:
+        elif deliv_tier == "tier-b" and combined_ticket_doc:
             deliv_checks = {"combined_ticket_doc": True}
             deliv_pass = True
         else:
@@ -11825,18 +11921,9 @@ def qa_audit(
                 ),
                 "walkthrough": os.path.isfile(os.path.join(repo_root, "docs", "engineering", "walkthroughs", f"{key}_walkthrough.md")),
             }
-            deliv_pass = all(deliv_checks.values()) or (ticket_tier != "tier-a" and combined_ticket_doc)
+            deliv_pass = all(deliv_checks.values()) or (deliv_tier != "tier-a" and combined_ticket_doc)
 
         # 2. Stage Subtask Lifecycle Progression
-        comment_obj = item.get("fields", {}).get("comment") or {}
-        parent_comments = comment_obj.get("comments", []) or []
-        if comment_obj.get("total", len(parent_comments)) > len(parent_comments) and key:
-            try:
-                c_res = jira_request(f"{base}/rest/api/2/issue/{key}/comment", role=role)
-                if c_res.get("comments"):
-                    parent_comments = c_res["comments"]
-            except Exception:
-                pass
         gate_pass = _evaluate_qa_gate_progression(
             ticket_tier, key, subtasks, parent_comments, repo_root=repo_root
         )
@@ -11870,8 +11957,8 @@ def qa_audit(
             living_doc_pass = referenced_reqs.issubset(master_req_ids)
         elif key in combined_req_text or key in req_master_text:
             living_doc_pass = True
-        elif ticket_tier == "tier-c" and not referenced_reqs:
-            # ATT-9542 / Rule 4.1: tier-c tickets without behavior/REQ changes omit living REQ edits
+        elif deliv_tier == "tier-c" and not referenced_reqs:
+            # ATT-9542 / ATT-10509 / Rule 4.1: tier-c (incl. auto-escalated) without behavior/REQ changes omit living REQ edits
             living_doc_pass = True
         else:
             living_doc_pass = False
@@ -11916,6 +12003,7 @@ def qa_audit(
             "key": key,
             "summary": summary,
             "tier": ticket_tier,
+            "auto_escalated_origin": auto_esc_origin,
             "deliv_pass": deliv_pass,
             "gate_pass": gate_pass,
             "role_sep_pass": role_sep_pass,
@@ -12430,6 +12518,8 @@ USAGE_TEXT = (
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
     "  ensure-weekly-reviews [--force] [--claude-completion]\n"
     "                                                        Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
+    "  draw-weekly-qa-sample [--week YYYY-KWww] [--ticket KEY] [--seed N] [--out-meta FILE | --no-meta] [--persist] [--json]\n"
+    "                                                        Draw/finalize stratified >=5% weekly QA sample using resolved + Final Review (Human), excluding ceremony tickets and persisting full candidate pool\n"
     "  ensure-claude-completion-reviews [--domain SLICE] [--limit N] [--dry-run] [--rank-top]\n"
     "                                                        Schedule Claude-completion code-review tickets for AUDITED_GEMINI_ONLY / PENDING* slices at their recorded SHA (ATT-10516)\n"
     "  post-hoc-rereview-next [--limit N] [--priority P0|P1|P2] [--json]\n"
@@ -12477,7 +12567,7 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--lint-status <S>] [--lint-errors <N>] [--lint-seconds <SEC>] [--lint-xml <FILE>] [--lint-baseline <FILE>] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
     "  qa-audit [--sprint <ID|NAME> | --weekly <YYYY-KWww>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
@@ -12553,6 +12643,28 @@ def _parse_cli_opts(args, val_flags=(), bool_flags=()):
             pos.append(a)
         i += 1
     return opts, pos
+
+
+def _run_draw_weekly_qa_sample_cli(remaining_argv, active_role="qa"):
+    import argparse
+    ap = argparse.ArgumentParser(prog="jira_util.py draw-weekly-qa-sample")
+    ap.add_argument("--week", default=None)
+    ap.add_argument("--ticket", default=None)
+    ap.add_argument("--seed", type=int, default=None)
+    meta_grp = ap.add_mutually_exclusive_group()
+    meta_grp.add_argument("--out-meta", default=None)
+    meta_grp.add_argument("--no-meta", action="store_true")
+    ap.add_argument("--persist", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ns = ap.parse_args(remaining_argv[1:])
+    try:
+        wk_lbl, _, _ = _resolve_strict_iso_week(week=ns.week)
+        meta_path = None if ns.no_meta else (ns.out_meta or os.path.join(os.path.abspath(os.path.join(_tools_dir, "..")), "docs", "engineering", "qa_audits", f"weekly_qa_{wk_lbl.replace('-', '_')}_pool.json"))
+        res_meta = draw_weekly_qa_sample(week=wk_lbl, ticket_key=ns.ticket, role=active_role, seed=ns.seed, out_meta=meta_path, persist_jira=ns.persist)
+    except ValueError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(res_meta, indent=2, ensure_ascii=False) if ns.json else f"Weekly QA sample {res_meta['week']}: N={res_meta['population_size']}, selected={res_meta['selected_keys']}, ceremony_excluded={res_meta['ceremony_excluded_count']}")
 
 
 if __name__ == "__main__":
@@ -12672,6 +12784,8 @@ if __name__ == "__main__":
             ensure_prior_week_method_scorecard_recorded(repo_root=repo_root_cli, role=active_role)
         except Exception as exc:
             print(f"Warning: Failed to backfill prior-week method scorecard during ensure-weekly-reviews: {exc}", file=sys.stderr)
+    elif cmd in ("draw-weekly-qa-sample", "draw_weekly_qa_sample"):
+        _run_draw_weekly_qa_sample_cli(remaining_argv, active_role=active_role)
     elif cmd in ("ensure-claude-completion-reviews", "ensure_claude_completion_reviews", "claude-completion-reviews"):
         domains_arg = []
         limit_arg = None
@@ -13063,113 +13177,50 @@ if __name__ == "__main__":
             idx += 1
         export_gates(sprint_arg=sprint_arg, out_path=out_arg, role=active_role)
     elif cmd in ("export-test-evidence", "export_test_evidence"):
-        sprint_arg = None
-        release_arg = None
-        target_arg = None
-        out_arg = None
-        results_dir_arg = None
-        repo_root_arg = None
-        snapshot_to_arg = None
-        commit_arg = None
-        no_kover_arg = False
-        archive_batch_arg = False
-        preserve_batches_arg = True
-        fresh_batches_arg = False
-        merge_dirs_arg = []
-        min_tests_arg = None
-        allow_failure_arg = False
-        force_arg = False
-        idx = 1
+        opts = {k: None for k in (
+            "sprint", "release", "target", "out-dir", "test-results-dir", "repo-root",
+            "snapshot-to", "commit", "min-tests", "lint-status", "lint-errors",
+            "lint-seconds", "lint-baseline",
+        )}
+        bool_flags = {"--archive-batch": False, "--fresh-batches": False, "--no-preserve-batches": False,
+                      "--allow-failure": False, "--no-kover": False, "--force": False}
+        merge_dirs_arg, lint_xml_arg, idx = [], [], 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
-            if a.startswith("--sprint="):
-                sprint_arg = a.split("=", 1)[1]
-            elif a == "--sprint" and idx + 1 < len(remaining_argv):
-                sprint_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--release="):
-                release_arg = a.split("=", 1)[1]
-            elif a == "--release" and idx + 1 < len(remaining_argv):
-                release_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--target="):
-                target_arg = a.split("=", 1)[1]
-            elif a == "--target" and idx + 1 < len(remaining_argv):
-                target_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--out-dir="):
-                out_arg = a.split("=", 1)[1]
-            elif a == "--out-dir" and idx + 1 < len(remaining_argv):
-                out_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--test-results-dir="):
-                results_dir_arg = a.split("=", 1)[1]
-            elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
-                results_dir_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--repo-root="):
-                repo_root_arg = a.split("=", 1)[1]
-            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
-                repo_root_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--snapshot-to="):
-                snapshot_to_arg = a.split("=", 1)[1]
-            elif a == "--snapshot-to" and idx + 1 < len(remaining_argv):
-                snapshot_to_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--commit="):
-                commit_arg = a.split("=", 1)[1]
-            elif a == "--commit" and idx + 1 < len(remaining_argv):
-                commit_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--merge-results-dir=") or a.startswith("--batch-dir="):
-                merge_dirs_arg.append(a.split("=", 1)[1])
-            elif a in ("--merge-results-dir", "--batch-dir") and idx + 1 < len(remaining_argv):
-                merge_dirs_arg.append(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--min-tests="):
-                min_tests_arg = int(a.split("=", 1)[1])
-            elif a == "--min-tests" and idx + 1 < len(remaining_argv):
-                min_tests_arg = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a == "--archive-batch":
-                archive_batch_arg = True
-            elif a == "--fresh-batches":
-                fresh_batches_arg = True
-            elif a == "--no-preserve-batches":
-                preserve_batches_arg = False
-            elif a == "--allow-failure":
-                allow_failure_arg = True
-            elif a == "--no-kover":
-                no_kover_arg = True
-            elif a == "--force":
-                force_arg = True
+            flag, eq_val = (a.split("=", 1)[0], a.split("=", 1)[1]) if "=" in a else (a, None)
+            if flag in ("--merge-results-dir", "--batch-dir", "--lint-xml") and (eq_val is not None or idx + 1 < len(remaining_argv)):
+                val = eq_val if eq_val is not None else remaining_argv[idx + 1]
+                idx += 0 if eq_val is not None else 1
+                (lint_xml_arg if flag == "--lint-xml" else merge_dirs_arg).append(val)
+            elif flag.lstrip("-") in opts and (eq_val is not None or idx + 1 < len(remaining_argv)):
+                val = eq_val if eq_val is not None else remaining_argv[idx + 1]
+                idx += 0 if eq_val is not None else 1
+                opts[flag.lstrip("-")] = val
+            elif a in bool_flags:
+                bool_flags[a] = True
             elif a.startswith("--"):
                 print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
                 sys.exit(1)
-            elif not sprint_arg and not release_arg and not target_arg:
-                sprint_arg = a
+            elif not opts["sprint"] and not opts["release"] and not opts["target"]:
+                opts["sprint"] = a
             idx += 1
-        effective_min_tests = None if (snapshot_to_arg or archive_batch_arg) else (100 if min_tests_arg is None else min_tests_arg)
         try:
+            eff_min = None if (opts["snapshot-to"] or bool_flags["--archive-batch"]) else (
+                100 if opts["min-tests"] is None else int(opts["min-tests"])
+            )
             export_test_evidence(
-                sprint_arg=sprint_arg,
-                release_arg=release_arg,
-                target_arg=target_arg,
-                out_dir=out_arg,
-                test_results_dir=results_dir_arg,
-                skip_kover=no_kover_arg,
-                role=active_role,
-                merge_results_dirs=merge_dirs_arg or None,
-                min_tests=effective_min_tests,
-                allow_failure=allow_failure_arg,
-                snapshot_to=snapshot_to_arg,
-                archive_batch=archive_batch_arg,
-                preserve_batches=preserve_batches_arg,
-                fresh_batches=fresh_batches_arg,
-                commit_sha=commit_arg,
-                repo_root=repo_root_arg,
-                force=force_arg,
+                sprint_arg=opts["sprint"], release_arg=opts["release"], target_arg=opts["target"],
+                out_dir=opts["out-dir"], test_results_dir=opts["test-results-dir"],
+                skip_kover=bool_flags["--no-kover"], role=active_role,
+                merge_results_dirs=merge_dirs_arg or None, min_tests=eff_min,
+                allow_failure=bool_flags["--allow-failure"], snapshot_to=opts["snapshot-to"],
+                archive_batch=bool_flags["--archive-batch"],
+                preserve_batches=not bool_flags["--no-preserve-batches"],
+                fresh_batches=bool_flags["--fresh-batches"], commit_sha=opts["commit"],
+                repo_root=opts["repo-root"], force=bool_flags["--force"],
+                lint_status=opts["lint-status"], lint_errors=opts["lint-errors"],
+                lint_seconds=opts["lint-seconds"], lint_xml_paths=lint_xml_arg or None,
+                lint_baseline_path=opts["lint-baseline"],
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)

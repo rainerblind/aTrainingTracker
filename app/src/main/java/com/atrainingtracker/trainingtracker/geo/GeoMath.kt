@@ -73,7 +73,115 @@ object GeoMath {
     const val DEFAULT_ELEVATION_GAIN_HYSTERESIS_METERS = 2.0
 
     private const val MIN_COS_LAT = 1e-6
+    private const val MIN_POLAR_COS_LAT = 0.01
+    private const val MIN_DEGREE_METERS_FLOOR = 1.0
     private const val MIN_SEGMENT_LEN_SQ = 1e-14
+    private const val FULL_CIRCLE_DEGREES = 360.0
+    private const val HALF_CIRCLE_DEGREES = 180.0
+    private const val MAX_LATITUDE_DEGREES = 90.0
+
+    // WGS-84 meridional and parallel arc expansion coefficients (meters per degree)
+    private const val LAT_DEG_M1 = 111132.92
+    private const val LAT_DEG_M2 = -559.82
+    private const val LAT_DEG_M3 = 1.175
+    private const val LAT_DEG_M4 = -0.0023
+    private const val LAT_DEG_HARM2 = 2.0
+    private const val LAT_DEG_HARM4 = 4.0
+    private const val LAT_DEG_HARM6 = 6.0
+
+    private const val LON_DEG_P1 = 111412.84
+    private const val LON_DEG_P2 = -93.5
+    private const val LON_DEG_P3 = 0.118
+    private const val LON_DEG_HARM3 = 3.0
+    private const val LON_DEG_HARM5 = 5.0
+
+    /**
+     * Normalizes a longitude in degrees to `[-180.0, 180.0]`.
+     */
+    @JvmStatic
+    fun normalizeLongitude(longitude: Double): Double = when {
+        !longitude.isFinite() -> Double.NaN
+        longitude in -HALF_CIRCLE_DEGREES..HALF_CIRCLE_DEGREES -> longitude
+        else -> wrapSignedHalfCircle(longitude)
+    }
+
+    /**
+     * Wraps a signed longitude delta in degrees into `[-180.0, 180.0]` for antimeridian-safe spans.
+     */
+    @JvmStatic
+    fun wrapDeltaLongitude(deltaLongitude: Double): Double = when {
+        !deltaLongitude.isFinite() -> 0.0
+        deltaLongitude in -HALF_CIRCLE_DEGREES..HALF_CIRCLE_DEGREES -> deltaLongitude
+        else -> wrapSignedHalfCircle(deltaLongitude)
+    }
+
+    private fun wrapSignedHalfCircle(degrees: Double): Double {
+        val wrapped = ((degrees + HALF_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES + FULL_CIRCLE_DEGREES) %
+            FULL_CIRCLE_DEGREES - HALF_CIRCLE_DEGREES
+        return if (wrapped == -HALF_CIRCLE_DEGREES && degrees > 0.0) HALF_CIRCLE_DEGREES else wrapped
+    }
+
+    /**
+     * Computes the length of one degree of latitude in meters at [latitude] on the WGS-84 ellipsoid.
+     */
+    @JvmStatic
+    fun latitudeDegreeInMeters(latitude: Double): Double {
+        if (!latitude.isFinite()) return Double.NaN
+        val latRad = Math.toRadians(latitude.coerceIn(-MAX_LATITUDE_DEGREES, MAX_LATITUDE_DEGREES))
+        return LAT_DEG_M1 +
+            LAT_DEG_M2 * cos(LAT_DEG_HARM2 * latRad) +
+            LAT_DEG_M3 * cos(LAT_DEG_HARM4 * latRad) +
+            LAT_DEG_M4 * cos(LAT_DEG_HARM6 * latRad)
+    }
+
+    /**
+     * Computes the length of one degree of latitude in meters at [latLng] on the WGS-84 ellipsoid.
+     */
+    @JvmStatic
+    fun latitudeDegreeInMeters(latLng: LatLng): Double = latitudeDegreeInMeters(latLng.latitude)
+
+    /**
+     * Computes the length of one degree of longitude in meters at [latitude] on the WGS-84 ellipsoid.
+     */
+    @JvmStatic
+    fun longitudeDegreeInMeters(latitude: Double): Double {
+        if (!latitude.isFinite()) return Double.NaN
+        val latRad = Math.toRadians(latitude.coerceIn(-MAX_LATITUDE_DEGREES, MAX_LATITUDE_DEGREES))
+        return (
+            LON_DEG_P1 * cos(latRad) +
+                LON_DEG_P2 * cos(LON_DEG_HARM3 * latRad) +
+                LON_DEG_P3 * cos(LON_DEG_HARM5 * latRad)
+            ).coerceAtLeast(0.0)
+    }
+
+    /**
+     * Computes the length of one degree of longitude in meters at [latLng] on the WGS-84 ellipsoid.
+     */
+    @JvmStatic
+    fun longitudeDegreeInMeters(latLng: LatLng): Double = longitudeDegreeInMeters(latLng.latitude)
+
+    /**
+     * Converts a north-south distance in [meters] at [latitude] into a latitude degree delta
+     * using WGS-84 [latitudeDegreeInMeters] (`REQ-GEO-005.2`).
+     */
+    @JvmStatic
+    fun metersToLatitudeDegrees(meters: Double, latitude: Double): Double {
+        if (!meters.isFinite() || !latitude.isFinite()) return Double.NaN
+        val latDegMeters = latitudeDegreeInMeters(latitude).coerceAtLeast(MIN_DEGREE_METERS_FLOOR)
+        return meters / latDegMeters
+    }
+
+    /**
+     * Converts an east-west distance in [meters] at [latitude] into a longitude degree delta
+     * using WGS-84 [longitudeDegreeInMeters] with polar floor clamping (`REQ-GEO-005.2`).
+     */
+    @JvmStatic
+    fun metersToLongitudeDegrees(meters: Double, latitude: Double): Double {
+        if (!meters.isFinite() || !latitude.isFinite()) return Double.NaN
+        val minLonDegMeters = latitudeDegreeInMeters(latitude) * MIN_POLAR_COS_LAT
+        val lonDegMeters = longitudeDegreeInMeters(latitude).coerceAtLeast(minLonDegMeters)
+        return meters / lonDegMeters
+    }
 
     /**
      * Orthogonally projects `(pointLat, pointLng)` onto the geographic line segment
@@ -105,12 +213,13 @@ object GeoMath {
         val meanLatRad = Math.toRadians((startLat + endLat) / 2.0)
         val cosPhi = cos(meanLatRad).coerceAtLeast(MIN_COS_LAT)
 
-        val dX = (endLng - startLng) * cosPhi
+        val dLng = wrapDeltaLongitude(endLng - startLng)
+        val dX = dLng * cosPhi
         val dY = endLat - startLat
         val segLenSq = dX * dX + dY * dY
 
         val t = if (segLenSq.isFinite() && segLenSq > MIN_SEGMENT_LEN_SQ) {
-            val pX = (pointLng - startLng) * cosPhi
+            val pX = wrapDeltaLongitude(pointLng - startLng) * cosPhi
             val pY = pointLat - startLat
             val rawT = (pX * dX + pY * dY) / segLenSq
             if (rawT.isFinite()) rawT.coerceIn(0.0, 1.0) else 0.0
@@ -119,7 +228,7 @@ object GeoMath {
         }
 
         val projLat = startLat + t * (endLat - startLat)
-        val projLng = startLng + t * (endLng - startLng)
+        val projLng = normalizeLongitude(startLng + t * dLng)
         val rawCrossTrack = GeoUtils.haversineDistanceMeters(pointLat, pointLng, projLat, projLng)
         val crossTrack = if (rawCrossTrack.isFinite()) rawCrossTrack else Double.POSITIVE_INFINITY
 
