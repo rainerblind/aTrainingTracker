@@ -101,6 +101,8 @@ class TelemetryMetricGraphZoneColorUiTest {
             "docs/engineering/test_evidence/tickets/ATT-10831/screenshots/att10831_z1_z2_palette_parity_light_dark.png"
         const val ATT10831_AMOLED_SCREENSHOT_REL_PATH =
             "docs/engineering/test_evidence/tickets/ATT-10831/screenshots/att10831_z1_z2_palette_parity_amoled.png"
+        const val ATT10238_SCREENSHOT_REL_PATH =
+            "docs/engineering/test_evidence/tickets/ATT-10238/screenshots/att10238_z1_z2_marginal_parity_light_dark_amoled.png"
     }
 
     @Test
@@ -1030,5 +1032,120 @@ class TelemetryMetricGraphZoneColorUiTest {
             trackedRelativePath = ATT10831_AMOLED_SCREENSHOT_REL_PATH
         )
         assertTrue("Rule 8.5 AMOLED parity screenshot must exist", outFile.exists() && outFile.length() > 5_000L)
+    }
+
+    /**
+     * TST-UI-2821.1 / Rule 8.5 (ATT-10238): Verifies refactored [TelemetryMetricGraph] with
+     * polymorphic [MetricChartSpec] and unified [drawMarginalZoneDistribution] across Light, Dark,
+     * and AMOLED themes for a realistic Z1+Z2 HR scenario alongside both Portrait inline marginal
+     * bars and Landscape [AlignedMarginalZoneDistribution] (canonical `#7FFF00` Z1 vs `#008000` Z2).
+     */
+    @Tst("TST-UI-2821.1")
+    @Test
+    fun renderAtt10238Z1Z2MarginalParity_lightDarkAmoled_tstUi2821_1() {
+        val hrThresholds = HeartRateZoneThresholds(139, 151, 164, 176)
+        val hrPoints = listOf(
+            PathPoint(distance = 0.0, latLng = ORIGIN, timeSec = 0L, hr = 96),
+            PathPoint(distance = 400.0, latLng = ORIGIN, timeSec = 140L, hr = 122),
+            PathPoint(distance = 800.0, latLng = ORIGIN, timeSec = 280L, hr = 135),
+            PathPoint(distance = 1200.0, latLng = ORIGIN, timeSec = 420L, hr = 143),
+            PathPoint(distance = 1600.0, latLng = ORIGIN, timeSec = 560L, hr = 149),
+            PathPoint(distance = 2000.0, latLng = ORIGIN, timeSec = 700L, hr = 144),
+            PathPoint(distance = 2400.0, latLng = ORIGIN, timeSec = 840L, hr = 131)
+        )
+        val z1Z2Distribution = ZoneDistributionData(
+            totalActiveTimeSec = 840L,
+            entries = listOf(
+                ZoneTimeEntry(1, 0, 504L, 60f, TTColor.Zone1),
+                ZoneTimeEntry(2, 0, 336L, 40f, TTColor.Zone2),
+                ZoneTimeEntry(3, 0, 0L, 0f, TTColor.Zone3),
+                ZoneTimeEntry(4, 0, 0L, 0f, TTColor.Zone4),
+                ZoneTimeEntry(5, 0, 0L, 0f, TTColor.Zone5)
+            )
+        )
+        val bands = TelemetryZoneMath.calculateHeartRateZoneBands(hrThresholds, 91.0, 154.0)
+
+        composeTestRule.setContent {
+            Column(
+                modifier = Modifier
+                    .width(680.dp)
+                    .background(Color(0xFF777777))
+                    .padding(6.dp)
+                    .testTag("att10238_parity_root"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple("Light — Z1+Z2 Curve + Unified Marginal Bars", false, false),
+                    Triple("Dark — Z1+Z2 Curve + Unified Marginal Bars", true, false),
+                    Triple("AMOLED — Z1+Z2 Curve + Unified Marginal Bars", true, true)
+                ).forEachIndexed { idx, (label, isDark, isAmoled) ->
+                    ATrainingTrackerTheme(darkTheme = isDark, amoled = isAmoled, setWindowColors = false) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                TelemetryMetricGraph(
+                                    pathPoints = hrPoints,
+                                    metricType = TelemetryMetricType.HEART_RATE,
+                                    currentDistance = 1200.0,
+                                    onDistanceSelected = {},
+                                    bSportType = BSportType.RUN,
+                                    hrZoneThresholds = hrThresholds,
+                                    zoneDistribution = z1Z2Distribution,
+                                    zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                                    enableGestures = false,
+                                    headerTitle = "Heart Rate (Z1+Z2)",
+                                    modifier = Modifier
+                                        .weight(0.68f)
+                                        .testTag("att10238_graph_$idx")
+                                )
+                                AlignedMarginalZoneDistribution(
+                                    zoneDistribution = z1Z2Distribution,
+                                    zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                                    zoneBands = bands,
+                                    dataMin = 91.0,
+                                    dataMax = 154.0,
+                                    metricType = TelemetryMetricType.HEART_RATE,
+                                    thresholdDashes = listOf(139.0, 151.0),
+                                    modifier = Modifier
+                                        .weight(0.32f)
+                                        .testTag("att10238_marginal_$idx")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        for (idx in 0..2) {
+            val graphBmp = composeTestRule.onNodeWithTag("att10238_graph_$idx").captureToImage().asAndroidBitmap()
+            val marginalBmp = composeTestRule.onNodeWithTag("att10238_marginal_$idx").captureToImage().asAndroidBitmap()
+            assertTrue("Theme $idx graph must contain canonical Z1 (#7FFF00)", bitmapContainsColorNear(graphBmp, TTColor.Zone1, tolerance = 24))
+            assertTrue("Theme $idx graph must contain canonical Z2 (#008000)", bitmapContainsColorNear(graphBmp, TTColor.Zone2, tolerance = 24))
+            assertTrue("Theme $idx marginal pane must contain canonical Z1 (#7FFF00)", bitmapContainsColorNear(marginalBmp, TTColor.Zone1, tolerance = 35))
+            assertTrue("Theme $idx marginal pane must contain canonical Z2 (#008000)", bitmapContainsColorNear(marginalBmp, TTColor.Zone2, tolerance = 35))
+        }
+
+        val compositeBmp = composeTestRule.onNodeWithTag("att10238_parity_root").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = ATT10238_SCREENSHOT_REL_PATH
+        )
+        assertTrue("Rule 8.5 ATT-10238 screenshot must exist", outFile.exists() && outFile.length() > 5_000L)
     }
 }

@@ -294,7 +294,7 @@ class TestAutoGate(unittest.TestCase):
 
         live_thr, live_baseline = auto_gate._load_monolith_loc_baseline()
         self.assertEqual(live_thr, 1500)
-        self.assertEqual(len(live_baseline), 12)
+        self.assertEqual(len(live_baseline), 11)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3220)
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"], 1635)
 

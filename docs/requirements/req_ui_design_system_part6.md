@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.78  
+**Version**: 1.0.80  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 63
+**Total Requirements**: 64
 
 ---
 
@@ -2025,6 +2025,28 @@
   3. *Root Reason for Existing Formulation*: Early equipment/sportingjourney composables predated `ATT-5399` (`AppModalBottomSheet`), `ATT-9799`/`ATT-9809` (`DestructiveConfirmButton`), `ATT-10039` (`supportsEquipmentLinking`), and `ATT-10266` (`safePrimaryLocale()`).
   4. *Preservation of Core Invariants*: Preserves all `WheelPositionSelectionDialog` test tags and 4 production callers, `EquipmentSensorMatrixScreenTest` dimension constants (`STICKY_COLUMN_WIDTH = 184.dp`, `HEADER_ROW_HEIGHT = 60.dp`), `EditEquipmentDialogContractTest`, `EquipmentSensorsUiPolishContractTest`, `EquipmentCardSpacingContractTest`, pure-JVM formatter defaults (`"mm"`, `"W/bpm"`, `"m/min/bpm"`, `"yd/min/bpm"`), and single-row `YearPillStrip` ergonomics.
 
+### REQ-UI-2821: TelemetryMetricGraph Polymorphic MetricChartSpec Registry, Monolith Decomposition, Chart Detekt Burn-Down & Behavioral Test Coverage (`ATT-10238`) [Verified]
+- **Tests**: `TST-UI-2821`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `TelemetryMetricGraph.kt`, `MetricChartSpec.kt`, `TelemetryMetricGraphState.kt`, `TelemetryMetricGraphRenderer.kt`, `TelemetryMarginalZoneRenderer.kt`, `TelemetryZoneMath.kt`, `TelemetryChartCacheHelpers.kt`, `TelemetryMetricUtils.kt`, `TelemetryOverlayComponents.kt`, `app/detekt-baseline.xml`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Remediates KW50 `ATT-10183` Part A (`ATT-10238`, Epic `ATT-6033`): `TelemetryMetricGraph.kt` grew to 1,882 LoC with a 43-key `remember(...)`, 7 separate `when (metricType)` switches, duplicated portrait/landscape marginal zone bar loops, 146 Detekt baseline entries across the 5 telemetry chart files, and missing direct unit/Compose tests for `TelemetryChartCacheHelpers.kt` and `TelemetryOverlayComponents.kt`.
+- **Description**:
+  1. *Polymorphic `MetricChartSpec` Registry & Monolith Decomposition (`REQ-UI-2821.1`)*: `TelemetryMetricGraph.kt` SHALL dispatch all metric-specific Y-axis bounds, zone/form bands, threshold dashes, non-zoned histogram recoloring, fallback reference guidelines, intermediate axis-label eligibility, and fill baseline calculations through an exhaustive polymorphic `MetricChartSpec` registry covering all 16 `TelemetryMetricType` entries, decompose the 43-key `remember(...)` into cohesive immutable state holders (keeping `currentDistance` scrub state outside cache keys per `REQ-UI-2803.2`), unify portrait and landscape marginal zone bar rendering into a shared helper, and reduce `TelemetryMetricGraph.kt` cleanly below `1,000` LoC while preserving `TelemetryMetricGraph`, `AlignedMarginalZoneDistribution`, and `AlignedMarginalLinearDistribution` public entry points and the Canonical Physiological Zone Palette Invariant (`TTColor.Zone1..Zone6` verbatim across Light/Dark/AMOLED; `Zone7` Dark fallback only; `ATT-10831`).
+  2. *Chart Detekt Debt Burn-Down (`REQ-UI-2821.2`)*: `TelemetryMetricGraph.kt`, `TelemetryZoneMath.kt`, `TelemetryChartCacheHelpers.kt`, `TelemetryMetricUtils.kt`, and `TelemetryOverlayComponents.kt` (plus any newly extracted chart files) SHALL pass `:app:detekt` with `0` weighted issues while burning down all `146` existing baseline entries across those 5 files in `app/detekt-baseline.xml` cleanly with zero new baseline entries.
+  3. *Behavioral JVM/Compose Tests & `@Tst` Traceability (`REQ-UI-2821.3`)*: Direct behavioral JVM and Robolectric Compose UI test suites (`§5.4`, `REQ-PRO-132`, zero `Class.forName` reflection stubs or `File.readText()` source greps) annotated with `@Tst` SHALL verify the polymorphic `MetricChartSpec` registry across all 16 metrics, `TelemetryChartCacheHelpers` geometry/downsampling/overlay caching, and `TelemetryOverlayComponents` formatting/header/interactive dropdown behavior alongside all existing `ui/map/` tests.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `TelemetryMetricGraph.kt` after refactoring, *When* inspected and executed across all 16 `TelemetryMetricType` variants in Portrait and Landscape modes, *Then* all metric-specific branching dispatches through `MetricChartSpec`, portrait and landscape marginal zone bar rendering shares one unified helper, the 43-key `remember(...)` is decomposed into immutable state holders with zero scrub-triggered cache rebuilds, `TelemetryMetricGraph.kt` is `< 1,000` LoC, and `Z1..Z6` canonical zone colors match verbatim across Light, Dark, and AMOLED.
+  • *Given* `app/detekt-baseline.xml` and the 5 target chart files, *When* `./gradlew :app:detekt` and `check_static_analysis_baselines.py --require-pmd` run, *Then* `:app:detekt` passes with `0` issues and all `146` baseline entries for those 5 files are burned down to `0` (strictly non-increasing baseline).
+  • *Given* the new `MetricChartSpec`, `TelemetryChartCacheHelpers`, and `TelemetryOverlayComponents` test suites, *When* running `:app:testDebugUnitTest`, *Then* 100% of behavioral JVM/Compose tests and existing `ui/map/` tests pass alongside `SourceTextReadingAuditContractTest`, `UiReflectionOnlyTestAuditContractTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-206`, `REQ-UI-251`, `REQ-UI-431`, `REQ-UI-2789`, `REQ-UI-2797`, `REQ-UI-2798`, and `REQ-UI-2803` without changing user-visible chart behavior.
+  2. *Historical Origin & Commit Trace*: Incremental feature additions across `ATT-1740`, `ATT-2145`, `ATT-2147`, `ATT-8134`, `ATT-9164`, `ATT-9170`, `ATT-9969`, `ATT-10308`, `ATT-10831`.
+  3. *Root Reason for Existing Formulation*: Rapid evolution from 3 metrics (`HR`/`Speed`/`Power`) to 16 metrics accumulated parallel `when (metricType)` switches and loose `remember(...)` keys inside a single composable.
+  4. *Preservation of Core Invariants*: Preserves `ATT-10831` canonical `Z1..Z6` zone colors, `REQ-UI-2803.2` zero-allocation 60-Hz scrubbing cache, `Rule 64` 50dp/72-28 alignment, `Rule 69`/`70` histogram clamping, and `TelemetryMetricGraphKt` public composable signatures (`TelemetryMetricGraph`, `AlignedMarginalZoneDistribution`, `AlignedMarginalLinearDistribution`).
+
 ---
 
 ## 5. Retired & Superseded Requirements (Traceability Archive)
@@ -2109,3 +2131,5 @@
 | `1.0.76` | 2026-12-26 | Lane 3 Author (`ATT-10266`, `--as agent1`) | `ATT-10266` | Stage 6 Bounce 1/5 heal on `REQ-UI-2818`: anchored Add-Entry `initialTimestampMs` via `remember(initialMetric)` to prevent parent-recomposition draft wipe, added `.heightIn(min = 48.dp)` to `MetricSummaryCard` header `Row` for symmetric paired `FTP | W/kg` heights, raised `AlcoholPortionSelector` to `>= 48.dp` + `TextOverflow.Ellipsis` and aligned `PinnedLiveHrvBar` KDoc (`48.dp`), wrapped `CpEstimatorApplyButton` cleanly on 2 centered lines for full W/kJ legibility at `360.dp`/`130%`, and refreshed full unclipped `360.dp`/`130%` DE/PL & live `emulator-5554` PNGs (`CRASH_BUFFER_LEN=0`). |
 | `1.0.77` | 2026-12-26 | Lane 3 Author (`ATT-10271`, `--as agent1`) | `ATT-10271` | Added `[Planned]` `REQ-UI-2819` (`.1`–`.3`, linked to `TST-UI-2819` `v1.0.101`) for `ATT-10176` `G-09`..`G-11` `ui/sportingjourney` & `ui/equipment` Design Guideline alignment (`WheelPositionSelectionDialog` `AppModalBottomSheet` + `DestructiveConfirmButton` + single `onDismiss`, `EquipmentTabsScreen` ellipsis/explicit icon/no shadowing, `EditEquipmentDialog` `supportsEquipmentLinking`, `>= 48.dp` touch targets on `matrix_guidance_button` & `YearPill`, `6` `safePainterResource` sites, `16` `safePrimaryLocale()` sites, `9` missing `@Preview` files, and 9-locale unit localization). |
 | `1.0.78` | 2026-12-26 | Lane 3 Author (`ATT-10271`, `--as agent1`) | `ATT-10271` | Promoted `REQ-UI-2819` (`.1`–`.3`, symmetric with `TST-UI-2819` `v1.0.102`) to `[Verified]` (`338/338` Tier-1 targeted unit/Compose/contract tests PASS across `53` suites incl. `EquipmentAndSportingJourneyDesignGuidelineUiTest 6/6`, `WheelPositionSelectionDialogUiTest 4/4`, `TranslationParityTest 12/12`, `DeadCodeEliminationContractTest 6/6`, `GlobalDeleteContextMenuAuditTest 6/6`; `:app:detekt` `0` issues; `0` compiler warnings on modified production files; `9` compressed `Rule 8.5` PNGs incl. Light/Dark/AMOLED, DE/PL `360.dp` `130%`, and live `emulator-5554` audited via `read_file` with `0` crashes in `logcat -b crash`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10271/`). |
+| `1.0.79` | 2026-12-26 | Lane 1 Author (`ATT-10238`, `--as agent1`) | `ATT-10238` | Added `[Planned]` `REQ-UI-2821` (`.1`–`.3`, linked to `TST-UI-2821` `v1.0.103`) for `TelemetryMetricGraph` polymorphic `MetricChartSpec` registry, monolith decomposition (`< 1,000` LoC), unified portrait/landscape marginal zone bars, 146-entry chart Detekt burn-down, and behavioral tests (`0` `strings*.xml` edits; `Rule 8.7`: net-new extracted `.kt` filenames grounded in Stage 4/5). |
+| `1.0.80` | 2026-12-26 | Lane 1 Author (`ATT-10238`, `--as agent1`) | `ATT-10238` | Promoted `REQ-UI-2821` (`.1`–`.3`, symmetric with `TST-UI-2821` `v1.0.104`) to `[Verified]` and grounded `MetricChartSpec.kt` (`695` LoC), `TelemetryMetricGraphState.kt` (`529` LoC), `TelemetryMetricGraphRenderer.kt` (`845` LoC), and `TelemetryMarginalZoneRenderer.kt` (`175` LoC) alongside `TelemetryMetricGraph.kt` (`1,882 -> 725` LoC, monolith baseline `12 -> 11`): `232/232` PASS across `34` suites, `:app:detekt` `0` weighted issues with `146 -> 0` chart baseline burn-down (`7,387 -> 7,241`), `Rule 8.5` Light/Dark/AMOLED `Z1+Z2` + marginal histogram PNG & live `emulator-5554` smoke (`CRASH_BUFFER_LEN=0`, `FATAL_HITS=0`) visually audited via `read_file`, SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10238/`. |

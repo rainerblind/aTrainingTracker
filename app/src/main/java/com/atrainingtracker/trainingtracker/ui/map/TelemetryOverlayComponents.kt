@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
@@ -84,6 +85,10 @@ import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private const val OVERLAY_PALETTE_SIZE = 4
+private const val OVERLAY_SCRUB_DOT_RADIUS_DP = 3
+private const val SINGLE_SOURCE_BORDER_ALPHA = 0.6f
+
 /**
  * Shared multi-sensor overlay helpers for [TelemetryMetricGraph] and [ElevationProfile]
  * (`REQ-PER-042.3`, `REQ-PER-044.3`, `REQ-UI-2798.2`). Handles chart-boundary unit conversion
@@ -99,20 +104,22 @@ internal fun overlayStrokeColor(
     isDarkSurface: Boolean = false,
     avoidZoneColors: Boolean = false
 ): Color {
-    if (avoidZoneColors) {
-        val token = when (index % 4) {
+    val slot = index % OVERLAY_PALETTE_SIZE
+    return if (avoidZoneColors) {
+        val token = when (slot) {
             0 -> TelemetryGraphColor.CYAN
             1 -> TelemetryGraphColor.THEME_DEFAULT
             2 -> TelemetryGraphColor.MAGENTA
             else -> TelemetryGraphColor.TEAL
         }
-        return if (isDarkSurface) token.darkColor else token.lightColor
-    }
-    return when (index % 4) {
-        0 -> TTColor.Zone2
-        1 -> TTColor.Zone4
-        2 -> TTColor.Zone5
-        else -> TTColor.Zone3
+        if (isDarkSurface) token.darkColor else token.lightColor
+    } else {
+        when (slot) {
+            0 -> TTColor.Zone2
+            1 -> TTColor.Zone4
+            2 -> TTColor.Zone5
+            else -> TTColor.Zone3
+        }
     }
 }
 
@@ -151,23 +158,25 @@ internal fun DrawScope.drawMultiSensorOverlayScrubDots(
     isTimeDomain: Boolean,
     cursorX: Float,
     metricType: TelemetryMetricType,
-    unit: MyUnits,
-    paceCeilingMinKm: Float,
     valueToY: (Double) -> Float,
+    unit: MyUnits = MyUnits.METRIC,
+    paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
     isDarkSurface: Boolean = false,
     avoidZoneColors: Boolean = false
 ) {
+    val dotRadiusPx = OVERLAY_SCRUB_DOT_RADIUS_DP.dp.toPx()
     for (series in overlaySeries) {
         val rawSample = TelemetryMetricUtils.findNearestSourceValue(series.points, targetValue, isTimeDomain)
-            ?: continue
-        val chartValue = resolveOverlayValueForChart(rawSample, metricType, unit, paceCeilingMinKm)
-            ?: continue
-        val colorIdx = allOverlaySeries.indexOfFirst { it.columnName == series.columnName }.coerceAtLeast(0)
-        drawCircle(
-            color = overlayStrokeColor(colorIdx, isDarkSurface = isDarkSurface, avoidZoneColors = avoidZoneColors),
-            radius = 3.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(cursorX, valueToY(chartValue))
-        )
+        val chartValue = rawSample?.let { resolveOverlayValueForChart(it, metricType, unit, paceCeilingMinKm) }
+        if (chartValue != null) {
+            val colorIdx = allOverlaySeries.indexOfFirst { it.columnName == series.columnName }.coerceAtLeast(0)
+            val color = overlayStrokeColor(colorIdx, isDarkSurface = isDarkSurface, avoidZoneColors = avoidZoneColors)
+            drawCircle(
+                color = color,
+                radius = dotRadiusPx,
+                center = Offset(cursorX, valueToY(chartValue))
+            )
+        }
     }
 }
 
@@ -185,8 +194,33 @@ internal fun formatOverlayScalarWithUnit(
     speedFormatter: SpeedFormatter? = null,
     gctLeftLabel: String = "L",
     gctRightLabel: String = "R"
+): String = if (!rawValue.isFinite()) {
+    "--"
+} else {
+    formatFiniteOverlayScalar(
+        rawValue = rawValue,
+        metricType = metricType,
+        unit = unit,
+        paceCeilingMinKm = paceCeilingMinKm,
+        locale = locale,
+        altitudeFormatter = altitudeFormatter,
+        speedFormatter = speedFormatter,
+        gctLeftLabel = gctLeftLabel,
+        gctRightLabel = gctRightLabel
+    )
+}
+
+private fun formatFiniteOverlayScalar(
+    rawValue: Double,
+    metricType: TelemetryMetricType,
+    unit: MyUnits,
+    paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
+    locale: Locale = Locale.getDefault(),
+    altitudeFormatter: AltitudeFormatter? = null,
+    speedFormatter: SpeedFormatter? = null,
+    gctLeftLabel: String = "L",
+    gctRightLabel: String = "R"
 ): String {
-    if (!rawValue.isFinite()) return "--"
     val usesGlobalDefaults = locale == Locale.getDefault() &&
         runCatching { TrainingApplication.getUnit() == unit }.getOrDefault(false)
     return when (metricType) {
@@ -359,7 +393,7 @@ internal fun SingleSourceAttributionPill(
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = SINGLE_SOURCE_BORDER_ALPHA)),
         modifier = modifier
             .testTag("single_source_attribution_${metricType.name}")
             .semantics(mergeDescendants = true) {
@@ -612,11 +646,16 @@ internal fun MultiSensorMeanLegendRow(
         for (series in activeOverlaySeries) {
             val colorIdx = overlaySeries.indexOfFirst { it.columnName == series.columnName }.coerceAtLeast(0)
             val label = resolveOverlaySourceLabel(series.sourceName)
+            val dotColor = overlayStrokeColor(
+                index = colorIdx,
+                isDarkSurface = isDarkSurface,
+                avoidZoneColors = avoidZoneColors
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(overlayStrokeColor(colorIdx, isDarkSurface = isDarkSurface, avoidZoneColors = avoidZoneColors), CircleShape)
+                        .background(dotColor, CircleShape)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -652,6 +691,11 @@ private fun MultiSensorOverlayDropdownMenu(
             val checked = series.columnName in enabledOverlayIds
             val meanLabel = formatMeanForMetric(metricType, series.meanValue, unit, paceCeilingMinKm)
             val label = resolveOverlaySourceLabel(series.sourceName)
+            val dotColor = overlayStrokeColor(
+                index = idx,
+                isDarkSurface = isDarkSurface,
+                avoidZoneColors = avoidZoneColors
+            )
             DropdownMenuItem(
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -660,7 +704,7 @@ private fun MultiSensorOverlayDropdownMenu(
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .background(overlayStrokeColor(idx, isDarkSurface = isDarkSurface, avoidZoneColors = avoidZoneColors), CircleShape)
+                                .background(dotColor, CircleShape)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -757,45 +801,66 @@ internal fun formatPrimaryActiveValueText(
     locale: Locale = Locale.getDefault(),
     altitudeFormatter: AltitudeFormatter? = null
 ): String? {
-    if (activePoint == null) return null
-    val extracted = TelemetryMetricUtils.extractMetricValue(
-        point = activePoint,
-        metricType = metricType,
-        unit = unit,
-        paceCeilingMinKm = paceCeilingMinKm
-    ) ?: return null
-    return when (metricType) {
-        TelemetryMetricType.HEART_RATE -> {
-            val base = "${extracted.toInt()} bpm"
-            val zone = hrZoneThresholds?.let {
-                " • Z${TelemetryZoneMath.determineHeartRateZone(extracted, it)}"
-            }.orEmpty()
-            "$base$zone"
-        }
-        TelemetryMetricType.POWER -> {
-            val base = "${extracted.toInt()} W"
-            val zone = powerZoneThresholds?.let {
-                " • Z${TelemetryZoneMath.determinePowerZone(extracted, it)}"
-            }.orEmpty()
-            "$base$zone"
-        }
-        TelemetryMetricType.CADENCE -> "${extracted.toInt()} rpm"
-        TelemetryMetricType.SPEED -> {
-            (speedFormatter ?: SpeedFormatter()).formatUserUnitWithUnits(extracted, unit, locale)
-        }
-        TelemetryMetricType.PACE -> {
-            (paceFormatter ?: PaceFormatter()).formatPaceMinutesWithUnits(extracted, unit)
-        }
-        TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", extracted)
-        TelemetryMetricType.ALTITUDE -> formatOverlayScalarWithUnit(
-            rawValue = extracted,
-            metricType = TelemetryMetricType.ALTITUDE,
+    val extracted = activePoint?.let {
+        TelemetryMetricUtils.extractMetricValue(
+            point = it,
+            metricType = metricType,
             unit = unit,
+            paceCeilingMinKm = paceCeilingMinKm
+        )
+    }
+    return extracted?.let { value ->
+        formatExtractedPrimaryValue(
+            extracted = value,
+            metricType = metricType,
+            hrZoneThresholds = hrZoneThresholds,
+            powerZoneThresholds = powerZoneThresholds,
+            unit = unit,
+            speedFormatter = speedFormatter,
+            paceFormatter = paceFormatter,
             locale = locale,
             altitudeFormatter = altitudeFormatter
         )
-        else -> null
     }
+}
+
+private fun formatExtractedPrimaryValue(
+    extracted: Double,
+    metricType: TelemetryMetricType,
+    hrZoneThresholds: HeartRateZoneThresholds? = null,
+    powerZoneThresholds: PowerZoneThresholds? = null,
+    unit: MyUnits = MyUnits.METRIC,
+    speedFormatter: SpeedFormatter? = null,
+    paceFormatter: PaceFormatter? = null,
+    locale: Locale = Locale.getDefault(),
+    altitudeFormatter: AltitudeFormatter? = null
+): String? = when (metricType) {
+    TelemetryMetricType.HEART_RATE -> {
+        val base = "${extracted.toInt()} bpm"
+        val zone = hrZoneThresholds?.let {
+            " • Z${TelemetryZoneMath.determineHeartRateZone(extracted, it)}"
+        }.orEmpty()
+        "$base$zone"
+    }
+    TelemetryMetricType.POWER -> {
+        val base = "${extracted.toInt()} W"
+        val zone = powerZoneThresholds?.let {
+            " • Z${TelemetryZoneMath.determinePowerZone(extracted, it)}"
+        }.orEmpty()
+        "$base$zone"
+    }
+    TelemetryMetricType.CADENCE -> "${extracted.toInt()} rpm"
+    TelemetryMetricType.SPEED -> (speedFormatter ?: SpeedFormatter()).formatUserUnitWithUnits(extracted, unit, locale)
+    TelemetryMetricType.PACE -> (paceFormatter ?: PaceFormatter()).formatPaceMinutesWithUnits(extracted, unit)
+    TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", extracted)
+    TelemetryMetricType.ALTITUDE -> formatOverlayScalarWithUnit(
+        rawValue = extracted,
+        metricType = TelemetryMetricType.ALTITUDE,
+        unit = unit,
+        locale = locale,
+        altitudeFormatter = altitudeFormatter
+    )
+    else -> null
 }
 
 @Preview(name = "Single-Source Header Light", showBackground = true, widthDp = 360)

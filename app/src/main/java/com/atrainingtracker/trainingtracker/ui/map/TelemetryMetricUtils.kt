@@ -40,18 +40,26 @@ import kotlin.math.abs
  */
 object TelemetryMetricUtils {
 
+    private const val MIN_VALID_PACE_SPEED_MPS = 0.55
+    private const val METERS_PER_KM = 1000.0
+    private const val SECONDS_PER_MINUTE_DOUBLE = 60.0
+    private const val SECONDS_PER_MINUTE_INT = 60
+    private const val MAX_PACE_MINUTES = 20.0
+    private const val HRV_MAX_CLEAN_ARTIFACT_RATE = 5.0
+    private const val METRIC_SHORT_SPAN_THRESHOLD_M = 1500
+    private const val ZERO_SNAP_EPSILON = 0.05
+    private const val DEFAULT_MILESTONE_MIN_SPACING_PX = 36f
+
+    /** Mathematical average symbol (`U+00D8`) used on telemetry Y-axis average reference labels (`REQ-UI-2797.2`). */
+    const val AVERAGE_SYMBOL = "\u00D8"
+
     /**
      * Efficiently searches for the nearest [PathPoint] to the given [targetValue] along the timeline
      * in O(log N) time using binary search (REQ-UI-260 / ATT-2031).
      *
-     * Exploits the monotonic ordering of [points] by distance (default) or elapsed seconds ([isTimeDomain] = true).
-     * Guarantees 100% numerical parity with linear `minByOrNull` nearest-neighbor resolution,
-     * including identical tie-breaking behavior (choosing the earlier point if distances are identical).
-     *
-     * @param points Chronologically recorded trackpoints (must be sorted monotonically).
-     * @param targetValue The target distance in meters, or target time in seconds.
-     * @param isTimeDomain When true, matches against [PathPoint.timeSec]; when false, matches against [PathPoint.distance].
-     * @return The closest [PathPoint] in [points], or null if [points] is empty.
+     * Exploits the monotonic ordering of [points] by distance (default) or elapsed seconds
+     * ([isTimeDomain] = true). Guarantees 100% numerical parity with linear `minByOrNull`
+     * nearest-neighbor resolution, including tie-breaking toward the earlier point.
      */
     fun findNearestPoint(
         points: List<PathPoint>,
@@ -155,45 +163,25 @@ object TelemetryMetricUtils {
         }
     }
 
-    /**
-     * Checks whether valid heart rate samples exist in [path].
-     */
-    fun hasHeartRateData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.hr != null && it.hr > 0 }
-    }
+    /** Checks whether valid heart rate samples exist in [path]. */
+    fun hasHeartRateData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.hr != null && it.hr > 0 }
 
-    /**
-     * Checks whether valid speed samples exist in [path].
-     */
-    fun hasSpeedData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.speedMps != null && it.speedMps.isFinite() && it.speedMps > 0.0 }
-    }
+    /** Checks whether valid speed samples exist in [path]. */
+    fun hasSpeedData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.speedMps != null && it.speedMps.isFinite() && it.speedMps > 0.0 }
 
-    /**
-     * Checks whether valid cycling power samples exist in [path].
-     */
-    fun hasPowerData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.power != null && it.power > 0 }
-    }
+    /** Checks whether valid cycling power samples exist in [path]. */
+    fun hasPowerData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.power != null && it.power > 0 }
 
-    /**
-     * Checks whether valid cadence samples exist in [path] (REQ-PER-042.2).
-     */
-    fun hasCadenceData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.cadence != null && it.cadence > 0 }
-    }
+    /** Checks whether valid cadence samples exist in [path] (REQ-PER-042.2). */
+    fun hasCadenceData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.cadence != null && it.cadence > 0 }
 
-    /**
-     * Checks whether valid slope/grade samples (including 0% and negative descents) exist in [path] (`REQ-PER-044.3`).
-     */
-    fun hasSlopeData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.slope != null && it.slope.isFinite() }
-    }
+    /** Checks whether valid slope/grade samples (including 0% and negative descents) exist in [path]. */
+    fun hasSlopeData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.slope != null && it.slope.isFinite() }
 
     /**
      * Converts raw speed in m/s to user display pace in decimal minutes (min/km or min/mi) clamped to
@@ -204,130 +192,83 @@ object TelemetryMetricUtils {
         unit: MyUnits,
         paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM
     ): Double? {
-        if (!speedMps.isFinite() || speedMps < 0.55) return null
-        val secPerKm = 1000.0 / speedMps
-        val secPerUnit = if (unit == MyUnits.METRIC) {
-            secPerKm
-        } else {
-            secPerKm * (BANALService.METER_PER_MILE / 1000.0)
-        }
+        if (!speedMps.isFinite() || speedMps < MIN_VALID_PACE_SPEED_MPS) return null
+        val secPerKm = METERS_PER_KM / speedMps
+        val unitRatio = BANALService.METER_PER_MILE / METERS_PER_KM
+        val secPerUnit = if (unit == MyUnits.METRIC) secPerKm else secPerKm * unitRatio
         val effectiveCeiling = if (unit == MyUnits.METRIC) {
             paceCeilingMinKm.toDouble()
         } else {
-            paceCeilingMinKm.toDouble() * (BANALService.METER_PER_MILE / 1000.0)
+            paceCeilingMinKm.toDouble() * unitRatio
         }
-        return (secPerUnit / 60.0).coerceIn(effectiveCeiling, 20.0)
+        return (secPerUnit / SECONDS_PER_MINUTE_DOUBLE).coerceIn(effectiveCeiling, MAX_PACE_MINUTES)
     }
 
     /**
      * Checks whether valid Skiba W'bal samples exist in [path] (`REQ-UI-399.3`).
-     * Strictly gated on [hasPowerData] to suppress phantom flat-line W'-Bilanz charts on workouts lacking power telemetry.
+     * Strictly gated on [hasPowerData] to suppress phantom flat-line W'-Bilanz charts.
      */
-    fun hasWPrimeBalData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return hasPowerData(path) && path.any {
+    fun hasWPrimeBalData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && hasPowerData(path) && path.any {
             it.wPrimeBalKj != null && it.wPrimeBalKj.isFinite() && it.wPrimeBalKj >= 0.0
         }
-    }
 
-    /**
-     * Checks whether valid HRV telemetry samples (DFA a1 or rMSSD) exist in [path] (REQ-PER-035.1).
-     */
-    fun hasHrvData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid HRV telemetry samples (DFA a1 or rMSSD) exist in [path] (REQ-PER-035.1). */
+    fun hasHrvData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             (it.hrvDfaA1 != null && it.hrvDfaA1.isFinite()) ||
                 (it.hrvRmssd != null && it.hrvRmssd.isFinite() && it.hrvRmssd >= 0.0)
         }
-    }
 
-    /**
-     * Checks whether valid DFA a1 samples exist in [path] (REQ-PER-035.1).
-     */
-    fun hasHrvDfaA1Data(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.hrvDfaA1 != null && it.hrvDfaA1.isFinite() }
-    }
+    /** Checks whether valid DFA a1 samples exist in [path] (REQ-PER-035.1). */
+    fun hasHrvDfaA1Data(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.hrvDfaA1 != null && it.hrvDfaA1.isFinite() }
 
-    /**
-     * Checks whether valid rMSSD samples exist in [path] (REQ-PER-035.1).
-     */
-    fun hasHrvRmssdData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any { it.hrvRmssd != null && it.hrvRmssd.isFinite() && it.hrvRmssd >= 0.0 }
-    }
+    /** Checks whether valid rMSSD samples exist in [path] (REQ-PER-035.1). */
+    fun hasHrvRmssdData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any { it.hrvRmssd != null && it.hrvRmssd.isFinite() && it.hrvRmssd >= 0.0 }
 
-    /**
-     * Checks whether valid positive Vertical Oscillation (`cm`) samples exist in [path]
-     * (`REQ-REV-025.1`, `ATT-9969`).
-     */
-    fun hasVerticalOscillationData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid positive Vertical Oscillation (`cm`) samples exist in [path]. */
+    fun hasVerticalOscillationData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val vo = it.verticalOscillationCm
             vo != null && vo.isFinite() && vo > 0.0
         }
-    }
 
-    /**
-     * Checks whether valid positive Ground Contact Time (`ms`) samples exist in [path]
-     * (`REQ-REV-025.1`, `ATT-9969`).
-     */
-    fun hasGroundContactTimeData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid positive Ground Contact Time (`ms`) samples exist in [path]. */
+    fun hasGroundContactTimeData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val gct = it.groundContactTimeMs
             gct != null && gct.isFinite() && gct > 0.0
         }
-    }
 
-    /**
-     * Checks whether valid positive Step Length (`m`) samples exist in [path]
-     * (`REQ-REV-028.2`, `ATT-10308`).
-     */
-    fun hasStepLengthData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid positive Step Length (`m`) samples exist in [path]. */
+    fun hasStepLengthData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val sl = it.stepLengthM
             sl != null && sl.isFinite() && sl > 0.0
         }
-    }
 
-    /**
-     * Checks whether valid positive Vertical Ratio (`%`) samples exist in [path]
-     * (`REQ-REV-028.2`, `ATT-10308`).
-     */
-    fun hasVerticalRatioData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid positive Vertical Ratio (`%`) samples exist in [path]. */
+    fun hasVerticalRatioData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val vr = it.verticalRatioPct
             vr != null && vr.isFinite() && vr > 0.0
         }
-    }
 
-    /**
-     * Checks whether valid Ground Contact Balance (`%` Left share in `(0, 100]`) samples exist in [path]
-     * (`REQ-REV-028.2`, `ATT-10308`).
-     */
-    fun hasGroundContactBalanceData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid Ground Contact Balance (`%` Left share in `(0, 100]`) samples exist. */
+    fun hasGroundContactBalanceData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val bal = it.groundContactBalancePct
             bal != null && bal.isFinite() && bal > 0.0 && bal <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT
         }
-    }
 
-    /**
-     * Checks whether valid finite Temperature (`°C`, including `0.0` and negative winter values)
-     * samples exist in [path] (`REQ-REV-028.2`, `ATT-10308`).
-     */
-    fun hasTemperatureData(path: List<PathPoint>?): Boolean {
-        if (path.isNullOrEmpty()) return false
-        return path.any {
+    /** Checks whether valid finite Temperature (`°C`, including `0.0` and negative values) exist. */
+    fun hasTemperatureData(path: List<PathPoint>?): Boolean =
+        !path.isNullOrEmpty() && path.any {
             val temp = it.temperatureC
             temp != null && temp.isFinite()
         }
-    }
 
     /**
      * Extracts scalar value for a given [PathPoint] according to [metricType] and [unit].
@@ -338,29 +279,27 @@ object TelemetryMetricUtils {
         metricType: TelemetryMetricType,
         unit: MyUnits,
         paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM
-    ): Double? {
-        return when (metricType) {
-            TelemetryMetricType.HEART_RATE -> point.hr?.takeIf { it > 0 }?.toDouble()
-            TelemetryMetricType.SPEED -> point.speedMps?.takeIf { it.isFinite() && it > 0.0 }?.let {
-                MyHelper.mps2userUnit(it, unit)
-            }
-            TelemetryMetricType.PACE -> point.speedMps?.let {
-                convertSpeedMpsToPaceMinutes(it, unit, paceCeilingMinKm)
-            }
-            TelemetryMetricType.POWER -> point.power?.takeIf { it >= 0 }?.toDouble()
-            TelemetryMetricType.CADENCE -> point.cadence?.takeIf { it > 0 }?.toDouble()
-            TelemetryMetricType.SLOPE -> point.slope?.takeIf { it.isFinite() }
-            TelemetryMetricType.ALTITUDE -> point.altitude?.takeIf { it.isFinite() }
-            TelemetryMetricType.W_PRIME_BAL -> point.wPrimeBalKj?.takeIf { it.isFinite() && it >= 0.0 }
-            TelemetryMetricType.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
-            TelemetryMetricType.HRV_RMSSD -> point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
-            TelemetryMetricType.VERTICAL_OSCILLATION,
-            TelemetryMetricType.GROUND_CONTACT_TIME,
-            TelemetryMetricType.STEP_LENGTH,
-            TelemetryMetricType.VERTICAL_RATIO,
-            TelemetryMetricType.GROUND_CONTACT_BALANCE,
-            TelemetryMetricType.TEMPERATURE -> extractExtendedMetricValue(point, metricType, unit)
+    ): Double? = when (metricType) {
+        TelemetryMetricType.HEART_RATE -> point.hr?.takeIf { it > 0 }?.toDouble()
+        TelemetryMetricType.SPEED -> point.speedMps?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            MyHelper.mps2userUnit(it, unit)
         }
+        TelemetryMetricType.PACE -> point.speedMps?.let {
+            convertSpeedMpsToPaceMinutes(it, unit, paceCeilingMinKm)
+        }
+        TelemetryMetricType.POWER -> point.power?.takeIf { it >= 0 }?.toDouble()
+        TelemetryMetricType.CADENCE -> point.cadence?.takeIf { it > 0 }?.toDouble()
+        TelemetryMetricType.SLOPE -> point.slope?.takeIf { it.isFinite() }
+        TelemetryMetricType.ALTITUDE -> point.altitude?.takeIf { it.isFinite() }
+        TelemetryMetricType.W_PRIME_BAL -> point.wPrimeBalKj?.takeIf { it.isFinite() && it >= 0.0 }
+        TelemetryMetricType.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
+        TelemetryMetricType.HRV_RMSSD -> point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
+        TelemetryMetricType.VERTICAL_OSCILLATION,
+        TelemetryMetricType.GROUND_CONTACT_TIME,
+        TelemetryMetricType.STEP_LENGTH,
+        TelemetryMetricType.VERTICAL_RATIO,
+        TelemetryMetricType.GROUND_CONTACT_BALANCE,
+        TelemetryMetricType.TEMPERATURE -> extractExtendedMetricValue(point, metricType, unit)
     }
 
     private fun extractExtendedMetricValue(
@@ -385,87 +324,85 @@ object TelemetryMetricUtils {
         else -> null
     }
 
-    private const val ZERO_SNAP_EPSILON = 0.05
-
-    /** Mathematical average symbol (`U+00D8`) used on telemetry Y-axis average reference labels (`REQ-UI-2797.2`). */
-    const val AVERAGE_SYMBOL = "\u00D8"
-
     /**
      * Computes the entire-workout overall average for [metricType] across all valid samples in [points]
      * (`REQ-UI-2797.1` / `ATT-9170`).
-     *
-     * - For [TelemetryMetricType.PACE], derives average pace from overall mean positive finite speed
-     *   (`unitMeters / mean(speedMps) / 60.0`) rather than an arithmetic mean of per-point pace values,
-     *   preventing brief slow/walking segments from skewing the reference line.
-     * - For [TelemetryMetricType.HRV_DFA_A1] and [TelemetryMetricType.HRV_RMSSD], excludes high-artifact
-     *   samples (`hrvArtifactRate > 5.0`) when clean samples exist, falling back to all valid finite samples
-     *   otherwise.
-     * - For all other metrics, computes the arithmetic mean across all valid finite extracted values.
-     *
-     * Returns `null` when no valid finite average exists.
      */
     fun computeWorkoutAverage(
         points: List<PathPoint>,
         metricType: TelemetryMetricType,
         unit: MyUnits = MyUnits.METRIC
-    ): Double? {
-        if (points.isEmpty()) return null
-        return when (metricType) {
-            TelemetryMetricType.PACE -> {
-                var speedSum = 0.0
-                var speedCount = 0
-                for (pt in points) {
-                    val mps = pt.speedMps
-                    if (mps != null && mps.isFinite() && mps > 0.0) {
-                        speedSum += mps
-                        speedCount++
-                    }
-                }
-                if (speedCount == 0) return null
-                val meanSpeedMps = speedSum / speedCount
-                if (!meanSpeedMps.isFinite() || meanSpeedMps <= 0.0) return null
-                val unitMeters = if (unit == MyUnits.METRIC) 1000.0 else BANALService.METER_PER_MILE
-                val paceMinutes = (unitMeters / meanSpeedMps) / 60.0
-                paceMinutes.takeIf { it.isFinite() && it > 0.0 }
-            }
-            TelemetryMetricType.HRV_DFA_A1, TelemetryMetricType.HRV_RMSSD -> {
-                var cleanSum = 0.0
-                var cleanCount = 0
-                var allSum = 0.0
-                var allCount = 0
-                for (pt in points) {
-                    val value = extractMetricValue(pt, metricType, unit)
-                    if (value != null && value.isFinite()) {
-                        allSum += value
-                        allCount++
-                        val artifactRate = pt.hrvArtifactRate
-                        if (artifactRate == null || artifactRate <= 5.0) {
-                            cleanSum += value
-                            cleanCount++
-                        }
-                    }
-                }
-                val mean = when {
-                    cleanCount > 0 -> cleanSum / cleanCount
-                    allCount > 0 -> allSum / allCount
-                    else -> return null
-                }
-                mean.takeIf { it.isFinite() }
-            }
-            else -> {
-                var sum = 0.0
-                var count = 0
-                for (pt in points) {
-                    val value = extractMetricValue(pt, metricType, unit)
-                    if (value != null && value.isFinite()) {
-                        sum += value
-                        count++
-                    }
-                }
-                if (count == 0) return null
-                (sum / count).takeIf { it.isFinite() }
+    ): Double? = when {
+        points.isEmpty() -> null
+        metricType == TelemetryMetricType.PACE -> computePaceWorkoutAverage(points, unit)
+        metricType == TelemetryMetricType.HRV_DFA_A1 ||
+            metricType == TelemetryMetricType.HRV_RMSSD -> computeHrvWorkoutAverage(points, metricType, unit)
+        else -> computeArithmeticWorkoutAverage(points, metricType, unit)
+    }
+
+    private fun computePaceWorkoutAverage(points: List<PathPoint>, unit: MyUnits): Double? {
+        var speedSum = 0.0
+        var speedCount = 0
+        for (pt in points) {
+            val mps = pt.speedMps
+            if (mps != null && mps.isFinite() && mps > 0.0) {
+                speedSum += mps
+                speedCount++
             }
         }
+        val meanSpeedMps = if (speedCount > 0) speedSum / speedCount else 0.0
+        return if (!meanSpeedMps.isFinite() || meanSpeedMps <= 0.0) {
+            null
+        } else {
+            val unitMeters = if (unit == MyUnits.METRIC) METERS_PER_KM else BANALService.METER_PER_MILE
+            ((unitMeters / meanSpeedMps) / SECONDS_PER_MINUTE_DOUBLE).takeIf { it.isFinite() && it > 0.0 }
+        }
+    }
+
+    private fun computeHrvWorkoutAverage(
+        points: List<PathPoint>,
+        metricType: TelemetryMetricType,
+        unit: MyUnits
+    ): Double? {
+        var cleanSum = 0.0
+        var cleanCount = 0
+        var allSum = 0.0
+        var allCount = 0
+        for (pt in points) {
+            val value = extractMetricValue(pt, metricType, unit)
+            if (value != null && value.isFinite()) {
+                allSum += value
+                allCount++
+                val artifactRate = pt.hrvArtifactRate
+                if (artifactRate == null || artifactRate <= HRV_MAX_CLEAN_ARTIFACT_RATE) {
+                    cleanSum += value
+                    cleanCount++
+                }
+            }
+        }
+        val mean = when {
+            cleanCount > 0 -> cleanSum / cleanCount
+            allCount > 0 -> allSum / allCount
+            else -> null
+        }
+        return mean?.takeIf { it.isFinite() }
+    }
+
+    private fun computeArithmeticWorkoutAverage(
+        points: List<PathPoint>,
+        metricType: TelemetryMetricType,
+        unit: MyUnits
+    ): Double? {
+        var sum = 0.0
+        var count = 0
+        for (pt in points) {
+            val value = extractMetricValue(pt, metricType, unit)
+            if (value != null && value.isFinite()) {
+                sum += value
+                count++
+            }
+        }
+        return if (count == 0) null else (sum / count).takeIf { it.isFinite() }
     }
 
     /**
@@ -531,9 +468,9 @@ object TelemetryMetricUtils {
      * (REQ-UI-219 / ATT-1818)
      */
     fun formatPaceMinutes(paceMinutes: Double): String {
-        val totalSec = kotlin.math.round(paceMinutes * 60.0).toInt().coerceAtLeast(0)
-        val min = totalSec / 60
-        val sec = totalSec % 60
+        val totalSec = kotlin.math.round(paceMinutes * SECONDS_PER_MINUTE_DOUBLE).toInt().coerceAtLeast(0)
+        val min = totalSec / SECONDS_PER_MINUTE_INT
+        val sec = totalSec % SECONDS_PER_MINUTE_INT
         return String.format(Locale.US, "%d:%02d", min, sec)
     }
 
@@ -553,21 +490,50 @@ object TelemetryMetricUtils {
         locale: Locale = Locale.getDefault(),
         gctLeftLabel: String = "L",
         gctRightLabel: String = "R"
-    ): String {
-        if (value == null || !value.isFinite()) return "--"
-        return when (metricType) {
-            TelemetryMetricType.HEART_RATE -> formatHrValue(value, hrZoneThresholds)
-            TelemetryMetricType.SPEED -> speedFormatter.formatUserUnitWithUnits(value, unit, locale)
-            TelemetryMetricType.PACE -> paceFormatter.formatPaceMinutesWithUnits(value, unit)
-            TelemetryMetricType.POWER -> formatPowerValue(value, powerZoneThresholds)
-            TelemetryMetricType.CADENCE -> "${value.toInt()} rpm"
-            TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", value)
-            TelemetryMetricType.ALTITUDE -> formatAltitudeDisplayValue(value, unit)
-            TelemetryMetricType.W_PRIME_BAL -> String.format(Locale.US, "%.1f kJ", value)
-            TelemetryMetricType.HRV_DFA_A1 -> formatDfaA1Value(value, dfaA1ThresholdT1, dfaA1ThresholdT2)
-            TelemetryMetricType.HRV_RMSSD -> String.format(Locale.US, "%.1f ms", value)
-            else -> formatExtendedDisplayValue(value, metricType, unit, locale, gctLeftLabel, gctRightLabel)
-        }
+    ): String = if (value == null || !value.isFinite()) {
+        "--"
+    } else {
+        formatCoreOrExtendedValue(
+            value = value,
+            metricType = metricType,
+            unit = unit,
+            speedFormatter = speedFormatter,
+            paceFormatter = paceFormatter,
+            hrZoneThresholds = hrZoneThresholds,
+            powerZoneThresholds = powerZoneThresholds,
+            dfaA1ThresholdT1 = dfaA1ThresholdT1,
+            dfaA1ThresholdT2 = dfaA1ThresholdT2,
+            locale = locale,
+            gctLeftLabel = gctLeftLabel,
+            gctRightLabel = gctRightLabel
+        )
+    }
+
+    private fun formatCoreOrExtendedValue(
+        value: Double,
+        metricType: TelemetryMetricType,
+        unit: MyUnits,
+        speedFormatter: SpeedFormatter,
+        paceFormatter: PaceFormatter,
+        hrZoneThresholds: HeartRateZoneThresholds? = null,
+        powerZoneThresholds: PowerZoneThresholds? = null,
+        dfaA1ThresholdT1: Float? = null,
+        dfaA1ThresholdT2: Float? = null,
+        locale: Locale = Locale.getDefault(),
+        gctLeftLabel: String = "L",
+        gctRightLabel: String = "R"
+    ): String = when (metricType) {
+        TelemetryMetricType.HEART_RATE -> formatHrValue(value, hrZoneThresholds)
+        TelemetryMetricType.SPEED -> speedFormatter.formatUserUnitWithUnits(value, unit, locale)
+        TelemetryMetricType.PACE -> paceFormatter.formatPaceMinutesWithUnits(value, unit)
+        TelemetryMetricType.POWER -> formatPowerValue(value, powerZoneThresholds)
+        TelemetryMetricType.CADENCE -> "${value.toInt()} rpm"
+        TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", value)
+        TelemetryMetricType.ALTITUDE -> formatAltitudeDisplayValue(value, unit)
+        TelemetryMetricType.W_PRIME_BAL -> String.format(Locale.US, "%.1f kJ", value)
+        TelemetryMetricType.HRV_DFA_A1 -> formatDfaA1Value(value, dfaA1ThresholdT1, dfaA1ThresholdT2)
+        TelemetryMetricType.HRV_RMSSD -> String.format(Locale.US, "%.1f ms", value)
+        else -> formatExtendedDisplayValue(value, metricType, unit, locale, gctLeftLabel, gctRightLabel)
     }
 
     private fun formatHrValue(value: Double, thresholds: HeartRateZoneThresholds?): String {
@@ -629,14 +595,14 @@ object TelemetryMetricUtils {
      * Formats an intermediate milestone distance label without repeating units.
      * (REQ-UI-220 / ATT-1819)
      */
-    fun formatMilestoneLabel(dist: Double, visibleSpan: Double, unit: MyUnits): String {
-        return if (unit == MyUnits.METRIC) {
-            if (visibleSpan < 1500) {
+    fun formatMilestoneLabel(dist: Double, visibleSpan: Double, unit: MyUnits): String =
+        if (unit == MyUnits.METRIC) {
+            if (visibleSpan < METRIC_SHORT_SPAN_THRESHOLD_M) {
                 "${dist.toInt()}m"
-            } else if (dist % 1000.0 != 0.0) {
-                String.format(Locale.US, "%.1f", dist / 1000.0)
+            } else if (dist % METERS_PER_KM != 0.0) {
+                String.format(Locale.US, "%.1f", dist / METERS_PER_KM)
             } else {
-                "${(dist / 1000.0).toInt()}"
+                "${(dist / METERS_PER_KM).toInt()}"
             }
         } else {
             val miles = dist / BANALService.METER_PER_MILE
@@ -646,7 +612,6 @@ object TelemetryMetricUtils {
                 "${miles.toInt()}"
             }
         }
-    }
 
     /**
      * Determines whether an intermediate milestone label satisfies boundary clearance
@@ -659,7 +624,7 @@ object TelemetryMetricUtils {
         lastDrawnRightX: Float,
         startBoundaryThreshold: Float,
         endBoundaryThreshold: Float,
-        minSpacing: Float = 36f
+        minSpacing: Float = DEFAULT_MILESTONE_MIN_SPACING_PX
     ): Boolean {
         val startClearance = labelLeft >= startBoundaryThreshold
         val endClearance = labelRight <= endBoundaryThreshold
