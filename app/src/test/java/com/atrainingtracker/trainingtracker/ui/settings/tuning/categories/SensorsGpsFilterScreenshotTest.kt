@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.settings.tuning.categories
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,8 +49,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Rule 8.5 Visual Compose Screenshot verification for ATT-8019 (TST-SET-119.5, REQ-SET-117.4).
@@ -139,12 +138,10 @@ class SensorsGpsFilterScreenshotTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8019_raw_telemetry_settings.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8019_raw_telemetry_settings.png"
+        )
 
         assertTrue("Screenshot must exist at ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot file size must be non-empty", outFile.length() > 0)

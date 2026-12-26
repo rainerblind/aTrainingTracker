@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import android.app.Application
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -64,8 +65,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Robolectric `createComposeRule()` behavioral UI tests & Rule 8.5 PNG screenshot verification
@@ -274,25 +273,14 @@ class KnownLocationsFilterUiTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val imgDir = resolveWalkthroughImgDir()
-        imgDir.mkdirs()
-        val outFile = File(imgDir, fileName)
-        FileOutputStream(outFile).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/$fileName"
+        )
         assertTrue(
             "Captured screenshot ${outFile.absolutePath} must exist and be non-empty",
             outFile.exists() && outFile.length() > 1000L
         )
-    }
-
-    private fun resolveWalkthroughImgDir(): File {
-        val candidates = listOf(
-            File("docs/engineering/walkthroughs/img"),
-            File("../docs/engineering/walkthroughs/img")
-        )
-        return candidates.firstOrNull { it.parentFile?.exists() == true }
-            ?: File("../docs/engineering/walkthroughs/img")
     }
 
     @Composable

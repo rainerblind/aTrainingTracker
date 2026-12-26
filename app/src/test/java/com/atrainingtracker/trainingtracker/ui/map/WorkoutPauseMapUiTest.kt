@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.app.Application
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
@@ -80,8 +81,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Behavioral Compose UI & Rule 8.5 screenshot verification suite for Workout Detail pause pills,
@@ -459,17 +458,13 @@ class WorkoutPauseMapUiTest {
     )
 
     private fun saveNodeScreenshot(tag: String, fileName: String) {
-        val outDir = File("docs/engineering/walkthroughs/img").let {
-            if (it.parentFile?.parentFile?.exists() == true) it else File("../docs/engineering/walkthroughs/img")
-        }
-        outDir.mkdirs()
-        val outFile = File(outDir, fileName)
         val bitmap = composeRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
         assertTrue("Screenshot bitmap width must be > 100px", bitmap.width > 100)
         assertTrue("Screenshot bitmap height must be > 100px", bitmap.height > 100)
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/$fileName"
+        )
         assertTrue("Screenshot must exist and be non-empty: ${outFile.path}", outFile.exists() && outFile.length() > 0L)
     }
 }

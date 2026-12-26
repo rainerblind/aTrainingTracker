@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
@@ -626,12 +627,10 @@ class TelemetryChartStackVisibilityTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8080_multisource_charts_visibility.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8080_multisource_charts_visibility.png"
+        )
         assertTrue("Screenshot must exist", outFile.exists())
         assertTrue("Screenshot must be non-empty", outFile.length() > 10_000L)
     }

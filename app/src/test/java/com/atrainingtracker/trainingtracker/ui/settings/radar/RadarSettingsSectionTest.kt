@@ -11,7 +11,6 @@
 package com.atrainingtracker.trainingtracker.ui.settings.radar
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -81,7 +80,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.io.FileOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -665,14 +663,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10218/screenshots/att10218_radar_settings_de.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10218/screenshots/att10218_radar_settings_de.png"
+        )
         assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -717,14 +711,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_en.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_en.png"
+        )
         assertTrue("Captured EN PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -769,14 +759,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_de.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_radar_settings_de.png"
+        )
         assertTrue("Captured DE PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -822,14 +808,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_en.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_en.png"
+        )
         assertTrue("Captured EN PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -875,14 +857,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_de.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_radar_settings_de.png"
+        )
         assertTrue("Captured DE PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -943,8 +921,7 @@ class RadarSettingsSectionTest {
     fun smartOverlayScreenEdgeHelper_en360dpRendersUnclipped_capturesPng_rule85_tstTrk062_9() {
         captureSmartOverlayHelperScreenshot(
             rootTag = "Att10653RadarSettingsEnRoot",
-            bundleFilename = "att10653_smart_overlay_helper_en.png",
-            tmpFilename = "att10653_smart_overlay_helper_en.png"
+            bundleFilename = "att10653_smart_overlay_helper_en.png"
         )
     }
 
@@ -959,15 +936,13 @@ class RadarSettingsSectionTest {
     fun smartOverlayScreenEdgeHelper_de360dpRendersUnclipped_capturesPng_rule85_tstTrk062_9() {
         captureSmartOverlayHelperScreenshot(
             rootTag = "Att10653RadarSettingsDeRoot",
-            bundleFilename = "att10653_smart_overlay_helper.png",
-            tmpFilename = "att10653_smart_overlay_helper.png"
+            bundleFilename = "att10653_smart_overlay_helper.png"
         )
     }
 
     private fun captureSmartOverlayHelperScreenshot(
         rootTag: String,
-        bundleFilename: String,
-        tmpFilename: String
+        bundleFilename: String
     ) {
         configFlow.value = TuningConfig(
             radarOverlayMode = RadarOverlayMode.SMART_OVERLAY,
@@ -1000,21 +975,10 @@ class RadarSettingsSectionTest {
             .captureToImage()
             .asAndroidBitmap()
         assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10653/screenshots/$bundleFilename")
-        val forceCapture = System.getProperty("att.capture.screenshots") == "true"
-        if (!outFile.exists() || forceCapture) {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
-        if (forceCapture) {
-            val tmpFile = File("/tmp", tmpFilename)
-            FileOutputStream(tmpFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10653/screenshots/$bundleFilename"
+        )
         assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 

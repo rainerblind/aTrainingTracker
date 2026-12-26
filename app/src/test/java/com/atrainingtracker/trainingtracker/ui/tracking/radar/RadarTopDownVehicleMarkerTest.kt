@@ -527,16 +527,10 @@ class RadarTopDownVehicleMarkerTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        val outFile = if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
-            File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8959_radar_top_down_preview.png")
-        } else {
-            File(repoRoot, "app/build/outputs/test-screenshots/ATT-8959_radar_top_down_preview.png")
-        }
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8959_radar_top_down_preview.png"
+        )
         assertTrue("ATT-8959 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -1268,14 +1262,10 @@ class RadarTopDownVehicleMarkerTest {
 
         val bmp = composeTestRule.onNodeWithTag("Att10654SmartOverlayTopDownComposite")
             .captureToImage().asAndroidBitmap()
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_smart_overlay_top_down.png")
-        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10654/screenshots/att10654_smart_overlay_top_down.png"
+        )
         assertTrue("ATT-10654 Smart Overlay Top-Down PNG must exist", outFile.exists() && outFile.length() > 1000L)
     }
 

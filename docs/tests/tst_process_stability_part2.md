@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.255  
+**Version**: 1.0.257  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 179
+**Total Tests**: 180
 **Total Tests**: 169
 
 ---
@@ -3306,10 +3306,30 @@
 
 ---
 
+### TST-PRO-184: **Untracked `GoldenScreenshotOutput` Migration & Direct-`docs/` PNG Contract Guard Suite (`ATT-10284`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-184` (`REQ-PRO-184.1`, `REQ-PRO-184.2`, `REQ-PRO-184.3`)
+- **Component**: `app/src/test/java/com/atrainingtracker/testing/GoldenScreenshotOutput.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/GoldenScreenshotOutputContractTest.kt`, and all 49 migrated Robolectric UI test files under `app/src/test/`
+- **Jira**: `ATT-10284`
+- **Test Description**:
+  1. *Default Untracked Screenshot Routing (`TST-PRO-184.1`, migrated Robolectric UI test suites & `GoldenScreenshotOutputContractTest.kt`)*:
+     • Run representative migrated Robolectric screenshot suites (`./gradlew :app:testDebugUnitTest --rerun --tests ...`) without `-DupdateGoldenScreenshots=true` and verify `git status --short docs/` shows zero modified or untracked files while PNGs land under `app/build/outputs/test-screenshots/`. Tag `@Tst("TST-PRO-184.1")`.
+  2. *Explicit `-DupdateGoldenScreenshots=true` Opt-In Parity (`TST-PRO-184.2`, `GoldenScreenshotOutputTest.kt`, `GoldenScreenshotOutputContractTest.kt`)*:
+     • Verify `GoldenScreenshotOutputTest` and `GoldenScreenshotOutputContractTest` confirm `-DupdateGoldenScreenshots=true` resolves tracked `docs/` paths and zero custom `-Datt.exportScreenshots` bypasses remain. Tag `@Tst("TST-PRO-184.2")`.
+  3. *Deterministic Direct-`docs/` PNG Write Rejection (`TST-PRO-184.3`, `GoldenScreenshotOutputContractTest.kt`)*:
+     • Execute `GoldenScreenshotOutputContractTest` across the full `app/src/test/` corpus (`testNoDirectDocsPngWritesInUnitTests`) and against synthetic positive/negative fixtures (`testContractDetector_flagsDirectDocsPngWritesAndAllowsGoldenOutput`), verifying deterministic failure on direct `docs/` PNG writes or custom bypass flags and clean pass on `GoldenScreenshotOutput` usage and read-only `docs/` checks. Tag `@Tst("TST-PRO-184.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.257` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `TST-PRO-184` (`TST-PRO-184.1`–`.3`, `@Tst`-linked in `GoldenScreenshotOutputContractTest`) to `[Verified]` after `GoldenScreenshotOutputContractTest` (`2/2`), `GoldenScreenshotOutputTest` (`2/2`), `StaticTestHygieneContractTest` (`5/5`), `RadarSettingsSectionTest` (`33/33`), `SportingJourneyInsightsUiTest` (`6/6`), `TelemetryMetricGraphHrvUiTest` (`5/5`), and all migrated Robolectric suites passed with `0` modified/untracked files under `docs/`. |
+| `1.0.256` | 2026-12-25 | Lane 3 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Added `[Planned]` `TST-PRO-184` (`TST-PRO-184.1`–`.3`) covering untracked `app/build/outputs/test-screenshots/` routing across all 49 migrated Robolectric UI tests, `-DupdateGoldenScreenshots=true` opt-in parity, and `GoldenScreenshotOutputContractTest` corpus & synthetic fixture verification under `build/`. |
 | `1.0.255` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `TST-PRO-183` (`TST-PRO-183.1`–`.3`, `@Tst`-linked across all 10 `app/src/androidTest/` test classes / `18/18` `@Test` methods) to `[Verified]` after dual-flavor `androidTest` Kotlin compilation PASS, `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` `/sdcard/Pictures/ATT-*.png` pollution), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
 | `1.0.254` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `TST-PRO-183` (`TST-PRO-183.1`–`.3`) covering fail-closed E2E live 1-Hz sampling, strict UI sweep / tuning categories / pause / locale checks, `/sdcard/Pictures/` & Bitmap leak remediation, bounded waits, Compose semantics assertions, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` coverage across `app/src/androidTest/`. |
 | `1.0.253` | 2026-12-25 | Lane 1 Author (`ATT-10259`, `--as agent1`) | `ATT-10259` | Promoted `TST-STB-056` (`TST-STB-056.1`–`.5`, `@Tst`-linked across 6 unit/Compose suites + `TranslationParityTest` + `ArchitectureConformanceContractTest`) to `[Verified]` after `75/75` Tier-1 tests PASS, `:app:compileOpensourceDebugKotlin` & `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10259/`). |

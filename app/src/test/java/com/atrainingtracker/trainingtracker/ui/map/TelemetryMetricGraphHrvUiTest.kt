@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.res.Configuration
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -441,13 +442,11 @@ class TelemetryMetricGraphHrvUiTest {
         assertTrue("Spike-guarded steady-state rMSSD curve must span upper band", bitmapRegionContainsColorNear(lightSpikeBmp, lightTeal, steadyStart, plotEnd, upperStart, upperEnd, tolerance = 28))
         assertTrue("Spike-guarded marginal histogram must populate upper bins", bitmapRegionContainsColorNear(lightSpikeBmp, lightTeal, histStart, lightSpikeBmp.width, upperStart, upperEnd, tolerance = 28))
 
-        // Capture Rule 8.5 PNG strictly to ATT-9171 asset
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-9171_rmssd_dynamic_yaxis.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { fos ->
-            compositeBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        // Capture Rule 8.5 PNG via GoldenScreenshotOutput
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9171_rmssd_dynamic_yaxis.png"
+        )
         assertTrue("ATT-9171 Rule 8.5 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +69,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.io.FileOutputStream
 import java.lang.reflect.Modifier as JavaModifier
 
 /**
@@ -322,12 +322,10 @@ class SensorSourceDialogContractTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8107_sensor_status_empty.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8107_sensor_status_empty.png"
+        )
 
         assertTrue("Screenshot must exist", outFile.exists())
         assertTrue("Screenshot size must be > 0", outFile.length() > 0)
@@ -562,15 +560,10 @@ class SensorSourceDialogContractTest {
         val bmp = composeTestRule.onNodeWithTag("sensor_source_dialog_content")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = listOf(File("."), File("..")).firstOrNull { File(it, "docs/engineering").exists() } ?: File(".")
-        val outFile = File(
-            repoRoot,
-            "docs/engineering/walkthroughs/img/ATT-8446_sensor_source_cadence_compose.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8446_sensor_source_cadence_compose.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("Screenshot must exist", outFile.exists())
     }
 
@@ -827,12 +820,10 @@ class SensorSourceDialogContractTest {
         val bmp = composeTestRule.onNodeWithTag("sensor_source_dialog_content")
             .captureToImage()
             .asAndroidBitmap()
-        val repoRoot = listOf(File("."), File("..")).firstOrNull { File(it, "docs/engineering").exists() } ?: File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-10148_altitude_calibration_de.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10148_altitude_calibration_de.png"
+        )
         assertTrue("Screenshot must exist", outFile.exists())
         assertTrue("Screenshot size must be > 0", outFile.length() > 0)
     }

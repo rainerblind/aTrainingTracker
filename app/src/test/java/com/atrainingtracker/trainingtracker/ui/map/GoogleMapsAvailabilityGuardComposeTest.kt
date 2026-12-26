@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -75,7 +76,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -293,12 +293,10 @@ class GoogleMapsAvailabilityGuardComposeTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = listOf(File(".."), File(".")).first { File(it, "docs/engineering/walkthroughs").exists() }
-        val imgDir = File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() }
-        val outFile = File(imgDir, "ATT-9880_fallback_light_dark_de.png")
-        FileOutputStream(outFile).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9880_fallback_light_dark_de.png"
+        )
         assertTrue("Screenshot PNG must be written and non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -555,12 +553,10 @@ class GoogleMapsAvailabilityGuardComposeTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = listOf(File(".."), File(".")).first { File(it, "docs/engineering/walkthroughs").exists() }
-        val imgDir = File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() }
-        val outFile = File(imgDir, "ATT-9903_warming_up_and_unavailable_light_dark.png")
-        FileOutputStream(outFile).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9903_warming_up_and_unavailable_light_dark.png"
+        )
         assertTrue("Screenshot PNG must be written and non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 }

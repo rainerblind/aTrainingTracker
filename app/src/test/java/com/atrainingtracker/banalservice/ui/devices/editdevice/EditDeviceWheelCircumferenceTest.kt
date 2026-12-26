@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.app.Application
@@ -83,8 +84,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Strictly offline Robolectric Compose UI, Repository SQLite, ViewModel async sync, and Light/Dark
@@ -542,12 +541,10 @@ class EditDeviceWheelCircumferenceTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/walkthroughs/img").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-8422_wheel_circumference_edit_device.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8422_wheel_circumference_edit_device.png"
+        )
         assertTrue("Captured Light/Dark preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
         assertTrue("Captured PNG width must be > 100px (was ${bmp.width})", bmp.width > 100)
         assertTrue("Captured PNG height must be > 100px (was ${bmp.height})", bmp.height > 100)
@@ -684,12 +681,10 @@ class EditDeviceWheelCircumferenceTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_en_light.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_en_light.png"
+        )
         assertTrue("Captured EN Light ATT-9948 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
@@ -730,12 +725,10 @@ class EditDeviceWheelCircumferenceTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_de_dark.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9948/screenshots/ATT-9948_wheel_baseline_pending_de_dark.png"
+        )
         assertTrue("Captured DE Dark ATT-9948 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 

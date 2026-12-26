@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.content.Context
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -101,8 +102,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Unit and behavioral Compose UI tests verifying live rearview radar edge overlay kinematics,
@@ -889,11 +888,10 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8679_radar_edge_overlay_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8679_radar_edge_overlay_preview.png"
+        )
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -1725,11 +1723,10 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8733_radar_fullscreen_markers_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8733_radar_fullscreen_markers_preview.png"
+        )
         assertTrue("Full-screen preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -1822,11 +1819,10 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-8958_radar_fullscreen_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-8958_radar_fullscreen_preview.png"
+        )
         assertTrue("ATT-8958 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -2508,11 +2504,10 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png"
+        )
         assertTrue("ATT-9718 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -2923,11 +2918,10 @@ class RadarEdgeOverlayTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolveScreenshotOutputFile("docs/engineering/test_evidence/tickets/ATT-9815/screenshots/att9815_smart_overlay_1d_2d_entry_exit.png")
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9815/screenshots/att9815_smart_overlay_1d_2d_entry_exit.png"
+        )
         assertTrue("ATT-9815 evidence composite PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
     }
 
@@ -3370,17 +3364,19 @@ class RadarEdgeOverlayTest {
         }
         composeTestRule.waitForIdle()
         val lightBmp = composeTestRule.onNodeWithTag("Att10548CompositeRoot").captureToImage().asAndroidBitmap()
-        val lightOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_light.png")
-        lightOut.parentFile?.mkdirs()
-        FileOutputStream(lightOut).use { lightBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val lightOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = lightBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_light.png"
+        )
         assertTrue("Light evidence PNG must exist", lightOut.exists() && lightOut.length() > 0)
 
         composeTestRule.runOnIdle { darkGermanMode = true }
         composeTestRule.waitForIdle()
         val darkBmp = composeTestRule.onNodeWithTag("Att10548CompositeRoot").captureToImage().asAndroidBitmap()
-        val darkOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_dark_de.png")
-        darkOut.parentFile?.mkdirs()
-        FileOutputStream(darkOut).use { darkBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val darkOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = darkBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_dark_de.png"
+        )
         assertTrue("Dark+DE evidence PNG must exist", darkOut.exists() && darkOut.length() > 0)
     }
 
@@ -3453,13 +3449,19 @@ class RadarEdgeOverlayTest {
             }
         }
         composeTestRule.waitForIdle()
-        val lightOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_light.png").apply { parentFile?.mkdirs() }
-        FileOutputStream(lightOut).use { composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val lightBmp = composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap()
+        val lightOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = lightBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_light.png"
+        )
         assertTrue("ATT-10715 light PNG must exist", lightOut.exists() && lightOut.length() > 0)
         composeTestRule.runOnIdle { darkDe = true }
         composeTestRule.waitForIdle()
-        val darkOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_dark_de.png")
-        FileOutputStream(darkOut).use { composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val darkBmp = composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap()
+        val darkOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = darkBmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_dark_de.png"
+        )
         assertTrue("ATT-10715 dark/DE PNG must exist", darkOut.exists() && darkOut.length() > 0)
     }
 
@@ -4085,13 +4087,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10608DropoutHoldComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10608/screenshots/att10608_dropout_hold_continuity_en_de.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10608/screenshots/att10608_dropout_hold_continuity_en_de.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10608 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
 
         // Complete 2_500 ms presence fade-out -> expired 45m ghost unmounts cleanly
@@ -4403,13 +4402,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10631CoastingComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10631/screenshots/att10631_longitudinal_coasting_en_de.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10631/screenshots/att10631_longitudinal_coasting_en_de.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10631 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -4600,13 +4596,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10652SharpTurnComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10652/screenshots/att10652_sharp_turn_exit_en_de.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10652/screenshots/att10652_sharp_turn_exit_en_de.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10652 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -4775,13 +4768,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10655CompactStripClearComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_compact_strip_clear_overlay.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10655/screenshots/att10655_compact_strip_clear_overlay.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10655 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -4976,13 +4966,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10691CompactStripStabilizedComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10691/screenshots/att10691_compact_strip_stabilized.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10691/screenshots/att10691_compact_strip_stabilized.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10691 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -5223,13 +5210,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10801CompactStripLogScalingComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10801/screenshots/att10801_compact_strip_log_scaling_light_dark.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10801/screenshots/att10801_compact_strip_log_scaling_light_dark.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10801 Compact Strip PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -5484,13 +5468,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10851PacingExitComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10851/screenshots/att10851_pacing_exit_suppression_en_de.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10851/screenshots/att10851_pacing_exit_suppression_en_de.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10851 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -6079,13 +6060,10 @@ class RadarEdgeOverlayTest {
         val bmp = composeTestRule.onNodeWithTag("Att10894StandstillComposite")
             .captureToImage()
             .asAndroidBitmap()
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10894/screenshots/att10894_standstill_hold_light_dark_amoled.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10894/screenshots/att10894_standstill_hold_light_dark_amoled.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10894 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
@@ -6470,22 +6448,10 @@ class RadarEdgeOverlayTest {
             retroFadingTruckBeam < retroEstablishedBeam * 0.85f
         )
 
-        val outFile = resolveScreenshotOutputFile(
-            "docs/engineering/test_evidence/tickets/ATT-10926/screenshots/att10926_presence_confidence_fade_light_dark_amoled.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10926/screenshots/att10926_presence_confidence_fade_light_dark_amoled.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("ATT-10926 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
-    }
-
-    private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {
-            File(repoRoot, trackedRelativePath)
-        } else {
-            File(repoRoot, "app/build/outputs/test-screenshots/${File(trackedRelativePath).name}")
-        }
     }
 }

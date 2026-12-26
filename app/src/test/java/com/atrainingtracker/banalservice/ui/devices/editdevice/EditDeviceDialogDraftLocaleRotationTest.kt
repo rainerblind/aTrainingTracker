@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.ui.devices.editdevice
 
 import android.app.Application
 import android.graphics.Bitmap
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,8 +85,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -400,15 +399,10 @@ class EditDeviceDialogDraftLocaleRotationTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
-        val outFile = File(
-            repoRoot,
-            "docs/engineering/test_evidence/tickets/ATT-8125/screenshots/att8125_edit_device_and_filter_light_dark.png"
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-8125/screenshots/att8125_edit_device_and_filter_light_dark.png"
         )
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
         assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
         assertTrue("Screenshot width must be > 100px", bmp.width > 100)
         assertTrue("Screenshot height must be > 100px", bmp.height > 100)

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.clusters
 
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.content.res.Configuration
@@ -76,8 +77,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import java.time.LocalDateTime
 
 /**
@@ -99,7 +98,6 @@ class ClusterThumbnailPathPreviewDelegationTest {
         const val PREVIEW_PNG_REL_PATH = "docs/engineering/walkthroughs/img/ATT-6041_cluster_thumbnails_preview.png"
         const val PREVIEW_GAP_DP = 12
         const val PREVIEW_PADDING_DP = 12
-        const val PNG_QUALITY = 100
         val ROUTE_A = listOf(
             LatLng(48.1351, 11.5820),
             LatLng(48.1480, 11.5950),
@@ -113,12 +111,6 @@ class ClusterThumbnailPathPreviewDelegationTest {
             LatLng(48.1720, 11.6180),
             LatLng(48.1360, 11.5830)
         )
-    }
-
-    private fun resolvePreviewOutputFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, PREVIEW_PNG_REL_PATH)
     }
 
     private fun createMockViewModel(clusterId: Long = 1L): WorkoutClustersViewModel {
@@ -372,11 +364,10 @@ class ClusterThumbnailPathPreviewDelegationTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolvePreviewOutputFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, stream)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = PREVIEW_PNG_REL_PATH
+        )
         assertTrue("ATT-6041 cluster thumbnails PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.CameraPosition
@@ -61,8 +62,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Unit, layout safety, and Rule 8.5 Light/Dark preview verification for [PathPreviewMap]
@@ -86,7 +85,6 @@ class PathPreviewMapBoundsTest {
         const val PREVIEW_WIDTH_DP = 360
         const val PREVIEW_GAP_DP = 12
         const val PREVIEW_PADDING_DP = 12
-        const val PNG_QUALITY = 100
         const val LAT_SW = 48.1300
         const val LNG_SW = 11.5700
         const val LAT_NE = 48.1500
@@ -114,12 +112,6 @@ class PathPreviewMapBoundsTest {
         maxLat = maxLat,
         maxLng = maxLng
     )
-
-    private fun resolvePreviewOutputFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, PREVIEW_PNG_REL_PATH)
-    }
 
     @Test
     fun buildValidatedBounds_rejectsNullNonFiniteOutOfRangeAndInvertedLat() {
@@ -336,11 +328,10 @@ class PathPreviewMapBoundsTest {
             .captureToImage()
             .asAndroidBitmap()
 
-        val outFile = resolvePreviewOutputFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, stream)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = PREVIEW_PNG_REL_PATH
+        )
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
