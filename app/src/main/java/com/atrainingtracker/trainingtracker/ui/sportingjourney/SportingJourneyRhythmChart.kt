@@ -71,7 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -596,7 +597,12 @@ private fun DrawScope.drawRhythmBarsAndXAxis(
     spec.buckets.forEachIndexed { idx, bucket ->
         val centerX = bounds.leftPad + slotWidth * (idx + RHYTHM_HALF_FLOAT)
         val barLeft = centerX - barWidth / 2f
-        val valueFrac = (spec.displayValues[idx] / spec.axisMax).toFloat().coerceIn(0f, 1f)
+        val rawFrac = if (spec.axisMax.isFinite() && spec.axisMax > 0.0 && spec.displayValues[idx].isFinite()) {
+            spec.displayValues[idx] / spec.axisMax
+        } else {
+            0.0
+        }
+        val valueFrac = if (rawFrac.isFinite()) rawFrac.toFloat().coerceIn(0f, 1f) else 0f
         val barHeight = (bounds.plotH * valueFrac).coerceAtLeast(0f)
 
         drawRoundedTopBar(
@@ -673,7 +679,8 @@ private fun DrawScope.drawRhythmGridAndYAxis(bounds: RhythmPlotBounds, spec: Rhy
         )
         val layout = spec.textMeasurer.measure(text = tickLabel, style = spec.axisLabelStyle)
         val labelX = (bounds.leftPad - yGap - layout.size.width).coerceAtLeast(0f)
-        val labelY = (y - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height)
+        val maxY = (size.height - layout.size.height).coerceAtLeast(0f)
+        val labelY = (y - layout.size.height / 2f).coerceIn(0f, maxY)
         drawText(textLayoutResult = layout, topLeft = Offset(labelX, labelY))
     }
 }
@@ -799,12 +806,11 @@ private fun toDisplayMetricValue(
     metric: SportingRhythmMetric,
     isImperial: Boolean
 ): Double = when (metric) {
-    SportingRhythmMetric.DISTANCE -> if (isImperial) {
-        (bucket.distanceKm * RHYTHM_METERS_PER_KM) / BANALService.METER_PER_MILE
-    } else {
-        bucket.distanceKm
-    }
-    SportingRhythmMetric.HOURS -> bucket.activeHours
+    SportingRhythmMetric.DISTANCE -> DistanceFormatter.metersToUserUnit(
+        meters = bucket.distanceKm * RHYTHM_METERS_PER_KM,
+        unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC
+    )
+    SportingRhythmMetric.HOURS -> bucket.activeHours.takeIf { it.isFinite() } ?: 0.0
     SportingRhythmMetric.WORKOUTS -> bucket.workoutCount.toDouble()
 }
 
@@ -815,16 +821,20 @@ internal fun formatYAxisTick(
     isImperial: Boolean,
     locale: Locale
 ): String {
-    val isWhole = abs(value - value.roundToInt().toDouble()) < RHYTHM_WHOLE_EPSILON ||
+    val safeValue = if (value.isFinite()) value else 0.0
+    val roundedInt = safeValue.roundToInt()
+    val isWhole = abs(safeValue - roundedInt.toDouble()) < RHYTHM_WHOLE_EPSILON ||
         metric == SportingRhythmMetric.WORKOUTS
     val num = if (isWhole) {
-        String.format(locale, "%.0f", value.roundToInt().toDouble())
+        String.format(locale, "%.0f", roundedInt.toDouble())
     } else {
-        String.format(locale, "%.1f", value)
+        String.format(locale, "%.1f", safeValue)
     }
     if (!isTop) return num
     val unit = when (metric) {
-        SportingRhythmMetric.DISTANCE -> if (isImperial) "mi" else "km"
+        SportingRhythmMetric.DISTANCE -> DistanceFormatter.shortUnitSuffix(
+            if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC
+        )
         SportingRhythmMetric.HOURS -> "h"
         SportingRhythmMetric.WORKOUTS -> ""
     }

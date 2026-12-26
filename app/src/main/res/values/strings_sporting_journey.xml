@@ -351,6 +351,8 @@
     <string name="sporting_journey_physiology_rhr_label">Resting HR</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">%1$s vs start</string>
     <string name="sporting_journey_physiology_ef_label">Aerobic Efficiency (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF · Power</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF · Speed</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d sessions</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">Drift %1$s%% · %2$d sessions</string>
     <string name="sporting_journey_physiology_hr_label">Avg / Peak HR</string>

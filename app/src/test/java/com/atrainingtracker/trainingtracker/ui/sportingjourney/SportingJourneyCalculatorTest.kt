@@ -577,4 +577,85 @@ class SportingJourneyCalculatorTest {
         assertEquals(3, findRhythmPeakIndex(indoorZeroDistance, SportingRhythmMetric.WORKOUTS))
         assertNull(findRhythmPeakIndex(emptyList(), SportingRhythmMetric.DISTANCE))
     }
+
+    @Tst("TST-SPT-015.1")
+    @Test
+    fun testEvaluateRacePlacement_sharedRankingPriorityAndTieBreaking_tstSpt015_1() {
+        val ovr1 = evaluateRacePlacement(null, "City Marathon", 1, 500, 1, 50)
+        val ovr2 = evaluateRacePlacement(10L, "River Half", 2, 300, 1, 40)
+        val ag1 = evaluateRacePlacement(null, "Alpine Fondo", 8, 500, 1, 80)
+        val top4 = evaluateRacePlacement(11L, "Fast 10K", 4, 100, 4, 40)
+        val top9 = evaluateRacePlacement(12L, "Local 10K", 9, 100, 9, 40)
+        val agTop = evaluateRacePlacement(null, "Trail Race", 30, 200, 5, 60)
+        val none = evaluateRacePlacement(13L, "Fun Run", 50, 100, 20, 40)
+
+        assertEquals(PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, 1), ovr1!!.placement)
+        assertNull(ovr1.workoutId)
+        assertEquals(PodiumPlacement(PodiumPlacementKind.AGE_GROUP_PODIUM, 1), ag1!!.placement)
+        assertEquals(PodiumPlacement(PodiumPlacementKind.OVERALL_TOP_TEN_PERCENT, 4), top4!!.placement)
+        assertEquals(PodiumPlacement(PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, 9), agTop!!.placement)
+        assertNull(none)
+
+        assertTrue(isBetterRacePlacement(ovr1, ovr2!!))
+        assertTrue(isBetterRacePlacement(ovr2, ag1))
+        assertTrue(isBetterRacePlacement(ag1, top4))
+        assertTrue(isBetterRacePlacement(top4, top9!!))
+        assertFalse(isBetterRacePlacement(top9, top4))
+    }
+
+    @Tst("TST-SPT-015.2")
+    @Test
+    fun testCalculatorFunctions_nonFiniteInputsReturnSafeFallbacksWithoutCrash_tstSpt015_2() {
+        val badDoubles = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        for (bad in badDoubles) {
+            assertEquals(0.0, SportingJourneyCalculator.calculateEquatorPercentage(bad), 0.0)
+            assertEquals(0.0, SportingJourneyCalculator.calculateEverestMultiplier(bad), 0.0)
+            assertEquals(0.0, SportingJourneyCalculator.calculateNonstopDays(bad), 0.0)
+            assertEquals(0L, SportingJourneyCalculator.calculateRevolutions(bad, 3600L))
+            assertEquals(0L, SportingJourneyCalculator.calculateHeartbeats(bad, 3600L))
+            assertEquals(0.0, SportingJourneyCalculator.calculateKwhFromKj(bad), 0.0)
+            assertEquals(0.0, SportingJourneyCalculator.calculateKwhFromPower(bad, 3600L), 0.0)
+            assertEquals(0.0, SportingJourneyCalculator.calculateEbikeKm(bad), 0.0)
+            assertEquals(0, SportingJourneyCalculator.calculateEspressoCount(bad))
+            assertEquals(0, SportingJourneyCalculator.calculateSmartphoneCharges(bad))
+            assertEquals(0f, SportingJourneyCalculator.calculateProgressFraction(bad, 100.0), 0f)
+            assertEquals(0f, SportingJourneyCalculator.calculateProgressFraction(50.0, bad), 0f)
+            assertEquals(0.0, SportingJourneyCalculator.calculateHaversineKm(bad, 11.0, 48.0, 11.5), 0.0)
+            assertEquals("0", formatYAxisTick(bad, false, SportingRhythmMetric.DISTANCE, false, java.util.Locale.US))
+            assertEquals("0km", formatYAxisTick(bad, true, SportingRhythmMetric.DISTANCE, false, java.util.Locale.US))
+            assertEquals("0mi", formatYAxisTick(bad, true, SportingRhythmMetric.DISTANCE, true, java.util.Locale.US))
+        }
+        // Overflow product guard before roundToLong / roundToInt
+        assertEquals(0L, SportingJourneyCalculator.calculateRevolutions(Double.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(0L, SportingJourneyCalculator.calculateHeartbeats(Double.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(0, SportingJourneyCalculator.calculateEspressoCount(Double.MAX_VALUE))
+        assertEquals(0, SportingJourneyCalculator.calculateSmartphoneCharges(Double.MAX_VALUE))
+
+        for (badF in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertEquals(0, SportingJourneyCalculator.calculateProgressPercent(badF))
+        }
+
+        val badSpanPoints = listOf(
+            SportingFootprintPoint(Double.NaN, 11.5),
+            SportingFootprintPoint(48.1, Double.POSITIVE_INFINITY),
+            SportingFootprintPoint(48.2, 11.6)
+        )
+        assertEquals(0.0, SportingJourneyCalculator.calculateGeographicSpanKm(badSpanPoints), 0.0)
+
+        val archetype = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 10,
+                totalDistanceKm = Double.NaN,
+                totalElevationM = 1000,
+                earlyMorningWorkoutsCount = 5,
+                winterWorkoutsCount = 2,
+                ritualPercentage = 40,
+                longestWorkoutKm = Double.POSITIVE_INFINITY,
+                mechanicalKwh = Double.NaN,
+                powerTrackedWorkoutsCount = 10
+            )
+        )
+        assertEquals(AthleteArchetypeId.ENDURANCE_VOYAGER, archetype?.id)
+        assertEquals(0.0, archetype!!.evidence.elevationMetersPerKm, 0.0)
+    }
 }

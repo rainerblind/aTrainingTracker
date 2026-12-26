@@ -19,7 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.app.Application
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -27,6 +30,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -184,5 +188,52 @@ class SportingJourneyViewModelTest {
             advanceUntilIdle()
             assertFalse("Active load completion must clear isLoading", raceVm.uiState.value.isLoading)
             assertEquals(SportingHorizon.Year(2026), raceVm.uiState.value.horizon)
+        }
+
+    @Tst("TST-SPT-015.3")
+    @Test
+    fun testUnitPreferenceChange_reactivelyUpdatesIsImperialAndReloadsJourney_tstSpt015_3() =
+        runTest(testDispatcher) {
+            val prefs = PreferenceManager.getDefaultSharedPreferences(application)
+            prefs.edit().clear().commit()
+            try {
+                // 1. Injected reactive unit flow toggles isImperial and reloads repository
+                val unitFlow = MutableStateFlow(false)
+                val flowVm = SportingJourneyViewModel(
+                    application = application,
+                    repository = repository,
+                    isImperialFlow = unitFlow
+                )
+                advanceUntilIdle()
+                assertFalse(flowVm.isImperial.value)
+                coVerify(exactly = 1) { repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL) }
+
+                unitFlow.value = true
+                advanceUntilIdle()
+                assertTrue("isImperial StateFlow must update reactively", flowVm.isImperial.value)
+                coVerify(exactly = 2) { repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL) }
+
+                // 2. Real SharedPreferences SP_UNITS toggle updates ViewModel reactively and unregisters on clear
+                prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name).commit()
+                val prefsVm = SportingJourneyViewModel(application, repository)
+                advanceUntilIdle()
+                assertFalse(prefsVm.isImperial.value)
+
+                prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.IMPERIAL.name).commit()
+                advanceUntilIdle()
+                assertTrue("SP_UNITS=IMPERIAL must reactively update ViewModel.isImperial", prefsVm.isImperial.value)
+
+                prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name).commit()
+                advanceUntilIdle()
+                assertFalse("SP_UNITS=METRIC must reactively revert ViewModel.isImperial", prefsVm.isImperial.value)
+
+                // Plain mocked Application must degrade safely without crashing (§5.5)
+                val mockedApp = mockk<Application>(relaxed = true)
+                val safeVm = SportingJourneyViewModel(mockedApp, repository)
+                advanceUntilIdle()
+                assertFalse(safeVm.isImperial.value)
+            } finally {
+                prefs.edit().clear().commit()
+            }
         }
 }

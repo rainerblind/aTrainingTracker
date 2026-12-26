@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,11 +48,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -60,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
@@ -88,6 +97,54 @@ internal fun resolveIsImperial(): Boolean = try {
     false
 }
 
+internal fun safeDefaultSharedPreferences(context: Context): SharedPreferences? = try {
+    PreferenceManager.getDefaultSharedPreferences(context.applicationContext ?: context)
+} catch (_: RuntimeException) {
+    null
+}
+
+/**
+ * Resolves Imperial mode from [prefs] when `SP_UNITS` is explicitly persisted (covering Robolectric
+ * tests where `TrainingApplication.cSharedPreferences` is null) while honoring
+ * [TrainingApplication.setUnitForTesting] when absent (`REQ-SPT-011.3`).
+ */
+internal fun resolveIsImperialFromPrefs(prefs: SharedPreferences?): Boolean {
+    if (prefs != null && prefs.contains(TrainingApplication.SP_UNITS)) {
+        val raw = prefs.getString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name)
+        return raw == MyUnits.IMPERIAL.name
+    }
+    return resolveIsImperial()
+}
+
+internal fun resolveIsImperialFromContext(context: Context): Boolean =
+    resolveIsImperialFromPrefs(safeDefaultSharedPreferences(context))
+
+/**
+ * Reactively observes `TrainingApplication.SP_UNITS` in Compose via [DisposableEffect] so
+ * standalone SportingJourney composables recompose immediately on Metric/Imperial switches
+ * (`REQ-SPT-011.3`, `coding_standards.md` §1.5).
+ */
+@Composable
+internal fun rememberIsImperial(): Boolean {
+    val context = LocalContext.current
+    val prefs = remember(context) { safeDefaultSharedPreferences(context) }
+    var isImperial by remember(prefs) { mutableStateOf(resolveIsImperialFromPrefs(prefs)) }
+    DisposableEffect(prefs) {
+        if (prefs == null) return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == TrainingApplication.SP_UNITS || key == null) {
+                isImperial = resolveIsImperialFromPrefs(shared)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        isImperial = resolveIsImperialFromPrefs(prefs)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+    return isImperial
+}
+
 /**
  * Editorial Hero Totals Card displaying tabular distance, Equator progress bar, and 2x2 secondary
  * stat tiles calibrated for Light, Dark, and AMOLED Material 3 themes (REQ-SPT-002, REQ-SPT-005).
@@ -96,7 +153,7 @@ internal fun resolveIsImperial(): Boolean = try {
 fun HeroTotalsCard(
     totals: SportingHeroTotals,
     modifier: Modifier = Modifier,
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val locale = LocalConfiguration.current.locales[0]
@@ -350,7 +407,7 @@ private fun SecondaryStatTile(
 fun AthleteArchetypeCard(
     archetype: AthleteArchetype,
     modifier: Modifier = Modifier,
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val locale = LocalConfiguration.current.locales[0]
@@ -523,10 +580,14 @@ private fun formatVerticalRatio(
     elevationMetersPerKm: Double,
     isImperial: Boolean,
     locale: Locale
-): String = if (isImperial) {
-    val feetPerMile = (elevationMetersPerKm / BANALService.METER_PER_FOOT) *
-        (BANALService.METER_PER_MILE / METERS_PER_KM)
-    "${String.format(locale, "%.0f", feetPerMile)}\u00A0ft\u2060/\u2060mi"
-} else {
-    "${String.format(locale, "%.1f", elevationMetersPerKm)}\u00A0m\u2060/\u2060km"
+): String {
+    val safeRatio = if (elevationMetersPerKm.isFinite()) elevationMetersPerKm else 0.0
+    return if (isImperial) {
+        val feetPerMile = (safeRatio / BANALService.METER_PER_FOOT) *
+            (BANALService.METER_PER_MILE / METERS_PER_KM)
+        val safeFeetPerMile = if (feetPerMile.isFinite()) feetPerMile else 0.0
+        "${String.format(locale, "%.0f", safeFeetPerMile)}\u00A0ft\u2060/\u2060mi"
+    } else {
+        "${String.format(locale, "%.1f", safeRatio)}\u00A0m\u2060/\u2060km"
+    }
 }

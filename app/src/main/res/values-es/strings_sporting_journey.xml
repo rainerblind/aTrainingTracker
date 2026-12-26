@@ -351,6 +351,8 @@
     <string name="sporting_journey_physiology_rhr_label">FC en reposo</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">%1$s vs. inicio</string>
     <string name="sporting_journey_physiology_ef_label">Eficiencia aeróbica (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF · Potencia</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF · Velocidad</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d sesiones</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">Deriva %1$s%% · %2$d sesiones</string>
     <string name="sporting_journey_physiology_hr_label">FC med. / máx.</string>

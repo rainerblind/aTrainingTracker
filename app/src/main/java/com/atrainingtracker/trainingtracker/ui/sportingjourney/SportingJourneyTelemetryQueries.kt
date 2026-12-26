@@ -337,11 +337,13 @@ internal object SportingJourneyTelemetryQueries {
         totalLargeVehicles: Double,
         peakApproachMps: Double?
     ): RadarSafetyTelemetry? = if (radarWorkouts > 0) {
+        val safeTotalVehicles = totalVehicles.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: 0
+        val safeLargeVehicles = totalLargeVehicles.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: 0
         RadarSafetyTelemetry(
             radarWorkoutsCount = radarWorkouts,
-            totalVehiclesTracked = totalVehicles.roundToInt().coerceAtLeast(0),
-            largeVehiclesTracked = totalLargeVehicles.roundToInt().coerceAtLeast(0),
-            maxApproachSpeedMps = peakApproachMps
+            totalVehiclesTracked = safeTotalVehicles,
+            largeVehiclesTracked = safeLargeVehicles,
+            maxApproachSpeedMps = peakApproachMps?.takeIf { it.isFinite() }
         ).takeIf { it.hasContent }
     } else {
         null
@@ -381,25 +383,25 @@ internal object SportingJourneyTelemetryQueries {
                 artifactOk && rmssdOk && horizonOk
             }
             .sortedBy { it.dateIso }
-        if (valid.isEmpty()) return null
-
         val rmssdValues = valid.mapNotNull { it.rmssdMs }
-        val avgRmssd = rmssdValues.average()
+        val avgRmssd = rmssdValues.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }
+            ?: return null
         val rmssdBuckets = aggregateSamplesIntoBuckets(valid, isMonthly) { it.rmssdMs }
-        val rmssdDelta = computeSeriesOrHalfDelta(rmssdBuckets, rmssdValues)
+        val rmssdDelta = computeSeriesOrHalfDelta(rmssdBuckets, rmssdValues)?.takeIf { it.isFinite() }
 
         val validRhrSamples = valid.filter {
             val rhr = it.restingHrBpm
             rhr != null && rhr in MIN_VALID_RESTING_HR_BPM..MAX_VALID_RESTING_HR_BPM
         }
         val avgRhr = if (validRhrSamples.isNotEmpty()) {
-            validRhrSamples.mapNotNull { it.restingHrBpm?.toDouble() }.average()
+            validRhrSamples.mapNotNull { it.restingHrBpm?.toDouble() }.average().takeIf { it.isFinite() }
         } else {
             null
         }
         val rhrBuckets = aggregateSamplesIntoBuckets(validRhrSamples, isMonthly) { it.restingHrBpm?.toDouble() }
         val rhrDelta = if (validRhrSamples.isNotEmpty()) {
             computeSeriesOrHalfDelta(rhrBuckets, validRhrSamples.mapNotNull { it.restingHrBpm?.toDouble() })
+                ?.takeIf { it.isFinite() }
         } else {
             null
         }
@@ -534,13 +536,13 @@ internal object SportingJourneyTelemetryQueries {
             .map { (k, list) -> PhysiologyTrendPoint(k, isMonthly, list.average(), list.size) }
         val cardio = CardioOutputSummary(
             hrTrackedCount = hrValues.size,
-            avgHrBpm = hrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
-            peakHrBpm = peakHr?.roundToInt(),
+            avgHrBpm = hrValues.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }?.roundToInt(),
+            peakHrBpm = peakHr?.takeIf { it.isFinite() }?.roundToInt(),
             powerTrackedCount = pwrValues.size,
-            avgPowerWatts = pwrValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
-            peakPowerWatts = peakPwr?.roundToInt(),
+            avgPowerWatts = pwrValues.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }?.roundToInt(),
+            peakPowerWatts = peakPwr?.takeIf { it.isFinite() }?.roundToInt(),
             speedTrackedCount = speedValues.size,
-            avgSpeedMps = speedValues.takeIf { it.isNotEmpty() }?.average(),
+            avgSpeedMps = speedValues.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() },
             hrSeries = hrSeries
         ).takeIf { it.hasContent }
         return PhysiologyExtremaSnapshot(
@@ -606,27 +608,41 @@ internal object SportingJourneyTelemetryQueries {
         records: List<WorkoutEfRecord>,
         isMonthly: Boolean
     ): AerobicEfficiencyEvolution? {
-        val powerRecords = records.filter { it.isPowerBased }
-        val speedRecords = records.filter { !it.isPowerBased }
-        val usePower = powerRecords.size >= speedRecords.size && powerRecords.isNotEmpty()
-        val cohort = if (usePower) powerRecords else speedRecords
-        if (cohort.isEmpty()) return null
+        val powerRecords = records.filter { it.isPowerBased && it.efValue.isFinite() }
+        val speedRecords = records.filter { !it.isPowerBased && it.efValue.isFinite() }
+        val powerCohort = buildEfCohort(powerRecords, isPowerBased = true, isMonthly = isMonthly)
+        val speedCohort = buildEfCohort(speedRecords, isPowerBased = false, isMonthly = isMonthly)
+        val usePower = powerCohort != null && (speedCohort == null || powerRecords.size >= speedRecords.size)
+        val primary = if (usePower) powerCohort else speedCohort
+        val secondary = if (usePower) speedCohort else powerCohort
+        return primary?.copy(secondaryCohort = secondary)
+    }
 
+    private fun buildEfCohort(
+        cohort: List<WorkoutEfRecord>,
+        isPowerBased: Boolean,
+        isMonthly: Boolean
+    ): AerobicEfficiencyEvolution? {
+        val allVals = cohort.map { it.efValue }
+        val avgEf = allVals.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() } ?: return null
         val grouped = LinkedHashMap<Int, MutableList<Double>>()
         for (rec in cohort) {
             grouped.getOrPut(rec.bucketKey) { mutableListOf() }.add(rec.efValue)
         }
         val series = grouped.entries
             .sortedBy { it.key }
-            .map { (bkt, vals) -> PhysiologyTrendPoint(bkt, isMonthly, vals.average(), vals.size) }
-        val allVals = cohort.map { it.efValue }
-        val decouplingVals = cohort.mapNotNull { it.decouplingPct }
+            .mapNotNull { (bkt, vals) ->
+                val mean = vals.average()
+                if (mean.isFinite()) PhysiologyTrendPoint(bkt, isMonthly, mean, vals.size) else null
+            }
+        val decouplingVals = cohort.mapNotNull { it.decouplingPct?.takeIf { pct -> pct.isFinite() } }
+        val avgDecoupling = decouplingVals.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }
         return AerobicEfficiencyEvolution(
-            isPowerBased = usePower,
+            isPowerBased = isPowerBased,
             sampleCount = cohort.size,
-            avgEf = allVals.average(),
-            efDelta = computeSeriesOrHalfDelta(series, allVals),
-            avgDecouplingPct = if (decouplingVals.isNotEmpty()) decouplingVals.average() else null,
+            avgEf = avgEf,
+            efDelta = computeSeriesOrHalfDelta(series, allVals)?.takeIf { it.isFinite() },
+            avgDecouplingPct = avgDecoupling,
             series = series
         ).takeIf { it.hasContent }
     }
@@ -723,9 +739,9 @@ internal object SportingJourneyTelemetryQueries {
     private fun getNullableDouble(cursor: Cursor, colIndex: Int): Double? =
         if (!cursor.isNull(colIndex)) cursor.getDouble(colIndex).takeIf { it.isFinite() } else null
 
-    private fun toClampedPct(count: Int, total: Int): Int = if (total > 0) {
-        min(PERCENT_MAX, ((count.toDouble() / total.toDouble()) * PERCENT_SCALE).roundToInt().coerceAtLeast(0))
-    } else {
-        0
+    private fun toClampedPct(count: Int, total: Int): Int {
+        if (total <= 0) return 0
+        val pct = (count.toDouble() / total.toDouble()) * PERCENT_SCALE
+        return if (pct.isFinite()) min(PERCENT_MAX, pct.roundToInt().coerceAtLeast(0)) else 0
     }
 }

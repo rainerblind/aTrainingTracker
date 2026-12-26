@@ -116,85 +116,53 @@ object SportingJourneyCalculator {
     private const val PERIOD_NIGHT_IDX = 3
     private val EVEREST_MULTIPLE_STEPS = listOf(10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 300, 500)
 
-    /**
-     * Calculates percentage of Earth's Equator covered by [distanceKm].
-     */
-    fun calculateEquatorPercentage(distanceKm: Double): Double {
-        if (distanceKm <= 0.0) return 0.0
-        return (distanceKm / EARTH_EQUATOR_KM) * 100.0
-    }
+    /** Calculates percentage of Earth's Equator covered by [distanceKm]. */
+    fun calculateEquatorPercentage(distanceKm: Double): Double =
+        positiveFiniteDouble(distanceKm) { (it / EARTH_EQUATOR_KM) * 100.0 }
 
-    /**
-     * Calculates the Mount Everest vertical multiple from [elevationMeters].
-     */
-    fun calculateEverestMultiplier(elevationMeters: Double): Double {
-        if (elevationMeters <= 0.0) return 0.0
-        return elevationMeters / MOUNT_EVEREST_METERS
-    }
+    /** Calculates the Mount Everest vertical multiple from [elevationMeters]. */
+    fun calculateEverestMultiplier(elevationMeters: Double): Double =
+        positiveFiniteDouble(elevationMeters) { it / MOUNT_EVEREST_METERS }
 
-    /**
-     * Converts active training hours to continuous 24-hour days.
-     */
-    fun calculateNonstopDays(activeHours: Double): Double {
-        if (activeHours <= 0.0) return 0.0
-        return activeHours / 24.0
-    }
+    /** Converts active training hours to continuous 24-hour days. */
+    fun calculateNonstopDays(activeHours: Double): Double =
+        positiveFiniteDouble(activeHours) { it / 24.0 }
 
-    /**
-     * Calculates pedal revolutions from average cadence in RPM and active time in seconds.
-     */
-    fun calculateRevolutions(avgCadenceRpm: Double, activeTimeSeconds: Long): Long {
-        if (avgCadenceRpm <= 0.0 || activeTimeSeconds <= 0) return 0L
-        return ((avgCadenceRpm * activeTimeSeconds) / 60.0).roundToLong()
-    }
+    /** Calculates pedal revolutions from average cadence in RPM and active time in seconds. */
+    fun calculateRevolutions(avgCadenceRpm: Double, activeTimeSeconds: Long): Long =
+        if (!avgCadenceRpm.isFinite() || avgCadenceRpm <= 0.0 || activeTimeSeconds <= 0) {
+            0L
+        } else {
+            ((avgCadenceRpm * activeTimeSeconds) / 60.0).takeIf { it.isFinite() }?.roundToLong() ?: 0L
+        }
 
-    /**
-     * Calculates estimated heartbeats from average HR in BPM and active time in seconds.
-     */
-    fun calculateHeartbeats(avgHeartRateBpm: Double, activeTimeSeconds: Long): Long {
-        if (avgHeartRateBpm <= 0.0 || activeTimeSeconds <= 0) return 0L
-        return ((avgHeartRateBpm * activeTimeSeconds) / 60.0).roundToLong()
-    }
+    /** Calculates estimated heartbeats from average HR in BPM and active time in seconds. */
+    fun calculateHeartbeats(avgHeartRateBpm: Double, activeTimeSeconds: Long): Long =
+        if (!avgHeartRateBpm.isFinite() || avgHeartRateBpm <= 0.0 || activeTimeSeconds <= 0) {
+            0L
+        } else {
+            ((avgHeartRateBpm * activeTimeSeconds) / 60.0).takeIf { it.isFinite() }?.roundToLong() ?: 0L
+        }
 
-    /**
-     * Converts mechanical work in kilojoules (kJ) to kilowatt-hours (kWh).
-     */
-    fun calculateKwhFromKj(workKj: Double): Double {
-        if (workKj <= 0.0) return 0.0
-        return workKj / 3600.0
-    }
+    /** Converts mechanical work in kilojoules (kJ) to kilowatt-hours (kWh). */
+    fun calculateKwhFromKj(workKj: Double): Double = positiveFiniteDouble(workKj) { it / 3600.0 }
 
-    /**
-     * Converts average power in Watts and active seconds into kilowatt-hours (kWh).
-     */
-    fun calculateKwhFromPower(avgPowerWatts: Double, activeTimeSeconds: Long): Double {
-        if (avgPowerWatts <= 0.0 || activeTimeSeconds <= 0) return 0.0
-        return (avgPowerWatts * activeTimeSeconds) / 3_600_000.0
-    }
+    /** Converts average power in Watts and active seconds into kilowatt-hours (kWh). */
+    fun calculateKwhFromPower(avgPowerWatts: Double, activeTimeSeconds: Long): Double =
+        if (activeTimeSeconds <= 0) 0.0 else positiveFiniteDouble(avgPowerWatts) {
+            (it * activeTimeSeconds) / 3_600_000.0
+        }
 
-    /**
-     * Calculates e-bike travel equivalent in kilometers for [kwh].
-     */
-    fun calculateEbikeKm(kwh: Double): Double {
-        if (kwh <= 0.0) return 0.0
-        return (kwh * 1000.0) / EBIKE_WH_PER_KM
-    }
+    /** Calculates e-bike travel equivalent in kilometers for [kwh]. */
+    fun calculateEbikeKm(kwh: Double): Double = positiveFiniteDouble(kwh) { (it * 1000.0) / EBIKE_WH_PER_KM }
 
-    /**
-     * Calculates the number of espresso shots brewable with [kwh].
-     */
-    fun calculateEspressoCount(kwh: Double): Int {
-        if (kwh <= 0.0) return 0
-        return (kwh / ESPRESSO_KWH).roundToInt()
-    }
+    /** Calculates the number of espresso shots brewable with [kwh]. */
+    fun calculateEspressoCount(kwh: Double): Int =
+        positiveFiniteDouble(kwh) { it / ESPRESSO_KWH }.roundToInt()
 
-    /**
-     * Calculates the number of full smartphone battery charges equivalent to [kwh].
-     */
-    fun calculateSmartphoneCharges(kwh: Double): Int {
-        if (kwh <= 0.0) return 0
-        return (kwh / SMARTPHONE_CHARGE_KWH).roundToInt()
-    }
+    /** Calculates the number of full smartphone battery charges equivalent to [kwh]. */
+    fun calculateSmartphoneCharges(kwh: Double): Int =
+        positiveFiniteDouble(kwh) { it / SMARTPHONE_CHARGE_KWH }.roundToInt()
 
     /**
      * Computes the percentage of ritual workouts (repeated cluster loops) vs total workouts.
@@ -219,8 +187,11 @@ object SportingJourneyCalculator {
         val winterPct = computeSharePercent(input.winterWorkoutsCount, input.totalWorkouts)
         val ritualPct = input.ritualPercentage.coerceIn(0, PERCENT_MAX)
         val explorerPct = (PERCENT_MAX - ritualPct).coerceIn(0, PERCENT_MAX)
-        val elevationPerKm = if (input.totalDistanceKm > 0.0) {
-            (input.totalElevationM.coerceAtLeast(0).toDouble() / input.totalDistanceKm)
+        val safeTotalDistKm = input.totalDistanceKm.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val safeLongestKm = input.longestWorkoutKm.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val safeMechanicalKwh = input.mechanicalKwh.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val elevationPerKm = if (safeTotalDistKm > 0.0) {
+            (input.totalElevationM.coerceAtLeast(0).toDouble() / safeTotalDistKm).takeIf { it.isFinite() } ?: 0.0
         } else {
             0.0
         }
@@ -229,12 +200,12 @@ object SportingJourneyCalculator {
             earlyPct >= DAWN_CLIMBER_MIN_EARLY_PCT && elevationPerKm >= DAWN_CLIMBER_MIN_ELEVATION_M_PER_KM ->
                 AthleteArchetypeId.DAWN_CLIMBER
             input.powerTrackedWorkoutsCount >= WATT_ENGINE_MIN_POWER_SESSIONS &&
-                input.mechanicalKwh >= WATT_ENGINE_MIN_KWH ->
+                safeMechanicalKwh >= WATT_ENGINE_MIN_KWH ->
                 AthleteArchetypeId.WATT_ENGINE
             explorerPct >= EXPLORER_MIN_EXPLORER_PCT && winterPct >= EXPLORER_MIN_WINTER_PCT ->
                 AthleteArchetypeId.ALL_WEATHER_EXPLORER
             ritualPct >= RITUAL_CENTURION_MIN_RITUAL_PCT &&
-                input.longestWorkoutKm >= RITUAL_CENTURION_MIN_LONGEST_KM ->
+                safeLongestKm >= RITUAL_CENTURION_MIN_LONGEST_KM ->
                 AthleteArchetypeId.RITUAL_CENTURION
             else -> AthleteArchetypeId.ENDURANCE_VOYAGER
         }
@@ -245,11 +216,11 @@ object SportingJourneyCalculator {
             explorerPct = explorerPct,
             winterPct = winterPct,
             ritualPct = ritualPct,
-            longestWorkoutKm = input.longestWorkoutKm.coerceAtLeast(0.0),
-            mechanicalKwh = input.mechanicalKwh.coerceAtLeast(0.0),
+            longestWorkoutKm = safeLongestKm,
+            mechanicalKwh = safeMechanicalKwh,
             powerTrackedWorkoutsCount = input.powerTrackedWorkoutsCount.coerceAtLeast(0),
             totalWorkouts = input.totalWorkouts,
-            totalDistanceKm = input.totalDistanceKm.coerceAtLeast(0.0)
+            totalDistanceKm = safeTotalDistKm
         )
         return AthleteArchetype(id = id, evidence = evidence)
     }
@@ -257,18 +228,22 @@ object SportingJourneyCalculator {
     /**
      * Computes clamped `[0f..1f]` progress toward a trophy [target] (`REQ-SPT-003`, `ATT-9841`).
      */
-    fun calculateProgressFraction(current: Double, target: Double): Float =
-        if (target <= 0.0 || current <= 0.0) {
-            0f
-        } else {
-            (current / target).toFloat().coerceIn(0f, 1f)
-        }
+    fun calculateProgressFraction(current: Double, target: Double): Float {
+        val finiteInputs = current.isFinite() && target.isFinite()
+        if (!finiteInputs || target <= 0.0 || current <= 0.0) return 0f
+        val ratio = current / target
+        return if (ratio.isFinite()) ratio.toFloat().coerceIn(0f, 1f) else 0f
+    }
 
     /**
      * Converts a `[0f..1f]` [fraction] into a rounded integer percentage `[0..100]`.
      */
     fun calculateProgressPercent(fraction: Float): Int =
-        (fraction.coerceIn(0f, 1f) * PERCENT_SCALE_FLOAT).roundToInt().coerceIn(0, PERCENT_MAX)
+        if (!fraction.isFinite()) {
+            0
+        } else {
+            (fraction.coerceIn(0f, 1f) * PERCENT_SCALE_FLOAT).roundToInt().coerceIn(0, PERCENT_MAX)
+        }
 
     /**
      * Computes the longest streak of consecutive active calendar weeks from Monday-anchored
@@ -379,26 +354,35 @@ object SportingJourneyCalculator {
      * Computes great-circle Haversine distance in kilometers between two WGS-84 coordinates.
      */
     fun calculateHaversineKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val startFinite = lat1.isFinite() && lng1.isFinite()
+        val endFinite = lat2.isFinite() && lng2.isFinite()
+        if (!startFinite || !endFinite) return 0.0
         val dLat = Math.toRadians(lat2 - lat1)
         val dLng = Math.toRadians(lng2 - lng1)
         val sinLat = sin(dLat / HAVERSINE_HALF)
         val sinLng = sin(dLng / HAVERSINE_HALF)
         val a = sinLat * sinLat +
             cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sinLng * sinLng
-        val c = HAVERSINE_HALF * atan2(sqrt(a.coerceIn(0.0, 1.0)), sqrt((1.0 - a).coerceIn(0.0, 1.0)))
-        return EARTH_RADIUS_KM * c
+        val dist = if (a.isFinite()) {
+            val c = HAVERSINE_HALF * atan2(sqrt(a.coerceIn(0.0, 1.0)), sqrt((1.0 - a).coerceIn(0.0, 1.0)))
+            EARTH_RADIUS_KM * c
+        } else {
+            0.0
+        }
+        return if (dist.isFinite()) dist else 0.0
     }
 
     /**
      * Computes the diagonal geographic bounding-box span in kilometers across valid [points].
      */
     fun calculateGeographicSpanKm(points: Collection<SportingFootprintPoint>): Double {
-        if (points.size < 2) return 0.0
+        val finitePoints = points.filter { it.latitude.isFinite() && it.longitude.isFinite() }
+        if (finitePoints.size < 2) return 0.0
         var minLat = Double.POSITIVE_INFINITY
         var maxLat = Double.NEGATIVE_INFINITY
         var minLng = Double.POSITIVE_INFINITY
         var maxLng = Double.NEGATIVE_INFINITY
-        for (p in points) {
+        for (p in finitePoints) {
             if (p.latitude < minLat) minLat = p.latitude
             if (p.latitude > maxLat) maxLat = p.latitude
             if (p.longitude < minLng) minLng = p.longitude
@@ -647,3 +631,6 @@ object SportingJourneyCalculator {
             .coerceIn(0, PERCENT_MAX)
     }
 }
+
+private inline fun positiveFiniteDouble(value: Double, transform: (Double) -> Double): Double =
+    if (!value.isFinite() || value <= 0.0) 0.0 else transform(value).takeIf { it.isFinite() } ?: 0.0

@@ -351,6 +351,8 @@
     <string name="sporting_journey_physiology_rhr_label">Ruhepuls</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">%1$s vs. Start</string>
     <string name="sporting_journey_physiology_ef_label">Aerobe Effizienz (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF · Leistung</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF · Tempo</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d Einheiten</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">Drift %1$s%% · %2$d Einheiten</string>
     <string name="sporting_journey_physiology_hr_label">Ø / Max. HF</string>

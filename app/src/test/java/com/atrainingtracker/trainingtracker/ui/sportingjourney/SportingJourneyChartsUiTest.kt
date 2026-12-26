@@ -21,7 +21,10 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
@@ -421,5 +425,57 @@ class SportingJourneyChartsUiTest {
         composeRule.onNodeWithText("Peak:", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("sporting_journey_rhythm_metric_workouts").performClick()
         composeRule.onNodeWithText("3 sessions", substring = true).assertIsDisplayed()
+    }
+
+    @Tst("TST-SPT-015.2")
+    @Test
+    fun testRhythmAndElevationCanvas_compactHeightAnd130PctFontScaleZeroCoerceInCrash_tstSpt015_2() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val deCtx = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de")
+        val att10270Dir = "docs/engineering/test_evidence/tickets/ATT-10270/screenshots"
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides deCtx,
+                LocalConfiguration provides deCtx.resources.configuration,
+                LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                    Column(modifier = Modifier.width(360.dp)) {
+                        // Force ultra-compact heights where size.height - textHeight < 0 and baseY - pillH < minY
+                        Box(modifier = Modifier.width(360.dp).height(44.dp)) {
+                            TrainingRhythmChartCard(
+                                series = previewMonthlyRhythmSeries(),
+                                horizon = SportingHorizon.Year(2026),
+                                isImperial = false
+                            )
+                        }
+                        Box(modifier = Modifier.width(360.dp).height(56.dp)) {
+                            AlpineElevationSilhouetteCard(
+                                elevation = previewElevationProfileData(),
+                                isImperial = false,
+                                onWorkoutClick = {}
+                            )
+                        }
+                        // Normal-height cards at 130% DE for visual audit
+                        TrainingRhythmChartCard(
+                            series = previewMonthlyRhythmSeries(),
+                            horizon = SportingHorizon.Year(2026),
+                            isImperial = false
+                        )
+                        AlpineElevationSilhouetteCard(
+                            elevation = previewElevationProfileData(),
+                            isImperial = false,
+                            onWorkoutClick = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$att10270Dir/04_compact_rhythm_elevation_de_130pct.png"
+        )
     }
 }

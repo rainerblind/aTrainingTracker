@@ -149,6 +149,7 @@ fun SportingJourneyScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val isImperial by viewModel.isImperial.collectAsState()
     val proManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
     val effectiveTier by proManager.effectiveTier.collectAsState()
     var showShareSheet by remember { mutableStateOf(false) }
@@ -170,6 +171,7 @@ fun SportingJourneyScreen(
         onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
         onClusterClick = onNavigateToCluster,
         onFootprintWorkoutsClick = onNavigateToFootprintWorkouts,
+        isImperial = isImperial,
         modifier = modifier
     )
 
@@ -177,6 +179,7 @@ fun SportingJourneyScreen(
         SportingJourneyShareSheet(
             data = uiState,
             tier = effectiveTier,
+            isImperial = isImperial,
             onDismissRequest = { showShareSheet = false }
         )
     }
@@ -201,7 +204,7 @@ fun SportingJourneyScreenContent(
     onFootprintWorkoutsClick: (List<Long>, String?) -> Unit = { ids, _ ->
         ids.firstOrNull()?.let(onWorkoutClick)
     },
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val canShare = !uiState.isLoading && uiState.heroTotals.totalWorkouts > 0

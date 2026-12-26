@@ -23,7 +23,10 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -33,6 +36,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -40,10 +45,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -460,5 +468,77 @@ class SportingJourneyScreenUiTest {
         } finally {
             Locale.setDefault(originalLocale)
         }
+    }
+
+    @Tst("TST-SPT-015.3")
+    @Test
+    fun testReactiveUnitsAndCanonicalFormatters_liveToggleUpdatesScreenAndStandaloneCards_tstSpt015_3() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name).commit()
+        try {
+            composeRule.setContent {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                    HeroTotalsCard(
+                        totals = SportingHeroTotals(
+                            totalDistanceKm = 100.0,
+                            equatorPercentage = 0.25,
+                            totalWorkouts = 10,
+                            totalActiveHours = 5.0,
+                            nonstopDays = 0.2,
+                            totalElevationM = 1000,
+                            everestMultiplier = 0.1,
+                            favoriteRoutesCount = 2
+                        )
+                    )
+                }
+            }
+            composeRule.onNodeWithText("100.0 km", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("1,000 m", substring = true).assertIsDisplayed()
+
+            // Live SharedPreferences toggle MUST recompose rememberIsImperial() without recreating the screen
+            prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.IMPERIAL.name).commit()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("62.1 mi", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("3,281 ft", substring = true).assertIsDisplayed()
+
+            prefs.edit().putString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name).commit()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("100.0 km", substring = true).assertIsDisplayed()
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Tst("TST-SPT-015.3")
+    @Test
+    fun testExplorerRitualGemCard_clampsOutOfRangeRitualPercentageTo0To100_tstSpt015_3() {
+        var ritualPct by mutableIntStateOf(135)
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+                HiddenGemsSection(
+                    gems = SportingHiddenGems(
+                        ritualWorkoutsCount = 20,
+                        explorerWorkoutsCount = 0,
+                        ritualPercentage = ritualPct,
+                        recurringRoutesCount = 3
+                    ),
+                    isImperial = false
+                )
+            }
+        }
+        composeRule.onNodeWithTag("sporting_journey_gem_explorer").assertIsDisplayed()
+        composeRule.onAllNodesWithText("100%", substring = true).onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("0%", substring = true).onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("135%", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("-35%", substring = true).assertDoesNotExist()
+
+        ritualPct = -15
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sporting_journey_gem_explorer").assertIsDisplayed()
+        composeRule.onAllNodesWithText("0%", substring = true).onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("100%", substring = true).onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("-15%", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("115%", substring = true).assertDoesNotExist()
     }
 }

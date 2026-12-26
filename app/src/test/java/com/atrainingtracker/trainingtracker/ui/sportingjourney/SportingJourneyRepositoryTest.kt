@@ -40,6 +40,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -805,5 +806,104 @@ class SportingJourneyRepositoryTest {
             null,
             data.sensorTelemetry.radarTelemetry
         )
+    }
+
+    @Tst("TST-SPT-015.1")
+    @Test
+    fun testRaceBadges_includeStandaloneRaceResultsWithHorizonAndSportParity_tstSpt015_1() = runTest {
+        val db = dbManager.database
+
+        // 1. Tagged 2025 bike race (no RaceResults row)
+        val taggedBikeId = insertTestWorkout("Club Crit 2025", "BIKE", "2025-05-10 09:00:00", 3600, 45_000.0, 400, 0)
+        db.update(
+            WorkoutSummaries.TABLE,
+            ContentValues().apply { put(WorkoutSummaries.RACE, 1) },
+            "${WorkoutSummaries.C_ID} = ?",
+            arrayOf(taggedBikeId.toString())
+        )
+
+        // 2. Linked 2025 run race (Top 10%: 12/150 = 8%)
+        val linkedRunId = insertTestWorkout("Autumn 10K", "RUN", "2025-09-14 08:30:00", 2400, 10_000.0, 50, 0)
+        db.insert(
+            RaceResultsSchema.TABLE,
+            null,
+            ContentValues().apply {
+                put(RaceResultsSchema.WORKOUT_ID, linkedRunId)
+                put(RaceResultsSchema.B_SPORT, "RUN")
+                put(RaceResultsSchema.EVENT_NAME, "Autumn 10K")
+                put(RaceResultsSchema.RACE_DATE, "2025-09-14")
+                put(RaceResultsSchema.PLACE_OVERALL, 12)
+                put(RaceResultsSchema.TOTAL_FINISHERS, 150)
+            }
+        )
+
+        // 3. Standalone 2026 run race (newest overall; #2 Overall podium, workout_id IS NULL)
+        db.insert(
+            RaceResultsSchema.TABLE,
+            null,
+            ContentValues().apply {
+                putNull(RaceResultsSchema.WORKOUT_ID)
+                put(RaceResultsSchema.B_SPORT, "RUN")
+                put(RaceResultsSchema.EVENT_NAME, "Spring City Half")
+                put(RaceResultsSchema.RACE_DATE, "2026-04-20")
+                put(RaceResultsSchema.PLACE_OVERALL, 2)
+                put(RaceResultsSchema.TOTAL_FINISHERS, 400)
+            }
+        )
+
+        // 4. Standalone 2026 bike race (#1 AG podium, workout_id IS NULL — must NOT collapse with row 3)
+        db.insert(
+            RaceResultsSchema.TABLE,
+            null,
+            ContentValues().apply {
+                putNull(RaceResultsSchema.WORKOUT_ID)
+                put(RaceResultsSchema.B_SPORT, "BIKE")
+                put(RaceResultsSchema.EVENT_NAME, "Gravel Fondo")
+                put(RaceResultsSchema.RACE_DATE, "2026-03-01")
+                put(RaceResultsSchema.PLACE_AGE_GROUP, 1)
+                put(RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS, 80)
+            }
+        )
+
+        // All-Time / ALL: 4 total races (1 tagged + 1 linked + 2 standalone), 3 podium/top-10%, newest = standalone Spring City Half
+        val allTime = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val raceBadge = allTime.achievements.first { it.badgeType == SportingBadgeType.RACE_COMPETITOR }
+        val podiumBadge = allTime.achievements.first { it.badgeType == SportingBadgeType.PODIUM_TOP_TEN }
+        val spotlight = requireNotNull(allTime.personalInsights.racesAndEpics)
+
+        assertTrue("Race Competitor must unlock across linked + standalone races", raceBadge.isUnlocked)
+        assertTrue("Expected 4 races in story, got: ${raceBadge.storyText}", raceBadge.storyText.contains("4"))
+        assertTrue(
+            "Newest standalone race must not be overwritten by linked row: ${raceBadge.storyText}",
+            raceBadge.storyText.contains("Spring City Half")
+        )
+        assertNull("Standalone latest race must keep nullable workoutId", raceBadge.workoutId)
+
+        assertTrue("Podium badge must unlock from standalone results", podiumBadge.isUnlocked)
+        assertTrue("Expected 3 podium/top-10 finishes: ${podiumBadge.storyText}", podiumBadge.storyText.contains("3"))
+        assertTrue("Best podium must be standalone Spring City Half: ${podiumBadge.storyText}", podiumBadge.storyText.contains("Spring City Half"))
+        assertNull("Standalone best podium must keep nullable workoutId", podiumBadge.workoutId)
+
+        // Exact best-placement parity with Races & Epics Spotlight
+        assertEquals(3, spotlight.totalRacesCount)
+        assertEquals("Spring City Half", spotlight.bestPlacementEventName)
+        assertEquals(PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, 2), spotlight.bestPlacement)
+        assertNull(spotlight.bestPlacementWorkoutId)
+
+        // Year(2026) / CYCLING: strictly 1 standalone bike race ("Gravel Fondo")
+        val bike2026 = repository.loadJourneyData(SportingHorizon.Year(2026), SportingSportFilter.CYCLING)
+        val bikeRaceBadge = bike2026.achievements.first { it.badgeType == SportingBadgeType.RACE_COMPETITOR }
+        val bikePodiumBadge = bike2026.achievements.first { it.badgeType == SportingBadgeType.PODIUM_TOP_TEN }
+        assertTrue(bikeRaceBadge.isUnlocked)
+        assertTrue("2026 cycling must include standalone Gravel Fondo: ${bikeRaceBadge.storyText}", bikeRaceBadge.storyText.contains("Gravel Fondo"))
+        assertTrue("2026 cycling podium must include Gravel Fondo: ${bikePodiumBadge.storyText}", bikePodiumBadge.storyText.contains("Gravel Fondo"))
+        assertNull(bikeRaceBadge.workoutId)
+
+        // Year(2026) / RUNNING: strictly 1 standalone run race ("Spring City Half")
+        val run2026 = repository.loadJourneyData(SportingHorizon.Year(2026), SportingSportFilter.RUNNING)
+        val runRaceBadge = run2026.achievements.first { it.badgeType == SportingBadgeType.RACE_COMPETITOR }
+        assertTrue(runRaceBadge.isUnlocked)
+        assertTrue("2026 running must include standalone Spring City Half: ${runRaceBadge.storyText}", runRaceBadge.storyText.contains("Spring City Half"))
+        assertFalse("2026 running must exclude 2025 Autumn 10K", runRaceBadge.storyText.contains("Autumn 10K"))
     }
 }

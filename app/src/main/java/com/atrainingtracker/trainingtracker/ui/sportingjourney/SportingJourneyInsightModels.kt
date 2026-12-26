@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Structured official race placement category enabling 9-language localized rendering without
@@ -322,3 +324,79 @@ data class SportingPersonalInsights(
     val geographicFootprint: SportingGeographicFootprint? = null,
     val photoMemories: List<SportingPhotoMemory> = emptyList()
 )
+
+/**
+ * Ranked official race placement shared by [SportingJourneyBadgeQueries] and
+ * [SportingJourneyInsightQueries] (`REQ-SPT-011.1`, `coding_standards.md` §1.1).
+ */
+internal data class RankedRacePlacement(
+    val workoutId: Long?,
+    val eventName: String,
+    val placement: PodiumPlacement,
+    val tier: Int,
+    val score: Int
+)
+
+/**
+ * Returns `true` when [candidate] outranks [current] by placement tier or within-tier score.
+ */
+internal fun isBetterRacePlacement(
+    candidate: RankedRacePlacement,
+    current: RankedRacePlacement
+): Boolean = candidate.tier < current.tier ||
+    (candidate.tier == current.tier && candidate.score < current.score)
+
+private const val RANK_TIER_OVERALL_PODIUM = 0
+private const val RANK_TIER_AG_PODIUM = 1
+private const val RANK_TIER_TOP_TEN = 2
+private const val RANK_PERCENTILE_SCALE = 1000
+private const val PLACEMENT_PERCENT_SCALE = 100.0
+
+/**
+ * Evaluates the highest qualifying official placement tier (Overall Podium > AG Podium >
+ * Overall Top 10% > AG Top 10%) for both workout-linked and standalone `RaceResults` rows
+ * (`REQ-SPT-011.1`, `coding_standards.md` §1.1).
+ */
+internal fun evaluateRacePlacement(
+    workoutId: Long?,
+    eventName: String,
+    placeOverall: Int?,
+    totalFinishers: Int?,
+    placeAgeGroup: Int?,
+    totalAgeGroup: Int?
+): RankedRacePlacement? = when {
+    SportingJourneyCalculator.isPodiumPlace(placeOverall) -> RankedRacePlacement(
+        workoutId, eventName, PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, placeOverall!!),
+        RANK_TIER_OVERALL_PODIUM, placeOverall
+    )
+    SportingJourneyCalculator.isPodiumPlace(placeAgeGroup) -> RankedRacePlacement(
+        workoutId, eventName, PodiumPlacement(PodiumPlacementKind.AGE_GROUP_PODIUM, placeAgeGroup!!),
+        RANK_TIER_AG_PODIUM, placeAgeGroup
+    )
+    SportingJourneyCalculator.isTopTenPercentPlacement(placeOverall, totalFinishers) -> buildTopTenPlacement(
+        workoutId, eventName, PodiumPlacementKind.OVERALL_TOP_TEN_PERCENT, placeOverall!!, totalFinishers!!
+    )
+    SportingJourneyCalculator.isTopTenPercentPlacement(placeAgeGroup, totalAgeGroup) -> buildTopTenPlacement(
+        workoutId, eventName, PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, placeAgeGroup!!, totalAgeGroup!!
+    )
+    else -> null
+}
+
+private fun buildTopTenPlacement(
+    workoutId: Long?,
+    eventName: String,
+    kind: PodiumPlacementKind,
+    place: Int,
+    total: Int
+): RankedRacePlacement {
+    val ratio = place.toDouble() / total.toDouble()
+    val pct = ceil(ratio * PLACEMENT_PERCENT_SCALE).toInt().coerceAtLeast(1)
+    val scaledScore = ratio * RANK_PERCENTILE_SCALE
+    return RankedRacePlacement(
+        workoutId = workoutId,
+        eventName = eventName,
+        placement = PodiumPlacement(kind, pct),
+        tier = RANK_TIER_TOP_TEN,
+        score = if (scaledScore.isFinite()) scaledScore.roundToInt() else RANK_PERCENTILE_SCALE
+    )
+}

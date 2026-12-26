@@ -30,7 +30,6 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
-import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
@@ -88,13 +87,7 @@ private data class HiddenGemsExtremaTotals(
 class SportingJourneyRepository internal constructor(
     private val context: Context,
     private val dbManager: WorkoutSummariesDatabaseManager = WorkoutSummariesDatabaseManager.getInstance(context),
-    private val isImperialProvider: () -> Boolean = {
-        try {
-            TrainingApplication.getUnit() == MyUnits.IMPERIAL
-        } catch (_: RuntimeException) {
-            false
-        }
-    },
+    private val isImperialProvider: () -> Boolean = { resolveIsImperialFromContext(context) },
     private val localeProvider: () -> Locale = { Locale.getDefault() },
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val photoFileExists: (String) -> Boolean = { path ->
@@ -598,7 +591,13 @@ class SportingJourneyRepository internal constructor(
             distinctActiveDates.orEmpty()
         )
         val raceStats = SportingJourneyBadgeQueries.queryRaceBadgeStats(
-            db, badgeSchema, whereSqlJoined, whereSql, argsArray
+            db = db,
+            schema = badgeSchema,
+            whereSqlJoined = whereSqlJoined,
+            whereSql = whereSql,
+            argsArray = argsArray,
+            horizon = horizon,
+            sportFilter = sportFilter
         )
         val epicStats = SportingJourneyBadgeQueries.queryEpicBadgeStats(db, badgeSchema, whereSql, argsArray)
         ensureActive()

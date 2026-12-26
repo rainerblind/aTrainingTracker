@@ -349,6 +349,8 @@
     <string name="sporting_journey_physiology_rhr_label">安静時心拍数</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">初期比 %1$s</string>
     <string name="sporting_journey_physiology_ef_label">有酸素効率 (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF・パワー</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF・速度</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d回</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">ドリフト %1$s%% · %2$d回</string>
     <string name="sporting_journey_physiology_hr_label">平均 / 最大心拍</string>

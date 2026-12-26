@@ -272,7 +272,7 @@ fun HiddenGemsSection(
     gems: SportingHiddenGems,
     modifier: Modifier = Modifier,
     sportFilter: SportingSportFilter = SportingSportFilter.ALL,
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val locale = LocalConfiguration.current.locales[0]
@@ -416,14 +416,15 @@ private fun ExplorerRitualGemCard(
     gems: SportingHiddenGems,
     palette: TTColor.SportingJourneyPalette
 ) {
+    val clampedRitualPct = gems.ritualPercentage.coerceIn(0, PERCENT_MAX)
     GemCard(
         categoryTitle = stringResource(R.string.sporting_journey_gem_explorer_title),
         pillLabel = stringResource(R.string.sporting_journey_gem_explorer_pill),
         pillColor = palette.explorerAccent,
         headline = stringResource(
             R.string.sporting_journey_gem_explorer_val,
-            gems.ritualPercentage,
-            PERCENT_MAX - gems.ritualPercentage
+            clampedRitualPct,
+            PERCENT_MAX - clampedRitualPct
         ),
         description = stringResource(
             R.string.sporting_journey_gem_explorer_desc,
@@ -435,7 +436,7 @@ private fun ExplorerRitualGemCard(
         modifier = Modifier.testTag("sporting_journey_gem_explorer"),
         visualContent = {
             ExplorerRitualProportionalBar(
-                ritualPercentage = gems.ritualPercentage,
+                ritualPercentage = clampedRitualPct,
                 palette = palette
             )
         }

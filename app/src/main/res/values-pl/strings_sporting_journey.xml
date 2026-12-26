@@ -355,6 +355,8 @@
     <string name="sporting_journey_physiology_rhr_label">Tętno spoczynkowe</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">%1$s vs start</string>
     <string name="sporting_journey_physiology_ef_label">Wydajność tlenowa (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF · Moc</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF · Tempo</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d treningów</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">Dryf %1$s%% · %2$d treningów</string>
     <string name="sporting_journey_physiology_hr_label">Śr. / Maks. HR</string>

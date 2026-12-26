@@ -57,7 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
@@ -69,8 +70,6 @@ private const val TELEMETRY_BAR_RADIUS_DP = 4
 private const val TELEMETRY_PILL_BG_ALPHA = 0.14f
 private const val TELEMETRY_PERCENT_DIVISOR = 100f
 private const val TELEMETRY_MIN_BAR_FRACTION = 0.04f
-private const val SECONDS_PER_HOUR = 3600.0
-private const val METERS_PER_KM = 1000.0
 
 private const val PREVIEW_WORKOUTS = 218
 private const val PREVIEW_ANT_DEVICES = 3
@@ -534,15 +533,12 @@ internal fun formatApproachSpeed(
     speedMps: Double,
     isImperial: Boolean,
     locale: Locale
-): String {
-    val speedValue = if (isImperial) {
-        (speedMps * SECONDS_PER_HOUR) / BANALService.METER_PER_MILE
-    } else {
-        (speedMps * SECONDS_PER_HOUR) / METERS_PER_KM
-    }
-    val unit = if (isImperial) "mph" else "km/h"
-    return "${String.format(locale, "%.0f", speedValue)} $unit"
-}
+): String = SpeedFormatter().formatMpsWithShortUnits(
+    speedMps = speedMps,
+    decimals = 0,
+    unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC,
+    locale = locale
+)
 
 internal fun previewSensorTelemetryData(): SportingSensorTelemetry = SportingSensorTelemetry(
     totalWorkouts = PREVIEW_WORKOUTS,

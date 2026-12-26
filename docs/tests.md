@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.517  
+**Version**: 1.0.518  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -17,7 +17,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 93 | 93 | 0 | 0 |
 | [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 134 | 134 | 0 | 0 |
 | [Tracking & Live Sensor Cockpit (Part 3)](tests/tst_tracking_cockpit_part3.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `SEN`, `TRK` | 75 | 75 | 0 | 0 |
-| [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 104 | 101 | 3 | 0 |
+| [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 105 | 102 | 3 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 91 | 90 | 1 | 0 |
 | [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 168 | 168 | 0 | 0 |
 | [Settings, Profiles & Localization](tests/tst_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 146 | 142 | 4 | 0 |
@@ -29,7 +29,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 29 | 29 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1694 across 14 domain shards.
+**Total Living Tests**: 1695 across 14 domain shards.
 
 ---
 
@@ -176,3 +176,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.468` | 2026-12-21 | Lane 2 Author (`ATT-10820`, `--as agent1`) | `ATT-10820` | Rebalanced `tst_tracking_cockpit_part2.md` (`171 -> 134`) -> `tst_tracking_cockpit_part3.md` (`28 -> 65`, `CON`, `FIL`, `SEN`, `TRK`), preserving `Total=1647` across 14 shards. |
 | `1.0.510` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Synchronized master index for verified `TST-PRO-183` (`.1`–`.3`) in `tst_process_stability_part2.md` (`v1.0.255`, `Total=1686`, `Verified=1643`). |
 | `1.0.511` | 2026-12-25 | Lane 3 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Synchronized master index for verified `TST-UI-2816` (`.1`–`.4`) in `tst_ui_design_system_part3.md` (`v1.0.95`, `Part3=112/111/1/0`, `Total=1688`). |
+| `1.0.518` | 2026-12-26 | Lane 2 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Synchronized master index for verified `TST-SPT-015` (`.1`–`.3`) in `tst_aftermath_periods.md` (`v1.0.154`, `Aftermath=105/102/3/0`, `Total=1695`). |

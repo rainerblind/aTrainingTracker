@@ -143,7 +143,7 @@ fun SportingJourneyShareSheet(
     tier: SupporterTier,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    isImperial: Boolean = resolveIsImperial(),
+    isImperial: Boolean = rememberIsImperial(),
     cardRenderer: suspend (Context, SportingJourneyData, SupporterTier, PassportCardTheme, Boolean, Locale) -> Bitmap =
         SportingJourneyCardRenderer::renderBitmap
 ) {

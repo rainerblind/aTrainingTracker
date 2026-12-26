@@ -22,22 +22,33 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
@@ -326,5 +337,154 @@ class SportingJourneyTelemetryUiTest {
 
         composeRule.onNodeWithTag("sporting_journey_telemetry_card").assertDoesNotExist()
         composeRule.onNodeWithTag("sporting_journey_physiology_card").assertDoesNotExist()
+    }
+
+    @Tst("TST-SPT-015.2")
+    @Test
+    fun testPhysiologyCanvasAndEfCohortSwitcher_compactHeight130PctAndPowerSpeedToggle_tstSpt015_2() {
+        val att10270Dir = "docs/engineering/test_evidence/tickets/ATT-10270/screenshots"
+        val base = previewPhysiologyEvolutionData()
+        val speedCohort = AerobicEfficiencyEvolution(
+            isPowerBased = false,
+            sampleCount = 48,
+            avgEf = 1.38,
+            efDelta = 0.08,
+            avgDecouplingPct = 2.9,
+            series = listOf(
+                PhysiologyTrendPoint(2024, false, 1.32, 16),
+                PhysiologyTrendPoint(2025, false, 1.36, 18),
+                PhysiologyTrendPoint(2026, false, 1.44, 14)
+            )
+        )
+        val dualEvolution = base.copy(
+            aerobicEfficiency = base.aerobicEfficiency?.copy(secondaryCohort = speedCohort)
+        )
+
+        // 1. Light/Dark + compact-height + dual EF segmented switcher toggle (single setContent per test!)
+        var compactMode by mutableStateOf(true)
+        var darkTheme by mutableStateOf(false)
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = darkTheme, amoled = false) {
+                if (compactMode) {
+                    Box(modifier = Modifier.width(336.dp).height(48.dp)) {
+                        SportingJourneyPhysiologyCard(
+                            evolution = dualEvolution,
+                            horizon = SportingHorizon.AllTime,
+                            sportFilter = SportingSportFilter.ALL,
+                            isImperial = false
+                        )
+                    }
+                } else {
+                    SportingJourneyPhysiologyCard(
+                        evolution = dualEvolution,
+                        horizon = SportingHorizon.AllTime,
+                        sportFilter = SportingSportFilter.ALL,
+                        isImperial = false,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Switch from compact height guard mode to full Light EN card
+        compactMode = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sporting_journey_phys_ef_cohort_switcher").assertIsDisplayed()
+        composeRule.onNodeWithText("1.54 W/bpm", substring = true).assertIsDisplayed()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$att10270Dir/01_physiology_ef_cohorts_light_en.png"
+        )
+
+        // Toggle EF -> Speed and scrub canvas across metric/cohort transitions (pointerInput(Unit) stability)
+        composeRule.onNodeWithTag("sporting_journey_phys_ef_cohort_speed").performClick()
+        composeRule.onNodeWithText("1.38 m/min/bpm", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("sporting_journey_physiology_canvas").performTouchInput {
+            click(Offset(width * 0.75f, height * 0.5f))
+            swipeRight(startX = width * 0.35f, endX = width * 0.85f)
+        }
+        composeRule.onNodeWithTag("sporting_journey_physiology_trend_readout").assertIsDisplayed()
+
+        // Switch to Dark EN while Speed EF is selected
+        darkTheme = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1.38 m/min/bpm", substring = true).assertIsDisplayed()
+        GoldenScreenshotOutput.saveBitmapPng(
+            composeRule.onRoot().captureToImage().asAndroidBitmap(),
+            "$att10270Dir/02_physiology_ef_cohorts_dark_speed.png"
+        )
+
+        // Switch back to Power EF
+        composeRule.onNodeWithTag("sporting_journey_phys_ef_cohort_power").performClick()
+        composeRule.onNodeWithText("1.54 W/bpm", substring = true).assertIsDisplayed()
+    }
+
+    @Tst("TST-SPT-015.2")
+    @Test
+    fun testPhysiologyEfCohortSwitcher_stressLocalesDeAndPlAt130Pct_tstSpt015_2() {
+        val att10270Dir = "docs/engineering/test_evidence/tickets/ATT-10270/screenshots"
+        val base = previewPhysiologyEvolutionData()
+        val speedCohort = AerobicEfficiencyEvolution(
+            isPowerBased = false,
+            sampleCount = 48,
+            avgEf = 1.38,
+            efDelta = 0.08,
+            avgDecouplingPct = 2.9,
+            series = listOf(
+                PhysiologyTrendPoint(2024, false, 1.32, 16),
+                PhysiologyTrendPoint(2025, false, 1.36, 18),
+                PhysiologyTrendPoint(2026, false, 1.44, 14)
+            )
+        )
+        val dualEvolution = base.copy(
+            aerobicEfficiency = base.aerobicEfficiency?.copy(secondaryCohort = speedCohort)
+        )
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val originalLocale = Locale.getDefault()
+        try {
+            StressLocaleComposeTestHelper.runAcrossStressLocales(
+                composeRule = composeRule,
+                baseContext = baseContext,
+                locales = listOf("de", "pl"),
+                content = { localeTag, _ ->
+                    Locale.setDefault(Locale.forLanguageTag(localeTag))
+                    val localizedCtx = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, localeTag)
+                    val baseDensity = LocalDensity.current
+                    val isPl = localeTag == "pl"
+                    key(localeTag) {
+                        CompositionLocalProvider(
+                            LocalContext provides localizedCtx,
+                            LocalConfiguration provides localizedCtx.resources.configuration,
+                            LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)
+                        ) {
+                            ATrainingTrackerTheme(darkTheme = isPl, amoled = isPl) {
+                                SportingJourneyPhysiologyCard(
+                                    evolution = dualEvolution,
+                                    horizon = SportingHorizon.AllTime,
+                                    sportFilter = SportingSportFilter.ALL,
+                                    isImperial = isPl,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                verify = { localeTag, _ ->
+                    composeRule.onNodeWithTag("sporting_journey_phys_ef_cohort_switcher").assertIsDisplayed()
+                    val fileName = if (localeTag == "de") {
+                        "03_physiology_ef_cohorts_de_130pct.png"
+                    } else {
+                        "03b_physiology_ef_cohorts_pl_amoled_imperial_130pct.png"
+                    }
+                    GoldenScreenshotOutput.saveBitmapPng(
+                        composeRule.onRoot().captureToImage().asAndroidBitmap(),
+                        "$att10270Dir/$fileName"
+                    )
+                }
+            )
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
     }
 }

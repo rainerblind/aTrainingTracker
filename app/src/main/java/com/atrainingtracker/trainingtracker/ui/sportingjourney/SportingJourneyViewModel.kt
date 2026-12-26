@@ -19,15 +19,19 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.app.Application
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -39,7 +43,8 @@ private const val TAG = "SportingJourneyVM"
 class SportingJourneyViewModel @JvmOverloads constructor(
     application: Application,
     private val repository: SportingJourneyRepository = SportingJourneyRepository.getInstance(application),
-    private val workoutRepository: WorkoutRepository? = null
+    private val workoutRepository: WorkoutRepository? = null,
+    private val isImperialFlow: Flow<Boolean>? = null
 ) : AndroidViewModel(application) {
 
     private val effectiveWorkoutRepo: WorkoutRepository? by lazy {
@@ -49,6 +54,11 @@ class SportingJourneyViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(SportingJourneyData(isLoading = true))
     val uiState: StateFlow<SportingJourneyData> = _uiState.asStateFlow()
 
+    private val _isImperial = MutableStateFlow(resolveIsImperialFromContext(application))
+    val isImperial: StateFlow<Boolean> = _isImperial.asStateFlow()
+
+    private var unitPrefs: SharedPreferences? = null
+    private var unitPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var currentHorizon: SportingHorizon = SportingHorizon.AllTime
     private var currentSportFilter: SportingSportFilter = SportingSportFilter.ALL
     private var loadJob: Job? = null
@@ -57,21 +67,55 @@ class SportingJourneyViewModel @JvmOverloads constructor(
     init {
         loadData()
         observeWorkoutMutations()
+        observeUnitPreference(application)
     }
 
     private fun observeWorkoutMutations() {
         val repo = effectiveWorkoutRepo ?: return
-        viewModelScope.launch {
-            repo.workoutMutationEvents.collect {
-                loadData()
+        viewModelScope.launch { repo.workoutMutationEvents.collect { loadData() } }
+    }
+
+    private fun observeUnitPreference(application: Application) {
+        val injectedFlow = isImperialFlow
+        if (injectedFlow != null) {
+            viewModelScope.launch {
+                var initialized = false
+                injectedFlow.distinctUntilChanged().collect { imperial ->
+                    val changed = initialized && _isImperial.value != imperial
+                    _isImperial.value = imperial
+                    initialized = true
+                    if (changed) loadData()
+                }
+            }
+            return
+        }
+        val prefs = safeDefaultSharedPreferences(application) ?: return
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == TrainingApplication.SP_UNITS || key == null) {
+                val updated = resolveIsImperialFromPrefs(shared)
+                viewModelScope.launch {
+                    if (_isImperial.value != updated) {
+                        _isImperial.value = updated
+                        loadData()
+                    }
+                }
             }
         }
+        unitPrefs = prefs
+        unitPrefListener = listener
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun onCleared() {
+        unitPrefListener?.let { unitPrefs?.unregisterOnSharedPreferenceChangeListener(it) }
+        unitPrefListener = null
+        unitPrefs = null
+        super.onCleared()
     }
 
     /**
-     * Loads retrospective data for snapshotted [currentHorizon] and [currentSportFilter].
-     * Cancels any in-flight query, keys [uiState] immediately to the target filters, and
-     * guarantees `isLoading` clears for the active load generation even on failure (`REQ-SPT-010.3`).
+     * Loads retrospective data for snapshotted filters and clears `isLoading` for active generation
+     * (`REQ-SPT-010.3`).
      */
     @Suppress("TooGenericExceptionCaught")
     fun loadData() {
@@ -79,11 +123,7 @@ class SportingJourneyViewModel @JvmOverloads constructor(
         val targetHorizon = currentHorizon
         val targetSport = currentSportFilter
         val generation = ++loadGeneration
-        _uiState.value = _uiState.value.copy(
-            horizon = targetHorizon,
-            sportFilter = targetSport,
-            isLoading = true
-        )
+        _uiState.value = _uiState.value.copy(horizon = targetHorizon, sportFilter = targetSport, isLoading = true)
         loadJob = viewModelScope.launch {
             var loadedData: SportingJourneyData? = null
             try {
@@ -95,28 +135,20 @@ class SportingJourneyViewModel @JvmOverloads constructor(
             } finally {
                 if (generation == loadGeneration && isActive) {
                     _uiState.value = loadedData?.copy(isLoading = false)
-                        ?: _uiState.value.copy(
-                            horizon = targetHorizon,
-                            sportFilter = targetSport,
-                            isLoading = false
-                        )
+                        ?: _uiState.value.copy(horizon = targetHorizon, sportFilter = targetSport, isLoading = false)
                 }
             }
         }
     }
 
-    /**
-     * Updates the time horizon (All-Time vs calendar year) and refreshes data.
-     */
+    /** Updates the time horizon (All-Time vs calendar year) and refreshes data. */
     fun setHorizon(horizon: SportingHorizon) {
         if (currentHorizon == horizon) return
         currentHorizon = horizon
         loadData()
     }
 
-    /**
-     * Updates the sport filter and refreshes data.
-     */
+    /** Updates the sport filter and refreshes data. */
     fun setSportFilter(filter: SportingSportFilter) {
         if (currentSportFilter == filter) return
         currentSportFilter = filter
