@@ -219,6 +219,7 @@
 | P0 | `ATT-10259` | `02ebc435` | 2026-12-25 | `severity-critical` · Fix LauncherIconManager disable-before-enable shortcut eviction, ATrainingTrackerApp Jubilee child-scope cancellation & webIntent crash, NavRoutes raw encoding, and SensorDiagnostic/WorkoutHeader/SportTypes Main-thread I/O | `claude_quota_exhausted` (rev `530bee74-743c-4d8f-94d8-820c86778a57`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10260` | `Pending merge` | 2026-12-26 | `severity-critical` · Fix DeleteLapConfirmationDialog 10x wrong PaceFormatter input, StatsData DistanceFormatter ascent bug, LapEditBottomSheet/MapSheet state... | `claude_quota_exhausted` (rev `2327e461-1644-4306-a358-9b9127829bd6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10268` | `6e4ad14c` | 2026-12-26 | `severity-critical` · Fix EquipmentTabsScreen/EquipmentViewModel Main-thread SQLite blocking, historyLoadJob race, hardcoded Dispatchers.IO, unconfirmed iTPMS... | `claude_quota_exhausted` (rev `bf912168-4563-43a2-90ae-6430edfd8ef9`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10509` | `8c545331` | 2026-12-26 | `tier-a` · Q50-11: Auto-classify tickets touching gate/governance control-plane paths as tier-a for second-vendor Stage 6 review | `claude_quota_exhausted` (rev `79979e2f-e076-452d-aa78-4a0f71bdcf7e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
