@@ -221,6 +221,7 @@
 | P0 | `ATT-10268` | `6e4ad14c` | 2026-12-26 | `severity-critical` · Fix EquipmentTabsScreen/EquipmentViewModel Main-thread SQLite blocking, historyLoadJob race, hardcoded Dispatchers.IO, unconfirmed iTPMS... | `claude_quota_exhausted` (rev `bf912168-4563-43a2-90ae-6430edfd8ef9`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10509` | `8c545331` | 2026-12-26 | `tier-a` · Q50-11: Auto-classify tickets touching gate/governance control-plane paths as tier-a for second-vendor Stage 6 review | `claude_quota_exhausted` (rev `79979e2f-e076-452d-aa78-4a0f71bdcf7e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10503` | `3d5e0099` | 2026-12-26 | `tier-a` · Q50-04: Raise _sanitize_provenance_token quota_probe 160-char truncation cap to prevent mid-UUID and Opus stall evidence loss | `claude_quota_exhausted` (rev `3302f597-85cd-40df-8b74-0e29086f2e5d`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10269` | `8e11715b` | 2026-12-26 | `severity-critical` · Fix SportingJourneyShareSheet & PhotoStrip native Bitmap leaks, non-atomic PNG export & hardcoded English share text, plus SportingJourne... | `claude_quota_exhausted` (rev `96310eed-a747-4f23-ae23-648b5ea3330e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
