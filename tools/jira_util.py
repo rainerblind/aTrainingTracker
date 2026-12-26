@@ -3437,7 +3437,7 @@ def extract_stage6_probe_ids(prov_or_text):
     return ids
 
 
-def _sanitize_provenance_token(value, max_len=400):
+def _sanitize_provenance_token(value, max_len=512):
     """Sanitize a single provenance tag value so [STAGE6-PROVENANCE ...] remains single-line and space-delimited."""
     if value is None:
         return None
@@ -3445,7 +3445,21 @@ def _sanitize_provenance_token(value, max_len=400):
     if not cleaned:
         return None
     if len(cleaned) > max_len:
-        cleaned = cleaned[:max_len]
+        orig_len = len(cleaned)
+        cut = max_len
+        for m in STAGE6_PROBE_UUID_RE.finditer(cleaned):
+            if m.start() < cut < m.end():
+                cut = m.start()
+                break
+        if cut < orig_len and cleaned[cut] not in ";,_":
+            lo = max(0, cut - 128)
+            for sep in (";", ",", "_"):
+                idx = cleaned.rfind(sep, lo, cut)
+                if idx > 0:
+                    cut = idx
+                    break
+        cleaned = cleaned[:cut].rstrip("_;,") or cleaned[:max_len]
+        print(f"Warning: _sanitize_provenance_token truncated token ({orig_len} -> {len(cleaned)} chars, cap={max_len}).", file=sys.stderr)
     return cleaned
 
 

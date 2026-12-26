@@ -6128,5 +6128,106 @@ class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
         self.assertEqual(res2["candidate_pool"], res1["candidate_pool"])
 
 
+class TestATT10503QuotaProbeCapAndTruncation(unittest.TestCase):
+    """ATT-10503 (Q50-04): Raise quota_probe cap >=512, preserve separate probe IDs, and warn on truncation without mid-UUID cuts."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_long_quota_probe_roundtrip_separate_probe_ids_and_truncation_warning(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        sonnet_id = "9df38fd0-72b6-4270-b013-112233445566"
+        opus_id = "a4054600-02e8-4655-b75f-ac6902f9b3b3"
+        rev_id = "b29ea435-a45b-4fab-b701-42fa8fb86af7"
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "ATT-10503 quota_probe roundtrip",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+
+        # 1. >=250 and >400 char quota_probe with full UUIDs + Opus stall evidence survives roundtrip intact with zero warnings
+        long_qp = (
+            f"swarm(models,all=true)@2026-12-26T11:00:00Z:sonnet=100%,opus=100%;"
+            f"3m_parallel_stalled_0_steps:claude-sonnet-5-5-high(M405)={sonnet_id}_0_steps_185s;"
+            f"claude-opus-5-5-high(M402)={opus_id}_0_steps_185s_opus_stall_evidence_preserved;"
+            f"extra_context=full_dual_probe_telemetry_verified_beyond_400_chars_" + ("x" * 100)
+        )
+        self.assertGreaterEqual(len(long_qp), 250)
+        self.assertGreater(len(long_qp), 400)
+        self.assertLessEqual(len(long_qp), 512)
+
+        stderr_ok = io.StringIO()
+        with contextlib.redirect_stderr(stderr_ok):
+            norm_qp = jira_util.normalize_stage6_quota_probe(long_qp)
+            res = jira_util.final_review_verdict(
+                "ATT-10503", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe=long_qp, reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-26T11:00:00Z", now_utc="2026-12-26T11:03:10Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+        self.assertEqual(res, "PASS")
+        self.assertEqual(stderr_ok.getvalue(), "")
+        self.assertEqual(norm_qp, long_qp)
+
+        posted = mock_comment.call_args[0][1]
+        parsed = jira_util.parse_stage6_provenance_from_comments([{"body": posted}])
+        self.assertEqual(len(parsed), 1)
+        row = parsed[0]
+        self.assertEqual(row["quota_probe"], long_qp)
+        self.assertIn(opus_id, row["quota_probe"])
+        self.assertIn("opus_stall_evidence_preserved", row["quota_probe"])
+        self.assertEqual(row["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(row["opus_probe_conv_id"], opus_id)
+        self.assertEqual(row["probe_conv_id"], sonnet_id)
+        self.assertEqual(jira_util.extract_stage6_probe_ids(row), {"9df38fd0", "a4054600"})
+
+        # 2. >512 char input emits stderr warning, avoids mid-UUID truncation, and keeps separate probe IDs intact
+        mid_uuid_span = ("a" * 485) + f";opus_M402={opus_id};tail_evidence"
+        self.assertGreater(len(mid_uuid_span), 512)
+        stderr_warn = io.StringIO()
+        with contextlib.redirect_stderr(stderr_warn):
+            truncated = jira_util._sanitize_provenance_token(mid_uuid_span)
+        self.assertIn("truncated token", stderr_warn.getvalue())
+        self.assertLessEqual(len(truncated), 512)
+        self.assertNotIn("a4054600-", truncated)
+        self.assertEqual(truncated, "a" * 485)
+
+        mock_comment.reset_mock()
+        stderr_verdict = io.StringIO()
+        with contextlib.redirect_stderr(stderr_verdict):
+            res2 = jira_util.final_review_verdict(
+                "ATT-10503", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe=mid_uuid_span, reviewer_conv_id=rev_id,
+                sonnet_probe_conv_id=sonnet_id, opus_probe_conv_id=opus_id,
+                probe_ts="2026-12-26T11:00:00Z", now_utc="2026-12-26T11:03:10Z",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=lambda _cid: {},
+            )
+        self.assertEqual(res2, "PASS")
+        self.assertIn("truncated token", stderr_verdict.getvalue())
+        parsed2 = jira_util.parse_stage6_provenance_from_comments([{"body": mock_comment.call_args[0][1]}])[0]
+        self.assertEqual(parsed2["sonnet_probe_conv_id"], sonnet_id)
+        self.assertEqual(parsed2["opus_probe_conv_id"], opus_id)
+        self.assertEqual(parsed2["probe_conv_id"], sonnet_id)
+
+
 if __name__ == "__main__":
     unittest.main()
