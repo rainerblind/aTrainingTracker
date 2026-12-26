@@ -513,4 +513,11 @@
     <string name="morning_hrv_active_slot_no_sensor_body">Conecte uma cinta ECG ou sensor óptico PPI para VFC. Registre o bem-estar abaixo.</string>
     <string name="morning_hrv_active_slot_no_rr_body">FC conectada; aguardando batimentos RR/PPI. Verifique o contato ou aguarde o sinal.</string>
     <string name="morning_hrv_active_slot_ready_body">Sinal VFC pronto. Toque em Iniciar acima ou registre sono e bem-estar abaixo.</string>
+    <!-- Design Guideline 9-locale HRV/Wellness units & summary formats (ATT-10266 / REQ-UI-2818.4) -->
+    <string name="hrv_history_metrics_summary_fmt">ln(rMSSD): %1$s | rMSSD: %2$s | FC: %3$s</string>
+    <string name="hrv_value_ms_fmt">%1$.1f ms</string>
+    <string name="hrv_value_bpm_fmt">%1$d bpm</string>
+    <string name="hrv_value_placeholder_bpm">-- bpm</string>
+    <string name="wellness_axis_hours_int_fmt">%1$dh</string>
+    <string name="wellness_axis_hours_decimal_fmt">%1$.1fh</string>
 </resources>

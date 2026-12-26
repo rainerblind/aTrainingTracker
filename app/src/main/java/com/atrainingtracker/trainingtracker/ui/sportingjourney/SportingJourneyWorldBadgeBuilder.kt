@@ -321,9 +321,12 @@ internal object SportingJourneyWorldBadgeBuilder {
 
     fun buildHumanPowerPlant(context: Context, input: BadgeEvaluationInput): SportingAchievement {
         val tiers = SportingJourneyTierCatalog.POWER_PLANT_TIER_KWH
-        val forceTier1 = if (input.totalMechanicalKj >= SportingJourneyCalculator.HUMAN_POWER_PLANT_KJ) 1 else 0
-        val tier = SportingJourneyTierCatalog.evaluateProgressiveTier(input.mechanicalKwh, tiers, forceTier1)
-        val remKwh = tier.remainingToNext.coerceAtLeast(MIN_REMAINING_KWH)
+        val safeMechanicalKwh = input.mechanicalKwh.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val safeMechanicalKj = input.totalMechanicalKj.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val forceTier1 = if (safeMechanicalKj >= SportingJourneyCalculator.HUMAN_POWER_PLANT_KJ) 1 else 0
+        val tier = SportingJourneyTierCatalog.evaluateProgressiveTier(safeMechanicalKwh, tiers, forceTier1)
+        val remKwh = tier.remainingToNext.takeIf { it.isFinite() }?.coerceAtLeast(MIN_REMAINING_KWH)
+            ?: MIN_REMAINING_KWH
         val delta = "${String.format(input.locale, "%.1f", remKwh)} kWh"
         val nextLabel = SportingJourneyBadgeCatalog.nextProgressLabel(context, tier, delta, input.locale)
         val subtitle = if (tier.isUnlocked) {
@@ -346,7 +349,7 @@ internal object SportingJourneyWorldBadgeBuilder {
             SportingJourneyBadgeCatalog.strFmt(
                 context, R.string.sporting_journey_badge_powerplant_story_text,
                 "Generated %1\$.1f kWh (%2\$s kJ).", input.locale,
-                input.mechanicalKwh, String.format(input.locale, "%,.0f", input.totalMechanicalKj)
+                safeMechanicalKwh, String.format(input.locale, "%,.0f", safeMechanicalKj)
             )
         } else {
             SportingJourneyBadgeCatalog.buildLockedStory(context, nextLabel, input.locale)

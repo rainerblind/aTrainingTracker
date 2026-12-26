@@ -50,10 +50,15 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -61,9 +66,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unit tests verifying batch GPX route importing contracts in [RoutesViewModel]
@@ -133,7 +142,8 @@ class RoutesViewModelTest {
             routesRepository = mockRoutesRepo,
             banalServiceRepository = mockBanalRepo,
             segmentsRepository = mockSegmentsRepo,
-            gpxRouteImporter = mockImporter
+            gpxRouteImporter = mockImporter,
+            defaultDispatcher = testDispatcher
         ).also { activeViewModel = it }
     }
 
@@ -370,5 +380,143 @@ class RoutesViewModelTest {
 
         coVerify(exactly = 1) { mockRoutesRepo.updateRouteSummary(summary) }
         io.mockk.verify(exactly = 0) { mockRoutesRepo.refreshRoutes() }
+    }
+
+    @Tst("TST-MAP-088.1")
+    @Test
+    fun testRoutesFlow_offloadsSortingAndFilteringToDefaultDispatcher_tstMap088_1() = runTest(testDispatcher) {
+        val workerThreadName = AtomicReference<String?>()
+        val bgExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "att-routes-bg-worker")
+        }
+        val bgDispatcher = bgExecutor.asCoroutineDispatcher()
+        try {
+            val allRoutes = MutableStateFlow(
+                listOf(
+                    com.atrainingtracker.trainingtracker.database.RouteWithPath(
+                        summary = createRouteData("b").summary.copy(id = 1L, name = "Beta"),
+                        path = emptyList()
+                    ),
+                    com.atrainingtracker.trainingtracker.database.RouteWithPath(
+                        summary = createRouteData("a").summary.copy(id = 2L, name = "Alpha"),
+                        path = emptyList()
+                    )
+                )
+            )
+            val mockPref = mockk<MyPreferenceManager>(relaxed = true)
+            every { mockPref.routeFilterCriteriaFlow } returns MutableStateFlow(
+                RouteFilterCriteria(query = "a")
+            )
+            MyPreferenceManager.setInstanceForTesting(mockPref)
+            every { mockRoutesRepo.allRoutes } returns allRoutes
+
+            val spyCriteria = RouteFilterCriteria(query = "")
+            every { mockPref.routeFilterCriteriaFlow } returns MutableStateFlow(spyCriteria)
+            val routeA = com.atrainingtracker.trainingtracker.database.RouteWithPath(
+                summary = createRouteData("a").summary.copy(id = 2L, name = "Alpha"),
+                path = listOf(PathPoint(0.0, LatLng(48.0, 11.0), 500.0))
+            )
+            val routeB = com.atrainingtracker.trainingtracker.database.RouteWithPath(
+                summary = createRouteData("b").summary.copy(id = 1L, name = "Beta"),
+                path = listOf(PathPoint(0.0, LatLng(48.1, 11.1), 500.0))
+            )
+            val trackingList = object : AbstractList<com.atrainingtracker.trainingtracker.database.RouteWithPath>() {
+                private val delegate = listOf(routeB, routeA)
+                override val size: Int get() = delegate.size
+                override fun get(index: Int): com.atrainingtracker.trainingtracker.database.RouteWithPath {
+                    workerThreadName.set(Thread.currentThread().name)
+                    return delegate[index]
+                }
+            }
+            allRoutes.value = trackingList
+
+            val vm = RoutesViewModel(
+                application = mockApplication,
+                routesRepository = mockRoutesRepo,
+                banalServiceRepository = mockBanalRepo,
+                segmentsRepository = mockSegmentsRepo,
+                gpxRouteImporter = mockImporter,
+                defaultDispatcher = bgDispatcher
+            ).also { activeViewModel = it }
+            vm.setSortOrder(RouteSortOrder.NAME)
+
+            val sorted = vm.routes.first { it.size == 2 }
+            assertEquals(listOf("Alpha", "Beta"), sorted.map { it.summary.name })
+            assertTrue(
+                "Expected att-routes-bg-worker thread, was ${workerThreadName.get()}",
+                workerThreadName.get()?.startsWith("att-routes-bg-worker") == true
+            )
+        } finally {
+            activeViewModel?.viewModelScope?.cancel()
+            bgDispatcher.close()
+            bgExecutor.shutdownNow()
+        }
+    }
+
+    @Tst("TST-MAP-088.4")
+    @Test
+    fun testSyncStravaRoutes_reentrancyGuardBooleanResultAndCancellation_tstMap088_4() = runTest(testDispatcher) {
+        val syncGate = CompletableDeferred<Boolean>()
+        coEvery { mockRoutesRepo.syncRoutesFromStrava() } coAnswers { syncGate.await() }
+
+        val vm = createViewModel()
+        vm.syncStravaRoutes()
+        vm.syncStravaRoutes() // concurrent call must be ignored
+        assertTrue(vm.isSyncingStrava.value)
+
+        syncGate.complete(false)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { mockRoutesRepo.syncRoutesFromStrava() }
+        assertFalse(vm.isSyncingStrava.value)
+        assertEquals(false, vm.syncStravaStatus.value)
+
+        vm.resetSyncStravaStatus()
+        coEvery { mockRoutesRepo.syncRoutesFromStrava() } throws CancellationException("cancelled")
+        vm.syncStravaRoutes()
+        advanceUntilIdle()
+        assertFalse(vm.isSyncingStrava.value)
+        assertNull(vm.syncStravaStatus.value)
+    }
+
+    @Tst("TST-MAP-088.4")
+    @Test
+    fun testBatchImport_cancellationMinusOneAndProgressResetBeforeResult_tstMap088_4() = runTest(testDispatcher) {
+        val uri1 = mockk<Uri>()
+        val uri2 = mockk<Uri>()
+        val route1 = createRouteData("1")
+        coEvery { mockImporter.importRouteFromGpx(uri1) } returns Result.success(route1)
+        coEvery { mockImporter.importRouteFromGpx(uri2) } returns Result.success(createRouteData("2"))
+        coEvery { mockRoutesRepo.insertRoute(any(), any(), any()) } returnsMany listOf(10L, -1L)
+
+        val vm = createViewModel()
+        var progressWhenResultEmitted: BatchImportProgress? = BatchImportProgress(99, 99)
+        val collector = backgroundScope.launch(testDispatcher) {
+            vm.batchImportResult.collect { result ->
+                if (result != null) {
+                    progressWhenResultEmitted = vm.batchImportProgress.value
+                }
+            }
+        }
+        vm.importRoutesBatch(listOf(uri1, uri2))
+        advanceUntilIdle()
+        collector.cancel()
+
+        assertNull("Progress must be null before batchImportResult emits (Rule 74)", progressWhenResultEmitted)
+        assertEquals(BatchImportResult(importedCount = 1, failedCount = 1, totalCount = 2), vm.batchImportResult.value)
+
+        // Result.failure(CancellationException) must rethrow without emitting BatchImportResult and still clear progress
+        vm.clearBatchImportResult()
+        coEvery { mockImporter.importRouteFromGpx(uri1) } returns Result.failure(CancellationException("aborted"))
+        vm.importRoutesBatch(listOf(uri1))
+        advanceUntilIdle()
+        assertNull(vm.batchImportProgress.value)
+        assertNull(vm.batchImportResult.value)
+
+        // Transactional Select-All delegates once to repository.setRoutesSelected
+        coEvery { mockRoutesRepo.setRoutesSelected(any(), any()) } returns Unit
+        vm.setRoutesSelected(listOf(1L, 2L, 3L), true)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { mockRoutesRepo.setRoutesSelected(listOf(1L, 2L, 3L), true) }
+        coVerify(exactly = 0) { mockRoutesRepo.toggleRouteSelection(any(), any()) }
     }
 }

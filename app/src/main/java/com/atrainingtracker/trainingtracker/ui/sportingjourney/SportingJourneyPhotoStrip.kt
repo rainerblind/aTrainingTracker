@@ -67,10 +67,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -373,3 +375,56 @@ private fun decodeThumbnailFromDisk(context: Context, filePath: String, maxDimPx
     File(filePath).takeIf { it.exists() && it.isFile }?.let {
         PhotoTrackOverlayComposer.decodeSampledBitmap(context, Uri.fromFile(it), maxDim = maxDimPx)
     }
+
+private fun previewPhotoMemories(): List<SportingPhotoMemory> = listOf(
+    SportingPhotoMemory(
+        photoId = 1L,
+        workoutId = 101L,
+        filePath = "",
+        dateFormatted = "18 Oct 2025",
+        workoutName = "Alpine Pass Dawn"
+    ),
+    SportingPhotoMemory(
+        photoId = 2L,
+        workoutId = 102L,
+        filePath = "",
+        dateFormatted = "02 Nov 2025",
+        workoutName = "Forest Gravel Loop"
+    )
+)
+
+@Preview(name = "Photo Strip Light", showBackground = true, widthDp = 360)
+@Composable
+private fun PhotoMemoriesStripLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        PhotoMemoriesStripSection(
+            photos = previewPhotoMemories(),
+            onWorkoutClick = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Photo Strip Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun PhotoMemoriesStripDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        PhotoMemoriesStripSection(
+            photos = previewPhotoMemories(),
+            onWorkoutClick = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Photo Strip AMOLED", showBackground = true, widthDp = 360)
+@Composable
+private fun PhotoMemoriesStripAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        PhotoMemoriesStripSection(
+            photos = previewPhotoMemories(),
+            onWorkoutClick = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}

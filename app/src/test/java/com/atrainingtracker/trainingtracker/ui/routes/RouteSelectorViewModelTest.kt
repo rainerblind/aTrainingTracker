@@ -34,11 +34,16 @@ import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.verify
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -51,6 +56,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unit tests verifying RouteSelectorViewModel behavior (REQ-MAP-024 / TST-MAP-026 / ATT-1835).
@@ -134,7 +141,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testInitialStateLoadsRoutesAndObservesActiveRoute() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -147,7 +154,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testSelectRouteDelegatesToRepository() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         viewModel.selectRoute(1L)
@@ -157,7 +164,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testStopRouteClearsActiveNavigation() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         viewModel.stopRoute()
@@ -167,7 +174,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testClearRouteClearsActiveNavigation() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         viewModel.clearRoute()
@@ -177,7 +184,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testInitialStateHasEmptyFilteredRoutesWhenLocationIsNull() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -188,7 +195,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testLocationChangeTriggersProximityFiltering() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         // Athlete near Route 1 start point (48.137, 11.576)
@@ -227,7 +234,7 @@ class RouteSelectorViewModelTest {
             path = listOf(PathPoint(0.0, LatLng(48.1375, 11.5765), 500.0))
         )
         allRoutesFlow.value = listOf(routeOlder, routeNewer)
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -245,7 +252,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testDynamicRadiusPreferenceChangeReFiltersRoutes() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -273,7 +280,7 @@ class RouteSelectorViewModelTest {
     fun testLocationUpdateTriggersAutoDetection() = runTest {
         val routes = sampleRoutes()
         allRoutesFlow.value = routes
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -295,7 +302,7 @@ class RouteSelectorViewModelTest {
     fun testDismissAutoDetectedCandidateClearsState() = runTest {
         val routes = sampleRoutes()
         allRoutesFlow.value = routes
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -318,7 +325,7 @@ class RouteSelectorViewModelTest {
     fun testActivateAutoDetectedCandidateSetsRoute() = runTest {
         val routes = sampleRoutes()
         allRoutesFlow.value = routes
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -357,7 +364,7 @@ class RouteSelectorViewModelTest {
             )
         }
         allRoutesFlow.value = fiveRoutes
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -368,7 +375,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testPreTracking_ranksByStartProximity_andSetsContextEmptyHintRes() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         // By default, isTrackingActive is false
@@ -391,7 +398,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testInRide_evaluatesMatchingCorridorRoutes_andSetsContextEmptyHintRes() = runTest {
         allRoutesFlow.value = sampleRoutes()
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         // Switch to in-ride
@@ -444,7 +451,7 @@ class RouteSelectorViewModelTest {
         )
 
         allRoutesFlow.value = listOf(routeRun, routeBike, routeUnknown)
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         val loc = mockk<Location>(relaxed = true)
@@ -483,7 +490,7 @@ class RouteSelectorViewModelTest {
     @Test
     fun testActiveSportFiltering_inTracking_evaluatesMatchingRoutesFilteredBySport() = runTest {
         allRoutesFlow.value = sampleRoutes() // Route 1 is RUN, Route 2 is BIKE
-        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly)
+        val viewModel = RouteSelectorViewModel(mockRepository, autoDetector, mockTuningDataStore, SharingStarted.Eagerly, testDispatcher)
         advanceUntilIdle()
 
         viewModel.setTrackingActive(true)
@@ -520,7 +527,8 @@ class RouteSelectorViewModelTest {
             autoDetector = autoDetector,
             tuningPreferencesDataStore = mockTuningDataStore,
             banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
+            sharingStarted = SharingStarted.Eagerly,
+            defaultDispatcher = testDispatcher
         )
         advanceUntilIdle()
 
@@ -539,7 +547,8 @@ class RouteSelectorViewModelTest {
             autoDetector = autoDetector,
             tuningPreferencesDataStore = mockTuningDataStore,
             banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
+            sharingStarted = SharingStarted.Eagerly,
+            defaultDispatcher = testDispatcher
         )
         advanceUntilIdle()
 
@@ -588,7 +597,8 @@ class RouteSelectorViewModelTest {
             autoDetector = autoDetector,
             tuningPreferencesDataStore = mockTuningDataStore,
             banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
+            sharingStarted = SharingStarted.Eagerly,
+            defaultDispatcher = testDispatcher
         )
         advanceUntilIdle()
 
@@ -609,7 +619,8 @@ class RouteSelectorViewModelTest {
             autoDetector = autoDetector,
             tuningPreferencesDataStore = mockTuningDataStore,
             banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
+            sharingStarted = SharingStarted.Eagerly,
+            defaultDispatcher = testDispatcher
         )
 
         viewModel.stopRoute()
@@ -636,7 +647,8 @@ class RouteSelectorViewModelTest {
             autoDetector = autoDetector,
             tuningPreferencesDataStore = mockTuningDataStore,
             banalServiceRepository = mockBanalRepo,
-            sharingStarted = SharingStarted.Eagerly
+            sharingStarted = SharingStarted.Eagerly,
+            defaultDispatcher = testDispatcher
         )
         advanceUntilIdle()
 
@@ -649,6 +661,60 @@ class RouteSelectorViewModelTest {
         viewModel.selectRoute(1L)
         verify(exactly = 1) { mockRepository.setActiveNavigatedRoute(1L) }
         verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.RUN) }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-MAP-088.1")
+    fun uiStateAndOnLocationChanged_executeAutoDetectionOnDefaultDispatcher_tstMap088_1() = runTest(testDispatcher) {
+        val evaluateThread = AtomicReference<String?>()
+        val evaluateMatchingThread = AtomicReference<String?>()
+        val bgExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "att-selector-bg-worker")
+        }
+        val bgDispatcher = bgExecutor.asCoroutineDispatcher()
+        var viewModel: RouteSelectorViewModel? = null
+        try {
+            allRoutesFlow.value = sampleRoutes()
+            val spyDetector = spyk(RouteAutoDetector())
+            every { spyDetector.evaluate(any(), any(), any(), any()) } answers {
+                evaluateThread.set(Thread.currentThread().name)
+                sampleRoutes().first()
+            }
+            every { spyDetector.evaluateMatchingRoutes(any(), any(), any(), any()) } answers {
+                evaluateMatchingThread.set(Thread.currentThread().name)
+                listOf(sampleRoutes().first())
+            }
+
+            viewModel = RouteSelectorViewModel(
+                routesRepository = mockRepository,
+                autoDetector = spyDetector,
+                tuningPreferencesDataStore = mockTuningDataStore,
+                sharingStarted = SharingStarted.Eagerly,
+                defaultDispatcher = bgDispatcher
+            )
+            viewModel.setTrackingActive(true)
+
+            val loc = mockk<Location>(relaxed = true)
+            every { loc.latitude } returns 48.13705
+            every { loc.longitude } returns 11.57605
+            viewModel.onLocationChanged(loc)
+
+            val state = viewModel.uiState.first { it.isTrackingActive && it.routes.isNotEmpty() && it.autoDetectedCandidate != null }
+            assertEquals(1L, state.routes.first().summary.id)
+            assertEquals(1L, state.autoDetectedCandidate?.summary?.id)
+            assertTrue(
+                "Expected att-selector-bg-worker thread, was ${evaluateThread.get()}",
+                evaluateThread.get()?.startsWith("att-selector-bg-worker") == true
+            )
+            assertTrue(
+                "Expected att-selector-bg-worker thread, was ${evaluateMatchingThread.get()}",
+                evaluateMatchingThread.get()?.startsWith("att-selector-bg-worker") == true
+            )
+        } finally {
+            viewModel?.viewModelScope?.cancel()
+            bgDispatcher.close()
+            bgExecutor.shutdownNow()
+        }
     }
 }
 

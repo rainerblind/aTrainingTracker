@@ -129,18 +129,12 @@ class GpxImportActivity : ComponentActivity() {
                     is GpxImportViewModel.ImportState.EditingIndividual -> {
                         EditRouteScreen(
                             routeSummary = state.summary,
-                            onSave = { updatedSummary ->
-                                viewModel.saveCurrentIndividualRoute(updatedSummary)
-                            },
+                            onSave = { viewModel.saveCurrentIndividualRoute(it) },
                             onCancel = { finish() },
                             title = stringResource(
-                                R.string.batch_import_individual_progress_format,
-                                state.current,
-                                state.total
+                                R.string.batch_import_individual_progress_format, state.current, state.total
                             ),
-                            onSkip = {
-                                viewModel.skipCurrentIndividualRoute()
-                            }
+                            onSkip = { viewModel.skipCurrentIndividualRoute() }
                         )
                     }
                     is GpxImportViewModel.ImportState.Saving -> {
@@ -181,10 +175,22 @@ class GpxImportActivity : ComponentActivity() {
                         }
                     }
                     is GpxImportViewModel.ImportState.BatchSuccess -> {
-                        LaunchedEffect(Unit) {
+                        LaunchedEffect(state) {
                             val message = when {
-                                state.failedCount == 0 -> getString(R.string.routes_import_success, state.importedCount)
-                                state.importedCount > 0 -> getString(R.string.routes_import_partial, state.importedCount, state.failedCount)
+                                state.failedCount == 0 && state.skippedCount == 0 ->
+                                    getString(R.string.routes_import_success, state.importedCount)
+                                state.failedCount == 0 && state.importedCount > 0 -> getString(
+                                    R.string.routes_import_partial_skipped, state.importedCount, state.skippedCount
+                                )
+                                state.failedCount == 0 && state.skippedCount > 0 ->
+                                    getString(R.string.routes_import_all_skipped)
+                                state.importedCount > 0 && state.skippedCount > 0 -> getString(
+                                    R.string.routes_import_partial_failed_skipped,
+                                    state.importedCount, state.skippedCount, state.failedCount
+                                )
+                                state.importedCount > 0 -> getString(
+                                    R.string.routes_import_partial, state.importedCount, state.failedCount
+                                )
                                 else -> getString(R.string.routes_import_all_failed)
                             }
                             Toast.makeText(this@GpxImportActivity, message, Toast.LENGTH_SHORT).show()
@@ -192,9 +198,13 @@ class GpxImportActivity : ComponentActivity() {
                         }
                     }
                     is GpxImportViewModel.ImportState.Error -> {
-                        // Show error and finish
-                        Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                        finish()
+                        LaunchedEffect(state) {
+                            val base = getString(state.messageResId)
+                            val detail = state.detailMessage?.takeIf { it.isNotBlank() }
+                            val text = if (detail != null) "$base: $detail" else base
+                            Toast.makeText(this@GpxImportActivity, text, Toast.LENGTH_LONG).show()
+                            finish()
+                        }
                     }
                 }
             }

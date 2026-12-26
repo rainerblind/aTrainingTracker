@@ -56,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +71,7 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 private const val PREVIEW_DISTANCE_KM = 20_529.0
 private const val PREVIEW_EQUATOR_PCT = 51.2
@@ -149,6 +149,7 @@ fun SportingJourneyScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val isImperial by viewModel.isImperial.collectAsState()
     val proManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
     val effectiveTier by proManager.effectiveTier.collectAsState()
     var showShareSheet by remember { mutableStateOf(false) }
@@ -170,6 +171,7 @@ fun SportingJourneyScreen(
         onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
         onClusterClick = onNavigateToCluster,
         onFootprintWorkoutsClick = onNavigateToFootprintWorkouts,
+        isImperial = isImperial,
         modifier = modifier
     )
 
@@ -177,6 +179,7 @@ fun SportingJourneyScreen(
         SportingJourneyShareSheet(
             data = uiState,
             tier = effectiveTier,
+            isImperial = isImperial,
             onDismissRequest = { showShareSheet = false }
         )
     }
@@ -201,7 +204,7 @@ fun SportingJourneyScreenContent(
     onFootprintWorkoutsClick: (List<Long>, String?) -> Unit = { ids, _ ->
         ids.firstOrNull()?.let(onWorkoutClick)
     },
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val canShare = !uiState.isLoading && uiState.heroTotals.totalWorkouts > 0
@@ -290,7 +293,7 @@ private fun SportingJourneyTopBarTitle(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (emblemRes != null) {
             Icon(
-                painter = painterResource(emblemRes),
+                painter = safePainterResource(emblemRes),
                 contentDescription = null,
                 tint = Color.Unspecified,
                 modifier = Modifier.size(24.dp)

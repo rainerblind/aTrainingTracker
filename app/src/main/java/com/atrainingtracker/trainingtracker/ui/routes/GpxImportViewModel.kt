@@ -20,18 +20,23 @@ package com.atrainingtracker.trainingtracker.ui.routes
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.GpxRouteImporter
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -55,8 +60,11 @@ class GpxImportViewModel(
     private var individualCurrentIndex: Int = 0
     private var individualImportedCount: Int = 0
     private var individualFailedCount: Int = 0
+    private var individualSkippedCount: Int = 0
     private var currentIndividualPoints: List<PathPoint> = emptyList()
     private var currentIndividualWaypoints: List<RouteWaypoint> = emptyList()
+    private var batchJob: Job? = null
+    private var individualLoadJob: Job? = null
 
     /**
      * UI states representing the various stages of the route import workflow.
@@ -93,11 +101,13 @@ class GpxImportViewModel(
         /** Headless batch import in progress with live file counter. */
         data class BatchProgress(val current: Int, val total: Int) : ImportState()
 
-        /** Batch import completed with total imported and failed counts. */
-        data class BatchSuccess(val importedCount: Int, val failedCount: Int) : ImportState()
+        /** Batch import completed with total imported, failed, and skipped counts. */
+        data class BatchSuccess(
+            val importedCount: Int, val failedCount: Int, val skippedCount: Int = 0
+        ) : ImportState()
 
-        /** Terminal error state displaying localized error message. */
-        data class Error(val message: String) : ImportState()
+        /** Terminal error state displaying a localized string resource plus optional technical detail. */
+        data class Error(@StringRes val messageResId: Int, val detailMessage: String? = null) : ImportState()
     }
 
     /**
@@ -115,15 +125,15 @@ class GpxImportViewModel(
      * @param sportType Target sport type to assign to all imported routes, defaulting to [BSportType.UNKNOWN].
      */
     fun handleBatchUris(uris: List<Uri>, sportType: BSportType = BSportType.UNKNOWN) {
-        if (uris.isEmpty()) {
-            uiState = ImportState.Error("No files provided")
-            return
+        when {
+            uris.isEmpty() -> uiState = ImportState.Error(R.string.gpx_import_error_no_files)
+            uris.size == 1 -> handleIntent(uris.first())
+            batchJob?.isActive != true -> launchBatchImport(uris, sportType)
         }
-        if (uris.size == 1) {
-            handleIntent(uris.first())
-            return
-        }
-        viewModelScope.launch {
+    }
+
+    private fun launchBatchImport(uris: List<Uri>, sportType: BSportType) {
+        batchJob = viewModelScope.launch {
             var imported = 0
             var failed = 0
             val total = uris.size
@@ -136,18 +146,17 @@ class GpxImportViewModel(
                         if (data != null) {
                             val targetSummary = if (sportType != BSportType.UNKNOWN) {
                                 data.summary.copy(bSportType = sportType)
-                            } else {
-                                data.summary
-                            }
-                            repository.insertRoute(targetSummary, data.pathPoints, data.waypoints)
-                            imported++
-                        } else {
-                            failed++
-                        }
+                            } else data.summary
+                            val id = repository.insertRoute(targetSummary, data.pathPoints, data.waypoints)
+                            if (id != -1L) imported++ else failed++
+                        } else failed++
                     } else {
+                        val err = result.exceptionOrNull()
+                        if (err is CancellationException) throw err
                         failed++
                     }
                 } catch (e: Exception) {
+                    e.rethrowIfCancellation()
                     failed++
                 }
             }
@@ -160,24 +169,29 @@ class GpxImportViewModel(
      */
     fun startIndividualImport(uris: List<Uri>) {
         if (uris.isEmpty()) {
-            uiState = ImportState.Error("No files provided")
+            uiState = ImportState.Error(R.string.gpx_import_error_no_files)
             return
         }
+        individualLoadJob?.cancel()
         individualQueue = uris
         individualCurrentIndex = 0
         individualImportedCount = 0
         individualFailedCount = 0
+        individualSkippedCount = 0
         loadNextIndividualRoute()
     }
 
     private fun loadNextIndividualRoute() {
         if (individualCurrentIndex >= individualQueue.size) {
-            uiState = ImportState.BatchSuccess(individualImportedCount, individualFailedCount)
+            uiState = ImportState.BatchSuccess(
+                individualImportedCount, individualFailedCount, individualSkippedCount
+            )
             return
         }
         val uri = individualQueue[individualCurrentIndex]
         uiState = ImportState.Loading
-        viewModelScope.launch {
+        individualLoadJob?.cancel()
+        individualLoadJob = viewModelScope.launch {
             try {
                 val result = importer.importRouteFromGpx(uri)
                 if (result.isSuccess) {
@@ -192,21 +206,19 @@ class GpxImportViewModel(
                             current = individualCurrentIndex + 1,
                             total = individualQueue.size
                         )
-                    } else {
-                        individualFailedCount++
-                        individualCurrentIndex++
-                        loadNextIndividualRoute()
+                        return@launch
                     }
                 } else {
-                    individualFailedCount++
-                    individualCurrentIndex++
-                    loadNextIndividualRoute()
+                    val err = result.exceptionOrNull()
+                    if (err is CancellationException) throw err
                 }
-            } catch (e: Exception) {
                 individualFailedCount++
-                individualCurrentIndex++
-                loadNextIndividualRoute()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                individualFailedCount++
             }
+            individualCurrentIndex++
+            loadNextIndividualRoute()
         }
     }
 
@@ -214,16 +226,20 @@ class GpxImportViewModel(
      * Persists the currently reviewed individual route and advances to the next route in the queue.
      */
     fun saveCurrentIndividualRoute(updatedSummary: RouteSummary) {
+        if (uiState !is ImportState.EditingIndividual) return
+        uiState = ImportState.Saving
         viewModelScope.launch {
             try {
-                repository.insertRoute(updatedSummary, currentIndividualPoints, currentIndividualWaypoints)
-                individualImportedCount++
+                val insertedId = repository.insertRoute(
+                    updatedSummary, currentIndividualPoints, currentIndividualWaypoints
+                )
+                if (insertedId != -1L) individualImportedCount++ else individualFailedCount++
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 individualFailedCount++
-            } finally {
-                individualCurrentIndex++
-                loadNextIndividualRoute()
             }
+            individualCurrentIndex++
+            loadNextIndividualRoute()
         }
     }
 
@@ -231,7 +247,8 @@ class GpxImportViewModel(
      * Skips persisting the currently reviewed individual route and advances to the next route in the queue.
      */
     fun skipCurrentIndividualRoute() {
-        individualFailedCount++
+        if (uiState !is ImportState.EditingIndividual) return
+        individualSkippedCount++
         individualCurrentIndex++
         loadNextIndividualRoute()
     }
@@ -241,15 +258,28 @@ class GpxImportViewModel(
      */
     fun handleIntent(uri: Uri?) {
         if (uri == null) {
-            uiState = ImportState.Error("No file provided")
+            uiState = ImportState.Error(R.string.gpx_import_error_no_file)
             return
         }
 
         viewModelScope.launch {
-            importer.importRouteFromGpx(uri).onSuccess { data ->
-                uiState = ImportState.Editing(data.summary, data.pathPoints, data.waypoints)
-            }.onFailure {
-                uiState = ImportState.Error(it.message ?: "Failed to parse GPX")
+            try {
+                val result = importer.importRouteFromGpx(uri)
+                if (result.isSuccess) {
+                    val data = result.getOrNull()
+                    uiState = if (data != null) {
+                        ImportState.Editing(data.summary, data.pathPoints, data.waypoints)
+                    } else {
+                        ImportState.Error(R.string.gpx_import_error_parse_failed)
+                    }
+                } else {
+                    val err = result.exceptionOrNull()
+                    if (err is CancellationException) throw err
+                    uiState = ImportState.Error(R.string.gpx_import_error_parse_failed, err?.message)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                uiState = ImportState.Error(R.string.gpx_import_error_parse_failed, e.message)
             }
         }
     }
@@ -262,10 +292,18 @@ class GpxImportViewModel(
         points: List<PathPoint>,
         waypoints: List<RouteWaypoint> = emptyList()
     ) {
+        if (uiState is ImportState.Saving) return
         uiState = ImportState.Saving
         viewModelScope.launch {
-            repository.insertRoute(summary, points, waypoints)
-            uiState = ImportState.Success
+            try {
+                val insertedId = repository.insertRoute(summary, points, waypoints)
+                uiState = if (insertedId != -1L) {
+                    ImportState.Success
+                } else ImportState.Error(R.string.route_saved_failed)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                uiState = ImportState.Error(R.string.route_saved_failed, e.message)
+            }
         }
     }
 }

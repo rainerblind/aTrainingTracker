@@ -57,9 +57,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
 
@@ -87,7 +91,7 @@ fun RacesAndEpicsSpotlightCard(
 ) {
     if (!spotlight.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
 
     Card(
         modifier = modifier
@@ -531,6 +535,81 @@ private fun ViewAllRacesEpicsButton(onClick: () -> Unit) {
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+private const val PREVIEW_RACE_10K_MS = 2_385_000L
+private const val PREVIEW_RACE_TOTAL = 4
+private const val PREVIEW_RACE_PODIUMS = 2
+private const val PREVIEW_EPIC_KM = 164.2
+private const val PREVIEW_EPIC_ELEV_M = 2_840
+
+private fun previewRacesAndEpicsSpotlight(): SportingRaceAndEpicSpotlight = SportingRaceAndEpicSpotlight(
+    racePrs = listOf(
+        SportingRacePr(
+            preset = RaceDistancePreset.PRESET_10K,
+            officialTimeMs = PREVIEW_RACE_10K_MS,
+            eventName = "City 10K",
+            dateFormatted = "18 Oct 2025",
+            workoutId = 1L
+        )
+    ),
+    epicWorkouts = listOf(
+        SportingEpicHighlight(
+            workoutId = 2L,
+            name = "Black Forest Gran Fondo",
+            dateFormatted = "06 Jul 2025",
+            distanceKm = PREVIEW_EPIC_KM,
+            elevationM = PREVIEW_EPIC_ELEV_M,
+            storyCallout = "Long alpine climbs through summer mist."
+        )
+    ),
+    totalRacesCount = PREVIEW_RACE_TOTAL,
+    podiumCount = PREVIEW_RACE_PODIUMS,
+    bestPlacement = PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, PREVIEW_RACE_PODIUMS),
+    bestPlacementEventName = "City 10K",
+    bestPlacementWorkoutId = 1L
+)
+
+@Preview(name = "Races & Epics Light", showBackground = true, widthDp = 360)
+@Composable
+private fun RacesAndEpicsSpotlightLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        RacesAndEpicsSpotlightCard(
+            spotlight = previewRacesAndEpicsSpotlight(),
+            isImperial = false,
+            onWorkoutClick = {},
+            onViewAllRacesAndEpics = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Races & Epics Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun RacesAndEpicsSpotlightDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        RacesAndEpicsSpotlightCard(
+            spotlight = previewRacesAndEpicsSpotlight(),
+            isImperial = false,
+            onWorkoutClick = {},
+            onViewAllRacesAndEpics = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Races & Epics AMOLED Imperial", showBackground = true, widthDp = 360)
+@Composable
+private fun RacesAndEpicsSpotlightAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        RacesAndEpicsSpotlightCard(
+            spotlight = previewRacesAndEpicsSpotlight(),
+            isImperial = true,
+            onWorkoutClick = {},
+            onViewAllRacesAndEpics = {},
+            modifier = Modifier.padding(16.dp)
         )
     }
 }

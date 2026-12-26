@@ -722,6 +722,12 @@
     <string name="routes_import_success">Pomyślnie zaimportowano %1$d tras.</string>
     <string name="routes_import_partial">Zaimportowano %1$d tras, %2$d nie powiodło się.</string>
     <string name="routes_import_all_failed">Nie udało się zaimportować tras.</string>
+    <string name="gpx_import_error_no_files">Nie wybrano żadnych plików.</string>
+    <string name="gpx_import_error_no_file">Nie wybrano pliku.</string>
+    <string name="gpx_import_error_parse_failed">Nie udało się odczytać pliku trasy.</string>
+    <string name="routes_import_partial_skipped">Zaimportowano %1$d tras, %2$d pominięto.</string>
+    <string name="routes_import_all_skipped">Pominięto wszystkie trasy.</string>
+    <string name="routes_import_partial_failed_skipped">Zaimportowano %1$d tras, %2$d pominięto, %3$d nie powiodło się.</string>
     <!-- Batch GPX Route Import Sport Type Selection (REQ-MAP-053 / ATT-4284) -->
     <string name="batch_import_dialog_title_format">Importuj %1$d tras</string>
     <string name="batch_import_mode_all">Zastosuj do wszystkich</string>

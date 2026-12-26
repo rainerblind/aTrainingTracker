@@ -53,8 +53,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
 
@@ -152,7 +155,7 @@ fun GeographicFootprintCard(
 ) {
     if (!footprint.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val radiusPill = resolveRadiusPillLabel(footprint.maxRadiusKm, isImperial, locale)
 
     Card(
@@ -384,5 +387,68 @@ private fun FavoriteRouteRowContent(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+private const val PREVIEW_TURF_RADIUS_KM = 42.5
+private const val PREVIEW_TURF_VISITS_HOME = 186
+private const val PREVIEW_TURF_VISITS_SPOT = 44
+private const val PREVIEW_TURF_ROUTE_KM = 28.4
+private const val PREVIEW_TURF_ROUTE_VISITS = 72
+private const val PREVIEW_TURF_RITUAL_PCT = 64
+
+private fun previewHomeTurfFootprint(): SportingGeographicFootprint = SportingGeographicFootprint(
+    maxRadiusKm = PREVIEW_TURF_RADIUS_KM,
+    topLocations = listOf(
+        SportingLocationSpotlight(name = "Home Base", visitCount = PREVIEW_TURF_VISITS_HOME, isHome = true),
+        SportingLocationSpotlight(name = "Alpine Trailhead", visitCount = PREVIEW_TURF_VISITS_SPOT, isHome = false)
+    ),
+    favoriteRoute = SportingRouteSpotlight(
+        clusterId = 1L,
+        name = "River Valley Loop",
+        distanceKm = PREVIEW_TURF_ROUTE_KM,
+        visitCount = PREVIEW_TURF_ROUTE_VISITS
+    )
+)
+
+@Preview(name = "Home Turf Card Light", showBackground = true, widthDp = 360)
+@Composable
+private fun GeographicFootprintCardLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExplorerRitualProportionalBar(ritualPercentage = PREVIEW_TURF_RITUAL_PCT, palette = palette)
+            GeographicFootprintCard(
+                footprint = previewHomeTurfFootprint(),
+                isImperial = false,
+                onWorkoutClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Home Turf Card Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun GeographicFootprintCardDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        GeographicFootprintCard(
+            footprint = previewHomeTurfFootprint(),
+            isImperial = false,
+            onWorkoutClick = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "Home Turf Card AMOLED Imperial", showBackground = true, widthDp = 360)
+@Composable
+private fun GeographicFootprintCardAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        GeographicFootprintCard(
+            footprint = previewHomeTurfFootprint(),
+            isImperial = true,
+            onWorkoutClick = {},
+            modifier = Modifier.padding(16.dp)
+        )
     }
 }

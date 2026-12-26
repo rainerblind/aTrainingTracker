@@ -28,4 +28,5 @@
     <string name="equipment_tpms_reset_baseline_confirm_title">Reifendruck-Baseline zurücksetzen?</string>
     <string name="equipment_tpms_reset_baseline_confirm_message">Dadurch wird die gespeicherte Reifendruck-Referenz gekoppelter Laufradsensoren gelöscht. Neue Werte werden auf der nächsten Fahrt automatisch eingelernt.</string>
     <string name="equipment_name_required">Bitte einen Namen eingeben</string>
+    <string name="equipment_unit_mm">mm</string>
 </resources>

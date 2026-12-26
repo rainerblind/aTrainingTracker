@@ -44,35 +44,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -95,7 +86,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -559,7 +549,10 @@ fun AthleteProfileContent(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = stringResource(R.string.hrv_measure_morning_cta),
-                                        style = MaterialTheme.typography.labelLarge
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -689,7 +682,11 @@ fun AthleteProfileContent(
                             )
 
                             val hrRestText = uiState.latestHrRestEntry?.let {
-                                "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm"
+                                stringResource(
+                                    R.string.athlete_profile_value_with_unit_fmt,
+                                    AthleteMetricsPlotMath.formatHrRestValue(it.value),
+                                    stringResource(R.string.hrv_readiness_rhr_axis_unit)
+                                )
                             } ?: stringResource(R.string.athlete_weight_unconfigured)
                             val hrRestDate = uiState.latestHrRestEntry?.let {
                                 AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
@@ -711,14 +708,20 @@ fun AthleteProfileContent(
 
                         // Row 2 (conditional): Max HR Run | Max HR Bike (directly below Resting HR)
                         if (uiState.latestHrMaxRunEntry != null || uiState.latestHrMaxBikeEntry != null) {
+                            val bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 MetricSummaryCard(
                                     title = stringResource(R.string.athlete_profile_metric_hr_max_run),
-                                    valueText = uiState.latestHrMaxRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    valueText = uiState.latestHrMaxRunEntry?.let {
+                                        stringResource(
+                                            R.string.athlete_profile_value_with_unit_fmt,
+                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
+                                            bpmUnit
+                                        )
+                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
                                     dateText = uiState.latestHrMaxRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
                                     isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_RUN,
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_RUN) },
@@ -730,8 +733,13 @@ fun AthleteProfileContent(
                                 )
                                 MetricSummaryCard(
                                     title = stringResource(R.string.athlete_profile_metric_hr_max_bike),
-                                    valueText = uiState.latestHrMaxBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    valueText = uiState.latestHrMaxBikeEntry?.let {
+                                        stringResource(
+                                            R.string.athlete_profile_value_with_unit_fmt,
+                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
+                                            bpmUnit
+                                        )
+                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
                                     dateText = uiState.latestHrMaxBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
                                     isSelected = uiState.selectedPlotMetric == PlotMetricType.HR_MAX_BIKE,
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.HR_MAX_BIKE) },
@@ -746,14 +754,20 @@ fun AthleteProfileContent(
 
                         // Row 3 (conditional): LTHR Run | LTHR Bike (completing Heart Rate block)
                         if (uiState.latestLthrRunEntry != null || uiState.latestLthrBikeEntry != null) {
+                            val bpmUnit = stringResource(R.string.hrv_readiness_rhr_axis_unit)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 MetricSummaryCard(
                                     title = stringResource(R.string.athlete_profile_metric_lthr_run),
-                                    valueText = uiState.latestLthrRunEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    valueText = uiState.latestLthrRunEntry?.let {
+                                        stringResource(
+                                            R.string.athlete_profile_value_with_unit_fmt,
+                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
+                                            bpmUnit
+                                        )
+                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
                                     dateText = uiState.latestLthrRunEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
                                     isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_RUN,
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_RUN) },
@@ -765,8 +779,13 @@ fun AthleteProfileContent(
                                 )
                                 MetricSummaryCard(
                                     title = stringResource(R.string.athlete_profile_metric_lthr_bike),
-                                    valueText = uiState.latestLthrBikeEntry?.let { "${AthleteMetricsPlotMath.formatHrRestValue(it.value)} bpm" }
-                                        ?: stringResource(R.string.athlete_weight_unconfigured),
+                                    valueText = uiState.latestLthrBikeEntry?.let {
+                                        stringResource(
+                                            R.string.athlete_profile_value_with_unit_fmt,
+                                            AthleteMetricsPlotMath.formatHrRestValue(it.value),
+                                            bpmUnit
+                                        )
+                                    } ?: stringResource(R.string.athlete_weight_unconfigured),
                                     dateText = uiState.latestLthrBikeEntry?.let { AthleteMetricsPlotMath.formatMediumDate(it.timestampMs) } ?: "",
                                     isSelected = uiState.selectedPlotMetric == PlotMetricType.LTHR_BIKE,
                                     onCardClick = { onSelectPlotMetric(PlotMetricType.LTHR_BIKE) },
@@ -785,7 +804,11 @@ fun AthleteProfileContent(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val ftpText = uiState.latestFtpEntry?.let {
-                                "${AthleteMetricsPlotMath.formatFtpValue(it.value)} W"
+                                stringResource(
+                                    R.string.athlete_profile_value_with_unit_fmt,
+                                    AthleteMetricsPlotMath.formatFtpValue(it.value),
+                                    stringResource(R.string.unit_watt)
+                                )
                             } ?: stringResource(R.string.athlete_weight_unconfigured)
                             val ftpDate = uiState.latestFtpEntry?.let {
                                 AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
@@ -805,7 +828,10 @@ fun AthleteProfileContent(
                             )
 
                             val wPerKgText = uiState.currentPowerToWeight?.let {
-                                "${AthleteMetricsPlotMath.formatPowerToWeightValue(it)} W/kg"
+                                stringResource(
+                                    R.string.athlete_profile_w_per_kg_value_fmt,
+                                    AthleteMetricsPlotMath.formatPowerToWeightValue(it)
+                                )
                             } ?: stringResource(R.string.athlete_weight_unconfigured)
                             val wPerKgDate = uiState.latestPowerToWeightTimestampMs?.let {
                                 AthleteMetricsPlotMath.formatMediumDate(it)
@@ -832,7 +858,11 @@ fun AthleteProfileContent(
                             ) {
                                 val effectiveCpEntry = uiState.latestCpEntry ?: uiState.latestFtpEntry
                                 val cpText = effectiveCpEntry?.let {
-                                    "${AthleteMetricsPlotMath.formatCpValue(it.value)} W"
+                                    stringResource(
+                                        R.string.athlete_profile_value_with_unit_fmt,
+                                        AthleteMetricsPlotMath.formatCpValue(it.value),
+                                        stringResource(R.string.unit_watt)
+                                    )
                                 } ?: stringResource(R.string.athlete_weight_unconfigured)
                                 val cpDate = uiState.latestCpEntry?.let {
                                     AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
@@ -851,9 +881,16 @@ fun AthleteProfileContent(
                                         .testTag("summary_card_cp")
                                 )
 
-                                val wPrimeText = uiState.latestWPrimeEntry?.let {
-                                    "${AthleteMetricsPlotMath.formatWPrimeValue(it.value)} kJ"
-                                } ?: "${AthleteMetricsPlotMath.formatWPrimeValue(SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble())} kJ"
+                                val kjUnit = stringResource(R.string.athlete_profile_unit_kj)
+                                val wPrimeFormatted = AthleteMetricsPlotMath.formatWPrimeValue(
+                                    uiState.latestWPrimeEntry?.value
+                                        ?: SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
+                                )
+                                val wPrimeText = stringResource(
+                                    R.string.athlete_profile_value_with_unit_fmt,
+                                    wPrimeFormatted,
+                                    kjUnit
+                                )
                                 val wPrimeDate = uiState.latestWPrimeEntry?.let {
                                     AthleteMetricsPlotMath.formatMediumDate(it.timestampMs)
                                 } ?: ""
@@ -891,6 +928,7 @@ fun AthleteProfileContent(
                                 Text(
                                     text = stringResource(R.string.athlete_profile_edit_in_zones),
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -1122,6 +1160,7 @@ fun AthleteProfileContent(
 
     // Add Entry Dialog
     showAddDialogForMetric?.let { initialMetric ->
+        val anchoredInitialTimestampMs = remember(initialMetric) { System.currentTimeMillis() }
         val defaultVal = when (initialMetric) {
             AthleteMetricType.WEIGHT_KG -> uiState.latestWeightEntry?.value
             AthleteMetricType.HR_REST_BPM -> uiState.latestHrRestEntry?.value
@@ -1140,7 +1179,7 @@ fun AthleteProfileContent(
             isEditMode = false,
             initialMetricType = initialMetric,
             initialCanonicalValue = defaultVal,
-            initialTimestampMs = System.currentTimeMillis(),
+            initialTimestampMs = anchoredInitialTimestampMs,
             isImperial = uiState.isImperial,
             enableCriticalPowerModel = uiState.enableCriticalPowerModel,
             onDismiss = { showAddDialogForMetric = null },
@@ -1260,7 +1299,9 @@ private fun MetricSummaryCard(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1275,7 +1316,7 @@ private fun MetricSummaryCard(
                 if (onAddClick != null) {
                     IconButton(
                         onClick = onAddClick,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -1287,7 +1328,7 @@ private fun MetricSummaryCard(
                 } else if (onEditInZonesClick != null) {
                     IconButton(
                         onClick = onEditInZonesClick,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -1598,276 +1639,7 @@ private fun HistoryEntryRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AthleteMetricEntryDialog(
-    isEditMode: Boolean,
-    initialMetricType: AthleteMetricType,
-    initialCanonicalValue: Double?,
-    initialTimestampMs: Long,
-    isImperial: Boolean,
-    enableCriticalPowerModel: Boolean = false,
-    onDismiss: () -> Unit,
-    onSave: (AthleteMetricType, Double, Long) -> Unit
-) {
-    val selectedMetric = initialMetricType
-    var selectedTimestampMs by remember(initialTimestampMs) { mutableStateOf(initialTimestampMs) }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    val initialText = remember(selectedMetric, initialCanonicalValue, isImperial) {
-        if (initialCanonicalValue == null || initialCanonicalValue <= 0.0) {
-            ""
-        } else {
-            when (selectedMetric) {
-                AthleteMetricType.WEIGHT_KG -> AthleteMetricsPlotMath.formatWeightValue(initialCanonicalValue, isImperial)
-                AthleteMetricType.HR_REST_BPM,
-                AthleteMetricType.HR_MAX_RUN_BPM,
-                AthleteMetricType.HR_MAX_BIKE_BPM,
-                AthleteMetricType.LTHR_RUN_BPM,
-                AthleteMetricType.LTHR_BIKE_BPM,
-                AthleteMetricType.LT1_HR_RUN_BPM,
-                AthleteMetricType.LT1_HR_BIKE_BPM -> AthleteMetricsPlotMath.formatHrRestValue(initialCanonicalValue)
-                AthleteMetricType.FTP_WATTS,
-                AthleteMetricType.LT1_PWR_BIKE_WATTS -> AthleteMetricsPlotMath.formatFtpValue(initialCanonicalValue)
-                AthleteMetricType.CP_WATTS -> AthleteMetricsPlotMath.formatCpValue(initialCanonicalValue)
-                AthleteMetricType.W_PRIME_KJ -> AthleteMetricsPlotMath.formatWPrimeValue(initialCanonicalValue)
-            }
-        }
-    }
-
-    var textValue by remember(selectedMetric) { mutableStateOf(initialText) }
-    var hasValidationError by remember(selectedMetric, textValue) { mutableStateOf(false) }
-
-    // 2-Point CP & W' Estimator state (`REQ-UI-399.1`)
-    var shortPowerInput by remember { mutableStateOf("400") }
-    var shortSecInput by remember { mutableStateOf("180") }
-    var longPowerInput by remember { mutableStateOf("310") }
-    var longSecInput by remember { mutableStateOf("720") }
-
-    val twoPointEstimate = remember(shortPowerInput, shortSecInput, longPowerInput, longSecInput) {
-        val p1 = shortPowerInput.trim().replace(',', '.').toDoubleOrNull()
-        val t1 = shortSecInput.trim().toIntOrNull()
-        val p2 = longPowerInput.trim().replace(',', '.').toDoubleOrNull()
-        val t2 = longSecInput.trim().toIntOrNull()
-        if (p1 != null && t1 != null && p2 != null && t2 != null) {
-            com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.estimateCpAndWPrime(p1, t1, p2, t2)
-        } else {
-            null
-        }
-    }
-
-    val unitStr = when (selectedMetric) {
-        AthleteMetricType.WEIGHT_KG -> AthleteMetricsPlotMath.weightUnitLabel(isImperial)
-        AthleteMetricType.HR_REST_BPM,
-        AthleteMetricType.HR_MAX_RUN_BPM,
-        AthleteMetricType.HR_MAX_BIKE_BPM,
-        AthleteMetricType.LTHR_RUN_BPM,
-        AthleteMetricType.LTHR_BIKE_BPM,
-        AthleteMetricType.LT1_HR_RUN_BPM,
-        AthleteMetricType.LT1_HR_BIKE_BPM -> "bpm"
-        AthleteMetricType.FTP_WATTS,
-        AthleteMetricType.CP_WATTS,
-        AthleteMetricType.LT1_PWR_BIKE_WATTS -> "W"
-        AthleteMetricType.W_PRIME_KJ -> "kJ"
-    }
-
-    fun parseToCanonicalValue(input: String): Double? {
-        val normalized = input.trim().replace(',', '.')
-        val raw = normalized.toDoubleOrNull() ?: return null
-        val canonical = if (selectedMetric == AthleteMetricType.WEIGHT_KG && isImperial) {
-            raw / SettingsDataStore.LBS_PER_KG
-        } else {
-            raw
-        }
-        return canonical.takeIf { selectedMetric.isValidMetricValue(it) }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(
-                    if (isEditMode) R.string.athlete_profile_edit_entry else R.string.athlete_profile_add_entry
-                )
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!isEditMode && selectedMetric == AthleteMetricType.WEIGHT_KG) {
-                    Text(
-                        text = stringResource(R.string.athlete_profile_metric_weight),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                OutlinedTextField(
-                    value = textValue,
-                    onValueChange = {
-                        textValue = it
-                        hasValidationError = false
-                    },
-                    label = {
-                        Text(stringResource(R.string.athlete_profile_value_label, unitStr))
-                    },
-                    isError = hasValidationError,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (selectedMetric == AthleteMetricType.WEIGHT_KG || selectedMetric == AthleteMetricType.W_PRIME_KJ) {
-                            KeyboardType.Decimal
-                        } else {
-                            KeyboardType.Number
-                        }
-                    ),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (enableCriticalPowerModel && (selectedMetric == AthleteMetricType.CP_WATTS || selectedMetric == AthleteMetricType.W_PRIME_KJ)) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.athlete_profile_cp_estimator_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = shortPowerInput,
-                                    onValueChange = { shortPowerInput = it },
-                                    label = { Text(stringResource(R.string.athlete_profile_cp_estimator_short_power)) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = shortSecInput,
-                                    onValueChange = { shortSecInput = it },
-                                    label = { Text(stringResource(R.string.athlete_profile_cp_estimator_short_sec)) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = longPowerInput,
-                                    onValueChange = { longPowerInput = it },
-                                    label = { Text(stringResource(R.string.athlete_profile_cp_estimator_long_power)) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = longSecInput,
-                                    onValueChange = { longSecInput = it },
-                                    label = { Text(stringResource(R.string.athlete_profile_cp_estimator_long_sec)) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            twoPointEstimate?.let { est ->
-                                OutlinedButton(
-                                    onClick = {
-                                        textValue = if (selectedMetric == AthleteMetricType.CP_WATTS) {
-                                            est.cpWattsRounded.toString()
-                                        } else {
-                                            String.format(Locale.getDefault(), "%.1f", est.wPrimeKj)
-                                        }
-                                        hasValidationError = false
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.athlete_profile_cp_estimator_apply,
-                                            est.cpWattsRounded,
-                                            est.wPrimeKj
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarToday,
-                        contentDescription = stringResource(R.string.athlete_profile_date_label),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${stringResource(R.string.athlete_profile_date_label)}: ${AthleteMetricsPlotMath.formatMediumDate(selectedTimestampMs)}"
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val canonical = parseToCanonicalValue(textValue)
-                    if (canonical != null) {
-                        onSave(selectedMetric, canonical, selectedTimestampMs)
-                    } else {
-                        hasValidationError = true
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.athlete_weight_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.zone_calc_cancel_button))
-            }
-        }
-    )
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedTimestampMs)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { pickedMs ->
-                            selectedTimestampMs = pickedMs
-                        }
-                        showDatePicker = false
-                    }
-                ) {
-                    Text(stringResource(R.string.athlete_weight_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.zone_calc_cancel_button))
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-}
+// AthleteMetricEntryDialog resides in sibling AthleteMetricEntrySheet.kt (REQ-UI-2818.2).
 
 @Composable
 private fun metricDisplayName(metricType: AthleteMetricType): String = when (metricType) {
@@ -1885,26 +1657,25 @@ private fun metricDisplayName(metricType: AthleteMetricType): String = when (met
     AthleteMetricType.LT1_PWR_BIKE_WATTS -> stringResource(R.string.athlete_profile_metric_lt1_pwr_bike)
 }
 
-private fun formatEntryValueWithUnit(entry: AthleteMetricEntry, isImperial: Boolean): String =
-    when (entry.metricType) {
-        AthleteMetricType.WEIGHT_KG ->
-            "${AthleteMetricsPlotMath.formatWeightValue(entry.value, isImperial)} ${AthleteMetricsPlotMath.weightUnitLabel(isImperial)}"
+@Composable
+private fun formatEntryValueWithUnit(entry: AthleteMetricEntry, isImperial: Boolean): String {
+    val formattedValue = when (entry.metricType) {
+        AthleteMetricType.WEIGHT_KG -> AthleteMetricsPlotMath.formatWeightValue(entry.value, isImperial)
         AthleteMetricType.HR_REST_BPM,
         AthleteMetricType.HR_MAX_RUN_BPM,
         AthleteMetricType.HR_MAX_BIKE_BPM,
         AthleteMetricType.LTHR_RUN_BPM,
         AthleteMetricType.LTHR_BIKE_BPM,
         AthleteMetricType.LT1_HR_RUN_BPM,
-        AthleteMetricType.LT1_HR_BIKE_BPM ->
-            "${AthleteMetricsPlotMath.formatHrRestValue(entry.value)} bpm"
+        AthleteMetricType.LT1_HR_BIKE_BPM -> AthleteMetricsPlotMath.formatHrRestValue(entry.value)
         AthleteMetricType.FTP_WATTS,
-        AthleteMetricType.LT1_PWR_BIKE_WATTS ->
-            "${AthleteMetricsPlotMath.formatFtpValue(entry.value)} W"
-        AthleteMetricType.CP_WATTS ->
-            "${AthleteMetricsPlotMath.formatCpValue(entry.value)} W"
-        AthleteMetricType.W_PRIME_KJ ->
-            "${AthleteMetricsPlotMath.formatWPrimeValue(entry.value)} kJ"
+        AthleteMetricType.LT1_PWR_BIKE_WATTS -> AthleteMetricsPlotMath.formatFtpValue(entry.value)
+        AthleteMetricType.CP_WATTS -> AthleteMetricsPlotMath.formatCpValue(entry.value)
+        AthleteMetricType.W_PRIME_KJ -> AthleteMetricsPlotMath.formatWPrimeValue(entry.value)
     }
+    val unitLabel = resolveMetricUnitLabel(entry.metricType, isImperial)
+    return stringResource(R.string.athlete_profile_value_with_unit_fmt, formattedValue, unitLabel)
+}
 
 // PerformanceManagementChartCard, PmcStatBadge, and PerformanceManagementChartCanvas
 // reside in sibling PerformanceManagementChartCard.kt (REQ-UI-401.3, REQ-UI-2791).

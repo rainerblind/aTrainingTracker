@@ -57,6 +57,27 @@ class SpeedFormatter : MyFormatter<Number> {
         return "${formatUserUnit(speedUserUnit, locale)} $units"
     }
 
+    /**
+     * Converts raw speed in m/s via [MyHelper.mps2userUnit] and formats with compact unit suffix
+     * (`km/h` or `mph`) honoring explicit [decimals], [unit], and [locale] (`REQ-SPT-011.3`).
+     */
+    fun formatMpsWithShortUnits(
+        speedMps: Double,
+        decimals: Int = 1,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val speedUserUnit = if (speedMps.isFinite() && speedMps >= 0.0) {
+            MyHelper.mps2userUnit(speedMps, unit)
+        } else {
+            Double.NaN
+        }
+        if (!speedUserUnit.isFinite()) return "--"
+        val pattern = if (decimals <= 0) "%.0f" else "%.${decimals}f"
+        val suffix = if (unit == MyUnits.IMPERIAL) "mph" else "km/h"
+        return "${String.format(locale, pattern, speedUserUnit)} $suffix"
+    }
+
     @Suppress("FunctionNaming")
     fun format_with_units(value: Number?): String {
         val units = unitLabel(TrainingApplication.getUnit())

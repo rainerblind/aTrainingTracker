@@ -20,9 +20,9 @@ package com.atrainingtracker.trainingtracker.ui.segments.segmentlist
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.annotation.StringRes
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -34,16 +34,21 @@ import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
 import com.atrainingtracker.trainingtracker.ui.util.BaseMappableListViewModel
 import com.atrainingtracker.trainingtracker.ui.util.MappableSortOrder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,7 +67,8 @@ class SegmentListViewModel(
     application: Application,
     private val segmentsRepository: SegmentsRepository,
     private val routesRepository: RoutesRepository,
-    private val banalServiceRepository: BANALServiceRepository
+    private val banalServiceRepository: BANALServiceRepository,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : BaseMappableListViewModel<SegmentWithPath, SegmentSortOrder>(
     application,
     SegmentSortOrder.DISTANCE_TO_USER,
@@ -71,39 +77,63 @@ class SegmentListViewModel(
 
     private val preferenceManager = MyPreferenceManager.getInstance(application)
 
-    val connectedToStrava = segmentsRepository.connectedToStrava
+    private val _isStravaConnected = MutableStateFlow(segmentsRepository.connectedToStrava)
+    val isStravaConnected: StateFlow<Boolean> = _isStravaConnected.asStateFlow()
+
+    val connectedToStrava: Boolean get() = isStravaConnected.value
+
+    private val credentialPrefs: SharedPreferences? = runCatching {
+        AuthCredentialsStore.getPrefs(application)
+    }.getOrNull()
+
+    private val credentialChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == AuthCredentialsStore.KEY_STRAVA_TOKEN) {
+            refreshStravaConnectionState()
+        }
+    }
 
     init {
-        if (connectedToStrava) {
-            viewModelScope.launch {
-                if (segmentsRepository.allSegmentsWithPath.value.isEmpty()) {
-                    segmentsRepository.syncSegmentsAsync(BSportType.UNKNOWN)
-                }
+        runCatching { credentialPrefs?.registerOnSharedPreferenceChangeListener(credentialChangeListener) }
+        if (isStravaConnected.value) triggerInitialSyncIfEmpty()
+    }
+
+    /**
+     * Re-evaluates Strava connection state from [SegmentsRepository] and triggers initial sync
+     * when transitioning from disconnected to connected with no cached segments (REQ-MAP-088.4).
+     */
+    fun refreshStravaConnectionState() {
+        val connected = segmentsRepository.connectedToStrava
+        val wasConnected = _isStravaConnected.getAndUpdate { connected }
+        if (!wasConnected && connected) triggerInitialSyncIfEmpty()
+    }
+
+    private fun triggerInitialSyncIfEmpty() {
+        viewModelScope.launch {
+            if (segmentsRepository.allSegmentsWithPath.value.isEmpty()) {
+                segmentsRepository.syncSegmentsAsync(BSportType.UNKNOWN)
             }
         }
+    }
+
+    override fun onCleared() {
+        runCatching { credentialPrefs?.unregisterOnSharedPreferenceChangeListener(credentialChangeListener) }
+        super.onCleared()
     }
 
     // Observation of other map context
     val allRoutes: StateFlow<List<RouteWithPath>> = routesRepository.allRoutes
     val routes: StateFlow<List<MapRoute>> = routesRepository.allRoutes
         .map { list -> list.map { it.toMapRoute() } }
+        .flowOn(defaultDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     override val isLocationAvailable: StateFlow<Boolean> = banalServiceRepository.currentLocation
         .map { it != null }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = false
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     // Reactive filter criteria from DataStore
     val filterCriteria: StateFlow<SegmentFilterCriteria> = preferenceManager.segmentFilterCriteriaFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = SegmentFilterCriteria()
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SegmentFilterCriteria())
 
     // Reactive sorted and filtered list (4-way combine: segments + sort + location + filter)
     val segmentsWithPath: StateFlow<List<SegmentWithPath>> = combine(
@@ -161,11 +191,12 @@ class SegmentListViewModel(
                 }
             }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
 
     val refreshingSports: StateFlow<Set<BSportType>> = segmentsRepository.refreshingSports

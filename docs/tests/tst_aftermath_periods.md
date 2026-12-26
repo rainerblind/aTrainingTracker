@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.152  
+**Version**: 1.0.154  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 104
+**Total Tests**: 105
 
 ---
 
@@ -1161,6 +1161,29 @@
 
 ---
 
+### TST-SPT-015: Sporting Journey Standalone RaceResults Parity, Canvas coerceIn & Finite Math Safety, EF Cohort Visibility, Reactive Units & Stable Pointer Gestures Verification [Verified]
+- **Target Requirement**: `REQ-SPT-011`
+- **Target Verification Component**: `SportingJourneyRepositoryTest.kt`, `SportingJourneyInsightsRepositoryTest.kt`, `SportingJourneyCalculatorTest.kt`, `SportingJourneyTelemetryRepositoryTest.kt`, `SportingJourneyTelemetryUiTest.kt`, `SportingJourneyChartsUiTest.kt`, `SportingJourneyViewModelTest.kt`, `SportingJourneyScreenUiTest.kt`, `SpeedFormatterTest.kt`, `PaceFormatterTest.kt`, `DistanceFormatterTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Type**: Automated Unit, Robolectric SQLite/Canvas & Compose UI Verification
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Standalone `RaceResults` Badge Parity & Shared `evaluateRacePlacement` Verification (`TST-SPT-015.1`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyInsightsRepositoryTest.kt`, `SportingJourneyCalculatorTest.kt`)*:
+  • `SportingJourneyRepositoryTest#testRaceBadges_includeStandaloneRaceResultsWithHorizonAndSportParity_tstSpt015_1` (`@Tst("TST-SPT-015.1")`): Verified `SportingJourneyBadgeQueries.queryRaceBadgeStats` `UNION ALL` counts standalone `RaceResults` (`workout_id IS NULL`) alongside workout-linked and `RACE=1` tagged workouts across `AllTime`/`Year` horizons and `ALL`/`CYCLING`/`RUNNING` filters, deduplicates `"w:$wId"` vs `"r:$rId"` separately, preserves newest standalone `latestRaceName` (`workoutId == null`) via `raceCount == 1`, and matches `queryRaceResultsSnapshot`.
+  • `SportingJourneyCalculatorTest#testEvaluateRacePlacement_sharedRankingPriorityAndTieBreaking_tstSpt015_1` (`@Tst("TST-SPT-015.1")`): Verified shared `evaluateRacePlacement` & `isBetterRacePlacement` priority (`Overall Podium > AG Podium > Overall Top 10% > AG Top 10%`) and tie-breaking for both nullable and linked `workoutId`.
+  2. *Canvas `coerceIn` Empty-Range Safety, `NaN`/`Infinity` Math Guards & Dual EF Cohort Visibility (`TST-SPT-015.2`, `SportingJourneyChartsUiTest.kt`, `SportingJourneyTelemetryUiTest.kt`, `SportingJourneyCalculatorTest.kt`, `SportingJourneyTelemetryRepositoryTest.kt`)*:
+  • `SportingJourneyChartsUiTest#testRhythmAndElevationCanvas_compactHeightAnd130PctFontScaleZeroCoerceInCrash_tstSpt015_2` (`@Tst("TST-SPT-015.2")`): Verified `TrainingRhythmChartCard` and `AlpineElevationSilhouetteCard` render cleanly at compact heights (`24.dp`/`48.dp`) and `130%` font scale in `de` `360.dp` with zero `coerceIn` crashes (`04_compact_rhythm_elevation_de_130pct.png`).
+  • `SportingJourneyTelemetryUiTest#testPhysiologyCanvasAndEfCohortSwitcher_compactHeight130PctAndPowerSpeedToggle_tstSpt015_2` & `#testPhysiologyEfCohortSwitcher_stressLocalesDeAndPlAt130Pct_tstSpt015_2` (`@Tst("TST-SPT-015.2")`): Verified compact-height `PhysiologyTrendCanvas` safety, synced Power/Speed EF cohort tile + trend chart switching via `SingleChoiceSegmentedButtonRow` (`icon = {}`), `pointerInput(Unit)` scrubbing stability, and Light/Dark/AMOLED `en`/`de`/`pl` `360.dp @ 130%` rendering (`01_`–`03b_` PNGs).
+  • `SportingJourneyCalculatorTest#testCalculatorFunctions_nonFiniteInputsReturnSafeFallbacksWithoutCrash_tstSpt015_2` & `SportingJourneyTelemetryRepositoryTest#testPhysiologyQueriesAndFormatters_nonFiniteSafetyAndDualEfCohortsUnderAll_tstSpt015_2` (`@Tst("TST-SPT-015.2")`): Verified `NaN`/`±Infinity` safety across calculator, telemetry queries, and formatters, plus dual Power+Speed EF cohort preservation (`secondaryCohort`) under `ALL`.
+  3. *Reactive `SP_UNITS` Observation, Canonical Formatters, `pointerInput(Unit)` Stability & Ritual Clamping (`TST-SPT-015.3`, `SportingJourneyViewModelTest.kt`, `SportingJourneyScreenUiTest.kt`, `SpeedFormatterTest.kt`, `PaceFormatterTest.kt`, `DistanceFormatterTest.kt`, `TranslationParityTest.kt`)*:
+  • `SportingJourneyViewModelTest#testUnitPreferenceChange_reactivelyUpdatesIsImperialAndReloadsJourney_tstSpt015_3` (`@Tst("TST-SPT-015.3")`): Verified live `SP_UNITS` changes reactively update `SportingJourneyViewModel.isImperial` (with strong listener ref unregistered in `onCleared`) and reload formatted badges/milestones.
+  • `SportingJourneyScreenUiTest#testReactiveUnitsAndCanonicalFormatters_liveToggleUpdatesScreenAndStandaloneCards_tstSpt015_3` & `#testExplorerRitualGemCard_clampsOutOfRangeRitualPercentageTo0To100_tstSpt015_3` (`@Tst("TST-SPT-015.3")`): Verified live `rememberIsImperial()` recomposition on `SP_UNITS` toggle and `0..100` clamping for `135` and `-15` in `ExplorerRitualGemCard`.
+  - Regression & Contract Suites (`211/211` PASS across `28` suites incl. all `ui.sportingjourney.*`, `SpeedFormatterTest`, `PaceFormatterTest`, `DistanceFormatterTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`; `:app:detekt` `0` issues; `5` Compose + `2` live `emulator-5554` PNGs `read_file`-audited; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10270/`).
+  (ATT-10270)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -2203,3 +2226,5 @@
 | `1.0.150` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Promoted `TST-HRV-041` and `TST-HRV-055` (symmetric with `REQ-HRV-041`/`REQ-HRV-055` `v1.0.140`) to `[Verified]` with verbatim passing citations (`91/91` PASS across 6 MorningHrv ViewModel suites, `0` fail, `0` skip, `0` compiler warnings on modified files, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10902/`). |
 | `1.0.151` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Added `[Planned]` `TST-SPT-014` (`.1`–`.3`, symmetric with `REQ-SPT-010` `v1.0.141`) specifying unit, Robolectric Canvas/SQLite, Compose UI, and 9-locale parity verification for SportingJourney bitmap lifecycle/LruCache, `.mutate()` emblem bounds, preview error recovery, atomic PNG export, localized share text, ViewModel loading-trap & filter snapshotting, `ensureActive()` cancellation, chunked `ActiveDevices` SQL `WHERE`, and consolidated query parity. |
 | `1.0.152` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Promoted `TST-SPT-014` (`.1`–`.3`, symmetric with `REQ-SPT-010` `v1.0.142`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-014.*")` citations across `SportingJourneyShareSheetUiTest` (`5/5`), `SportingJourneyPhotoStripTest` (`1/1`), `SportingJourneyCardRendererTest` (`5/5`), `SportingJourneyShareDispatchTest` (`5/5`), `SportingJourneyShareHelperTest` (`5/5`), `SportingJourneyViewModelTest` (`5/5`), `SportingJourneyRepositoryTest` (`15/15`), all sibling `ui.sportingjourney.*`, `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `190/190` PASS across `25` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` & live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10269/`). |
+| `1.0.153` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Added `[Planned]` `TST-SPT-015` (`.1`–`.3`, symmetric with `REQ-SPT-011` `v1.0.143`) specifying unit, Robolectric SQLite/Canvas, Compose UI, and 9-locale parity verification for standalone `RaceResults` badge parity, shared `evaluateRacePlacement`, compact-height/`130%` Canvas `coerceIn` safety, `NaN`/`Infinity` guards, Power+Speed EF cohort visibility/switcher, reactive `SP_UNITS` observation, canonical formatters, `pointerInput(Unit)` stability, and `ExplorerRitualGemCard` clamping. |
+| `1.0.154` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Promoted `TST-SPT-015` (`.1`–`.3`, symmetric with `REQ-SPT-011` `v1.0.144`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-015.*")` citations across `SportingJourneyRepositoryTest` (`16/16`), `SportingJourneyCalculatorTest` (`28/28`), `SportingJourneyTelemetryRepositoryTest` (`4/4`), `SportingJourneyChartsUiTest` (`8/8`), `SportingJourneyTelemetryUiTest` (`7/7`), `SportingJourneyViewModelTest` (`6/6`), `SportingJourneyScreenUiTest` (`7/7`), sibling `ui.sportingjourney.*`, `SpeedFormatterTest` (`3/3`), `PaceFormatterTest` (`5/5`), `DistanceFormatterTest` (`3/3`), `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `211/211` PASS across `28` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` Compose + live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10270/`). |

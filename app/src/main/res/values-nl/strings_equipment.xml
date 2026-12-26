@@ -28,4 +28,5 @@
     <string name="equipment_tpms_reset_baseline_confirm_title">Bandenspanning-basis herstellen?</string>
     <string name="equipment_tpms_reset_baseline_confirm_message">Hiermee wordt de opgeslagen bandenspanning-referentie voor gekoppelde wielsensoren gewist. Nieuwe waarden worden bij je volgende rit automatisch opnieuw ingeleerd.</string>
     <string name="equipment_name_required">Voer een naam in</string>
+    <string name="equipment_unit_mm">mm</string>
 </resources>

@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "43c27af3dad7bbc17e21115a0e9de4032b51077f",
+  "files": {
+    "evidence_summary.json": "1e8fa2d32b2f380dea359fdb23cd351d78fa66310c6ad38e0b1bd893bd75a74a",
+    "junit_summary.json": "8d95d466f2799e471cb75f8421a82685f53f2bfc2b8936b90bd40babbe712929",
+    "screenshots/01_physiology_ef_cohorts_light_en.png": "592ff1a8385452d1688d7351639743a20151cdb13d4cc570538c1fa702633463",
+    "screenshots/02_physiology_ef_cohorts_dark_speed.png": "ef491a3eb6bfa42fe001d089c84ccb57e7b4665644473f59936a13a677b3a0e2",
+    "screenshots/03_physiology_ef_cohorts_de_130pct.png": "2e211f5870a4c45e2ed7bfb504abe82325c4b8eb8edce36502309c6122a2e6ff",
+    "screenshots/03b_physiology_ef_cohorts_pl_amoled_imperial_130pct.png": "95a5a3c916ca0236b716402eabcbbe1bf9578bb8c90834ae3475a87b09f89e43",
+    "screenshots/04_compact_rhythm_elevation_de_130pct.png": "a858a619d8fdd34fdc0c142db6c7ac5a48ac3d4d8084dc51484793cf7b8ab529",
+    "screenshots/05_live_emulator_sporting_journey.png": "56077a5d2d8e198a1256331da1322c9b7a9d2fb457ab08de300d0374ec9a64e1",
+    "screenshots/06_live_emulator_sporting_journey_scrolled.png": "6605b02e59a43ea7ddf8e53bf12bf8b730fed7daeefe74f01e6c217163d57ebe"
+  },
+  "generated_by": {
+    "script_sha256": "ceade16827c066165be113559910e848d6208c756571767a9485c92adff51ade",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "dff33b3769231192396a5cee60644f929b90bb1d",
+  "integrated_source_tree_sha": "6f5580396bca3bf4151b9d34b33cbef24aab141c5924f39136d236f02f05d877",
+  "integrated_sprint": "sprint/2026-12-26_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "43c27af3dad7bbc17e21115a0e9de4032b51077f",
+  "run_started_utc": "2026-12-26T15:16:11.371514+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10270"
+}

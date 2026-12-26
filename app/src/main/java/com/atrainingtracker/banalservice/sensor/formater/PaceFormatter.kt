@@ -21,7 +21,9 @@ package com.atrainingtracker.banalservice.sensor.formater
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import java.util.Locale
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 class PaceFormatter : MyFormatter<Number> {
     @Suppress("ReturnCount")
@@ -77,6 +79,29 @@ class PaceFormatter : MyFormatter<Number> {
     ): String {
         val units = unitLabel(unit)
         return "${formatPaceMinutes(paceMinutes, unit)} $units"
+    }
+
+    /**
+     * Converts raw speed in m/s into a rounded running pace string with compact unit suffix
+     * (`"4:40 /km"` or `"7:31 /mi"`) honoring explicit [unit] and [locale] (`REQ-SPT-011.3`).
+     */
+    fun formatMpsWithShortUnits(
+        speedMps: Double,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val unitMeters = if (unit == MyUnits.IMPERIAL) {
+            BANALService.METER_PER_MILE
+        } else {
+            METERS_PER_KILOMETER.toDouble()
+        }
+        val rawSeconds = if (speedMps.isFinite() && speedMps > 0.0) unitMeters / speedMps else Double.NaN
+        if (!rawSeconds.isFinite() || rawSeconds > Int.MAX_VALUE.toDouble()) return "--"
+        val secPerUnit = rawSeconds.roundToInt().coerceAtLeast(1)
+        val mins = secPerUnit / SECONDS_PER_MINUTE
+        val secs = secPerUnit % SECONDS_PER_MINUTE
+        val suffix = if (unit == MyUnits.IMPERIAL) "/mi" else "/km"
+        return String.format(locale, "%d:%02d %s", mins, secs, suffix)
     }
 
     @Suppress("FunctionNaming")

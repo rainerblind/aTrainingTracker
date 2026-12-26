@@ -28,4 +28,5 @@
     <string name="equipment_tpms_reset_baseline_confirm_title">Ripristinare base pressione pneumatici?</string>
     <string name="equipment_tpms_reset_baseline_confirm_message">Questa azione cancella il riferimento di pressione salvato per i sensori ruota associati. I nuovi valori verranno appresi automaticamente alla prossima uscita.</string>
     <string name="equipment_name_required">Inserisci un nome</string>
+    <string name="equipment_unit_mm">mm</string>
 </resources>

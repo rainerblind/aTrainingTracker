@@ -200,5 +200,26 @@ class DistanceFormatter : MyFormatter<Number> {
         private const val OFFICIAL_TENTH_TOLERANCE = 0.05
         private const val OFFICIAL_TENTH_MULTIPLIER = 10.0
         private const val OFFICIAL_IMPERIAL_HALF_MILE = 0.5
+
+        /**
+         * Converts raw distance in meters into user display units (`km` or `mi`) safely (`REQ-SPT-011.3`).
+         */
+        fun metersToUserUnit(
+            meters: Double,
+            unit: MyUnits = TrainingApplication.getUnit()
+        ): Double {
+            if (!meters.isFinite()) return 0.0
+            val converted = when (unit) {
+                MyUnits.IMPERIAL -> meters / BANALService.METER_PER_MILE
+                MyUnits.METRIC -> meters / METERS_PER_KILOMETER
+            }
+            return if (converted.isFinite()) converted else 0.0
+        }
+
+        /**
+         * Returns the canonical short distance suffix (`"mi"` or `"km"`) for [unit] (`REQ-SPT-011.3`).
+         */
+        fun shortUnitSuffix(unit: MyUnits = TrainingApplication.getUnit()): String =
+            if (unit == MyUnits.IMPERIAL) "mi" else "km"
     }
 }

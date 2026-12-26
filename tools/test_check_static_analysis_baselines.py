@@ -227,5 +227,44 @@ class TestCheckStaticAnalysisBaselines(unittest.TestCase):
         self.assertIn("-2", md)
 
 
+class TestAtt10281StaticAnalysisBaselineXmlDom(unittest.TestCase):
+    """TST-PRO-187.6 (ATT-10281): XML DOM baseline parsing ignores commented-out entries."""
+
+    @tst("TST-PRO-187.6")
+    def test_xml_dom_counters_ignore_commented_entries(self):
+        """TST-PRO-187.6: XML comments containing <ID> or <issue id='Recycle'> must not skew baseline counts."""
+        detekt_with_comments = (
+            "<SmellBaseline>\n"
+            "  <!-- <ID>CommentedOut:Fake1.kt</ID> <ID>CommentedOut:Fake2.kt</ID> -->\n"
+            "  <CurrentIssues>\n"
+            "    <ID>RealRule:Real.kt</ID>\n"
+            "  </CurrentIssues>\n"
+            "</SmellBaseline>\n"
+        )
+        lint_with_comments = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<issues format="6">\n'
+            '  <!-- <issue id="Recycle" message="commented out recycle"/> -->\n'
+            '  <!-- <issue id="UnusedResources" message="commented out issue"/> -->\n'
+            '  <issue id="Sample0" message="real issue"/>\n'
+            '</issues>\n'
+        )
+        pmd_with_comments = (
+            "<PmdBaseline>\n"
+            "  <!-- <ID>CommentedOut:Foo.java</ID> -->\n"
+            "  <CurrentViolations>\n"
+            "    <ID>EmptyCatchBlock:Real.java</ID>\n"
+            "  </CurrentViolations>\n"
+            "</PmdBaseline>\n"
+        )
+        self.assertEqual(count_detekt_baseline_entries(detekt_with_comments), 1)
+        self.assertEqual(count_lint_baseline_entries(lint_with_comments), 1)
+        self.assertEqual(count_lint_recycle_entries(lint_with_comments), 0)
+        self.assertEqual(count_pmd_baseline_entries(pmd_with_comments), 1)
+        # Rootless XML fragments and single-element lint fixtures remain supported and comment-immune
+        self.assertEqual(count_detekt_baseline_entries("<ID>a</ID>\n<!-- <ID>c</ID> -->\n<ID>b</ID>\n"), 2)
+        self.assertEqual(count_lint_baseline_entries('<issue id="x"/>\n'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

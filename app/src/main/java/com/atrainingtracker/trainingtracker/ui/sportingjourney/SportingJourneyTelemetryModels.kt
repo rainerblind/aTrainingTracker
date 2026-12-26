@@ -139,7 +139,8 @@ data class HrvReadinessEvolution(
 }
 
 /**
- * Aerobic Efficiency (`EF`) longitudinal baseline, shift, and optional decoupling (`REQ-SPT-009.2`).
+ * Aerobic Efficiency (`EF`) longitudinal baseline, shift, optional decoupling, and optional
+ * secondary Power-vs-Speed cohort preserved under `SportingSportFilter.ALL` (`REQ-SPT-009.2`, `REQ-SPT-011.2`).
  */
 data class AerobicEfficiencyEvolution(
     val isPowerBased: Boolean = true,
@@ -147,10 +148,11 @@ data class AerobicEfficiencyEvolution(
     val avgEf: Double = 0.0,
     val efDelta: Double? = null,
     val avgDecouplingPct: Double? = null,
-    val series: List<PhysiologyTrendPoint> = emptyList()
+    val series: List<PhysiologyTrendPoint> = emptyList(),
+    val secondaryCohort: AerobicEfficiencyEvolution? = null
 ) {
     val hasContent: Boolean
-        get() = sampleCount > 0 && avgEf > 0.0
+        get() = sampleCount > 0 && avgEf.isFinite() && avgEf > 0.0
 }
 
 /**

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -57,6 +58,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.ParsedHrvContextTag
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
@@ -372,7 +374,7 @@ private fun MorningSleepInputBlock(
         val minMin = SleepScheduleMath.SLIDER_MIN_MINUTES
         val maxMin = SleepScheduleMath.SLIDER_MAX_MINUTES
         val clampedDurationMin = sleepDurationMinutes.coerceIn(minMin, maxMin)
-        val locale = LocalConfiguration.current.locales[0]
+        val locale = LocalConfiguration.current.safePrimaryLocale()
         val durationText = SleepScheduleMath.formatDuration(clampedDurationMin, locale)
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -414,50 +416,79 @@ private fun MorningRatingSegmentedRow(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
             (1..5).forEachIndexed { index, score ->
+                val isSelected = selectedScore == score
                 SegmentedButton(
-                    selected = selectedScore == score,
+                    selected = isSelected,
                     onClick = { onScoreSelected(score) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = 5),
-                    modifier = Modifier.testTag("${tagPrefix}_$score")
+                    icon = {},
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${tagPrefix}_$score")
                 ) {
-                    Text("$score")
+                    Text(
+                        text = "$score",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
-        Row(
+        MorningRatingAnchorsRow(
+            lowLabel = lowLabel,
+            highLabel = highLabel,
+            tagPrefix = tagPrefix
+        )
+    }
+}
+
+@Composable
+private fun MorningRatingAnchorsRow(
+    lowLabel: String,
+    highLabel: String,
+    tagPrefix: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp)
+            .testTag("${tagPrefix}_anchors"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = lowLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp)
-                .testTag("${tagPrefix}_anchors"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = lowLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Start,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(end = 8.dp)
-                    .testTag("${tagPrefix}_anchor_low")
-            )
-            Text(
-                text = highLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.testTag("${tagPrefix}_anchor_high")
-            )
-        }
+                .weight(1f, fill = false)
+                .padding(end = 8.dp)
+                .testTag("${tagPrefix}_anchor_low")
+        )
+        Text(
+            text = highLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.testTag("${tagPrefix}_anchor_high")
+        )
     }
 }
 
@@ -620,7 +651,7 @@ internal fun AlcoholPortionSelector(
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .heightIn(min = 48.dp)
                 .testTag("morning_hrv_alcohol_portions_selector")
         ) {
             val options = HrvContextTagCodec.ALCOHOL_PORTION_OPTIONS
@@ -632,14 +663,17 @@ internal fun AlcoholPortionSelector(
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                     icon = {},
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag("morning_hrv_alcohol_portion_$option")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("morning_hrv_alcohol_portion_$option")
                 ) {
                     Text(
                         text = HrvContextTagCodec.formatPortionValue(option),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

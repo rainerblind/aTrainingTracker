@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import com.atrainingtracker.trainingtracker.routes.RouteSegmentMatcher
 import com.atrainingtracker.trainingtracker.routes.SegmentMatchedRoute
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -70,32 +73,19 @@ fun SegmentOnMapScreen(
     modifier: Modifier = Modifier,
     useStatusBarsPadding: Boolean = true,
     showMap: Boolean = true,
-    onHeaderHeightMeasured: ((Dp) -> Unit)? = null
+    onHeaderHeightMeasured: ((Dp) -> Unit)? = null,
+    matcherDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     val bSportType = segment?.bSportType ?: segmentSummary?.bSportType ?: BSportType.UNKNOWN
 
     val segmentBounds = remember(segmentSummary) { computeExplicitSegmentBounds(segmentSummary) }
 
-    val matchingRoutes by produceState(
-        initialValue = emptyList<SegmentMatchedRoute>(),
-        key1 = segment?.path,
-        key2 = candidateRoutes,
-        key3 = segmentSummary
-    ) {
-        val segPath = segment?.path
-        value = if (!segPath.isNullOrEmpty() && candidateRoutes.isNotEmpty() && segmentSummary != null) {
-            val segmentWithPath = SegmentWithPath(
-                summary = segmentSummary,
-                path = segPath
-            )
-            RouteSegmentMatcher.findRoutesContainingSegment(
-                segment = segmentWithPath,
-                candidateRoutes = candidateRoutes
-            )
-        } else {
-            emptyList()
-        }
-    }
+    val matchingRoutes by rememberMatchingRoutesForSegment(
+        segmentPath = segment?.path,
+        segmentSummary = segmentSummary,
+        candidateRoutes = candidateRoutes,
+        matcherDispatcher = matcherDispatcher
+    )
 
     MapDetailLayout(
         bSportType = bSportType,
@@ -142,6 +132,34 @@ fun SegmentOnMapScreen(
         },
         modifier = modifier
     )
+}
+
+@Composable
+internal fun rememberMatchingRoutesForSegment(
+    segmentPath: List<com.atrainingtracker.trainingtracker.ui.map.PathPoint>?,
+    segmentSummary: SegmentSummary?,
+    candidateRoutes: List<RouteWithPath>,
+    matcherDispatcher: CoroutineDispatcher = Dispatchers.Default
+): State<List<SegmentMatchedRoute>> = produceState<List<SegmentMatchedRoute>>(
+    initialValue = emptyList(),
+    segmentPath,
+    candidateRoutes,
+    segmentSummary,
+    matcherDispatcher
+) {
+    value = if (!segmentPath.isNullOrEmpty() && candidateRoutes.isNotEmpty() && segmentSummary != null) {
+        val segmentWithPath = SegmentWithPath(
+            summary = segmentSummary,
+            path = segmentPath
+        )
+        RouteSegmentMatcher.findRoutesContainingSegment(
+            segment = segmentWithPath,
+            candidateRoutes = candidateRoutes,
+            dispatcher = matcherDispatcher
+        )
+    } else {
+        emptyList()
+    }
 }
 
 private fun computeExplicitSegmentBounds(

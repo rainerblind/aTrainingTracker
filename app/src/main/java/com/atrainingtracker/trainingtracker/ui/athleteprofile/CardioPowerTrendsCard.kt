@@ -60,7 +60,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -70,6 +70,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /**
  * Dedicated chart card rendering longitudinal season trends for 1st-order dynamical Power-to-Heart-Rate
@@ -106,7 +107,7 @@ fun CardioPowerTrendsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_cardio_load),
+                    painter = safePainterResource(R.drawable.ic_cardio_load),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
@@ -121,7 +122,9 @@ fun CardioPowerTrendsCard(
                 )
                 IconButton(
                     onClick = onInfoClick,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("cardio_power_info_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Info,

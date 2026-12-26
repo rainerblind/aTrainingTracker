@@ -146,6 +146,13 @@ class ConfigureFilterDialogComposeTest {
         val saveLabel = RuntimeEnvironment.getApplication().getString(R.string.save)
         val input = composeTestRule.onNodeWithTag("filter_exponential_smoothing_input")
 
+        // External filterConstant update when lastEmittedExpConstant is null resyncs text cleanly
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(filterConstant = 0.5)
+        }
+        composeTestRule.waitForIdle()
+        input.assertTextContains("0.5")
+
         // Type "0,25" -> commits 0.25 and preserves comma without snapping to "0.25"
         input.performTextReplacement("0,25")
         composeTestRule.waitForIdle()

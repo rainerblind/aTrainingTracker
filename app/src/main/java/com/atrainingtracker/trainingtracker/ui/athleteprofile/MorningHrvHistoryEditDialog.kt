@@ -482,11 +482,8 @@ internal fun HrvEntryReadOnlyHeaderCard(
 private fun HrvReadOnlyMetricsSummary(entry: HrvReadinessEntry) {
     val hasMeasuredHrv = entry.rmssdMs != null || entry.lnRmssd != null || entry.restingHrBpm != null
     if (hasMeasuredHrv) {
-        val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
-        val rmssdStr = entry.rmssdMs?.let { String.format(Locale.getDefault(), "%.1f ms", it) } ?: "--"
-        val hrStr = entry.restingHrBpm?.let { "$it bpm" } ?: "--"
         Text(
-            text = "ln(rMSSD): $lnStr | rMSSD: $rmssdStr | HR: $hrStr",
+            text = formatHrvHistoryMetricsSummary(entry),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -564,7 +561,7 @@ internal fun HrvHistoryEntryRow(
                     IconButton(
                         onClick = onDeleteClick,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("hrv_history_delete_${entry.id}")
                     ) {
                         Icon(
@@ -605,11 +602,8 @@ private fun HrvHistoryEntryDetailsColumn(
                 color = MaterialTheme.colorScheme.primary
             )
         }
-        val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
-        val rmssdStr = entry.rmssdMs?.let { String.format(Locale.getDefault(), "%.1f ms", it) } ?: "--"
-        val hrStr = entry.restingHrBpm?.let { "$it bpm" } ?: "--"
         Text(
-            text = "ln(rMSSD): $lnStr | rMSSD: $rmssdStr | HR: $hrStr",
+            text = formatHrvHistoryMetricsSummary(entry),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -641,11 +635,19 @@ private fun HrvHistoryEntryDetailsColumn(
 }
 
 @Composable
+private fun formatHrvHistoryMetricsSummary(entry: HrvReadinessEntry): String {
+    val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
+    val rmssdStr = entry.rmssdMs?.let { stringResource(R.string.hrv_value_ms_fmt, it) } ?: "--"
+    val hrStr = entry.restingHrBpm?.let { stringResource(R.string.hrv_value_bpm_fmt, it) } ?: "--"
+    return stringResource(R.string.hrv_history_metrics_summary_fmt, lnStr, rmssdStr, hrStr)
+}
+
+@Composable
 private fun postureLabel(posture: HrvPosture): String = when (posture) {
     HrvPosture.SUPINE -> stringResource(R.string.morning_hrv_posture_supine)
     HrvPosture.SEATED -> stringResource(R.string.morning_hrv_posture_seated)
     HrvPosture.STANDING -> stringResource(R.string.morning_hrv_posture_standing)
-    else -> posture.name
+    HrvPosture.OVERNIGHT_WEARABLE -> stringResource(R.string.morning_hrv_posture_overnight_wearable)
 }
 
 /**

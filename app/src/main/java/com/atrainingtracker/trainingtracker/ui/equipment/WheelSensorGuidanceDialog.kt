@@ -44,9 +44,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
  * In-app educational dialog explaining the physical advantages of 1 vs 2 wheel sensors alongside GPS (REQ-SEN-029).
@@ -142,5 +144,29 @@ private fun GuidanceCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Sensor Guidance Light")
+@Composable
+private fun WheelSensorGuidanceDialogLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        WheelSensorGuidanceDialog(onDismiss = {})
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Sensor Guidance Dark")
+@Composable
+private fun WheelSensorGuidanceDialogDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        WheelSensorGuidanceDialog(onDismiss = {})
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Sensor Guidance AMOLED")
+@Composable
+private fun WheelSensorGuidanceDialogAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        WheelSensorGuidanceDialog(onDismiss = {})
     }
 }

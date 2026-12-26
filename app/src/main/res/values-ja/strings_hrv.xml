@@ -513,4 +513,11 @@
     <string name="morning_hrv_active_slot_no_sensor_body">HRV測定にはECG胸バンドまたは光学PPIセンサーを接続してください。下のウェルネスは記録できます。</string>
     <string name="morning_hrv_active_slot_no_rr_body">心拍センサー接続済み。RR/PPI間隔の受信を待っています。装着状態を確認してください。</string>
     <string name="morning_hrv_active_slot_ready_body">HRV信号を受信中です。静止して上の開始を押すか、下で睡眠・ウェルネスを記録できます。</string>
+    <!-- Design Guideline 9-locale HRV/Wellness units & summary formats (ATT-10266 / REQ-UI-2818.4) -->
+    <string name="hrv_history_metrics_summary_fmt">ln(rMSSD): %1$s | rMSSD: %2$s | 心拍: %3$s</string>
+    <string name="hrv_value_ms_fmt">%1$.1f ms</string>
+    <string name="hrv_value_bpm_fmt">%1$d bpm</string>
+    <string name="hrv_value_placeholder_bpm">-- bpm</string>
+    <string name="wellness_axis_hours_int_fmt">%1$d時間</string>
+    <string name="wellness_axis_hours_decimal_fmt">%1$.1f時間</string>
 </resources>

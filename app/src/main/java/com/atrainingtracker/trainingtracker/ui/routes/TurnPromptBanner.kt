@@ -82,12 +82,27 @@ fun TurnPromptBanner(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null
 ) {
-    var isDismissed by remember { mutableStateOf(false) }
+    val cueKey = navigationState.upcomingCue?.let { cue ->
+        listOf(
+            cue.id,
+            cue.distanceFromStart.toBits(),
+            cue.latLng.latitude.toBits(),
+            cue.latLng.longitude.toBits(),
+            cue.direction,
+            cue.wayName
+        ).joinToString("_")
+    }
+    val triggerKey = listOf(
+        cueKey,
+        navigationState.passedCuesCount,
+        navigationState.isApproaching,
+        navigationState.isTurnNow,
+        navigationState.isOffRoute
+    ).joinToString("#")
 
-    val cueKey = navigationState.upcomingCue?.let { "${it.direction}_${it.wayName}" }
-    val triggerKey = "$cueKey#${navigationState.isTurnNow}#${navigationState.isOffRoute}"
+    var isDismissed by remember(triggerKey, dismissDurationSec) { mutableStateOf(false) }
 
-    LaunchedEffect(triggerKey) {
+    LaunchedEffect(triggerKey, dismissDurationSec) {
         isDismissed = false
         if (dismissDurationSec > 0 && (navigationState.isApproaching || navigationState.isOffRoute)) {
             delay(dismissDurationSec * 1000L)

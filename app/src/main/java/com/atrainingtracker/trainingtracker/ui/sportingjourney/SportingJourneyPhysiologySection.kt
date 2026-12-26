@@ -44,6 +44,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +76,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -104,9 +108,6 @@ private const val PHYS_LABEL_GAP_DP = 6
 private const val PHYS_MAX_X_LABELS = 5
 private const val PHYS_TILE_LABEL_MAX_LINES = 2
 private const val PHYS_COMPACT_VALUE_LENGTH = 11
-private const val PHYS_SECONDS_PER_HOUR = 3600.0
-private const val PHYS_SECONDS_PER_MINUTE = 60
-private const val PHYS_METERS_PER_KM = 1000.0
 private const val PHYS_METERS_PER_YARD = 0.9144
 private const val PHYS_HALF = 0.5
 private const val PHYS_MIN_POINTS_FOR_TREND = 2
@@ -196,29 +197,32 @@ fun SportingJourneyPhysiologyCard(
 ) {
     if (!evolution.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
+    var selectedEfPowerMode by remember(evolution.aerobicEfficiency) {
+        mutableStateOf(evolution.aerobicEfficiency?.isPowerBased ?: true)
+    }
+    val activeEf = resolveActiveEfCohort(evolution.aerobicEfficiency, selectedEfPowerMode)
+    val hasDualEfCohorts = evolution.aerobicEfficiency?.secondaryCohort?.hasContent == true
+    val effectiveEvolution = resolveEffectiveEvolution(evolution, activeEf)
     val tiles = buildPhysiologyTiles(
-        evolution = evolution,
+        evolution = effectiveEvolution,
         sportFilter = sportFilter,
+        showEfCohortLabel = hasDualEfCohorts || sportFilter == SportingSportFilter.ALL,
         isImperial = isImperial,
         locale = locale,
         palette = palette
     )
-    val availableMetrics = resolveAvailableTrendMetrics(evolution)
-    val headerPill = resolvePhysiologyHeaderPill(evolution)
+    val availableMetrics = resolveAvailableTrendMetrics(effectiveEvolution)
+    val headerPill = resolvePhysiologyHeaderPill(effectiveEvolution)
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("sporting_journey_physiology_card"),
+        modifier = modifier.fillMaxWidth().testTag("sporting_journey_physiology_card"),
         shape = RoundedCornerShape(PHYS_CARD_RADIUS_DP.dp),
         colors = CardDefaults.cardColors(containerColor = palette.cardSurface),
         border = BorderStroke(1.dp, palette.cardBorder)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TelemetryCardHeader(
@@ -228,17 +232,67 @@ fun SportingJourneyPhysiologyCard(
                 pillLabel = headerPill,
                 pillColor = palette.accent
             )
-            if (tiles.isNotEmpty()) {
-                PhysiologyMetricsGrid(tiles = tiles, palette = palette)
+            if (hasDualEfCohorts) {
+                EfCohortSegmentedRow(activeEf?.isPowerBased ?: true) { selectedEfPowerMode = it }
             }
+            if (tiles.isNotEmpty()) PhysiologyMetricsGrid(tiles = tiles, palette = palette)
             if (availableMetrics.isNotEmpty()) {
                 PhysiologyTrendSection(
-                    evolution = evolution,
-                    availableMetrics = availableMetrics,
-                    horizon = horizon,
-                    isImperial = isImperial,
-                    locale = locale,
-                    palette = palette
+                    effectiveEvolution, availableMetrics, horizon, isImperial, locale, palette
+                )
+            }
+        }
+    }
+}
+
+private fun resolveEffectiveEvolution(
+    evolution: SportingPhysiologyEvolution,
+    activeEf: AerobicEfficiencyEvolution?
+): SportingPhysiologyEvolution =
+    if (activeEf === evolution.aerobicEfficiency) evolution else evolution.copy(aerobicEfficiency = activeEf)
+
+private fun resolveActiveEfCohort(
+    primary: AerobicEfficiencyEvolution?,
+    preferPower: Boolean
+): AerobicEfficiencyEvolution? {
+    val secondary = primary?.secondaryCohort?.takeIf { it.hasContent }
+    val switchToSecondary = secondary != null &&
+        primary.isPowerBased != preferPower &&
+        secondary.isPowerBased == preferPower
+    return if (switchToSecondary) secondary else primary
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EfCohortSegmentedRow(
+    isPowerSelected: Boolean,
+    onSelectPowerMode: (Boolean) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PHYS_SEGMENT_HEIGHT_DP.dp)
+            .testTag("sporting_journey_phys_ef_cohort_switcher")
+    ) {
+        listOf(
+            true to (R.string.sporting_journey_physiology_ef_cohort_power to "sporting_journey_phys_ef_cohort_power"),
+            false to (R.string.sporting_journey_physiology_ef_cohort_speed to "sporting_journey_phys_ef_cohort_speed")
+        ).forEachIndexed { index, (isPower, labelAndTag) ->
+            SegmentedButton(
+                selected = isPowerSelected == isPower,
+                onClick = { onSelectPowerMode(isPower) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                icon = {},
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.testTag(labelAndTag.second)
+            ) {
+                Text(
+                    text = stringResource(labelAndTag.first),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -276,6 +330,7 @@ private fun resolveAvailableTrendMetrics(evolution: SportingPhysiologyEvolution)
 private fun buildPhysiologyTiles(
     evolution: SportingPhysiologyEvolution,
     sportFilter: SportingSportFilter,
+    showEfCohortLabel: Boolean,
     isImperial: Boolean,
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
@@ -288,7 +343,7 @@ private fun buildPhysiologyTiles(
         }
     }
     evolution.aerobicEfficiency?.takeIf { it.hasContent }?.let { ef ->
-        tiles.add(buildAerobicEfTile(ef, isImperial, locale, palette))
+        tiles.add(buildAerobicEfTile(ef, showEfCohortLabel, isImperial, locale, palette))
     }
     evolution.cardioOutput?.takeIf { it.hasContent }?.let { cardio ->
         buildHrOutputTile(cardio, palette)?.let { tiles.add(it) }
@@ -303,9 +358,13 @@ private fun buildHrvTile(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = "${String.format(locale, "%.0f", hrv.avgRmssdMs)} ms"
-    val sub = hrv.rmssdDeltaMs?.let { delta ->
-        val signed = "${formatSignedDecimal(delta, 1, locale)} ms"
+    val valueText = if (hrv.avgRmssdMs.isFinite()) {
+        stringResource(R.string.sporting_journey_unit_ms_fmt, String.format(locale, "%.0f", hrv.avgRmssdMs))
+    } else {
+        "--"
+    }
+    val sub = hrv.rmssdDeltaMs?.takeIf { it.isFinite() }?.let { delta ->
+        val signed = stringResource(R.string.sporting_journey_unit_ms_fmt, formatSignedDecimal(delta, 1, locale))
         stringResource(R.string.sporting_journey_physiology_hrv_delta_sub, signed, hrv.sampleCount)
     } ?: stringResource(R.string.sporting_journey_physiology_hrv_sub, hrv.sampleCount)
     return PhysiologyStatTileModel(
@@ -324,9 +383,13 @@ private fun buildRestingHrTile(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = "${avgRhr.roundToInt()} bpm"
-    val sub = deltaRhr?.let { delta ->
-        val signed = "${formatSignedDecimal(delta, 1, locale)} bpm"
+    val valueText = if (avgRhr.isFinite()) {
+        stringResource(R.string.sporting_journey_unit_bpm_fmt, avgRhr.roundToInt().toString())
+    } else {
+        "--"
+    }
+    val sub = deltaRhr?.takeIf { it.isFinite() }?.let { delta ->
+        val signed = stringResource(R.string.sporting_journey_unit_bpm_fmt, formatSignedDecimal(delta, 1, locale))
         stringResource(R.string.sporting_journey_physiology_rhr_delta_sub, signed)
     }
     return PhysiologyStatTileModel(
@@ -341,13 +404,14 @@ private fun buildRestingHrTile(
 @Composable
 private fun buildAerobicEfTile(
     ef: AerobicEfficiencyEvolution,
+    showEfCohortLabel: Boolean,
     isImperial: Boolean,
     locale: Locale,
     palette: TTColor.SportingJourneyPalette
 ): PhysiologyStatTileModel {
-    val valueText = formatEfValue(ef.avgEf, ef.isPowerBased, isImperial, locale)
+    val valueText = formatLocalizedEfValue(ef.avgEf, ef.isPowerBased, isImperial, locale)
     val sub = when {
-        ef.efDelta != null -> {
+        ef.efDelta != null && ef.efDelta.isFinite() -> {
             val displayDelta = convertEfForDisplay(ef.efDelta, ef.isPowerBased, isImperial)
             stringResource(
                 R.string.sporting_journey_physiology_ef_delta_sub,
@@ -355,16 +419,21 @@ private fun buildAerobicEfTile(
                 ef.sampleCount
             )
         }
-        ef.avgDecouplingPct != null -> stringResource(
+        ef.avgDecouplingPct != null && ef.avgDecouplingPct.isFinite() -> stringResource(
             R.string.sporting_journey_physiology_ef_decoupling_sub,
             String.format(locale, "%.1f", ef.avgDecouplingPct),
             ef.sampleCount
         )
         else -> stringResource(R.string.sporting_journey_physiology_pill_sessions, ef.sampleCount)
     }
+        val labelRes = when {
+            !showEfCohortLabel -> R.string.sporting_journey_physiology_ef_label
+            ef.isPowerBased -> R.string.sporting_journey_physiology_ef_cohort_power
+            else -> R.string.sporting_journey_physiology_ef_cohort_speed
+        }
     return PhysiologyStatTileModel(
         tag = "sporting_journey_phys_tile_ef",
-        label = stringResource(R.string.sporting_journey_physiology_ef_label),
+        label = stringResource(labelRes),
         value = valueText,
         subtitle = sub,
         accentColor = palette.accent
@@ -378,9 +447,9 @@ private fun buildHrOutputTile(
 ): PhysiologyStatTileModel? {
     val avgHr = cardio.avgHrBpm ?: return null
     val valueText = if (cardio.peakHrBpm != null && cardio.peakHrBpm >= avgHr) {
-        "$avgHr / ${cardio.peakHrBpm} bpm"
+        stringResource(R.string.sporting_journey_unit_bpm_pair_fmt, avgHr, cardio.peakHrBpm)
     } else {
-        "$avgHr bpm"
+        stringResource(R.string.sporting_journey_unit_bpm_fmt, avgHr.toString())
     }
     return PhysiologyStatTileModel(
         tag = "sporting_journey_phys_tile_hr",
@@ -402,15 +471,15 @@ private fun buildPrimaryOutputTile(
     sportFilter == SportingSportFilter.RUNNING && cardio.avgSpeedMps != null -> PhysiologyStatTileModel(
         tag = "sporting_journey_phys_tile_output",
         label = stringResource(R.string.sporting_journey_physiology_pace_label),
-        value = formatRunningPace(cardio.avgSpeedMps, isImperial = isImperial),
+        value = formatRunningPace(cardio.avgSpeedMps, isImperial = isImperial, locale = locale),
         subtitle = stringResource(R.string.sporting_journey_physiology_pill_sessions, cardio.speedTrackedCount),
         accentColor = palette.circadianAccent
     )
     cardio.avgPowerWatts != null -> {
         val valueText = if (cardio.peakPowerWatts != null && cardio.peakPowerWatts >= cardio.avgPowerWatts) {
-            "${cardio.avgPowerWatts} / ${cardio.peakPowerWatts} W"
+            stringResource(R.string.sporting_journey_unit_watts_pair_fmt, cardio.avgPowerWatts, cardio.peakPowerWatts)
         } else {
-            "${cardio.avgPowerWatts} W"
+            stringResource(R.string.sporting_journey_unit_watts_fmt, cardio.avgPowerWatts)
         }
         PhysiologyStatTileModel(
             tag = "sporting_journey_phys_tile_output",
@@ -527,11 +596,11 @@ private fun PhysiologyTrendSection(
 ) {
     var selectedMetric by remember(availableMetrics) { mutableStateOf(availableMetrics.first()) }
     val activeMetric = if (selectedMetric in availableMetrics) selectedMetric else availableMetrics.first()
-    var selectedPointIndex by remember(activeMetric, horizon) { mutableStateOf<Int?>(null) }
+    val isPowerEf = evolution.aerobicEfficiency?.isPowerBased ?: true
+    var selectedPointIndex by remember(activeMetric, horizon, isPowerEf) { mutableStateOf<Int?>(null) }
 
     val points = resolveSeriesForMetric(evolution, activeMetric)
     if (points.size < PHYS_MIN_POINTS_FOR_TREND) return
-    val isPowerEf = evolution.aerobicEfficiency?.isPowerBased ?: true
     val displayValues = points.map { point ->
         if (activeMetric == PhysiologyTrendMetric.AEROBIC_EFFICIENCY) {
             convertEfForDisplay(point.value, isPowerEf, isImperial)
@@ -639,24 +708,24 @@ private fun PhysiologyTrendCanvas(
     )
     val surfaceColor = palette.cardSurface
     val gridColor = palette.cardBorder.copy(alpha = PHYS_GRID_ALPHA)
-    val latestPoints by rememberUpdatedState(points)
-    val latestOnSelect by rememberUpdatedState(onSelectIndex)
+    val latestPointCountState = rememberUpdatedState(points.size)
+    val latestOnSelectState = rememberUpdatedState(onSelectIndex)
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(PHYS_CANVAS_HEIGHT_DP.dp)
             .testTag("sporting_journey_physiology_canvas")
-            .pointerInput(points.size, metric) {
-                val leftPx = PHYS_LEFT_PAD_DP.dp.toPx()
-                val rightPx = PHYS_RIGHT_PAD_DP.dp.toPx()
-                val plotW = (size.width - leftPx - rightPx).coerceAtLeast(1f)
+            .pointerInput(Unit) {
                 awaitEachGesture {
+                    val leftPx = PHYS_LEFT_PAD_DP.dp.toPx()
+                    val rightPx = PHYS_RIGHT_PAD_DP.dp.toPx()
+                    val plotW = (size.width - leftPx - rightPx).coerceAtLeast(1f)
                     handleTrendPointerGesture(
                         leftPx = leftPx,
                         plotW = plotW,
-                        pointCount = latestPoints.size,
-                        onSelect = latestOnSelect
+                        pointCountState = latestPointCountState,
+                        onSelectState = latestOnSelectState
                     )
                 }
             }
@@ -682,8 +751,8 @@ private fun PhysiologyTrendCanvas(
 private suspend fun AwaitPointerEventScope.handleTrendPointerGesture(
     leftPx: Float,
     plotW: Float,
-    pointCount: Int,
-    onSelect: (Int?) -> Unit
+    pointCountState: State<Int>,
+    onSelectState: State<(Int?) -> Unit>
 ) {
     val down = awaitFirstDown(requireUnconsumed = false)
     val touchSlop = viewConfiguration.touchSlop
@@ -698,7 +767,7 @@ private suspend fun AwaitPointerEventScope.handleTrendPointerGesture(
             if (!isVertical && !isScrubbing &&
                 ChartGestureDisambiguator.isSubSlop(lastX - down.position.x, lastY - down.position.y, touchSlop)
             ) {
-                onSelect(resolveNearestPointIndex(down.position.x, leftPx, plotW, pointCount))
+                onSelectState.value(resolveNearestPointIndex(down.position.x, leftPx, plotW, pointCountState.value))
             }
             tracking = false
             continue
@@ -713,7 +782,7 @@ private suspend fun AwaitPointerEventScope.handleTrendPointerGesture(
         }
         if (isScrubbing) {
             pointer.consume()
-            onSelect(resolveNearestPointIndex(lastX, leftPx, plotW, pointCount))
+            onSelectState.value(resolveNearestPointIndex(lastX, leftPx, plotW, pointCountState.value))
         }
     }
 }
@@ -726,17 +795,21 @@ private fun DrawScope.drawPhysiologyTrendChart(spec: PhysiologyTrendDrawSpec) {
     val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
     val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
     val baselineY = topPad + plotH
-    val span = (spec.bounds.maxValue - spec.bounds.minValue).coerceAtLeast(PHYS_MIN_AXIS_SPAN)
+    val safeMin = if (spec.bounds.minValue.isFinite()) spec.bounds.minValue else 0.0
+    val safeMax = (if (spec.bounds.maxValue.isFinite()) spec.bounds.maxValue else safeMin + 1.0)
+        .coerceAtLeast(safeMin)
+    val span = (safeMax - safeMin).coerceAtLeast(PHYS_MIN_AXIS_SPAN)
 
-    drawYAxisGridAndLabels(spec, leftPad, topPad, plotW, plotH, span)
+    drawYAxisGridAndLabels(spec, leftPad, topPad, plotW, plotH, safeMin, span)
     val coords = spec.points.mapIndexed { index, pt ->
         val x = if (spec.points.size <= 1) {
             leftPad + plotW * PHYS_HALF.toFloat()
         } else {
             leftPad + (index.toFloat() / (spec.points.size - 1).toFloat()) * plotW
         }
-        val clampedVal = pt.value.coerceIn(spec.bounds.minValue, spec.bounds.maxValue)
-        val normY = ((clampedVal - spec.bounds.minValue) / span).toFloat().coerceIn(0f, 1f)
+        val clampedVal = if (pt.value.isFinite()) pt.value.coerceIn(safeMin, safeMax) else safeMin
+        val rawNorm = (clampedVal - safeMin) / span
+        val normY = if (rawNorm.isFinite()) rawNorm.toFloat().coerceIn(0f, 1f) else 0f
         Offset(x, baselineY - normY * plotH)
     }
     drawTrendAreaAndLine(coords, baselineY, spec.lineColor)
@@ -750,6 +823,7 @@ private fun DrawScope.drawYAxisGridAndLabels(
     topPad: Float,
     plotW: Float,
     plotH: Float,
+    minVal: Double,
     span: Double
 ) {
     val dash = PathEffect.dashPathEffect(floatArrayOf(PHYS_DASH_PX, PHYS_DASH_PX), 0f)
@@ -764,11 +838,12 @@ private fun DrawScope.drawYAxisGridAndLabels(
             strokeWidth = 1.dp.toPx(),
             pathEffect = if (frac > 0f) dash else null
         )
-        val tickValue = spec.bounds.minValue + span * frac.toDouble()
+        val tickValue = minVal + span * frac.toDouble()
         val label = formatAxisTickValue(tickValue, spec.metric, spec.locale)
         val measured = spec.textMeasurer.measure(label, spec.axisLabelStyle)
         val xPos = (leftPad - gapPx - measured.size.width).coerceAtLeast(0f)
-        val yPos = (y - measured.size.height / 2f).coerceIn(0f, size.height - measured.size.height)
+        val maxY = (size.height - measured.size.height).coerceAtLeast(0f)
+        val yPos = (y - measured.size.height / 2f).coerceIn(0f, maxY)
         drawText(measured, topLeft = Offset(xPos, yPos))
     }
 }
@@ -869,9 +944,20 @@ private fun PhysiologyTrendReadout(
         val point = points[selectedIndex]
         val bucketText = formatBucketLabel(point, locale)
         val formattedVal = when (metric) {
-            PhysiologyTrendMetric.AEROBIC_EFFICIENCY -> formatEfValue(point.value, isPowerEf, isImperial, locale)
-            PhysiologyTrendMetric.HRV_RMSSD -> "${String.format(locale, "%.0f", point.value)} ms"
-            PhysiologyTrendMetric.HEART_RATE -> "${point.value.roundToInt()} bpm"
+            PhysiologyTrendMetric.AEROBIC_EFFICIENCY ->
+                formatLocalizedEfValue(point.value, isPowerEf, isImperial, locale)
+            PhysiologyTrendMetric.HRV_RMSSD ->
+                if (point.value.isFinite()) {
+                    stringResource(R.string.sporting_journey_unit_ms_fmt, String.format(locale, "%.0f", point.value))
+                } else {
+                    "--"
+                }
+            PhysiologyTrendMetric.HEART_RATE ->
+                if (point.value.isFinite()) {
+                    stringResource(R.string.sporting_journey_unit_bpm_fmt, point.value.roundToInt().toString())
+                } else {
+                    "--"
+                }
         }
         stringResource(R.string.sporting_journey_physiology_trend_readout, bucketText, formattedVal, point.sampleCount)
     } else {
@@ -940,22 +1026,45 @@ private fun formatAxisTickValue(
     value: Double,
     metric: PhysiologyTrendMetric,
     locale: Locale
-): String = when (metric) {
-    PhysiologyTrendMetric.AEROBIC_EFFICIENCY -> String.format(locale, "%.2f", value)
-    PhysiologyTrendMetric.HRV_RMSSD, PhysiologyTrendMetric.HEART_RATE -> String.format(locale, "%.0f", value)
+): String {
+    val safeVal = if (value.isFinite()) value else 0.0
+    return when (metric) {
+        PhysiologyTrendMetric.AEROBIC_EFFICIENCY -> String.format(locale, "%.2f", safeVal)
+        PhysiologyTrendMetric.HRV_RMSSD, PhysiologyTrendMetric.HEART_RATE -> String.format(locale, "%.0f", safeVal)
+    }
 }
 
-internal fun convertEfForDisplay(efValue: Double, isPowerBased: Boolean, isImperial: Boolean): Double =
-    if (!isPowerBased && isImperial) efValue / PHYS_METERS_PER_YARD else efValue
+internal fun convertEfForDisplay(efValue: Double, isPowerBased: Boolean, isImperial: Boolean): Double {
+    if (!efValue.isFinite()) return 0.0
+    val converted = if (!isPowerBased && isImperial) efValue / PHYS_METERS_PER_YARD else efValue
+    return if (converted.isFinite()) converted else 0.0
+}
 
-internal fun formatEfValue(
+@Composable
+private fun formatLocalizedEfValue(
     efValue: Double,
     isPowerBased: Boolean,
     isImperial: Boolean,
     locale: Locale
 ): String {
-    val display = convertEfForDisplay(efValue, isPowerBased, isImperial)
     val unit = when {
+        isPowerBased -> stringResource(R.string.sporting_journey_unit_ef_power)
+        isImperial -> stringResource(R.string.sporting_journey_unit_ef_speed_imperial)
+        else -> stringResource(R.string.sporting_journey_unit_ef_speed_metric)
+    }
+    return formatEfValue(efValue, isPowerBased, isImperial, locale, unitOverride = unit)
+}
+
+internal fun formatEfValue(
+    efValue: Double,
+    isPowerBased: Boolean,
+    isImperial: Boolean,
+    locale: Locale,
+    unitOverride: String? = null
+): String {
+    if (!efValue.isFinite()) return "--"
+    val display = convertEfForDisplay(efValue, isPowerBased, isImperial)
+    val unit = unitOverride ?: when {
         isPowerBased -> "W/bpm"
         isImperial -> "yd/min/bpm"
         else -> "m/min/bpm"
@@ -964,29 +1073,16 @@ internal fun formatEfValue(
 }
 
 internal fun formatSignedDecimal(value: Double, decimals: Int, locale: Locale): String {
+    if (!value.isFinite()) return "--"
     val sign = if (value > 0.0) "+" else if (value < 0.0) "−" else ""
     return "$sign${String.format(locale, "%.${decimals}f", abs(value))}"
 }
 
-internal fun formatAverageSpeed(speedMps: Double, isImperial: Boolean, locale: Locale): String {
-    val value = if (isImperial) {
-        (speedMps * PHYS_SECONDS_PER_HOUR) / BANALService.METER_PER_MILE
-    } else {
-        (speedMps * PHYS_SECONDS_PER_HOUR) / PHYS_METERS_PER_KM
-    }
-    val unit = if (isImperial) "mph" else "km/h"
-    return "${String.format(locale, "%.1f", value)} $unit"
-}
+internal fun formatAverageSpeed(speedMps: Double, isImperial: Boolean, locale: Locale): String =
+    SpeedFormatter().formatMpsWithShortUnits(speedMps, 1, if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC, locale)
 
-internal fun formatRunningPace(speedMps: Double, isImperial: Boolean): String {
-    if (!speedMps.isFinite() || speedMps <= 0.0) return "--"
-    val unitMeters = if (isImperial) BANALService.METER_PER_MILE else PHYS_METERS_PER_KM
-    val secPerUnit = (unitMeters / speedMps).roundToInt().coerceAtLeast(1)
-    val mins = secPerUnit / PHYS_SECONDS_PER_MINUTE
-    val secs = secPerUnit % PHYS_SECONDS_PER_MINUTE
-    val unit = if (isImperial) "/mi" else "/km"
-    return String.format(Locale.US, "%d:%02d %s", mins, secs, unit)
-}
+internal fun formatRunningPace(speedMps: Double, isImperial: Boolean, locale: Locale = Locale.US): String =
+    PaceFormatter().formatMpsWithShortUnits(speedMps, if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC, locale)
 
 internal fun previewPhysiologyEvolutionData(): SportingPhysiologyEvolution = SportingPhysiologyEvolution(
     hrvReadiness = HrvReadinessEvolution(
@@ -1020,42 +1116,36 @@ internal fun previewPhysiologyEvolutionData(): SportingPhysiologyEvolution = Spo
 
 @Preview(name = "Physiology Evolution Light", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyPhysiologyCardLightPreview() {
-    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
-        SportingJourneyPhysiologyCard(
-            evolution = previewPhysiologyEvolutionData(),
-            horizon = SportingHorizon.AllTime,
-            sportFilter = SportingSportFilter.ALL,
-            isImperial = false,
-            modifier = Modifier.padding(16.dp)
-        )
-    }
+private fun SportingJourneyPhysiologyCardLightPreview() = ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+    SportingJourneyPhysiologyCard(
+        evolution = previewPhysiologyEvolutionData(),
+        horizon = SportingHorizon.AllTime,
+        sportFilter = SportingSportFilter.ALL,
+        isImperial = false,
+        modifier = Modifier.padding(16.dp)
+    )
 }
 
 @Preview(name = "Physiology Evolution Dark", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyPhysiologyCardDarkPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
-        SportingJourneyPhysiologyCard(
-            evolution = previewPhysiologyEvolutionData(),
-            horizon = SportingHorizon.AllTime,
-            sportFilter = SportingSportFilter.ALL,
-            isImperial = false,
-            modifier = Modifier.padding(16.dp)
-        )
-    }
+private fun SportingJourneyPhysiologyCardDarkPreview() = ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+    SportingJourneyPhysiologyCard(
+        evolution = previewPhysiologyEvolutionData(),
+        horizon = SportingHorizon.AllTime,
+        sportFilter = SportingSportFilter.ALL,
+        isImperial = false,
+        modifier = Modifier.padding(16.dp)
+    )
 }
 
 @Preview(name = "Physiology Evolution AMOLED Imperial", showBackground = true, widthDp = 360)
 @Composable
-private fun SportingJourneyPhysiologyCardAmoledPreview() {
-    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
-        SportingJourneyPhysiologyCard(
-            evolution = previewPhysiologyEvolutionData(),
-            horizon = SportingHorizon.AllTime,
-            sportFilter = SportingSportFilter.RUNNING,
-            isImperial = true,
-            modifier = Modifier.padding(16.dp)
-        )
-    }
+private fun SportingJourneyPhysiologyCardAmoledPreview() = ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+    SportingJourneyPhysiologyCard(
+        evolution = previewPhysiologyEvolutionData(),
+        horizon = SportingHorizon.AllTime,
+        sportFilter = SportingSportFilter.RUNNING,
+        isImperial = true,
+        modifier = Modifier.padding(16.dp)
+    )
 }

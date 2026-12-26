@@ -222,6 +222,7 @@
 | P2 | `ATT-10509` | `8c545331` | 2026-12-26 | `tier-a` · Q50-11: Auto-classify tickets touching gate/governance control-plane paths as tier-a for second-vendor Stage 6 review | `claude_quota_exhausted` (rev `79979e2f-e076-452d-aa78-4a0f71bdcf7e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10503` | `3d5e0099` | 2026-12-26 | `tier-a` · Q50-04: Raise _sanitize_provenance_token quota_probe 160-char truncation cap to prevent mid-UUID and Opus stall evidence loss | `claude_quota_exhausted` (rev `3302f597-85cd-40df-8b74-0e29086f2e5d`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10269` | `8e11715b` | 2026-12-26 | `severity-critical` · Fix SportingJourneyShareSheet & PhotoStrip native Bitmap leaks, non-atomic PNG export & hardcoded English share text, plus SportingJourne... | `claude_quota_exhausted` (rev `96310eed-a747-4f23-ae23-648b5ea3330e`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10270` | `Pending merge` | 2026-12-26 | `severity-critical` · Fix SportingJourneyBadgeQueries standalone RaceResults omission, Canvas coerceIn empty-range & Calculator NaN crashes, static resolveIsIm... | `claude_quota_exhausted` (rev `9b1643ad-c6e1-4fa0-bffc-7a4519d78cb6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 

@@ -956,6 +956,12 @@
     <string name="routes_import_success">%1$d rotas importadas com sucesso.</string>
     <string name="routes_import_partial">%1$d rotas importadas, %2$d falharam.</string>
     <string name="routes_import_all_failed">Falha ao importar rotas.</string>
+    <string name="gpx_import_error_no_files">Nenhum arquivo fornecido.</string>
+    <string name="gpx_import_error_no_file">Nenhum arquivo fornecido.</string>
+    <string name="gpx_import_error_parse_failed">Falha ao analisar o arquivo de rota.</string>
+    <string name="routes_import_partial_skipped">%1$d rotas importadas, %2$d ignoradas.</string>
+    <string name="routes_import_all_skipped">Todas as rotas ignoradas.</string>
+    <string name="routes_import_partial_failed_skipped">%1$d rotas importadas, %2$d ignoradas, %3$d falharam.</string>
     <!-- Batch GPX Route Import Sport Type Selection (REQ-MAP-053 / ATT-4284) -->
     <string name="batch_import_dialog_title_format">Importar %1$d rotas</string>
     <string name="batch_import_mode_all">Aplicar a todas</string>

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.trainingtracker.ui.map.toMapSegment
 import com.atrainingtracker.trainingtracker.ui.routes.RouteDetailSheet
@@ -51,6 +56,21 @@ fun StarredSegmentsScreen(
     val isLocationAvailable by viewModel.isLocationAvailable.collectAsStateWithLifecycle()
     val filterCriteria by viewModel.filterCriteria.collectAsStateWithLifecycle()
     val allRoutes by viewModel.allRoutes.collectAsStateWithLifecycle()
+    val routes by viewModel.routes.collectAsStateWithLifecycle()
+    val isStravaConnected by viewModel.isStravaConnected.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshStravaConnectionState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     val bikeListState = rememberLazyListState()
@@ -60,16 +80,39 @@ fun StarredSegmentsScreen(
     var selectedSegmentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var inspectedRouteId by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    val selectedSegment = selectedSegmentId?.let { id -> segments.find { it.summary.stravaId == id } }
+    LaunchedEffect(selectedSegmentId, selectedSegment) {
+        if (selectedSegmentId != null && selectedSegment == null) {
+            selectedSegmentId = null
+            inspectedRouteId = null
+        }
+    }
+
+    val inspectedRoute = inspectedRouteId?.let { id -> allRoutes.find { it.summary.id == id } }
+    LaunchedEffect(inspectedRouteId, inspectedRoute) {
+        if (inspectedRouteId != null && inspectedRoute == null) {
+            inspectedRouteId = null
+        }
+    }
+
+    BackHandler(enabled = selectedSegmentId != null || inspectedRouteId != null) {
+        if (inspectedRouteId != null) {
+            inspectedRouteId = null
+        } else {
+            selectedSegmentId = null
+        }
+    }
+
     // 2. Logic to switch between List and Detail
     Box(modifier = modifier) {
-        if (selectedSegmentId == null) {
+        if (selectedSegment == null) {
             // SHOW LIST
             SegmentsTabsScreen(
                 segmentsWithPath = segments,
                 pagerState = pagerState,
                 bikeListState = bikeListState,
                 runListState = runListState,
-                isStravaConnected = viewModel.connectedToStrava,
+                isStravaConnected = isStravaConnected,
                 onConnectToStrava = onConnectToStrava,
                 isRefreshing = { sport -> refreshingSports.contains(sport) },
                 onRefresh = { sport -> viewModel.onRefresh(sport) },
@@ -88,46 +131,30 @@ fun StarredSegmentsScreen(
             )
         } else {
             // SHOW DETAIL
-            val selectedSegment = segments.find { it.summary.stravaId == selectedSegmentId }
+            val backgroundPaths = remember(selectedSegment, segments, routes) {
+                val otherSegments = segments
+                    .filter { it.summary.stravaId != selectedSegment.summary.stravaId }
+                    .map { it.toMapSegment(showStartAndFinishText = false) }
 
-            if (selectedSegment != null) {
-                val backgroundPaths = remember(selectedSegment, segments, viewModel.routes) {
-                    val otherSegments = segments
-                        .filter { it.summary.stravaId != selectedSegment.summary.stravaId }
-                        .map { it.toMapSegment(showStartAndFinishText = false) }
+                otherSegments + routes
+            }
 
-                    val routes = viewModel.routes.value
-
-                    otherSegments + routes
+            SegmentOnMapScreen(
+                segmentSummary = selectedSegment.summary,
+                segment = selectedSegment.toMapSegment(showStartAndFinishText = false),
+                backgroundPaths = backgroundPaths,
+                candidateRoutes = allRoutes,
+                onRouteClick = { routeId ->
+                    inspectedRouteId = routeId
                 }
+            )
 
-                SegmentOnMapScreen(
-                    segmentSummary = selectedSegment.summary,
-                    segment = selectedSegment.toMapSegment(showStartAndFinishText = false),
-                    backgroundPaths = backgroundPaths,
-                    candidateRoutes = allRoutes,
-                    onRouteClick = { routeId ->
-                        inspectedRouteId = routeId
-                    }
+            // Route details modal bottom sheet overlay (REQ-UI-316 / ATT-2861)
+            if (inspectedRoute != null) {
+                RouteDetailSheet(
+                    routeWithPath = inspectedRoute,
+                    onDismiss = { inspectedRouteId = null }
                 )
-
-                // Route details modal bottom sheet overlay (REQ-UI-316 / ATT-2861)
-                val inspectedRoute = inspectedRouteId?.let { id -> allRoutes.find { it.summary.id == id } }
-                if (inspectedRoute != null) {
-                    RouteDetailSheet(
-                        routeWithPath = inspectedRoute,
-                        onDismiss = { inspectedRouteId = null }
-                    )
-                }
-
-                // Handle Back Press: dismiss inspected route first, then return to segment list
-                BackHandler {
-                    if (inspectedRouteId != null) {
-                        inspectedRouteId = null
-                    } else {
-                        selectedSegmentId = null
-                    }
-                }
             }
         }
     }

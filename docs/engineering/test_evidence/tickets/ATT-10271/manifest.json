@@ -1,0 +1,30 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "4182b33a22802d1ab3bcad955e41c68a8cb9febc",
+  "files": {
+    "evidence_summary.json": "4e31223bec7fc3429a5bb5746d87c79983b5520027052f87c3fe33477b5ff6dc",
+    "junit_summary.json": "8a56c1db194de0bcb1b2f9798695a24f3e572b6dcac04504891addda2b4c651d",
+    "screenshots/01_wheel_position_sheet_light.png": "3b244e42b0e8a989d3c0437648c2ff29bd9189dcb2f824416476bfa2cab72510",
+    "screenshots/02_wheel_position_sheet_amoled.png": "6847019c1b4b8ae7db926160139abfa5fba060da5a25576916c294e40f74e0f7",
+    "screenshots/03_wheel_position_sheet_de_360dp_130pct.png": "b50a35601108112f9edcca7a8d2045fadd9ecaf067babe44b7beef5909cd46bb",
+    "screenshots/03_wheel_position_sheet_pl_360dp_130pct.png": "532e3485b5b6b2426700ad5aa381be8959195beb0248508c01709fb1181fd614",
+    "screenshots/04_equipment_long_name_de_360dp_130pct.png": "4b502408251603875fc1a05613914331cbe14c1ee468297123961c129562fa02",
+    "screenshots/05_touch_targets_dark_de_360dp_130pct.png": "989cbd2924ae0278ef1655e225d831c0d9748cb1c36f100a307dfe1629cd92ef",
+    "screenshots/06_emulator_equipment.png": "8379d3c35c2a25d0aa6bc71d2747a2e20f92aac4a6e2e92c024d285fcb9b7d9e",
+    "screenshots/07_emulator_edit_equipment.png": "ea4d453231197f4681e74793a9573a0faddac89c4ecfc181a802c6d8013340db",
+    "screenshots/08_emulator_sporting_journey.png": "210a7551880ae3b7a8b4ad5b3d7639bf4396a8fed3c6035b2cdd3ee8157291bd"
+  },
+  "generated_by": {
+    "script_sha256": "ceade16827c066165be113559910e848d6208c756571767a9485c92adff51ade",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "2c9e763770418bc58d89fccc3c0d1e6e40408407",
+  "integrated_source_tree_sha": "95b803a3a48a079d3d405a9ec726fcaf021b823c9ea582546414103ebb46093a",
+  "integrated_sprint": "sprint/2026-12-26_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "4182b33a22802d1ab3bcad955e41c68a8cb9febc",
+  "run_started_utc": "2026-12-26T18:53:59.499475+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10271"
+}

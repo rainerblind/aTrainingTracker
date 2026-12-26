@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -66,19 +68,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 
-private const val YEAR_PILL_HEIGHT_DP = 34
+private const val YEAR_PILL_TOUCH_TARGET_DP = 48
+private const val YEAR_PILL_VISUAL_HEIGHT_DP = 36
 private const val YEAR_PILL_RADIUS_DP = 10
 private const val SPORT_SEGMENT_HEIGHT_DP = 36
 private const val CIRCADIAN_WINDOW_HOURS = 2
@@ -175,27 +181,33 @@ private fun YearPill(
     val contentColor = if (selected) palette.onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant
     val borderColor = if (selected) palette.accent else palette.cardBorder
 
-    Surface(
+    Box(
         modifier = modifier
-            .height(YEAR_PILL_HEIGHT_DP.dp)
+            .heightIn(min = YEAR_PILL_TOUCH_TARGET_DP.dp)
+            .widthIn(min = YEAR_PILL_TOUCH_TARGET_DP.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(YEAR_PILL_RADIUS_DP.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center
+        Surface(
+            modifier = Modifier.height(YEAR_PILL_VISUAL_HEIGHT_DP.dp),
+            shape = RoundedCornerShape(YEAR_PILL_RADIUS_DP.dp),
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = contentColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -272,10 +284,10 @@ fun HiddenGemsSection(
     gems: SportingHiddenGems,
     modifier: Modifier = Modifier,
     sportFilter: SportingSportFilter = SportingSportFilter.ALL,
-    isImperial: Boolean = resolveIsImperial()
+    isImperial: Boolean = rememberIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HiddenGemsHeader(palette = palette)
@@ -416,14 +428,15 @@ private fun ExplorerRitualGemCard(
     gems: SportingHiddenGems,
     palette: TTColor.SportingJourneyPalette
 ) {
+    val clampedRitualPct = gems.ritualPercentage.coerceIn(0, PERCENT_MAX)
     GemCard(
         categoryTitle = stringResource(R.string.sporting_journey_gem_explorer_title),
         pillLabel = stringResource(R.string.sporting_journey_gem_explorer_pill),
         pillColor = palette.explorerAccent,
         headline = stringResource(
             R.string.sporting_journey_gem_explorer_val,
-            gems.ritualPercentage,
-            PERCENT_MAX - gems.ritualPercentage
+            clampedRitualPct,
+            PERCENT_MAX - clampedRitualPct
         ),
         description = stringResource(
             R.string.sporting_journey_gem_explorer_desc,
@@ -435,7 +448,7 @@ private fun ExplorerRitualGemCard(
         modifier = Modifier.testTag("sporting_journey_gem_explorer"),
         visualContent = {
             ExplorerRitualProportionalBar(
-                ritualPercentage = gems.ritualPercentage,
+                ritualPercentage = clampedRitualPct,
                 palette = palette
             )
         }
@@ -666,7 +679,7 @@ fun AthletePassportShareCard(
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val unlockedCount = data.achievements.count { it.isUnlocked }
     Card(
         modifier = modifier
@@ -737,7 +750,7 @@ private fun AthletePassportHeader(
     ) {
         if (emblemRes != null) {
             Icon(
-                painter = painterResource(emblemRes),
+                painter = safePainterResource(emblemRes),
                 contentDescription = null,
                 tint = Color.Unspecified,
                 modifier = Modifier.size(32.dp)
@@ -777,6 +790,108 @@ private fun AthletePassportHeader(
                     color = TTColor.VaultPassportOnBg.copy(alpha = PASSPORT_SUBTITLE_ALPHA)
                 )
             }
+        }
+    }
+}
+
+private const val PREVIEW_COMP_YEAR_2026 = 2026
+private const val PREVIEW_COMP_YEAR_2025 = 2025
+private const val PREVIEW_COMP_YEAR_2024 = 2024
+private const val PREVIEW_COMP_REVS = 1_250_000L
+private const val PREVIEW_COMP_CADENCE_RIDES = 420
+private const val PREVIEW_COMP_HEARTBEATS = 8_500_000L
+private const val PREVIEW_COMP_KWH = 48.2
+private const val PREVIEW_COMP_KJ = 173_520.0
+private const val PREVIEW_COMP_PWR_RIDES = 310
+private const val PREVIEW_COMP_EBIKE_KM = 4_820.0
+private const val PREVIEW_COMP_ESPRESSOS = 1_928
+private const val PREVIEW_COMP_CHARGES = 3_213
+private const val PREVIEW_COMP_HOUR = 6
+private const val PREVIEW_COMP_RITUAL_CNT = 620
+private const val PREVIEW_COMP_EXPLORER_CNT = 380
+private const val PREVIEW_COMP_RITUAL_PCT = 62
+private const val PREVIEW_COMP_ROUTES = 18
+
+private fun previewComponentsHiddenGems(): SportingHiddenGems = SportingHiddenGems(
+    pedalRevolutions = PREVIEW_COMP_REVS,
+    cadenceTrackedRidesCount = PREVIEW_COMP_CADENCE_RIDES,
+    estimatedHeartbeats = PREVIEW_COMP_HEARTBEATS,
+    mechanicalKwh = PREVIEW_COMP_KWH,
+    mechanicalKj = PREVIEW_COMP_KJ,
+    powerTrackedWorkoutsCount = PREVIEW_COMP_PWR_RIDES,
+    ebikeKmEquivalent = PREVIEW_COMP_EBIKE_KM,
+    espressosEquivalent = PREVIEW_COMP_ESPRESSOS,
+    phoneChargesEquivalent = PREVIEW_COMP_CHARGES,
+    mostActiveHourStart = PREVIEW_COMP_HOUR,
+    mostActiveDayOfWeek = DOW_SATURDAY,
+    ritualWorkoutsCount = PREVIEW_COMP_RITUAL_CNT,
+    explorerWorkoutsCount = PREVIEW_COMP_EXPLORER_CNT,
+    ritualPercentage = PREVIEW_COMP_RITUAL_PCT,
+    recurringRoutesCount = PREVIEW_COMP_ROUTES
+)
+
+private fun previewComponentsMilestones(): List<SportingMilestone> = listOf(
+    SportingMilestone("first_workout", "", "First Workout", "12 May 2014", "18.4 km", 1L),
+    SportingMilestone("longest_workout", "", "Longest Ride", "Black Forest Epic", "164.2 km", 2L)
+)
+
+@Preview(name = "Sporting Journey Components Light", showBackground = true, widthDp = 360)
+@Composable
+private fun SportingJourneyComponentsLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SportingJourneyFilters(
+                horizon = SportingHorizon.AllTime,
+                sportFilter = SportingSportFilter.ALL,
+                availableYears = listOf(PREVIEW_COMP_YEAR_2026, PREVIEW_COMP_YEAR_2025, PREVIEW_COMP_YEAR_2024),
+                onSelectHorizon = {},
+                onSelectSport = {}
+            )
+            HiddenGemsSection(gems = previewComponentsHiddenGems(), isImperial = false)
+            MilestonesSection(milestones = previewComponentsMilestones(), onMilestoneClick = {})
+            AthletePassportShareCard(
+                data = SportingJourneyData(),
+                tier = SupporterTier.GOLD,
+                onShareClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Sporting Journey Components Dark", showBackground = true, widthDp = 360)
+@Composable
+private fun SportingJourneyComponentsDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = false) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SportingJourneyFilters(
+                horizon = SportingHorizon.Year(PREVIEW_COMP_YEAR_2026),
+                sportFilter = SportingSportFilter.CYCLING,
+                availableYears = listOf(PREVIEW_COMP_YEAR_2026, PREVIEW_COMP_YEAR_2025),
+                onSelectHorizon = {},
+                onSelectSport = {}
+            )
+            AthletePassportShareCard(
+                data = SportingJourneyData(),
+                tier = SupporterTier.PIONEER,
+                onShareClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Sporting Journey Components AMOLED", showBackground = true, widthDp = 360)
+@Composable
+private fun SportingJourneyComponentsAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SportingJourneyFilters(
+                horizon = SportingHorizon.AllTime,
+                sportFilter = SportingSportFilter.RUNNING,
+                availableYears = listOf(PREVIEW_COMP_YEAR_2026, PREVIEW_COMP_YEAR_2025),
+                onSelectHorizon = {},
+                onSelectSport = {}
+            )
+            MilestonesSection(milestones = previewComponentsMilestones(), onMilestoneClick = {})
         }
     }
 }

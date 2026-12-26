@@ -25,16 +25,9 @@ import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 private const val QUERY_METERS_PER_KM = 1000.0
 private const val QUERY_DAYS_PER_WEEK = 7L
-private const val QUERY_PERCENT_SCALE = 100.0
-private const val RANK_TIER_OVERALL_PODIUM = 0
-private const val RANK_TIER_AG_PODIUM = 1
-private const val RANK_TIER_TOP_TEN = 2
-private const val RANK_PERCENTILE_SCALE = 1000
 
 /**
  * Schema column names supplied by [SportingJourneyRepository] so [SportingJourneyBadgeQueries]
@@ -87,14 +80,6 @@ private data class LongestSportWorkout(
     val workoutId: Long?,
     val name: String?,
     val distanceKm: Double
-)
-
-private data class PodiumCandidate(
-    val workoutId: Long,
-    val name: String,
-    val placement: PodiumPlacement,
-    val tier: Int,
-    val score: Int
 )
 
 /**
@@ -226,28 +211,63 @@ internal object SportingJourneyBadgeQueries {
         return weeks
     }
 
+    /**
+     * Queries official and tagged race counts plus best podium/top-10% placement, including
+     * standalone `RaceResults` rows (`workout_id IS NULL`) for exact parity with
+     * [SportingJourneyInsightQueries.queryRaceAndEpicSpotlight] (`REQ-SPT-011.1`).
+     */
     fun queryRaceBadgeStats(
         db: SQLiteDatabase,
         schema: WorkoutSummaryQuerySchema,
         whereSqlJoined: String,
         whereSql: String,
-        argsArray: Array<String>?
+        argsArray: Array<String>?,
+        horizon: SportingHorizon = SportingHorizon.AllTime,
+        sportFilter: SportingSportFilter = SportingSportFilter.ALL
     ): RaceBadgeStats {
-        val joinedQuery = """
-            SELECT w.${schema.idCol} AS w_id,
+        val standaloneWhereParts = mutableListOf("r.${RaceResultsSchema.WORKOUT_ID} IS NULL")
+        val standaloneArgs = mutableListOf<String>()
+        when (sportFilter) {
+            SportingSportFilter.ALL -> Unit
+            SportingSportFilter.CYCLING -> standaloneWhereParts.add("TRIM(r.${RaceResultsSchema.B_SPORT}) = 'BIKE'")
+            SportingSportFilter.RUNNING -> standaloneWhereParts.add("TRIM(r.${RaceResultsSchema.B_SPORT}) = 'RUN'")
+        }
+        if (horizon is SportingHorizon.Year) {
+            standaloneWhereParts.add("substr(TRIM(r.${RaceResultsSchema.RACE_DATE}), 1, 4) = ?")
+            standaloneArgs.add(horizon.year.toString())
+        }
+        val unionQuery = """
+            SELECT r.${RaceResultsSchema.C_ID} AS r_id,
+                   w.${schema.idCol} AS w_id,
                    w.${schema.nameCol} AS w_name,
                    r.${RaceResultsSchema.EVENT_NAME} AS r_event,
                    r.${RaceResultsSchema.PLACE_OVERALL} AS p_ovr,
                    r.${RaceResultsSchema.TOTAL_FINISHERS} AS t_fin,
                    r.${RaceResultsSchema.PLACE_AGE_GROUP} AS p_ag,
-                   r.${RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS} AS t_ag
+                   r.${RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS} AS t_ag,
+                   COALESCE(NULLIF(TRIM(r.${RaceResultsSchema.RACE_DATE}), ''), w.${schema.timeStartCol}) AS sort_date
             FROM ${schema.table} w
             LEFT JOIN ${RaceResultsSchema.TABLE} r ON r.${RaceResultsSchema.WORKOUT_ID} = w.${schema.idCol}
             WHERE $whereSqlJoined AND (w.${schema.raceCol} = 1 OR r.${RaceResultsSchema.C_ID} IS NOT NULL)
-            ORDER BY w.${schema.timeStartCol} DESC
+            UNION ALL
+            SELECT r.${RaceResultsSchema.C_ID} AS r_id,
+                   NULL AS w_id,
+                   NULL AS w_name,
+                   r.${RaceResultsSchema.EVENT_NAME} AS r_event,
+                   r.${RaceResultsSchema.PLACE_OVERALL} AS p_ovr,
+                   r.${RaceResultsSchema.TOTAL_FINISHERS} AS t_fin,
+                   r.${RaceResultsSchema.PLACE_AGE_GROUP} AS p_ag,
+                   r.${RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS} AS t_ag,
+                   TRIM(r.${RaceResultsSchema.RACE_DATE}) AS sort_date
+            FROM ${RaceResultsSchema.TABLE} r
+            WHERE ${standaloneWhereParts.joinToString(" AND ")}
+            ORDER BY sort_date DESC
         """.trimIndent()
+        val combinedArgs = (argsArray?.toList().orEmpty() + standaloneArgs)
+            .takeIf { it.isNotEmpty() }
+            ?.toTypedArray()
         return try {
-            db.rawQuery(joinedQuery, argsArray).use { cursor -> parseRaceBadgeCursor(cursor) }
+            db.rawQuery(unionQuery, combinedArgs).use { cursor -> parseRaceBadgeCursor(cursor) }
         } catch (_: SQLiteException) {
             queryTaggedRacesFallback(db, schema, whereSql, argsArray)
         } catch (_: IllegalArgumentException) {
@@ -305,9 +325,10 @@ internal object SportingJourneyBadgeQueries {
         var latestRaceId: Long? = null
         var latestRaceName: String? = null
         var podiumCount = 0
-        var bestPodium: PodiumCandidate? = null
+        var bestPodium: RankedRacePlacement? = null
 
-        val seenWorkoutIds = mutableSetOf<Long>()
+        val seenRaceKeys = mutableSetOf<String>()
+        val rIdIdx = cursor.getColumnIndexOrThrow("r_id")
         val wIdIdx = cursor.getColumnIndexOrThrow("w_id")
         val wNameIdx = cursor.getColumnIndexOrThrow("w_name")
         val rEventIdx = cursor.getColumnIndexOrThrow("r_event")
@@ -317,19 +338,21 @@ internal object SportingJourneyBadgeQueries {
         val tAgIdx = cursor.getColumnIndexOrThrow("t_ag")
 
         while (cursor.moveToNext()) {
-            val wId = cursor.getLong(wIdIdx)
-            val eventName = getNullableString(cursor, rEventIdx)?.takeIf { it.isNotBlank() }
-                ?: getNullableString(cursor, wNameIdx).orEmpty()
-            if (seenWorkoutIds.add(wId)) {
+            val rId = getNullableLong(cursor, rIdIdx)
+            val wId = getNullableLong(cursor, wIdIdx)?.takeIf { it > 0L }
+            val eventName = getNullableString(cursor, rEventIdx)?.trim()?.takeIf { it.isNotBlank() }
+                ?: getNullableString(cursor, wNameIdx)?.trim().orEmpty()
+            val dedupKey = if (wId != null) "w:$wId" else "r:${rId ?: raceCount}"
+            if (seenRaceKeys.add(dedupKey)) {
                 raceCount++
-                if (latestRaceId == null) {
+                if (raceCount == 1) {
                     latestRaceId = wId
                     latestRaceName = eventName
                 }
             }
-            val candidate = evaluatePodiumCandidate(
+            val candidate = evaluateRacePlacement(
                 workoutId = wId,
-                name = eventName,
+                eventName = eventName,
                 placeOverall = getNullableInt(cursor, pOvrIdx),
                 totalFinishers = getNullableInt(cursor, tFinIdx),
                 placeAgeGroup = getNullableInt(cursor, pAgIdx),
@@ -337,7 +360,7 @@ internal object SportingJourneyBadgeQueries {
             )
             if (candidate != null) {
                 podiumCount++
-                if (bestPodium == null || isBetterPodium(candidate, bestPodium)) {
+                if (bestPodium == null || isBetterRacePlacement(candidate, bestPodium)) {
                     bestPodium = candidate
                 }
             }
@@ -348,61 +371,10 @@ internal object SportingJourneyBadgeQueries {
             latestRaceName = latestRaceName,
             podiumOrTopTenCount = podiumCount,
             bestPodiumWorkoutId = bestPodium?.workoutId,
-            bestPodiumName = bestPodium?.name,
+            bestPodiumName = bestPodium?.eventName,
             bestPodiumPlacement = bestPodium?.placement
         )
     }
-
-    private fun evaluatePodiumCandidate(
-        workoutId: Long,
-        name: String,
-        placeOverall: Int?,
-        totalFinishers: Int?,
-        placeAgeGroup: Int?,
-        totalAgeGroup: Int?
-    ): PodiumCandidate? = when {
-        SportingJourneyCalculator.isPodiumPlace(placeOverall) -> PodiumCandidate(
-            workoutId = workoutId,
-            name = name,
-            placement = PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, placeOverall!!),
-            tier = RANK_TIER_OVERALL_PODIUM,
-            score = placeOverall
-        )
-        SportingJourneyCalculator.isPodiumPlace(placeAgeGroup) -> PodiumCandidate(
-            workoutId = workoutId,
-            name = name,
-            placement = PodiumPlacement(PodiumPlacementKind.AGE_GROUP_PODIUM, placeAgeGroup!!),
-            tier = RANK_TIER_AG_PODIUM,
-            score = placeAgeGroup
-        )
-        SportingJourneyCalculator.isTopTenPercentPlacement(placeOverall, totalFinishers) -> {
-            val ratio = (placeOverall!!.toDouble() / totalFinishers!!.toDouble())
-            val pct = ceil(ratio * QUERY_PERCENT_SCALE).toInt().coerceAtLeast(1)
-            PodiumCandidate(
-                workoutId = workoutId,
-                name = name,
-                placement = PodiumPlacement(PodiumPlacementKind.OVERALL_TOP_TEN_PERCENT, pct),
-                tier = RANK_TIER_TOP_TEN,
-                score = (ratio * RANK_PERCENTILE_SCALE).roundToInt()
-            )
-        }
-        SportingJourneyCalculator.isTopTenPercentPlacement(placeAgeGroup, totalAgeGroup) -> {
-            val ratio = (placeAgeGroup!!.toDouble() / totalAgeGroup!!.toDouble())
-            val pct = ceil(ratio * QUERY_PERCENT_SCALE).toInt().coerceAtLeast(1)
-            PodiumCandidate(
-                workoutId = workoutId,
-                name = name,
-                placement = PodiumPlacement(PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, pct),
-                tier = RANK_TIER_TOP_TEN,
-                score = (ratio * RANK_PERCENTILE_SCALE).roundToInt()
-            )
-        }
-        else -> null
-    }
-
-    private fun isBetterPodium(candidate: PodiumCandidate, currentBest: PodiumCandidate): Boolean =
-        candidate.tier < currentBest.tier ||
-            (candidate.tier == currentBest.tier && candidate.score < currentBest.score)
 
     private fun queryTaggedRacesFallback(
         db: SQLiteDatabase,
@@ -464,6 +436,9 @@ internal object SportingJourneyBadgeQueries {
 
     private fun getNullableInt(cursor: Cursor, idx: Int): Int? =
         if (idx >= 0 && !cursor.isNull(idx)) cursor.getInt(idx) else null
+
+    private fun getNullableLong(cursor: Cursor, idx: Int): Long? =
+        if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx) else null
 
     private fun getNullableString(cursor: Cursor, idx: Int): String? =
         if (idx >= 0 && !cursor.isNull(idx)) cursor.getString(idx) else null

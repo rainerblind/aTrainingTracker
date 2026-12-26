@@ -76,6 +76,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -143,12 +144,12 @@ fun SportingJourneyShareSheet(
     tier: SupporterTier,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    isImperial: Boolean = resolveIsImperial(),
+    isImperial: Boolean = rememberIsImperial(),
     cardRenderer: suspend (Context, SportingJourneyData, SupporterTier, PassportCardTheme, Boolean, Locale) -> Bitmap =
         SportingJourneyCardRenderer::renderBitmap
 ) {
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val scope = rememberCoroutineScope()
     val defaultTheme = if (TTColor.relativeLuminance(MaterialTheme.colorScheme.surface) < SURFACE_DARK_THRESHOLD) {
         PassportCardTheme.DARK_OBSIDIAN

@@ -64,6 +64,7 @@ import com.atrainingtracker.trainingtracker.physiology.AcwrZone
 import com.atrainingtracker.trainingtracker.physiology.PmcDailyPoint
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.TsbReadinessZone
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
@@ -222,7 +223,7 @@ fun AcwrTrendChartCanvas(
 ) {
     if (points.isEmpty()) return
 
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val palette = AcwrChartPalette(
         tapering = TTColor.PmcOptimalBlue,
         sweetSpot = TTColor.PmcFreshGreen,

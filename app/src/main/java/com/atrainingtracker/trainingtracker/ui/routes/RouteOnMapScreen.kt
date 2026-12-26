@@ -108,6 +108,8 @@ import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -146,9 +148,10 @@ fun RouteOnMapScreen(
     modifier: Modifier = Modifier,
     useStatusBarsPadding: Boolean = true,
     showMap: Boolean = true,
-    onHeaderHeightMeasured: ((Dp) -> Unit)? = null
+    onHeaderHeightMeasured: ((Dp) -> Unit)? = null,
+    matcherDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
-    val state = rememberRouteOnMapState(route = route, routeSummary = routeSummary, allSegments = allSegments)
+    val state = rememberRouteOnMapState(route, routeSummary, allSegments, matcherDispatcher)
     val startEndMarkers = rememberRouteEndpointMarkers(LocalContext.current, route)
     RouteOnMapScaffold(
         route = route,
@@ -295,7 +298,8 @@ private data class RouteOnMapScreenState(
 private fun rememberRouteOnMapState(
     route: MapRoute?,
     routeSummary: RouteSummary?,
-    allSegments: List<SegmentWithPath>
+    allSegments: List<SegmentWithPath>,
+    matcherDispatcher: CoroutineDispatcher = Dispatchers.Default
 ): RouteOnMapScreenState {
     val bSportType = route?.bSportType ?: routeSummary?.bSportType ?: BSportType.UNKNOWN
     val climbs = route?.climbs ?: emptyList()
@@ -310,7 +314,7 @@ private fun rememberRouteOnMapState(
     val sessionOverride = rememberSaveable(routeCoverageKey) { mutableStateOf<OfflineMapRenderTheme?>(null) }
     val enabledLayers = rememberSaveable { mutableStateOf(RouteOverlayLayer.entries.toSet()) }
     val hiddenClimbs = rememberSaveable { mutableStateOf(emptySet<Long>()) }
-    val matchedSegments by rememberMatchedRouteSegments(route?.path, allSegments, bSportType)
+    val matchedSegments by rememberMatchedRouteSegments(route?.path, allSegments, bSportType, matcherDispatcher)
     return RouteOnMapScreenState(
         bSportType = bSportType,
         climbs = climbs,
@@ -341,21 +345,17 @@ private fun rememberRouteOnMapState(
 }
 
 @Composable
-private fun rememberMatchedRouteSegments(
+internal fun rememberMatchedRouteSegments(
     path: List<com.atrainingtracker.trainingtracker.ui.map.PathPoint>?,
     allSegments: List<SegmentWithPath>,
-    bSportType: BSportType
+    bSportType: BSportType,
+    matcherDispatcher: CoroutineDispatcher = Dispatchers.Default
 ): State<List<MatchedRouteSegment>> = produceState(
-    initialValue = emptyList(),
-    key1 = path,
-    key2 = allSegments,
-    key3 = bSportType
+    initialValue = emptyList(), path, allSegments, bSportType, matcherDispatcher
 ) {
     value = if (!path.isNullOrEmpty() && allSegments.isNotEmpty()) {
-        RouteSegmentMatcher.matchSegments(path, allSegments, bSportType)
-    } else {
-        emptyList()
-    }
+        RouteSegmentMatcher.matchSegments(path, allSegments, bSportType, dispatcher = matcherDispatcher)
+    } else emptyList()
 }
 
 private fun buildRouteOnMapAnalyticsLambda(

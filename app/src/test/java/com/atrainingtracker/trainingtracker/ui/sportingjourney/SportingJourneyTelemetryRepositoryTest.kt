@@ -27,6 +27,10 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -325,6 +329,62 @@ class SportingJourneyTelemetryRepositoryTest {
         assertEquals("7:31 /mi", formatRunningPace(3.5714, isImperial = true))
         assertEquals("+4.2", formatSignedDecimal(4.2, 1, Locale.US))
         assertEquals("−2.5", formatSignedDecimal(-2.5, 1, Locale.US))
+    }
+
+    @Tst("TST-SPT-015.2")
+    @Test
+    fun testPhysiologyQueriesAndFormatters_nonFiniteSafetyAndDualEfCohortsUnderAll_tstSpt015_2() = runTest {
+        // 1. Mixed Cycling (Power EF) + Running (Speed EF) under ALL must preserve BOTH cohorts via secondaryCohort
+        val b1 = insertWorkout("Bike 2025", "BIKE", "2025-06-10 08:00:00", 60_000.0, 7200L, 8.3)
+        insertExtrema(b1, SensorType.HR, ExtremaType.AVG, 145.0)
+        insertExtrema(b1, SensorType.POWER, ExtremaType.AVG, 210.0)
+        insertExtrema(b1, SensorType.POWER, ExtremaType.EFFICIENCY_FACTOR, 1.45)
+
+        val b2 = insertWorkout("Bike 2026", "BIKE", "2026-04-10 08:00:00", 65_000.0, 7400L, 8.8)
+        insertExtrema(b2, SensorType.HR, ExtremaType.AVG, 142.0)
+        insertExtrema(b2, SensorType.POWER, ExtremaType.AVG, 220.0)
+        insertExtrema(b2, SensorType.POWER, ExtremaType.EFFICIENCY_FACTOR, 1.55)
+
+        val r1 = insertWorkout("Run 2025", "RUN", "2025-07-12 07:00:00", 10_000.0, 3000L, 3.33)
+        insertExtrema(r1, SensorType.HR, ExtremaType.AVG, 154.0)
+        insertExtrema(r1, SensorType.SPEED_mps, ExtremaType.EFFICIENCY_FACTOR, 1.30)
+
+        val r2 = insertWorkout("Run 2026", "RUN", "2026-05-12 07:00:00", 10_000.0, 2800L, 3.57)
+        insertExtrema(r2, SensorType.HR, ExtremaType.AVG, 152.0)
+        insertExtrema(r2, SensorType.SPEED_mps, ExtremaType.EFFICIENCY_FACTOR, 1.42)
+
+        val allData = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+        val primaryEf = requireNotNull(allData.physiologyEvolution.aerobicEfficiency)
+        assertTrue("Primary EF cohort should remain Power when counts tie (2 vs 2)", primaryEf.isPowerBased)
+        assertEquals(2, primaryEf.sampleCount)
+        assertEquals(2, primaryEf.series.size)
+
+        val secondaryEf = requireNotNull(primaryEf.secondaryCohort) {
+            "Speed EF cohort must be preserved in secondaryCohort under SportingSportFilter.ALL"
+        }
+        assertFalse("Secondary EF cohort must be Speed-based", secondaryEf.isPowerBased)
+        assertEquals(2, secondaryEf.sampleCount)
+        assertEquals(2, secondaryEf.series.size)
+        assertEquals(1.36, secondaryEf.avgEf, 0.02)
+
+        // 2. Non-finite inputs across canonical formatters and SportingJourney formatters must never crash
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertEquals("--", formatAverageSpeed(bad, isImperial = false, locale = Locale.US))
+            assertEquals("--", formatAverageSpeed(bad, isImperial = true, locale = Locale.US))
+            assertEquals("--", formatRunningPace(bad, isImperial = false, locale = Locale.US))
+            assertEquals("--", formatRunningPace(bad, isImperial = true, locale = Locale.US))
+            assertEquals("--", formatApproachSpeed(bad, isImperial = false, locale = Locale.US))
+            assertEquals("--", formatEfValue(bad, isPowerBased = true, isImperial = false, locale = Locale.US))
+            assertEquals("--", formatSignedDecimal(bad, 1, Locale.US))
+            assertEquals(0.0, convertEfForDisplay(bad, isPowerBased = false, isImperial = true), 0.0)
+            assertEquals(0.0, DistanceFormatter.metersToUserUnit(bad, MyUnits.IMPERIAL), 0.0)
+            assertEquals("--", SpeedFormatter().formatMpsWithShortUnits(bad, 1, MyUnits.METRIC, Locale.US))
+            assertEquals("--", PaceFormatter().formatMpsWithShortUnits(bad, MyUnits.METRIC, Locale.US))
+        }
+        assertEquals("km", DistanceFormatter.shortUnitSuffix(MyUnits.METRIC))
+        assertEquals("mi", DistanceFormatter.shortUnitSuffix(MyUnits.IMPERIAL))
+        assertEquals("28.8 km/h", formatAverageSpeed(8.0, isImperial = false, locale = Locale.US))
+        assertEquals("17.9 mph", formatAverageSpeed(8.0, isImperial = true, locale = Locale.US))
     }
 
     private fun insertDevice(name: String, type: DeviceType, protocol: Protocol): Long {

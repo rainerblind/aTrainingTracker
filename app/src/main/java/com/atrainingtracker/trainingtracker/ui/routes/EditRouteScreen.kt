@@ -73,9 +73,10 @@ fun EditRouteScreen(
     title: String? = null,
     onSkip: (() -> Unit)? = null
 ) {
-    var name by remember { mutableStateOf(routeSummary.name) }
-    var description by remember { mutableStateOf(routeSummary.description) }
-    var selectedSport by remember { mutableStateOf(routeSummary.bSportType) }
+    val editorKey = Triple(routeSummary.id, routeSummary.externalId, title)
+    var name by remember(editorKey) { mutableStateOf(routeSummary.name) }
+    var description by remember(editorKey) { mutableStateOf(routeSummary.description) }
+    var selectedSport by remember(editorKey) { mutableStateOf(routeSummary.bSportType) }
 
     AppModalBottomSheet(
         title = title ?: stringResource(R.string.route_edit),

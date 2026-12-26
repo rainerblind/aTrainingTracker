@@ -351,6 +351,8 @@
     <string name="sporting_journey_physiology_rhr_label">Rusthartslag</string>
     <string name="sporting_journey_physiology_rhr_delta_sub">%1$s t.o.v. start</string>
     <string name="sporting_journey_physiology_ef_label">Aerobe efficiëntie (EF)</string>
+    <string name="sporting_journey_physiology_ef_cohort_power">EF · Vermogen</string>
+    <string name="sporting_journey_physiology_ef_cohort_speed">EF · Snelheid</string>
     <string name="sporting_journey_physiology_ef_delta_sub">%1$s · %2$d sessies</string>
     <string name="sporting_journey_physiology_ef_decoupling_sub">Drift %1$s%% · %2$d sessies</string>
     <string name="sporting_journey_physiology_hr_label">Gem. / Max HS</string>
@@ -364,4 +366,14 @@
     <string name="sporting_journey_physiology_trend_readout">%1$s · %2$s (%3$d)</string>
     <string name="sporting_journey_card_preview_error">Voorbeeld niet beschikbaar</string>
     <string name="sporting_journey_card_preview_retry">Opnieuw proberen</string>
+    <!-- Design Guideline 9-locale unit strings (ATT-10271 / REQ-UI-2819.3) -->
+    <string name="sporting_journey_unit_hours_fmt">%1$s u</string>
+    <string name="sporting_journey_unit_ms_fmt">%1$s ms</string>
+    <string name="sporting_journey_unit_bpm_fmt">%1$s bpm</string>
+    <string name="sporting_journey_unit_bpm_pair_fmt">%1$d / %2$d bpm</string>
+    <string name="sporting_journey_unit_watts_fmt">%1$d W</string>
+    <string name="sporting_journey_unit_watts_pair_fmt">%1$d / %2$d W</string>
+    <string name="sporting_journey_unit_ef_power">W/bpm</string>
+    <string name="sporting_journey_unit_ef_speed_metric">m/min/bpm</string>
+    <string name="sporting_journey_unit_ef_speed_imperial">yd/min/bpm</string>
 </resources>

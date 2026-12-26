@@ -19,12 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.widget.Toast
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Card
@@ -73,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -349,7 +340,6 @@ private fun ScrollableMorningHrvScaffoldBody(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -466,7 +456,6 @@ private fun UnifiedPinnedMorningHrvScaffoldBody(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
-            .navigationBarsPadding()
     ) {
         PinnedLiveHrvBar(
             uiState = uiState,
@@ -793,11 +782,14 @@ private fun FullHrvBody(
     }
 }
 
+private fun isArtifactWarningPhase(phase: MorningHrvPhase): Boolean =
+    phase == MorningHrvPhase.MEASURING ||
+        phase == MorningHrvPhase.EXTENDING ||
+        phase == MorningHrvPhase.COMPLETED
+
 @Composable
 private fun CompletedWarningsAndResult(uiState: MorningHrvUiState) {
-    if (uiState.highArtifactWarning &&
-        (uiState.phase == MorningHrvPhase.MEASURING || uiState.phase == MorningHrvPhase.COMPLETED)
-    ) {
+    if (uiState.highArtifactWarning && isArtifactWarningPhase(uiState.phase)) {
         ArtifactWarningCard(
             artifactRatePct = uiState.artifactRatePct ?: 0.0,
             isOpticalPpi = uiState.isOpticalPpiSession
@@ -885,17 +877,6 @@ private fun MeasurementPacingCard(
     val isHrConnectedNoRrInReady = isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
     val palette = rememberPacingWarningPalette()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "HeartbeatTransition")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = PULSE_MIN_SCALE,
-        targetValue = PULSE_MAX_SCALE,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = PULSE_DURATION_MS, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseScale"
-    )
-
     val cardPadding = if (compactReadyLayout) 12.dp else 20.dp
     val itemSpacing = if (compactReadyLayout) 8.dp else 16.dp
 
@@ -922,8 +903,7 @@ private fun MeasurementPacingCard(
                 uiState = uiState,
                 isSensorMissingInReady = isSensorMissingInReady,
                 isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
-                warningText = palette.text,
-                pulseScale = pulseScale
+                warningText = palette.text
             )
             PacingActiveProgressBar(uiState = uiState, palette = palette)
             PacingSensorGuidanceBanner(
@@ -1055,25 +1035,32 @@ private fun PacingHeartRateRow(
     uiState: MorningHrvUiState,
     isSensorMissingInReady: Boolean,
     isHrConnectedNoRrInReady: Boolean,
-    warningText: androidx.compose.ui.graphics.Color,
-    pulseScale: Float
+    warningText: androidx.compose.ui.graphics.Color
 ) {
     val hasActiveBpm = !isSensorMissingInReady && uiState.currentHeartRateBpm != null
+    val isActivePhase = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
+    val isPulsing = isActivePhase &&
+        hasActiveBpm &&
+        uiState.sensorReadiness != MorningHrvSensorReadiness.NO_HR_SENSOR
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.Favorite,
-            contentDescription = null,
-            tint = if (hasActiveBpm) TTColor.HeartRateRed else MaterialTheme.colorScheme.outline,
-            modifier = Modifier
-                .size(28.dp)
-                .scale(if (hasActiveBpm) pulseScale else PULSE_MIN_SCALE)
+        PulsingHeartIcon(
+            isPulsing = isPulsing,
+            hasActiveBpm = hasActiveBpm,
+            iconSize = 28.dp,
+            maxScale = PULSE_MAX_SCALE,
+            durationMs = PULSE_DURATION_MS,
+            modifier = Modifier.testTag("morning_hrv_pacing_heart_icon")
         )
         Column {
             Text(
-                text = uiState.currentHeartRateBpm?.let { "$it bpm" } ?: "-- bpm",
+                text = uiState.currentHeartRateBpm?.let {
+                    stringResource(R.string.hrv_value_bpm_fmt, it)
+                } ?: stringResource(R.string.hrv_value_placeholder_bpm),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (isSensorMissingInReady) {
@@ -1082,33 +1069,44 @@ private fun PacingHeartRateRow(
                     MaterialTheme.colorScheme.onSurface
                 }
             )
-            if (isHrConnectedNoRrInReady) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_rr_waiting_short),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = warningText,
-                    modifier = Modifier.testTag("morning_hrv_rr_waiting_subtitle")
-                )
-            } else if (uiState.phase == MorningHrvPhase.EXTENDING) {
-                Text(
-                    text = stringResource(
-                        R.string.morning_hrv_extending_artifact_rate,
-                        uiState.artifactRatePct ?: 0.0,
-                        uiState.beatCount
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = warningText,
-                    modifier = Modifier.testTag("morning_hrv_extending_artifact_rate")
-                )
-            } else if (uiState.phase == MorningHrvPhase.MEASURING) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            PacingHeartRateSubtitle(
+                uiState = uiState,
+                isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
+                warningText = warningText
+            )
         }
+    }
+}
+
+@Composable
+private fun PacingHeartRateSubtitle(
+    uiState: MorningHrvUiState,
+    isHrConnectedNoRrInReady: Boolean,
+    warningText: androidx.compose.ui.graphics.Color
+) {
+    when {
+        isHrConnectedNoRrInReady -> Text(
+            text = stringResource(R.string.morning_hrv_rr_waiting_short),
+            style = MaterialTheme.typography.bodySmall,
+            color = warningText,
+            modifier = Modifier.testTag("morning_hrv_rr_waiting_subtitle")
+        )
+        uiState.phase == MorningHrvPhase.EXTENDING -> Text(
+            text = stringResource(
+                R.string.morning_hrv_extending_artifact_rate,
+                uiState.artifactRatePct ?: 0.0,
+                uiState.beatCount
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = warningText,
+            modifier = Modifier.testTag("morning_hrv_extending_artifact_rate")
+        )
+        uiState.phase == MorningHrvPhase.MEASURING -> Text(
+            text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -1212,14 +1210,15 @@ private fun ArtifactWarningCard(
     isOpticalPpi: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val palette = rememberPacingWarningPalette()
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = TTColor.ArtifactWarningContainer
+            containerColor = palette.container
         ),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, TTColor.ArtifactWarningBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, palette.border.copy(alpha = WARNING_BORDER_ALPHA), RoundedCornerShape(12.dp))
             .testTag("morning_hrv_artifact_warning_card")
     ) {
         Row(
@@ -1230,7 +1229,7 @@ private fun ArtifactWarningCard(
             Icon(
                 imageVector = Icons.Default.WarningAmber,
                 contentDescription = null,
-                tint = TTColor.ArtifactWarningTitle,
+                tint = palette.accent,
                 modifier = Modifier.size(24.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1238,7 +1237,7 @@ private fun ArtifactWarningCard(
                     text = stringResource(R.string.morning_hrv_artifact_warning_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = TTColor.ArtifactWarningTitle
+                    color = palette.onContainer
                 )
                 val descRes = if (isOpticalPpi) {
                     R.string.morning_hrv_optical_artifact_warning_desc
@@ -1248,7 +1247,7 @@ private fun ArtifactWarningCard(
                 Text(
                     text = stringResource(descRes, artifactRatePct),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TTColor.ArtifactWarningDesc
+                    color = palette.onContainer
                 )
             }
         }
@@ -1263,14 +1262,15 @@ private fun ArtifactWarningCard(
 private fun SmoothedSignalWarningCard(
     modifier: Modifier = Modifier
 ) {
+    val palette = rememberPacingWarningPalette()
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = TTColor.ArtifactWarningContainer
+            containerColor = palette.container
         ),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, TTColor.ArtifactWarningBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, palette.border.copy(alpha = WARNING_BORDER_ALPHA), RoundedCornerShape(12.dp))
             .testTag("morning_hrv_smoothed_warning_card")
     ) {
         Row(
@@ -1281,7 +1281,7 @@ private fun SmoothedSignalWarningCard(
             Icon(
                 imageVector = Icons.Default.WarningAmber,
                 contentDescription = null,
-                tint = TTColor.ArtifactWarningTitle,
+                tint = palette.accent,
                 modifier = Modifier.size(24.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1289,12 +1289,12 @@ private fun SmoothedSignalWarningCard(
                     text = stringResource(R.string.morning_hrv_smoothed_warning_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = TTColor.ArtifactWarningTitle
+                    color = palette.onContainer
                 )
                 Text(
                     text = stringResource(R.string.morning_hrv_smoothed_warning_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TTColor.ArtifactWarningDesc
+                    color = palette.onContainer
                 )
             }
         }
@@ -1457,6 +1457,5 @@ private const val LIGHT_WARNING_BG_ALPHA = 0.45f
 private const val WARNING_BORDER_ALPHA = 0.7f
 private const val ERROR_BORDER_ALPHA = 0.5f
 private const val SURFACE_HINT_ALPHA = 0.7f
-private const val PULSE_MIN_SCALE = 1.0f
 private const val PULSE_MAX_SCALE = 1.2f
 private const val PULSE_DURATION_MS = 600

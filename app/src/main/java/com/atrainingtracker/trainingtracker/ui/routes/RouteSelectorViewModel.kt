@@ -30,14 +30,20 @@ import com.atrainingtracker.trainingtracker.routes.RouteAutoDetector
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * UI State for Quick Route Selector sheet (REQ-MAP-024, REQ-UI-280 / ATT-2459,
@@ -62,21 +68,26 @@ class RouteSelectorViewModel(
     private val autoDetector: RouteAutoDetector = RouteAutoDetector(),
     private val tuningPreferencesDataStore: TuningPreferencesDataStore? = null,
     private val banalServiceRepository: BANALServiceRepository? = null,
-    sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(5000)
+    sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(5000),
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     constructor(
         routesRepository: RoutesRepository,
         autoDetector: RouteAutoDetector,
-        sharingStarted: SharingStarted
-    ) : this(routesRepository, autoDetector, null, null, sharingStarted)
+        sharingStarted: SharingStarted,
+        defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    ) : this(routesRepository, autoDetector, null, null, sharingStarted, defaultDispatcher)
 
     constructor(
         routesRepository: RoutesRepository,
         autoDetector: RouteAutoDetector,
         tuningPreferencesDataStore: TuningPreferencesDataStore?,
-        sharingStarted: SharingStarted
-    ) : this(routesRepository, autoDetector, tuningPreferencesDataStore, null, sharingStarted)
+        sharingStarted: SharingStarted,
+        defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    ) : this(routesRepository, autoDetector, tuningPreferencesDataStore, null, sharingStarted, defaultDispatcher)
+
+    private var autoDetectJob: Job? = null
 
     private val _lastLocation = MutableStateFlow<Location?>(null)
     private val _autoDetectedCandidate = MutableStateFlow<RouteWithPath?>(null)
@@ -145,11 +156,12 @@ class RouteSelectorViewModel(
             isTrackingActive = context.isTracking,
             contextEmptyHintRes = emptyHintRes
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = sharingStarted,
-        initialValue = RouteSelectorUiState()
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = sharingStarted,
+            initialValue = RouteSelectorUiState()
+        )
 
     fun setActiveSport(sport: BSportType) {
         _activeSportType.value = sport
@@ -186,15 +198,20 @@ class RouteSelectorViewModel(
 
     fun onLocationChanged(location: Location) {
         _lastLocation.value = location
-        val activeRouteId = routesRepository.activeNavigatedRouteId.value
-        val allRoutes = routesRepository.allRoutes.value
+        autoDetectJob?.cancel()
+        autoDetectJob = viewModelScope.launch(defaultDispatcher) {
+            val activeRouteId = routesRepository.activeNavigatedRouteId.value
+            val allRoutes = routesRepository.allRoutes.value
+            val activeSport = _activeSportType.value
 
-        val filteredRoutes = allRoutes.filter {
-            RouteProximityRanker.matchesSport(it.summary.bSportType, _activeSportType.value)
-        }
-        val candidate = autoDetector.evaluate(location, filteredRoutes, activeRouteId)
-        if (candidate != null) {
-            _autoDetectedCandidate.value = candidate
+            val filteredRoutes = allRoutes.filter {
+                RouteProximityRanker.matchesSport(it.summary.bSportType, activeSport)
+            }
+            val candidate = autoDetector.evaluate(location, filteredRoutes, activeRouteId)
+            ensureActive()
+            if (candidate != null) {
+                _autoDetectedCandidate.value = candidate
+            }
         }
     }
 

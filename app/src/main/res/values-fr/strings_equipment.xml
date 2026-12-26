@@ -28,4 +28,5 @@
     <string name="equipment_tpms_reset_baseline_confirm_title">Réinitialiser la base de pression ?</string>
     <string name="equipment_tpms_reset_baseline_confirm_message">Cela efface la référence de pression enregistrée pour les capteurs de roue associés. De nouvelles valeurs seront apprises automatiquement lors de votre prochaine sortie.</string>
     <string name="equipment_name_required">Veuillez saisir un nom</string>
+    <string name="equipment_unit_mm">mm</string>
 </resources>

@@ -938,6 +938,12 @@
     <string name="routes_import_success">%1$d 件のルートを正常にインポートしました。</string>
     <string name="routes_import_partial">%1$d 件のルートをインポート、%2$d 件失敗しました。</string>
     <string name="routes_import_all_failed">ルートをインポートできませんでした。</string>
+    <string name="gpx_import_error_no_files">ファイルが指定されていません。</string>
+    <string name="gpx_import_error_no_file">ファイルが指定されていません。</string>
+    <string name="gpx_import_error_parse_failed">ルートファイルの解析に失敗しました。</string>
+    <string name="routes_import_partial_skipped">%1$d 件のルートをインポート、%2$d 件スキップしました。</string>
+    <string name="routes_import_all_skipped">すべてのルートをスキップしました。</string>
+    <string name="routes_import_partial_failed_skipped">%1$d 件のルートをインポート、%2$d 件スキップ、%3$d 件失敗しました。</string>
     <!-- Batch GPX Route Import Sport Type Selection (REQ-MAP-053 / ATT-4284) -->
     <string name="batch_import_dialog_title_format">%1$d 件のルートをインポート</string>
     <string name="batch_import_mode_all">すべてに適用</string>

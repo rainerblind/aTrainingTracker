@@ -176,6 +176,27 @@ fun RoutesScreen(
     var selectedRouteIdForDetails by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedRouteIdForEdit by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    val selectedRoute = selectedRouteIdForDetails?.let { id -> routes.find { it.summary.id == id } }
+    LaunchedEffect(selectedRouteIdForDetails, selectedRoute) {
+        if (selectedRouteIdForDetails != null && selectedRoute == null) {
+            selectedRouteIdForDetails = null
+        }
+    }
+
+    val routeToEdit = selectedRouteIdForEdit?.let { id -> routes.find { it.summary.id == id } }
+    LaunchedEffect(selectedRouteIdForEdit, routeToEdit) {
+        if (selectedRouteIdForEdit != null && routeToEdit == null) {
+            selectedRouteIdForEdit = null
+        }
+    }
+
+    BackHandler(enabled = selectedRouteIdForDetails != null) {
+        selectedRouteIdForDetails = null
+    }
+    BackHandler(enabled = selectedRouteIdForDetails == null && selectedRouteIdForEdit != null) {
+        selectedRouteIdForEdit = null
+    }
+
     Scaffold(
         modifier = modifier,
         snackbarHost = {
@@ -194,35 +215,27 @@ fun RoutesScreen(
         contentWindowInsets = WindowInsets(0.dp)
     ) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues)) {
-            if (selectedRouteIdForDetails != null) {
-                val selectedRoute = routes.find { it.summary.id == selectedRouteIdForDetails }
-
-                if (selectedRoute != null) {
-                    val backgroundPaths = remember(selectedRoute, allSegments) {
-                        allSegments
-                            .filter { it.summary.bSportType == selectedRoute.summary.bSportType }
-                            .map { it.toMapSegment(showStartAndFinishText = false) }
-                    }
-
-                    val isActivelyNavigating = selectedRoute.summary.id == activeNavigatedRouteId
-                    RouteOnMapScreen(
-                        route = selectedRoute.toMapRoute(isActiveNavigation = isActivelyNavigating),
-                        routeSummary = selectedRoute.summary,
-                        backgroundPaths = backgroundPaths,
-                        allSegments = allSegments,
-                        modifier = Modifier,
-                        onToggleSelection = { isSelected ->
-                            viewModel.toggleRouteSelection(
-                                selectedRoute.summary.id,
-                                isSelected
-                            )
-                        }
-                    )
-
-                    BackHandler {
-                        selectedRouteIdForDetails = null
-                    }
+            if (selectedRoute != null) {
+                val backgroundPaths = remember(selectedRoute, allSegments) {
+                    allSegments
+                        .filter { it.summary.bSportType == selectedRoute.summary.bSportType }
+                        .map { it.toMapSegment(showStartAndFinishText = false) }
                 }
+
+                val isActivelyNavigating = selectedRoute.summary.id == activeNavigatedRouteId
+                RouteOnMapScreen(
+                    route = selectedRoute.toMapRoute(isActiveNavigation = isActivelyNavigating),
+                    routeSummary = selectedRoute.summary,
+                    backgroundPaths = backgroundPaths,
+                    allSegments = allSegments,
+                    modifier = Modifier,
+                    onToggleSelection = { isSelected ->
+                        viewModel.toggleRouteSelection(
+                            selectedRoute.summary.id,
+                            isSelected
+                        )
+                    }
+                )
             } else {
                 RouteTabbedScreen(
                     routesWithPath = routes,
@@ -239,6 +252,9 @@ fun RoutesScreen(
                     },
                     onToggleSelection = { id, isSelected ->
                         viewModel.toggleRouteSelection(id, isSelected)
+                    },
+                    onToggleBatchSelection = { ids, isSelected ->
+                        viewModel.setRoutesSelected(ids, isSelected)
                     },
                     onDeleteConfirmed = { id ->
                         viewModel.deleteRoute(id)
@@ -266,24 +282,17 @@ fun RoutesScreen(
                     onMenuClick = onMenuClick
                 )
 
-                if (selectedRouteIdForEdit != null) {
-                    val routeToEdit = routes.find { it.summary.id == selectedRouteIdForEdit }
-                    if (routeToEdit != null) {
-                        EditRouteScreen(
-                            routeSummary = routeToEdit.summary,
-                            onSave = {
-                                viewModel.updateRoute(it)
-                                selectedRouteIdForEdit = null
-                            },
-                            onCancel = {
-                                selectedRouteIdForEdit = null
-                            }
-                        )
-
-                        BackHandler {
+                if (routeToEdit != null) {
+                    EditRouteScreen(
+                        routeSummary = routeToEdit.summary,
+                        onSave = {
+                            viewModel.updateRoute(it)
+                            selectedRouteIdForEdit = null
+                        },
+                        onCancel = {
                             selectedRouteIdForEdit = null
                         }
-                    }
+                    )
                 }
 
                 pendingBatchUris?.let { uris ->

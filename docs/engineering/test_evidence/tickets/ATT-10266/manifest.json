@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1696b07a94f39bfeffb4f7076fd5b6a5ded1cc02",
+  "files": {
+    "evidence_summary.json": "e548f96af21993b4ffdfb9257d173401e6b7ccf839295c779f7a8cfabed1cb20",
+    "junit_summary.json": "b9e148321e1993074631a30d496905901d4a7dc8822f01467031dfcf717deb1e",
+    "screenshots/ATT-10266_emulator_athlete_profile.png": "bfe0a384523c368fd763a7cb7201908a91331c1a43c9ac318f298ccbdf6c025c",
+    "screenshots/ATT-10266_emulator_hrv_scrolled.png": "1e9f61ed3de6fed20fb256ca5e779a3a41cedec90f5c6ce5fe9dd704ee6ab629",
+    "screenshots/ATT-10266_emulator_metric_entry_sheet.png": "122be7fb6a3fef7e0a28cb72751777c4544c1b46fa2e39d23b536e783a6f4a70",
+    "screenshots/ATT-10266_hrv_warnings_amoled.png": "7b31ddd9e0ac9ffaf1408d5cb1a70fc4e249fb03383c915a81a17f7c4ac535ec",
+    "screenshots/ATT-10266_hrv_wellness_de_360dp_130pct.png": "9c96baaa3570a9cf0a579f7552f74f5fec2f60963d743ea85a1aa0a9b27e8552",
+    "screenshots/ATT-10266_hrv_wellness_pl_360dp_130pct.png": "c32462991048b4838e63e05d3e05808696ddd139123b5cc8ea20c56818d2bc4f",
+    "screenshots/ATT-10266_metric_entry_sheet_amoled_de.png": "e7cf8c7bf249c92fa10516cc6aee044a2cc264e4d1d57aef8cbd0df720e104a5"
+  },
+  "generated_by": {
+    "script_sha256": "ceade16827c066165be113559910e848d6208c756571767a9485c92adff51ade",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "444c94762796b542cde7d917024daaff8be34ff4",
+  "integrated_source_tree_sha": "0b10c7039535ccab6ab34199b75d8cea7b7d55ede6dc249f9676c04aa8a66ece",
+  "integrated_sprint": "sprint/2026-12-26_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "1696b07a94f39bfeffb4f7076fd5b6a5ded1cc02",
+  "run_started_utc": "2026-12-26T16:03:38.708814+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10266"
+}

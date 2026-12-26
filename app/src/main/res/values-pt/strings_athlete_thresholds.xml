@@ -67,4 +67,10 @@
     <string name="athlete_profile_mmp_benchmark_cd">Pico %1$s %2$d W, %3$s</string>
     <string name="fitness_tab_mmp">Curva de potência (MMP)</string>
     <string name="athlete_profile_mmp_scrub_samples">%1$d treinos</string>
+    <!-- Design Guideline 9-locale Athlete Profile units & formats (ATT-10266 / REQ-UI-2818.4) -->
+    <string name="athlete_profile_unit_kj">kJ</string>
+    <string name="athlete_profile_w_per_kg_value_fmt">%1$s W/kg</string>
+    <string name="athlete_profile_mmp_watts_compact_fmt">%1$dW</string>
+    <string name="athlete_profile_value_with_unit_fmt">%1$s %2$s</string>
+    <string name="athlete_profile_date_button_fmt">%1$s: %2$s</string>
 </resources>

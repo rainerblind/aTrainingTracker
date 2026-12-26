@@ -30,16 +30,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 private const val INSIGHT_METERS_PER_KM = 1000.0
 private const val INSIGHT_SECONDS_PER_HOUR = 3600.0
-private const val INSIGHT_PERCENT_SCALE = 100.0
-private const val INSIGHT_RANK_TIER_OVERALL_PODIUM = 0
-private const val INSIGHT_RANK_TIER_AG_PODIUM = 1
-private const val INSIGHT_RANK_TIER_TOP_TEN = 2
-private const val INSIGHT_RANK_PERCENTILE_SCALE = 1000
 private const val MAX_EPIC_HIGHLIGHTS = 3
 private const val MAX_PHOTO_MEMORIES = 24
 private const val PHOTO_QUERY_OVERSAMPLE = 2
@@ -97,14 +90,6 @@ internal data class InsightQueryFilter(
     val whereSql: String,
     val whereSqlJoined: String,
     val argsArray: Array<String>?
-)
-
-private data class PlacementCandidate(
-    val workoutId: Long?,
-    val eventName: String,
-    val placement: PodiumPlacement,
-    val tier: Int,
-    val score: Int
 )
 
 private data class RaceResultsSnapshot(
@@ -418,7 +403,7 @@ internal object SportingJourneyInsightQueries {
         val bestPrByPreset = LinkedHashMap<RaceDistancePreset, SportingRacePr>()
         var totalRaces = 0
         var podiumCount = 0
-        var bestCandidate: PlacementCandidate? = null
+        var bestCandidate: RankedRacePlacement? = null
 
         while (cursor.moveToNext()) {
             totalRaces++
@@ -434,7 +419,7 @@ internal object SportingJourneyInsightQueries {
             ) {
                 podiumCount++
             }
-            val candidate = evaluatePlacement(
+            val candidate = evaluateRacePlacement(
                 workoutId = workoutId,
                 eventName = eventName,
                 placeOverall = placeOverall,
@@ -442,7 +427,9 @@ internal object SportingJourneyInsightQueries {
                 placeAgeGroup = placeAgeGroup,
                 totalAgeGroup = getNullableInt(cursor, idx.tAg)
             )
-            if (candidate != null && (bestCandidate == null || isBetterPlacement(candidate, bestCandidate))) {
+            if (candidate != null &&
+                (bestCandidate == null || isBetterRacePlacement(candidate, bestCandidate))
+            ) {
                 bestCandidate = candidate
             }
         }
@@ -661,57 +648,6 @@ internal object SportingJourneyInsightQueries {
         }
         return null
     }
-
-    private fun evaluatePlacement(
-        workoutId: Long?,
-        eventName: String,
-        placeOverall: Int?,
-        totalFinishers: Int?,
-        placeAgeGroup: Int?,
-        totalAgeGroup: Int?
-    ): PlacementCandidate? = when {
-        SportingJourneyCalculator.isPodiumPlace(placeOverall) -> PlacementCandidate(
-            workoutId = workoutId,
-            eventName = eventName,
-            placement = PodiumPlacement(PodiumPlacementKind.OVERALL_PODIUM, placeOverall!!),
-            tier = INSIGHT_RANK_TIER_OVERALL_PODIUM,
-            score = placeOverall
-        )
-        SportingJourneyCalculator.isPodiumPlace(placeAgeGroup) -> PlacementCandidate(
-            workoutId = workoutId,
-            eventName = eventName,
-            placement = PodiumPlacement(PodiumPlacementKind.AGE_GROUP_PODIUM, placeAgeGroup!!),
-            tier = INSIGHT_RANK_TIER_AG_PODIUM,
-            score = placeAgeGroup
-        )
-        SportingJourneyCalculator.isTopTenPercentPlacement(placeOverall, totalFinishers) -> {
-            val ratio = placeOverall!!.toDouble() / totalFinishers!!.toDouble()
-            val pct = ceil(ratio * INSIGHT_PERCENT_SCALE).toInt().coerceAtLeast(1)
-            PlacementCandidate(
-                workoutId = workoutId,
-                eventName = eventName,
-                placement = PodiumPlacement(PodiumPlacementKind.OVERALL_TOP_TEN_PERCENT, pct),
-                tier = INSIGHT_RANK_TIER_TOP_TEN,
-                score = (ratio * INSIGHT_RANK_PERCENTILE_SCALE).roundToInt()
-            )
-        }
-        SportingJourneyCalculator.isTopTenPercentPlacement(placeAgeGroup, totalAgeGroup) -> {
-            val ratio = placeAgeGroup!!.toDouble() / totalAgeGroup!!.toDouble()
-            val pct = ceil(ratio * INSIGHT_PERCENT_SCALE).toInt().coerceAtLeast(1)
-            PlacementCandidate(
-                workoutId = workoutId,
-                eventName = eventName,
-                placement = PodiumPlacement(PodiumPlacementKind.AGE_GROUP_TOP_TEN_PERCENT, pct),
-                tier = INSIGHT_RANK_TIER_TOP_TEN,
-                score = (ratio * INSIGHT_RANK_PERCENTILE_SCALE).roundToInt()
-            )
-        }
-        else -> null
-    }
-
-    private fun isBetterPlacement(candidate: PlacementCandidate, current: PlacementCandidate): Boolean =
-        candidate.tier < current.tier ||
-            (candidate.tier == current.tier && candidate.score < current.score)
 
     private fun parseLocalDate(raw: String?): LocalDate? {
         if (raw.isNullOrBlank()) return null

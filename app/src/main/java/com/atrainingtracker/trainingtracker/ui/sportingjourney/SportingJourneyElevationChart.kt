@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
@@ -179,7 +180,7 @@ fun AlpineElevationSilhouetteCard(
     if (elevation == null || !elevation.hasContent) return
 
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.safePrimaryLocale()
     val resolvedLandmarks = elevation.landmarks.map { item ->
         val name = resolveLandmarkName(item)
         val formattedAlt = formatJourneyElevation(item.altitudeMeters, isImperial = isImperial, locale = locale)
@@ -430,8 +431,7 @@ private fun DrawScope.drawAlpineElevationSilhouette(spec: ElevationCanvasSpec) {
     )
 
     drawBackgroundMountainRanges(metrics, spec.palette)
-    val achievedFrac = (spec.elevation.totalElevationM.toDouble() / spec.elevation.scaleMaxMeters)
-        .toFloat()
+    val achievedFrac = computeSafeFraction(spec.elevation.totalElevationM.toDouble(), spec.elevation.scaleMaxMeters)
         .coerceIn(ELEV_MIN_SILHOUETTE_FRAC, 1f)
     val achievedHeight = plotH * achievedFrac
     val summitY = metrics.baseY - achievedHeight
@@ -554,9 +554,7 @@ private fun DrawScope.drawLandmarkReferenceLines(
     var lastTopEdgeY = Float.POSITIVE_INFINITY
 
     for (entry in spec.resolvedLandmarks.sortedBy { it.landmark.altitudeMeters }) {
-        val frac = (entry.landmark.altitudeMeters.toDouble() / spec.elevation.scaleMaxMeters)
-            .toFloat()
-            .coerceIn(0f, 1f)
+        val frac = computeSafeFraction(entry.landmark.altitudeMeters.toDouble(), spec.elevation.scaleMaxMeters)
         val lineY = metrics.baseY - metrics.plotH * frac
         val reached = entry.landmark.reached
         val lineColor = if (reached) spec.palette.accent else spec.unreachedLineColor
@@ -577,7 +575,8 @@ private fun DrawScope.drawLandmarkReferenceLines(
         val pillH = layout.size.height + padV * 2f
         val pillX = (size.width - metrics.sidePad - pillW).coerceAtLeast(metrics.sidePad)
         val minY = metrics.topPad - pillH * ELEV_TOP_PILL_OVERHANG_FRAC
-        val desiredY = (lineY - pillH / 2f).coerceIn(minY, metrics.baseY - pillH)
+        val maxY = (metrics.baseY - pillH).coerceAtLeast(minY)
+        val desiredY = (lineY - pillH / 2f).coerceIn(minY, maxY)
         val clampedY = minOf(desiredY, lastTopEdgeY - pillH - minGapPx).coerceAtLeast(2f)
         val pillY = resolveSummitClearedPillY(
             pillRect = Rect(pillX, clampedY, pillX + pillW, clampedY + pillH),
@@ -602,6 +601,12 @@ private fun DrawScope.drawLandmarkReferenceLines(
         )
         drawText(textLayoutResult = layout, topLeft = Offset(pillX + padH, pillY + padV))
     }
+}
+
+private fun computeSafeFraction(numerator: Double, denominator: Double): Float {
+    if (!numerator.isFinite() || !denominator.isFinite() || denominator <= 0.0) return 0f
+    val ratio = numerator / denominator
+    return if (ratio.isFinite()) ratio.toFloat().coerceIn(0f, 1f) else 0f
 }
 
 private fun resolveSummitClearedPillY(

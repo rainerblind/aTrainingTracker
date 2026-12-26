@@ -41,12 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
@@ -57,6 +57,9 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
+import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 @VisibleForTesting
 internal val STICKY_COLUMN_WIDTH = 184.dp
@@ -307,26 +310,28 @@ private fun MatrixTableHeaderRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Top-left corner cell (sticky)
-            Box(
+            Row(
                 modifier = Modifier
                     .width(STICKY_COLUMN_WIDTH)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
+                    .padding(start = 12.dp, end = if (onShowGuidance != null) 4.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (onShowGuidance != null) {
                     IconButton(
                         onClick = onShowGuidance,
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag("matrix_guidance_button")
                     ) {
                         Icon(
@@ -428,7 +433,7 @@ private fun MatrixSectionHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = iconRes),
+                    painter = safePainterResource(id = iconRes),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
@@ -489,7 +494,7 @@ private fun MatrixEquipmentRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(
+                painter = safePainterResource(
                     id = if (isBike) R.drawable.ic_equipment_bike else R.drawable.ic_equipment_shoe
                 ),
                 contentDescription = null,
@@ -743,5 +748,112 @@ fun EquipmentSportSensorMatrix(
                 )
             }
         }
+    }
+}
+
+private const val PREVIEW_MATRIX_SENSOR_SPEED_ID = 10L
+private const val PREVIEW_MATRIX_SENSOR_POWER_ID = 20L
+private const val PREVIEW_MATRIX_FRAME_ROAD = 3
+
+private fun previewMatrixItems(): List<EquipmentItem> {
+    val emptyStats = StatsData("", "", 0, "0 km", "0 h", "0 m")
+    return listOf(
+        EquipmentItem(
+            id = 1L,
+            name = "Gravel Bike",
+            linkedDeviceIds = listOf(PREVIEW_MATRIX_SENSOR_SPEED_ID),
+            linkedDeviceNames = "Wahoo Front",
+            linkedSportTypeIds = emptyList(),
+            linkedSportTypeNames = "",
+            frameType = 2,
+            stravaName = null,
+            stravaId = null,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = emptyStats,
+            linkedDeviceWheelPositions = mapOf(PREVIEW_MATRIX_SENSOR_SPEED_ID to WheelPosition.FRONT),
+            sportType = BSportType.BIKE
+        ),
+        EquipmentItem(
+            id = 2L,
+            name = "Winter Road Bike",
+            linkedDeviceIds = emptyList(),
+            linkedDeviceNames = "",
+            linkedSportTypeIds = emptyList(),
+            linkedSportTypeNames = "",
+            frameType = PREVIEW_MATRIX_FRAME_ROAD,
+            stravaName = null,
+            stravaId = null,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = emptyStats,
+            isRetired = true,
+            sportType = BSportType.BIKE
+        )
+    )
+}
+
+private fun previewMatrixSensors(): List<SimpleSensorInfo> = listOf(
+    SimpleSensorInfo(PREVIEW_MATRIX_SENSOR_SPEED_ID, "Wahoo Front", DeviceType.BIKE_SPEED),
+    SimpleSensorInfo(PREVIEW_MATRIX_SENSOR_POWER_ID, "Stages Power", DeviceType.BIKE_POWER)
+)
+
+@Preview(showBackground = true, name = "Equipment Sensor Matrix Light")
+@Composable
+private fun EquipmentSportSensorMatrixLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        EquipmentSportSensorMatrix(
+            items = previewMatrixItems(),
+            sensors = previewMatrixSensors(),
+            isBike = true,
+            onToggleLink = { _, _, _ -> },
+            appBarOffsetPx = 0,
+            headerHeightPx = 0f
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Equipment Sensor Matrix Dark")
+@Composable
+private fun EquipmentSportSensorMatrixDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        EquipmentSportSensorMatrix(
+            items = previewMatrixItems(),
+            sensors = previewMatrixSensors(),
+            isBike = true,
+            onToggleLink = { _, _, _ -> },
+            appBarOffsetPx = 0,
+            headerHeightPx = 0f
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Equipment Sensor Matrix AMOLED")
+@Composable
+private fun EquipmentSportSensorMatrixAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        EquipmentSportSensorMatrix(
+            items = previewMatrixItems(),
+            sensors = previewMatrixSensors(),
+            isBike = true,
+            onToggleLink = { _, _, _ -> },
+            appBarOffsetPx = 0,
+            headerHeightPx = 0f
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Equipment Sensor Matrix Empty")
+@Composable
+private fun EquipmentSportSensorMatrixEmptyPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        EquipmentSportSensorMatrix(
+            items = emptyList(),
+            sensors = emptyList(),
+            isBike = true,
+            onToggleLink = { _, _, _ -> },
+            appBarOffsetPx = 0,
+            headerHeightPx = 0f
+        )
     }
 }

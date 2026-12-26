@@ -18,6 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.hrv
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,11 +51,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
@@ -65,6 +74,58 @@ private const val ACTION_DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 private const val ACTION_SAVED_BANNER_BG_ALPHA = 0.14f
 private const val ACTION_SAVED_BANNER_BORDER_ALPHA = 0.45f
 private const val EXTENDING_FINISH_BUTTON_WEIGHT = 1.25f
+private const val HEART_PULSE_REST_SCALE = 1.0f
+
+/**
+ * Isolated leaf heart-rate icon that activates a 60-FPS heartbeat pulse transition strictly
+ * when [isPulsing] is `true` (active measurement phase with a live HR reading).
+ *
+ * Scaling is read exclusively inside `graphicsLayer` so parent containers (`MeasurementPacingCard`,
+ * `PinnedLiveHrvBar`) experience zero animation-driven recomposition churn, and zero
+ * `InfiniteTransition` runs while idle, completed, or without a sensor (`REQ-UI-2818.1`).
+ */
+@Composable
+internal fun PulsingHeartIcon(
+    isPulsing: Boolean,
+    hasActiveBpm: Boolean,
+    iconSize: Dp,
+    maxScale: Float,
+    durationMs: Int,
+    modifier: Modifier = Modifier
+) {
+    val iconTint = if (hasActiveBpm) TTColor.HeartRateRed else MaterialTheme.colorScheme.outline
+    if (isPulsing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "HeartbeatTransition")
+        val pulseScaleState = infiniteTransition.animateFloat(
+            initialValue = HEART_PULSE_REST_SCALE,
+            targetValue = maxScale,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseScale"
+        )
+        Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    val scale = pulseScaleState.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = modifier.size(iconSize)
+        )
+    }
+}
 
 /**
  * Shared WCAG-compliant semantic amber warning palette used by `MeasurementPacingCard` and
@@ -128,6 +189,7 @@ internal fun ActionButtonsSection(
                     text = stringResource(R.string.morning_hrv_btn_cancel),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }

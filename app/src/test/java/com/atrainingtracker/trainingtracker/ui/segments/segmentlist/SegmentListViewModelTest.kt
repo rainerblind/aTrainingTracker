@@ -21,37 +21,53 @@ package com.atrainingtracker.trainingtracker.ui.segments.segmentlist
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.app.Application
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
+import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.database.RouteSource
+import com.atrainingtracker.trainingtracker.database.RouteSummary
+import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
+import com.atrainingtracker.trainingtracker.segments.SegmentSummary
+import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkConstructor
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unit tests verifying exception containment and coroutine lifecycle contracts
@@ -114,7 +130,8 @@ class SegmentListViewModelTest {
             application = mockApplication,
             segmentsRepository = mockSegmentsRepo,
             routesRepository = mockRoutesRepo,
-            banalServiceRepository = mockBanalRepo
+            banalServiceRepository = mockBanalRepo,
+            defaultDispatcher = testDispatcher
         )
     }
 
@@ -165,5 +182,116 @@ class SegmentListViewModelTest {
         verify(exactly = 0) {
             Log.e(eq("SegmentListViewModel"), any<String>(), any<CancellationException>())
         }
+    }
+
+    @Tst("TST-MAP-088.1")
+    @Test
+    fun testSegmentsAndRoutesFlows_offloadToDefaultDispatcher_tstMap088_1() = runTest(testDispatcher) {
+        val segWorkerThread = AtomicReference<String?>()
+        val routeWorkerThread = AtomicReference<String?>()
+        val bgExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "att-segments-bg-worker")
+        }
+        val bgDispatcher = bgExecutor.asCoroutineDispatcher()
+        var vm: SegmentListViewModel? = null
+        try {
+            val segA = SegmentWithPath(
+                summary = SegmentSummary(
+                    stravaId = 1L, name = "Alpha Climb", bSportType = BSportType.BIKE,
+                    climbCategory_raw = 3, climbCategory = "Cat 3", prTime_raw = 0, prTime = "",
+                    city = "", distance = "1 km", distance_raw = 1000.0, averageGrade_raw = 5.0,
+                    averageGrade = "5%", maxGrade = "8%", elevationGain_raw = 50.0,
+                    elevationGain = "50 m", elevationMin = "100 m", elevationMax = "150 m",
+                    map_polyline = ""
+                ),
+                path = emptyList()
+            )
+            val segB = segA.copy(summary = segA.summary.copy(stravaId = 2L, name = "Zeta Climb"))
+            val trackingSegs = object : AbstractList<SegmentWithPath>() {
+                private val delegate = listOf(segB, segA)
+                override val size: Int get() = delegate.size
+                override fun get(index: Int): SegmentWithPath {
+                    segWorkerThread.set(Thread.currentThread().name)
+                    return delegate[index]
+                }
+            }
+            val route = RouteWithPath(
+                summary = RouteSummary(
+                    id = 10L, externalId = "r10", name = "Loop", description = "",
+                    isSelected = true, distance = 5000.0, elevationGain = 100.0,
+                    bSportType = BSportType.BIKE, source = RouteSource.LOCAL_GPX
+                ),
+                path = emptyList()
+            )
+            val trackingRoutes = object : AbstractList<RouteWithPath>() {
+                private val delegate = listOf(route)
+                override val size: Int get() = delegate.size
+                override fun get(index: Int): RouteWithPath {
+                    routeWorkerThread.set(Thread.currentThread().name)
+                    return delegate[index]
+                }
+            }
+            every { mockSegmentsRepo.allSegmentsWithPath } returns MutableStateFlow(trackingSegs)
+            every { mockRoutesRepo.allRoutes } returns MutableStateFlow(trackingRoutes)
+
+            vm = SegmentListViewModel(
+                application = mockApplication,
+                segmentsRepository = mockSegmentsRepo,
+                routesRepository = mockRoutesRepo,
+                banalServiceRepository = mockBanalRepo,
+                defaultDispatcher = bgDispatcher
+            )
+            vm.setSortOrder(SegmentSortOrder.NAME)
+
+            val sortedSegments = vm.segmentsWithPath.first { it.size == 2 }
+            val mappedRoutes = vm.routes.first { it.size == 1 }
+            assertEquals(listOf("Alpha Climb", "Zeta Climb"), sortedSegments.map { it.summary.name })
+            assertEquals(1, mappedRoutes.size)
+            assertTrue(
+                "Expected att-segments-bg-worker thread, was ${segWorkerThread.get()}",
+                segWorkerThread.get()?.startsWith("att-segments-bg-worker") == true
+            )
+            assertTrue(
+                "Expected att-segments-bg-worker thread, was ${routeWorkerThread.get()}",
+                routeWorkerThread.get()?.startsWith("att-segments-bg-worker") == true
+            )
+        } finally {
+            vm?.viewModelScope?.cancel()
+            bgDispatcher.close()
+            bgExecutor.shutdownNow()
+        }
+    }
+
+    @Tst("TST-MAP-088.4")
+    @Test
+    fun testIsStravaConnected_reactsToCredentialPrefChangesIncludingNullClear_tstMap088_4() = runTest(testDispatcher) {
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        val listenerSlot = slot<SharedPreferences.OnSharedPreferenceChangeListener>()
+        every {
+            mockApplication.getSharedPreferences(AuthCredentialsStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        } returns mockPrefs
+        every { mockPrefs.registerOnSharedPreferenceChangeListener(capture(listenerSlot)) } returns Unit
+
+        var connected = false
+        every { mockSegmentsRepo.connectedToStrava } answers { connected }
+
+        val vm = createViewModel()
+        assertFalse(vm.isStravaConnected.value)
+        assertFalse(vm.connectedToStrava)
+
+        // Connect Strava -> token key changes -> flips true and triggers empty sync once
+        connected = true
+        listenerSlot.captured.onSharedPreferenceChanged(mockPrefs, AuthCredentialsStore.KEY_STRAVA_TOKEN)
+        advanceUntilIdle()
+        assertTrue(vm.isStravaConnected.value)
+        assertTrue(vm.connectedToStrava)
+        verify(exactly = 1) { mockSegmentsRepo.syncSegmentsAsync(BSportType.UNKNOWN) }
+
+        // Clear all credentials (key == null on API 30+ SharedPreferences.Editor.clear()) -> flips false
+        connected = false
+        listenerSlot.captured.onSharedPreferenceChanged(mockPrefs, null)
+        advanceUntilIdle()
+        assertFalse(vm.isStravaConnected.value)
+        assertFalse(vm.connectedToStrava)
     }
 }
