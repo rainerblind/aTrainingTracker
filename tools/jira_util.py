@@ -11106,59 +11106,32 @@ def resolve_qa_audit_provenance(config=None, model=None, vendor=None, author_ven
     }
 
 
-def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pass, gate_pass, deliv_details=None):
+def _format_qa_tier_deliverable_and_gate_lines(ticket_key, ticket_tier, deliv_pass, gate_pass, deliv_details=None, auto_escalated_origin=None):
     """Return tier-aware Deliverable and Stage Lifecycle checklist strings for QA audit reports (ATT-9517 / KW48 E-01)."""
+    has_combined = isinstance(deliv_details, dict) and bool(deliv_details.get("combined_ticket_doc"))
     if ticket_tier == "tier-a":
-        deliv_str = (
-            "PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)"
-            if deliv_pass
-            else "FAIL (tier-a: missing stage deliverables in docs/engineering/)"
+        origin = auto_escalated_origin or (
+            "tier-c" if (isinstance(deliv_details, dict) and deliv_details.get("tier_c_fast_lane"))
+            else ("tier-b" if has_combined else None)
         )
-        gate_str = (
-            "PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)"
-            if gate_pass
-            else "FAIL (tier-a: incomplete Gate 3, auto_gate, or Stage 6 progression)"
-        )
+        if origin in ("tier-b", "tier-c"):
+            if origin == "tier-c":
+                deliv_str = "PASS (tier-a auto-escalated from tier-c fast lane: zero stage deliverables required)" if deliv_pass else "FAIL (tier-a auto-escalated from tier-c: unexpected deliverable check failure)"
+            else:
+                deliv_str = (f"PASS (tier-a auto-escalated from tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (tier-a auto-escalated from tier-b: legacy 4-stage deliverables verified)") if deliv_pass else f"FAIL (tier-a auto-escalated from tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
+            gate_str = f"PASS (tier-a auto-escalated from {origin}: auto_gate + Stage 6 verified; Gate 3 subtask not required)" if gate_pass else f"FAIL (tier-a auto-escalated from {origin}: incomplete auto_gate or Stage 6 progression)"
+        else:
+            deliv_str = "PASS (tier-a: analysis, test_spec, plan, walkthrough in docs/engineering/)" if deliv_pass else "FAIL (tier-a: missing stage deliverables in docs/engineering/)"
+            gate_str = "PASS (tier-a: Gate 3 plan subtask + auto_gate + Stage 6 verified)" if gate_pass else "FAIL (tier-a: incomplete Gate 3, auto_gate, or Stage 6 progression)"
     elif ticket_tier == "tier-b":
-        has_combined = isinstance(deliv_details, dict) and bool(deliv_details.get("combined_ticket_doc"))
-        if deliv_pass:
-            deliv_str = (
-                f"PASS (tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)"
-                if has_combined
-                else "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)"
-            )
-        else:
-            deliv_str = f"FAIL (tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
-        gate_str = (
-            "PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)"
-            if gate_pass
-            else "FAIL (tier-b: incomplete auto_gate or Stage 6 progression)"
-        )
+        deliv_str = (f"PASS (tier-b: combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (tier-b: legacy 4-stage deliverables in docs/engineering/ verified)") if deliv_pass else f"FAIL (tier-b: missing combined docs/engineering/tickets/{ticket_key}.md)"
+        gate_str = "PASS (tier-b: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired per ATT-9543)" if gate_pass else "FAIL (tier-b: incomplete auto_gate or Stage 6 progression)"
     elif ticket_tier == "tier-c":
-        deliv_str = (
-            "PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)"
-            if deliv_pass
-            else "FAIL (tier-c: unexpected deliverable check failure)"
-        )
-        gate_str = (
-            "PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)"
-            if gate_pass
-            else "FAIL (tier-c: incomplete auto_gate or Stage 6 progression)"
-        )
+        deliv_str = "PASS (tier-c fast lane: zero stage deliverables required per ATT-9542)" if deliv_pass else "FAIL (tier-c: unexpected deliverable check failure)"
+        gate_str = "PASS (tier-c fast lane: auto_gate + Stage 6 verified; Gate 1-5 subtasks retired)" if gate_pass else "FAIL (tier-c: incomplete auto_gate or Stage 6 progression)"
     else:
-        if deliv_pass and isinstance(deliv_details, dict) and deliv_details.get("combined_ticket_doc"):
-            deliv_str = f"PASS (combined docs/engineering/tickets/{ticket_key}.md verified)"
-        else:
-            deliv_str = (
-                "PASS (analysis, specs, plan, walkthrough in docs/engineering/)"
-                if deliv_pass
-                else "FAIL (missing stage deliverables)"
-            )
-        gate_str = (
-            "PASS (sequential subtask progression verified)"
-            if gate_pass
-            else "FAIL (incomplete gate progression)"
-        )
+        deliv_str = (f"PASS (combined docs/engineering/tickets/{ticket_key}.md verified)" if has_combined else "PASS (analysis, specs, plan, walkthrough in docs/engineering/)") if deliv_pass else "FAIL (missing stage deliverables)"
+        gate_str = "PASS (sequential subtask progression verified)" if gate_pass else "FAIL (incomplete gate progression)"
     return deliv_str, gate_str
 
 
@@ -11288,6 +11261,7 @@ def format_qa_audit_markdown(sprint_info, audit_results, overall_compliant, audi
                     r["deliv_pass"],
                     r["gate_pass"],
                     deliv_details=r.get("deliv_details"),
+                    auto_escalated_origin=r.get("auto_escalated_origin"),
                 )
                 lines.extend([
                     f"### Ticket: {k} - {sm}",
@@ -11511,6 +11485,56 @@ def _has_verified_ticket_evidence_bundle(ticket_key, repo_root):
     return True
 
 
+_CONTROL_PLANE_CANONICAL_PATHS = frozenset({"tools/auto_gate.py", "tools/po_weekly_session.py", "tools/verify_requirement_governance.py", ".agents/rules/aspice_governance.md", "tools/jira_util.py"})
+_AUTO_ESC_COMMENT_RE = re.compile(r"Risk tier escalated:\s*`?(tier-[bc])`?\s*->\s*`?tier-a`?", re.IGNORECASE)
+_AUTO_ESC_PROVENANCE_TOKENS = ("att-10509", "auto-classification", "control-plane")
+
+
+def _resolve_auto_escalated_origin_tier(ticket_key, repo_root=None, parent_comments=None):
+    """Return authentic original_risk_tier ('tier-b'|'tier-c') only with SHA-256 verified bundle, canonical control_plane_matches, and escalation provenance (ATT-10509)."""
+    if not (repo_root and ticket_key):
+        return None
+    bdir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+    ev_path, mf_path = os.path.join(bdir, "evidence_summary.json"), os.path.join(bdir, "manifest.json")
+    if not (os.path.isfile(ev_path) and os.path.isfile(mf_path) and _has_verified_ticket_evidence_bundle(ticket_key, repo_root)):
+        return None
+    try:
+        with open(mf_path, "r", encoding="utf-8") as mf, open(ev_path, "r", encoding="utf-8") as fh:
+            if "evidence_summary.json" not in ((json.load(mf) or {}).get("files") or {}):
+                return None
+            data = json.load(fh) or {}
+    except Exception:
+        return None
+    orig = str(data.get("original_risk_tier") or "").strip().lower()
+    cp = data.get("control_plane_matches")
+    if not (data.get("auto_escalated_to_tier_a") and data.get("ticket_key") == ticket_key and orig in ("tier-b", "tier-c") and isinstance(cp, list) and cp and all(isinstance(p, str) and p.strip() in _CONTROL_PLANE_CANONICAL_PATHS for p in cp)):
+        return None
+    log_path = os.path.join(repo_root, TIER_CHANGES_REL_PATH)
+    if os.path.isfile(log_path):
+        saw, log_orig = False, None
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="replace") as lf:
+                for raw in lf:
+                    rec = json.loads(raw) if raw.strip() else None
+                    if not isinstance(rec, dict) or rec.get("issue_key") != ticket_key:
+                        continue
+                    saw, nt, pt = True, str(rec.get("new_tier") or "").strip().lower(), str(rec.get("previous_tier") or "").strip().lower()
+                    if nt == "tier-a":
+                        log_orig = pt if (str(rec.get("action") or "").lower() == "escalate" and pt in ("tier-b", "tier-c") and any(k in str(rec.get("reason") or "").lower() for k in _AUTO_ESC_PROVENANCE_TOKENS)) else None
+                    elif nt in ("tier-b", "tier-c"):
+                        log_orig = None
+        except Exception:
+            return None
+        if saw:
+            return orig if (log_orig in ("tier-b", "tier-c") and RISK_TIER_RANK[orig] >= RISK_TIER_RANK[log_orig]) else None
+    for c in (parent_comments or ()):
+        body = extract_text_from_comment_body(c.get("body", "")) if isinstance(c, dict) else str(c or "")
+        m = _AUTO_ESC_COMMENT_RE.search(body)
+        if m and any(k in body.lower() for k in _AUTO_ESC_PROVENANCE_TOKENS) and RISK_TIER_RANK[orig] >= RISK_TIER_RANK[m.group(1).lower()]:
+            return orig
+    return None
+
+
 def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, repo_root=None):
     """
     Evaluate QA Dimension 2 (Stage Subtask Lifecycle Progression) across Lean AAA v2
@@ -11530,6 +11554,8 @@ def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, r
     if ticket_tier == "tier-b":
         if has_auto_gate_or_bundle and has_stage6_pass:
             return True
+    if ticket_tier == "tier-a" and _resolve_auto_escalated_origin_tier(key, repo_root=repo_root, parent_comments=parent_comments) in ("tier-b", "tier-c"):
+        return has_auto_gate_or_bundle and has_stage6_pass
 
     found_gates = _extract_found_gates(subtasks)
     if (
@@ -11803,13 +11829,30 @@ def qa_audit(
             })
             continue
 
+        # Fetch full parent comments first so authentic Jira escalation provenance is available
+        comment_obj = item.get("fields", {}).get("comment") or {}
+        parent_comments = comment_obj.get("comments", []) or []
+        if comment_obj.get("total", len(parent_comments)) > len(parent_comments) and key:
+            try:
+                c_res = jira_request(f"{base}/rest/api/2/issue/{key}/comment", role=role)
+                if c_res.get("comments"):
+                    parent_comments = c_res["comments"]
+            except Exception:
+                pass
+
         # 1. Lifecycle Deliverables (Risk-Tier aware: Tier A = 4 docs, Tier B = 1 combined tickets/<KEY>.md, Tier C = none)
         ticket_tier = get_issue_risk_tier(item)
+        auto_esc_origin = (
+            _resolve_auto_escalated_origin_tier(key, repo_root=repo_root, parent_comments=parent_comments)
+            if ticket_tier == "tier-a"
+            else None
+        )
+        deliv_tier = auto_esc_origin or ticket_tier
         combined_ticket_doc = os.path.isfile(os.path.join(repo_root, "docs", "engineering", "tickets", f"{key}.md"))
-        if ticket_tier == "tier-c":
+        if deliv_tier == "tier-c":
             deliv_checks = {"tier_c_fast_lane": True}
             deliv_pass = True
-        elif ticket_tier == "tier-b" and combined_ticket_doc:
+        elif deliv_tier == "tier-b" and combined_ticket_doc:
             deliv_checks = {"combined_ticket_doc": True}
             deliv_pass = True
         else:
@@ -11825,18 +11868,9 @@ def qa_audit(
                 ),
                 "walkthrough": os.path.isfile(os.path.join(repo_root, "docs", "engineering", "walkthroughs", f"{key}_walkthrough.md")),
             }
-            deliv_pass = all(deliv_checks.values()) or (ticket_tier != "tier-a" and combined_ticket_doc)
+            deliv_pass = all(deliv_checks.values()) or (deliv_tier != "tier-a" and combined_ticket_doc)
 
         # 2. Stage Subtask Lifecycle Progression
-        comment_obj = item.get("fields", {}).get("comment") or {}
-        parent_comments = comment_obj.get("comments", []) or []
-        if comment_obj.get("total", len(parent_comments)) > len(parent_comments) and key:
-            try:
-                c_res = jira_request(f"{base}/rest/api/2/issue/{key}/comment", role=role)
-                if c_res.get("comments"):
-                    parent_comments = c_res["comments"]
-            except Exception:
-                pass
         gate_pass = _evaluate_qa_gate_progression(
             ticket_tier, key, subtasks, parent_comments, repo_root=repo_root
         )
@@ -11870,8 +11904,8 @@ def qa_audit(
             living_doc_pass = referenced_reqs.issubset(master_req_ids)
         elif key in combined_req_text or key in req_master_text:
             living_doc_pass = True
-        elif ticket_tier == "tier-c" and not referenced_reqs:
-            # ATT-9542 / Rule 4.1: tier-c tickets without behavior/REQ changes omit living REQ edits
+        elif deliv_tier == "tier-c" and not referenced_reqs:
+            # ATT-9542 / ATT-10509 / Rule 4.1: tier-c (incl. auto-escalated) without behavior/REQ changes omit living REQ edits
             living_doc_pass = True
         else:
             living_doc_pass = False
@@ -11916,6 +11950,7 @@ def qa_audit(
             "key": key,
             "summary": summary,
             "tier": ticket_tier,
+            "auto_escalated_origin": auto_esc_origin,
             "deliv_pass": deliv_pass,
             "gate_pass": gate_pass,
             "role_sep_pass": role_sep_pass,

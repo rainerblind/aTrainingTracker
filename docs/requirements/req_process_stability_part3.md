@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.134  
+**Version**: 1.0.135  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 63
+**Total Requirements**: 64
 **Total Requirements**: 52
 
 ---
@@ -1726,6 +1726,26 @@
 
 ---
 
+### REQ-PRO-185: Gate & Governance Control-Plane Auto-Classification as `tier-a` for Second-Vendor Stage 6 Cold Review (`ATT-10509`, `Q50-11`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-185`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/auto_gate.py`, `tools/jira_util.py`, `.agents/rules/aspice_governance.md` (`Rule 8.3`)
+- **Localization Parity**: `N/A - Python governance tooling & rules only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW50` (`ATT-10399`, Finding `Q50-11`) flagged that control-plane modifications (`ATT-10125` in `auto_gate.py` and `ATT-10105` in `Rule 3.3`/`jira_util.py`) executed as `tier-b` without mandatory second-vendor Anthropic Claude Stage 6 Cold Review, leaving fail-open loopholes later surfaced by `ATT-10278` (`G-02`).
+- **Description**: Automatically classify and escalate any ticket modifying gate or governance control-plane paths to `tier-a` in `tools/auto_gate.py` and `Rule 8.3` so Stage 6 Cold Review enforces second-vendor review without false-positive escalations on unrelated `jira_util.py` edits or mid-flight deliverable-lint rejections.
+  1. *Canonical Control-Plane Path & Hunk Matcher (`REQ-PRO-185.1`, `tools/auto_gate.py`)*: `tools/auto_gate.py` (`detect_control_plane_touches()`) SHALL match edits to `tools/auto_gate.py`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, and unified diff hunks in `tools/jira_util.py` touching `gate-verdict` or `final-review-verdict` functions or CLI dispatch while keeping unrelated `tools/jira_util.py` and non-control-plane edits unaffected.
+  2. *Automatic `tier-a` Escalation, Evidence Provenance & Jira Advancement (`REQ-PRO-185.2`, `tools/auto_gate.py`, `.agents/rules/aspice_governance.md`)*: Whenever `detect_control_plane_touches()` matches on a non-`tier-a` ticket, `run_automated_gates()` SHALL promote the effective `risk_tier` to `"tier-a"`, record `original_risk_tier`, `auto_escalated_to_tier_a`, and `control_plane_matches` in `evidence_summary.json` (`Rule 8.3`), escalate Jira via `jira_util.set_risk_tier(..., "tier-a")` during `advance_jira_after_auto_gate()`, and transition passing auto-escalated tickets to `'Final Review (Agent)'` without rejecting missing pre-escalation `tier-a` stage documents.
+  3. *`qa-audit` Origin-Tier Compatibility (`REQ-PRO-185.3`, `tools/jira_util.py`)*: `tools/jira_util.py` (`qa_audit()` and `_evaluate_qa_gate_progression()`) SHALL honor `auto_escalated_to_tier_a` and `original_risk_tier` from `evidence_summary.json` when auditing deliverables and Stage 5 gate progression on auto-escalated `tier-a` tickets while preserving full Stage 6 `tier-a` second-vendor provenance enforcement.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a `tier-b` or `tier-c` ticket diff touching `tools/auto_gate.py`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, or `gate-verdict`/`final-review-verdict` hunks in `tools/jira_util.py`, *When* `auto_gate.py --write-bundle --advance-jira` runs, *Then* `risk_tier` escalates to `"tier-a"`, Jira updates to `tier-a` and advances to `'Final Review (Agent)'` on PASS, and `evidence_summary.json` records `auto_escalated_to_tier_a=true`.
+  • *Given* a `tier-c` edit touching only unrelated functions in `tools/jira_util.py` or non-control-plane files, *When* `detect_control_plane_touches()` and `run_automated_gates()` run, *Then* `risk_tier` remains `"tier-c"`.
+- **Invariants**: Zero `app/` edits; zero `ANT-Android-SDKs` edits; `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-180.4`); zero new non-test `tools/*.py` scripts (`Rule 8.10`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1737,6 +1757,7 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.134` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Addressed Stage 6 Bounce 1/5: hardened `GoldenScreenshotOutputContractTest` (substring `REPO_ROOT_PROBE_REGEX` scrubbing, `System.getenv("ATT_CAPTURE_SCREENSHOTS")` & `Files.copy`/`copyTo`/`Files.newOutputStream` detection, strict read-only `legacyAsset` check) and reconciled `REQ-PRO-184` rationale count wording. |
+| `1.0.135` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `REQ-PRO-185` (`REQ-PRO-185.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-11`) for canonical gate/governance control-plane path and `jira_util.py` verdict-hunk detection, automatic `tier-a` escalation + Jira/bundle persistence in `tools/auto_gate.py` & `Rule 8.3`, and `qa-audit` origin-tier compatibility in `tools/jira_util.py`. |
 | `1.0.133` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `REQ-PRO-184` (`REQ-PRO-184.1`–`.3`) to `[Verified]` after migrating all 49 direct `docs/` PNG-writing Robolectric test files + removing `att.capture.screenshots` bypass in `RadarSettingsSectionTest`, hardening `GoldenScreenshotOutputContractTest` (`2/2` PASS) & `GoldenScreenshotOutputTest` (`2/2` PASS), verifying `StaticTestHygieneContractTest` (`5/5` PASS) and all migrated suites pass with `0` modified/untracked files under `docs/`. |
 | `1.0.132` | 2026-12-25 | Lane 3 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Added `[Planned]` `REQ-PRO-184` (`REQ-PRO-184.1`–`.3`, single-`SHALL` Q2 atomic, KW50 `test/` review `G-03`) mandating `GoldenScreenshotOutput` routing across all 49 direct `docs/` PNG-writing Robolectric test suites, `-DupdateGoldenScreenshots=true` parity, and `GoldenScreenshotOutputContractTest` enforcement under `build/`. |
 | `1.0.131` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `REQ-PRO-183` (`REQ-PRO-183.1`–`.3`) to `[Verified]` after `:app:compilePlayDebugAndroidTestKotlin` & `:app:compileOpensourceDebugAndroidTestKotlin` PASS (`0` androidTest warnings), `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` failures/errors/skips, `GoldenWorkoutE2eAndroidTest` live 1-Hz recording `3.79s`, `0` `/sdcard/Pictures/ATT-*.png` files, `18/18` `@Test` methods `@Tst`-annotated), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |

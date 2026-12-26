@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.257  
+**Version**: 1.0.258  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 180
+**Total Tests**: 181
 **Total Tests**: 169
 
 ---
@@ -3324,11 +3324,30 @@
 
 ---
 
+### TST-PRO-185: **Gate & Governance Control-Plane `tier-a` Auto-Classification Suite (`ATT-10509`, `Q50-11`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-185` (`REQ-PRO-185.1`, `REQ-PRO-185.2`, `REQ-PRO-185.3`)
+- **Component**: `tools/auto_gate.py`, `tools/jira_util.py`, `.agents/rules/aspice_governance.md`, `tools/test_auto_gate.py`, `tools/test_jira_util.py`
+- **Jira**: `ATT-10509`
+- **Test Description**:
+  1. *Exact Control-Plane Path Escalation & Non-Control-Plane Preservation (`TST-PRO-185.1`, `tools/test_auto_gate.py`)*:
+     • Verify `detect_control_plane_touches()` and `run_automated_gates()` escalate edits to `tools/auto_gate.py`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, and `.agents/rules/aspice_governance.md` from `tier-c`/`tier-b` to `tier-a`, while keeping non-control-plane edits at their original tier. Tag `@tst("TST-PRO-185.1")`.
+  2. *`tools/jira_util.py` Verdict-Hunk Matching Without False Positives (`TST-PRO-185.2`, `tools/test_auto_gate.py`)*:
+     • Verify `_diff_touches_jira_verdict_paths()` and `detect_control_plane_touches()` escalate diffs touching `gate_verdict`, `final_review_verdict`, CLI `"gate-verdict"`/`"final-review-verdict"` dispatch, or deletion hunks inside verdict functions, while keeping unrelated `tools/jira_util.py` edits (`set_story_points`) unescalated. Tag `@tst("TST-PRO-185.2")`.
+  3. *End-to-End Evidence Bundle, Jira Escalation/Advancement & `qa-audit` Origin-Tier Compatibility (`TST-PRO-185.3`, `tools/test_auto_gate.py`, `tools/test_jira_util.py`)*:
+     • Verify `build_evidence_bundle()`, `advance_jira_after_auto_gate()`, `_classify_commit_ticket_tier_offline()`, and `jira_util.qa_audit()` persist `"risk_tier": "tier-a"` + `auto_escalated_to_tier_a=true`, escalate Jira to `tier-a`, advance passing tickets to `'Final Review (Agent)'`, allow re-runs cleanly, and evaluate auto-escalated `tier-c`/`tier-b` origin deliverables cleanly in `qa-audit`. Tag `@tst("TST-PRO-185.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.257` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `TST-PRO-184` (`TST-PRO-184.1`–`.3`, `@Tst`-linked in `GoldenScreenshotOutputContractTest`) to `[Verified]` after `GoldenScreenshotOutputContractTest` (`2/2`), `GoldenScreenshotOutputTest` (`2/2`), `StaticTestHygieneContractTest` (`5/5`), `RadarSettingsSectionTest` (`33/33`), `SportingJourneyInsightsUiTest` (`6/6`), `TelemetryMetricGraphHrvUiTest` (`5/5`), and all migrated Robolectric suites passed with `0` modified/untracked files under `docs/`. |
+| `1.0.258` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `TST-PRO-185` (`TST-PRO-185.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_jira_util.py`) covering exact control-plane path auto-escalation, `tools/jira_util.py` verdict-hunk vs unrelated-edit matching, evidence bundle + Jira `tier-a` escalation/advancement, and `qa-audit` origin-tier compatibility. |
 | `1.0.256` | 2026-12-25 | Lane 3 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Added `[Planned]` `TST-PRO-184` (`TST-PRO-184.1`–`.3`) covering untracked `app/build/outputs/test-screenshots/` routing across all 49 migrated Robolectric UI tests, `-DupdateGoldenScreenshots=true` opt-in parity, and `GoldenScreenshotOutputContractTest` corpus & synthetic fixture verification under `build/`. |
 | `1.0.255` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Promoted `TST-PRO-183` (`TST-PRO-183.1`–`.3`, `@Tst`-linked across all 10 `app/src/androidTest/` test classes / `18/18` `@Test` methods) to `[Verified]` after dual-flavor `androidTest` Kotlin compilation PASS, `18/18` `:app:connectedPlayDebugAndroidTest` PASS on `emulator-5554` (`0` `/sdcard/Pictures/ATT-*.png` pollution), and `11/11` `tools/test_doc_and_system_contracts.py` PASS. |
 | `1.0.254` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Added `[Planned]` `TST-PRO-183` (`TST-PRO-183.1`–`.3`) covering fail-closed E2E live 1-Hz sampling, strict UI sweep / tuning categories / pause / locale checks, `/sdcard/Pictures/` & Bitmap leak remediation, bounded waits, Compose semantics assertions, teardown hygiene, shared `GrantPermissionRule`, and 100% `@Tst(...)` coverage across `app/src/androidTest/`. |

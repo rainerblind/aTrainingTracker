@@ -5722,5 +5722,227 @@ class TestAtt10279LockModeAndHttpTimeout(unittest.TestCase):
         self.assertGreater(captured["timeout"], 0)
 
 
+class TestAtt10509QaAuditAutoEscalatedTier(unittest.TestCase):
+    """ATT-10509 / TST-PRO-185.3: qa-audit accepts auto-escalated tier-a tickets lacking Gate 3 / 4-stage docs."""
+
+    @tst("TST-PRO-185.3")
+    def test_qa_audit_accepts_auto_escalated_tier_c_to_tier_a_ticket(self):
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.email", "t@e.com"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.name", "Test"], cwd=tmpdir)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10509: Q50-11 control-plane auto-tier"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            agent2_id = "acc-agent2"
+            res = {
+                "ticket_key": "ATT-10509",
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_touched": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+                "commit_sha": head_sha,
+                "run_started_utc": "2026-12-26T08:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 3},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "3 passed"}],
+            }
+            ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=tmpdir)
+            self.assertTrue(ok, msgs)
+
+            # Record authentic ATT-10509 auto-escalation provenance in tier_changes.jsonl
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "actor_role": "agent1",
+                    "issue_key": "ATT-10509",
+                    "previous_tier": "tier-c",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: diff touches control-plane path (tools/auto_gate.py)",
+                }) + "\n")
+
+            fake_issue = {
+                "key": "ATT-10509",
+                "fields": {
+                    "summary": "Q50-11 control-plane auto-tier",
+                    "description": "",
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-a"],
+                    "customfield_10206": {"value": "Tier A (High Risk)"},
+                    "subtasks": [],
+                    "comment": {
+                        "total": 2,
+                        "comments": [
+                            {"author": {"displayName": "AI Agent 1"}, "body": "[auto-gate:ATT-10509:deadbeef:PASS]"},
+                            {"author": {"displayName": "AI Agent 2"}, "body": "[FINAL REVIEW (AGENT) — PASS]\n* *Pros*: Solid\n* *Cons*: None\n* *Würdest du das freigeben?*: JA\n[ROLE: agent2]"},
+                        ],
+                    },
+                },
+            }
+            out_file = os.path.join(tmpdir, "qa_audit_10509.md")
+            fake_cfg = {
+                "JIRA_URL": "https://example.atlassian.net",
+                "JIRA_QA_USER": "qa@example.com",
+                "JIRA_QA_TOKEN": "tok-qa",
+                "JIRA_AGENT1_USER": "a1@example.com",
+                "JIRA_AGENT2_USER": "a2@example.com",
+                "JIRA_AGENT2_ACCOUNT_ID": agent2_id,
+            }
+            fake_sprints = [{"id": 605, "name": "2026-12-26_01_Früh", "state": "active"}]
+
+            def _fake_jira_req(url, *args, **kwargs):
+                if url.endswith("/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                if "/comment" in url:
+                    return fake_issue["fields"]["comment"]
+                return {}
+
+            with patch("jira_util.get_config", return_value=fake_cfg), \
+                 patch("jira_util.jira_request", side_effect=_fake_jira_req), \
+                 patch("jira_util.fetch_all_sprint_issues", return_value=[fake_issue]), \
+                 patch("jira_util.create_issue", return_value="ATT-19999"), \
+                 patch("jira_util.paged_jql_search", return_value=[]):
+                _, results = jira_util.qa_audit(
+                    sprint_arg="605",
+                    sample_size=1,
+                    out_path=out_file,
+                    role="qa",
+                    repo_root=tmpdir,
+                    allow_detached=True,
+                )
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0]["deliv_pass"], results[0])
+            self.assertTrue(results[0]["gate_pass"], results[0])
+            self.assertTrue(results[0]["compliant"], results[0])
+            with open(out_file, "r", encoding="utf-8") as fh:
+                report_txt = fh.read()
+            self.assertIn("tier-a auto-escalated from tier-c fast lane", report_txt)
+            self.assertIn("tier-a auto-escalated from tier-c: auto_gate + Stage 6 verified; Gate 3 subtask not required", report_txt)
+            self.assertNotIn("Gate 3 plan subtask + auto_gate", report_txt)
+
+    @tst("TST-PRO-185.3")
+    def test_resolve_auto_escalated_origin_tier_rejects_forged_bundles_and_formats_gate_lines(self):
+        import auto_gate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key = "ATT-19509"
+            bdir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets", key)
+            os.makedirs(bdir, exist_ok=True)
+            ev_path = os.path.join(bdir, "evidence_summary.json")
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            log_path = os.path.join(metrics_dir, "tier_changes.jsonl")
+
+            # 1. Forged raw evidence_summary.json without manifest.json MUST be rejected
+            forged = {
+                "ticket_key": key,
+                "verdict": "PASS",
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+            }
+            with open(ev_path, "w", encoding="utf-8") as fh:
+                json.dump(forged, fh)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 2. Build genuine SHA-256 verified bundle, but WITHOUT escalation provenance -> rejected
+            res = {
+                "ticket_key": key,
+                "risk_tier": "tier-a",
+                "original_risk_tier": "tier-c",
+                "auto_escalated_to_tier_a": True,
+                "control_plane_touched": True,
+                "control_plane_matches": ["tools/auto_gate.py"],
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-12-26T08:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 1},
+                "checks": [{"name": "dependent_unit_tests", "passed": True, "details": "1 passed"}],
+            }
+            ok, _, _ = auto_gate.build_evidence_bundle(res, repo_root=tmpdir)
+            self.assertTrue(ok)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 3. With Jira escalation comment provenance (no tier_changes.jsonl entry) -> accepted
+            esc_comments = [{
+                "body": "Risk tier escalated: `tier-c` -> `tier-a` (ATT-9540). Rationale: ATT-10509 auto-classification: control-plane.",
+            }]
+            self.assertEqual(
+                jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir, parent_comments=esc_comments),
+                "tier-c",
+            )
+
+            # 4. Contradicting tier_changes.jsonl (originally assigned tier-a) overrides comment and rejects
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({"action": "assign", "issue_key": key, "new_tier": "tier-a", "previous_tier": None, "reason": "High risk"}) + "\n")
+            self.assertIsNone(
+                jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir, parent_comments=esc_comments)
+            )
+
+            # 5. Origin downgrade (tier_changes.jsonl says tier-b -> tier-a, bundle claims tier-c) -> rejected
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": key,
+                    "previous_tier": "tier-b",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: control-plane",
+                }) + "\n")
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 6. Authentic tier-c -> tier-a record in tier_changes.jsonl -> accepted
+            with open(log_path, "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": key,
+                    "previous_tier": "tier-c",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: control-plane",
+                }) + "\n")
+            self.assertEqual(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir), "tier-c")
+
+            # 7. Tampering with evidence_summary.json breaks SHA-256 manifest -> rejected
+            with open(ev_path, "r", encoding="utf-8") as fh:
+                tampered = json.load(fh)
+            tampered["original_risk_tier"] = "tier-b"
+            with open(ev_path, "w", encoding="utf-8") as fh:
+                json.dump(tampered, fh)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 8. Non-canonical control_plane_matches in freshly signed bundle -> rejected
+            res_bad_cp = dict(res, control_plane_matches=["docs/notes.md"])
+            ok2, _, _ = auto_gate.build_evidence_bundle(res_bad_cp, repo_root=tmpdir)
+            self.assertTrue(ok2)
+            self.assertIsNone(jira_util._resolve_auto_escalated_origin_tier(key, repo_root=tmpdir))
+
+            # 9. _format_qa_tier_deliverable_and_gate_lines reports accurate gate text
+            d_b, g_b = jira_util._format_qa_tier_deliverable_and_gate_lines(
+                key, "tier-a", True, True, deliv_details={"combined_ticket_doc": True}, auto_escalated_origin="tier-b"
+            )
+            self.assertIn("tier-a auto-escalated from tier-b", d_b)
+            self.assertIn("Gate 3 subtask not required", g_b)
+            self.assertNotIn("Gate 3 plan subtask", g_b)
+            _, g_a = jira_util._format_qa_tier_deliverable_and_gate_lines(key, "tier-a", True, True)
+            self.assertIn("Gate 3 plan subtask", g_a)
+
+
 if __name__ == "__main__":
     unittest.main()

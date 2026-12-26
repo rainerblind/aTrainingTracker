@@ -5441,5 +5441,571 @@ class TestAtt10278AutoGateHardening(unittest.TestCase):
             self.assertIn("--skip-detekt is prohibited", det_chk["details"])
 
 
+class TestAtt10509ControlPlaneAutoClassification(unittest.TestCase):
+    """ATT-10509 (Q50-11 / TST-PRO-185): Auto-classify control-plane diffs as tier-a for Stage 6."""
+
+    @tst("TST-PRO-185.1")
+    def test_exact_control_plane_paths_escalate_and_non_control_plane_stay_unchanged(self):
+        for cp_path in (
+            "tools/auto_gate.py",
+            "tools/po_weekly_session.py",
+            "tools/verify_requirement_governance.py",
+            ".agents/rules/aspice_governance.md",
+        ):
+            cp = auto_gate.detect_control_plane_touches([cp_path], repo_root=REPO_ROOT)
+            self.assertTrue(cp["matched"], cp_path)
+            self.assertEqual(cp["paths"], [cp_path])
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 1, "failing_tests": [], "details": "ok"}), \
+                     patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                    res = auto_gate.run_automated_gates(
+                        ticket_key="ATT-10509",
+                        tier="tier-c",
+                        repo_root=tmp,
+                        changed_files=[cp_path],
+                    )
+                self.assertEqual(res["verdict"], "PASS", res)
+                self.assertEqual(res["risk_tier"], "tier-a")
+                self.assertEqual(res["original_risk_tier"], "tier-c")
+                self.assertTrue(res["auto_escalated_to_tier_a"])
+                self.assertTrue(res["control_plane_touched"])
+                self.assertEqual(res["control_plane_matches"], [cp_path])
+                esc_chk = next(c for c in res["checks"] if c["name"] == "control_plane_tier_escalation")
+                self.assertTrue(esc_chk["passed"])
+                self.assertIn("Auto-escalated 'tier-c' -> 'tier-a'", esc_chk["details"])
+
+        # Non-control-plane paths must NOT auto-escalate
+        for safe_path in ("docs/notes.md", "tools/sprint_metrics.py", "tools/method_scorecard.py"):
+            cp_non = auto_gate.detect_control_plane_touches([safe_path], repo_root=REPO_ROOT)
+            self.assertFalse(cp_non["matched"], safe_path)
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 1, "failing_tests": [], "details": "ok"}), \
+                     patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}):
+                    res_non = auto_gate.run_automated_gates(
+                        ticket_key="ATT-10999",
+                        tier="tier-c",
+                        repo_root=tmp,
+                        changed_files=[safe_path],
+                    )
+                self.assertEqual(res_non["verdict"], "PASS")
+                self.assertEqual(res_non["risk_tier"], "tier-c")
+                self.assertFalse(res_non["auto_escalated_to_tier_a"])
+                self.assertFalse(res_non["control_plane_touched"])
+                self.assertFalse(any(c["name"] == "control_plane_tier_escalation" for c in res_non["checks"]))
+
+    @tst("TST-PRO-185.2")
+    def test_jira_util_verdict_hunk_matching_avoids_unrelated_false_positives(self):
+        # Verify live repo AST spans cover gate_verdict and final_review_verdict
+        live_spans = {name for _, _, name in auto_gate._jira_util_ast_verdict_spans(os.path.join(REPO_ROOT, "tools", "jira_util.py"))}
+        self.assertTrue({"gate_verdict", "final_review_verdict", "parse_final_review_verdict_cli_args"}.issubset(live_spans))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            ju_path = os.path.join(tmp, "tools", "jira_util.py")
+            base_src = (
+                "def set_story_points(key, pts):\n"
+                "    return (key, pts)\n\n"
+                "def gate_verdict(subtask_key, verdict_arg):\n"
+                "    return (subtask_key, verdict_arg)\n\n"
+                "def final_review_verdict(parent_key, verdict_arg):\n"
+                "    return (parent_key, verdict_arg)\n\n"
+                "def main(cmd):\n"
+                "    if cmd == 'gate-verdict':\n"
+                "        return gate_verdict('ATT-1', 'PASS')\n"
+                "    if cmd == 'final-review-verdict':\n"
+                "        return final_review_verdict('ATT-1', 'PASS')\n"
+                "    return None\n"
+            )
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src)
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+
+            # 1. Unrelated edit in set_story_points must NOT escalate
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src.replace("return (key, pts)", "return (key, float(pts))"))
+            cp_unrel = auto_gate.detect_control_plane_touches(["tools/jira_util.py"], repo_root=tmp, base_ref="develop")
+            self.assertFalse(cp_unrel["matched"], cp_unrel)
+
+            # 2. Edit inside gate_verdict MUST escalate
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src.replace("return (subtask_key, verdict_arg)", "return (subtask_key, verdict_arg.upper())"))
+            cp_gv = auto_gate.detect_control_plane_touches(["tools/jira_util.py"], repo_root=tmp, base_ref="develop")
+            self.assertTrue(cp_gv["matched"])
+            self.assertIn("gate_verdict", cp_gv["jira_verdict_matches"])
+
+            # 3. Edit inside final_review_verdict MUST escalate
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src.replace("return (parent_key, verdict_arg)", "return (parent_key, verdict_arg.upper())"))
+            cp_frv = auto_gate.detect_control_plane_touches(["tools/jira_util.py"], repo_root=tmp, base_ref="develop")
+            self.assertTrue(cp_frv["matched"])
+            self.assertIn("final_review_verdict", cp_frv["jira_verdict_matches"])
+
+            # 4. Edit to CLI dispatch for final-review-verdict in main() MUST escalate
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src.replace("if cmd == 'final-review-verdict':", "if cmd in ('final-review-verdict', 'final_review_verdict'):"))
+            cp_cli = auto_gate.detect_control_plane_touches(["tools/jira_util.py"], repo_root=tmp, base_ref="develop")
+            self.assertTrue(cp_cli["matched"])
+
+            # 5. Pure deletion hunk inside gate_verdict via explicit jira_util_diff_text MUST escalate
+            del_diff = "@@ -5,1 +4,0 @@ def gate_verdict(subtask_key, verdict_arg):\n-    old_guard()\n"
+            cp_del = auto_gate.detect_control_plane_touches(
+                ["tools/jira_util.py"], repo_root=tmp, jira_util_diff_text=del_diff
+            )
+            self.assertTrue(cp_del["matched"])
+            self.assertIn("gate_verdict", cp_del["jira_verdict_matches"])
+
+    @tst("TST-PRO-185.3")
+    def test_auto_escalated_tier_c_writes_tier_a_bundle_escalates_jira_and_advances_stage6(self):
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            with open(os.path.join(tmp, "tools", "auto_gate.py"), "w", encoding="utf-8") as fh:
+                fh.write("# control-plane\n")
+            with open(os.path.join(tmp, "tools", "test_auto_gate.py"), "w", encoding="utf-8") as fh:
+                fh.write("import unittest\n")
+
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-c", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 2, "failing_tests": [], "details": "2 passed"}), \
+                 patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "none"}), \
+                 patch("auto_gate.get_head_sha", return_value="abc123def456"):
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10509",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                    advance_jira=True,
+                )
+
+            self.assertEqual(res["verdict"], "PASS", res)
+            self.assertEqual(res["risk_tier"], "tier-a")
+            self.assertEqual(res["original_risk_tier"], "tier-c")
+            self.assertTrue(res["auto_escalated_to_tier_a"])
+            self.assertFalse(res["tier_mismatch_blocked"])
+
+            b_ok, bundle_rel, b_msgs = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(b_ok, b_msgs)
+            with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                summary = json.load(sf)
+            self.assertEqual(summary["risk_tier"], "tier-a")
+            self.assertEqual(summary["original_risk_tier"], "tier-c")
+            self.assertTrue(summary["auto_escalated_to_tier_a"])
+            self.assertEqual(summary["control_plane_matches"], ["tools/auto_gate.py"])
+
+            # Verify offline commit classifier treats bundle as tier-a
+            self.assertEqual(
+                vrg._classify_commit_ticket_tier_offline(tmp, "ATT-10509: Control-plane escalation"),
+                "tier-a",
+            )
+
+            # Verify Jira advancement escalates risk tier to tier-a AND advances to Final Review (Agent)
+            with patch("jira_util.set_risk_tier") as mock_set_tier, \
+                 patch("jira_util.add_comment") as mock_comment, \
+                 patch("jira_util.transition_issue") as mock_trans:
+                advanced = auto_gate.advance_jira_after_auto_gate(
+                    res, bundle_rel_dir=bundle_rel, role="agent1", repo_root=tmp
+                )
+            self.assertTrue(advanced)
+            mock_set_tier.assert_called_once()
+            self.assertEqual(mock_set_tier.call_args[0], ("ATT-10509", "tier-a"))
+            self.assertEqual(mock_set_tier.call_args.kwargs["role"], "agent1")
+            mock_comment.assert_called_once()
+            self.assertIn("ATT-10509 (tier-a)", mock_comment.call_args[0][1])
+            mock_trans.assert_called_once_with("ATT-10509", "final review (agent)", role="agent1", inject_context=False)
+
+            # Re-running with --tier tier-c when Jira is ALREADY tier-a WITHOUT a tier_changes.jsonl
+            # auto-escalation record MUST fail downgrade check (Finding 1 fail-open bypass prevention).
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 2, "failing_tests": [], "details": "2 passed"}), \
+                 patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "none"}):
+                res_no_log = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10509",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_no_log["verdict"], "FAIL")
+            self.assertTrue(res_no_log["tier_mismatch_blocked"])
+            self.assertFalse(res_no_log["auto_escalated_to_tier_a"])
+            self.assertEqual(res_no_log["original_risk_tier"], "tier-a")
+
+            # WITH an authentic ATT-10509 escalation record in tier_changes.jsonl, re-running with
+            # --tier tier-c or --tier tier-a succeeds idempotently and skips duplicate set_risk_tier.
+            metrics_dir = os.path.join(tmp, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "actor_role": "agent1",
+                    "issue_key": "ATT-10509",
+                    "previous_tier": "tier-c",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: diff touches control-plane path (tools/auto_gate.py)",
+                }) + "\n")
+
+            for rerun_cli_tier in ("tier-c", "tier-a"):
+                with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)), \
+                     patch("auto_gate.run_python_tests", return_value={"passed": True, "ran": 2, "failing_tests": [], "details": "2 passed"}), \
+                     patch("auto_gate.run_android_tests", return_value={"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "none"}):
+                    res_rerun = auto_gate.run_automated_gates(
+                        ticket_key="ATT-10509",
+                        tier=rerun_cli_tier,
+                        repo_root=tmp,
+                        changed_files=["tools/auto_gate.py"],
+                        write_bundle=True,
+                        advance_jira=True,
+                    )
+                self.assertEqual(res_rerun["verdict"], "PASS", (rerun_cli_tier, res_rerun))
+                self.assertEqual(res_rerun["risk_tier"], "tier-a")
+                self.assertEqual(res_rerun["original_risk_tier"], "tier-c")
+                self.assertTrue(res_rerun["auto_escalated_to_tier_a"])
+                self.assertFalse(res_rerun["tier_mismatch_blocked"])
+                with patch("jira_util.set_risk_tier") as mock_set_tier2, \
+                     patch("jira_util.add_comment"), \
+                     patch("jira_util.transition_issue") as mock_trans2:
+                    self.assertTrue(auto_gate.advance_jira_after_auto_gate(res_rerun, role="agent1", repo_root=tmp))
+                mock_set_tier2.assert_not_called()
+                mock_trans2.assert_called_once()
+
+    @tst("TST-PRO-185.3")
+    def test_finding1_fail_open_governance_bypass_blocked_for_originally_tier_a_and_tier_b(self):
+        py_ok = {"passed": True, "ran": 1, "failing_tests": [], "details": "ok"}
+        and_ok = {"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            with open(os.path.join(tmp, "tools", "auto_gate.py"), "w", encoding="utf-8") as fh:
+                fh.write("# cp\n")
+
+            # 1. Originally tier-a ticket passing --tier tier-c or default --tier tier-b MUST be blocked
+            for cli_tier in ("tier-c", "tier-b"):
+                with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)), \
+                     patch("auto_gate.run_python_tests", return_value=py_ok), \
+                     patch("auto_gate.run_android_tests", return_value=and_ok):
+                    res = auto_gate.run_automated_gates(
+                        ticket_key="ATT-19001",
+                        tier=cli_tier,
+                        repo_root=tmp,
+                        changed_files=["tools/auto_gate.py"],
+                        write_bundle=True,
+                        advance_jira=True,
+                    )
+                self.assertEqual(res["verdict"], "FAIL", cli_tier)
+                self.assertTrue(res["tier_mismatch_blocked"], cli_tier)
+                self.assertFalse(res["auto_escalated_to_tier_a"], cli_tier)
+                self.assertEqual(res["original_risk_tier"], "tier-a", cli_tier)
+                with patch("jira_util.set_risk_tier") as m_st, \
+                     patch("jira_util.add_comment") as m_cm, \
+                     patch("jira_util.transition_issue") as m_tr:
+                    self.assertFalse(auto_gate.advance_jira_after_auto_gate(res, role="agent1", repo_root=tmp))
+                m_st.assert_not_called()
+                m_cm.assert_not_called()
+                m_tr.assert_not_called()
+
+            # 2. Manual (non-ATT-10509) escalation tier-b -> tier-a must NOT unlock tier-b/tier-c bypass
+            metrics_dir = os.path.join(tmp, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": "ATT-19002",
+                    "previous_tier": "tier-b",
+                    "new_tier": "tier-a",
+                    "reason": "Scope expanded to SQLite schema migration",
+                }) + "\n")
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_manual = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19002",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                )
+            self.assertEqual(res_manual["verdict"], "FAIL")
+            self.assertTrue(res_manual["tier_mismatch_blocked"])
+            self.assertFalse(res_manual["auto_escalated_to_tier_a"])
+
+            # 3. Originally tier-b ticket passing --tier tier-c MUST be blocked and never forge tier-c
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-b", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_down = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19003",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                )
+            self.assertEqual(res_b_down["verdict"], "FAIL")
+            self.assertTrue(res_b_down["tier_mismatch_blocked"])
+            self.assertFalse(res_b_down["auto_escalated_to_tier_a"])
+            self.assertEqual(res_b_down["original_risk_tier"], "tier-b")
+
+            # 4. Legitimate tier-b -> tier-a auto-escalation MUST still enforce docs/engineering/tickets/<KEY>.md
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-b", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_missing_doc = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19004",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                )
+            self.assertEqual(res_b_missing_doc["verdict"], "FAIL")
+            deliv_chk = next(c for c in res_b_missing_doc["checks"] if c["name"] == "deliverable_lint")
+            self.assertFalse(deliv_chk["passed"])
+            self.assertIn("Missing Tier B combined deliverable", deliv_chk["details"])
+
+            tickets_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tickets_dir, exist_ok=True)
+            with open(os.path.join(tickets_dir, "ATT-19004.md"), "w", encoding="utf-8") as df:
+                df.write("# ATT-19004\nCombined Tier B deliverable.\n")
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-b", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_ok = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19004",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                )
+            self.assertEqual(res_b_ok["verdict"], "PASS", res_b_ok)
+            self.assertEqual(res_b_ok["risk_tier"], "tier-a")
+            self.assertEqual(res_b_ok["original_risk_tier"], "tier-b")
+            self.assertTrue(res_b_ok["auto_escalated_to_tier_a"])
+
+            # 5. Previously auto-escalated tier-b -> tier-a ticket still blocks --tier tier-c downgrade
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "a", encoding="utf-8") as lf:
+                lf.write(json.dumps({
+                    "action": "escalate",
+                    "issue_key": "ATT-19004",
+                    "previous_tier": "tier-b",
+                    "new_tier": "tier-a",
+                    "reason": "ATT-10509 auto-classification: control-plane",
+                }) + "\n")
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-a", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_rerun_c = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19004",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                )
+            self.assertEqual(res_b_rerun_c["verdict"], "FAIL")
+            self.assertTrue(res_b_rerun_c["tier_mismatch_blocked"])
+            self.assertEqual(res_b_rerun_c["original_risk_tier"], "tier-b")
+
+    @tst("TST-PRO-185.2")
+    def test_finding2_all_jira_util_verdict_helpers_and_constants_detected(self):
+        # Non-existent cmd_* names must be removed
+        self.assertNotIn("cmd_gate_verdict", auto_gate.CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS)
+        self.assertNotIn("cmd_final_review_verdict", auto_gate.CONTROL_PLANE_JIRA_VERDICT_FUNCTIONS)
+
+        live_ju = os.path.join(REPO_ROOT, "tools", "jira_util.py")
+        spans = auto_gate._jira_util_ast_verdict_spans(live_ju)
+        span_by_name = {name: (lo, hi) for lo, hi, name in spans}
+
+        required_symbols = (
+            "_require_agent2_role",
+            "verify_stage6_pass_verdict",
+            "extract_stage6_probe_ids",
+            "normalize_stage6_quota_probe",
+            "_normalize_probe_id",
+            "parse_stage6_provenance_fields",
+            "parse_stage6_provenance_from_comments",
+            "get_stage6_provenance",
+            "validate_clean_review_text",
+            "append_post_hoc_rereview_queue_row",
+            "_die_stage6",
+            "ALLOWED_STAGE6_VENDORS",
+            "ALLOWED_STAGE6_FALLBACK_REASONS",
+            "CANONICAL_STAGE6_MODELS",
+            "KNOWN_PLAN_MODEL_METADATA",
+            "KNOWN_STAGE6_PLAN_MODEL_VENDORS",
+            "MAX_STAGE6_BOUNCES",
+            "STAGE6_OUTAGE_PROBE_STALL_MINUTES",
+            "STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS",
+            "STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES",
+            "FINAL_REVIEW_PASS_TAG",
+            "FINAL_REVIEW_BOUNCE_RE",
+            "FINAL_REVIEW_ESCALATED_TAG",
+            "infer_vendor_for_model",
+            "_verify_bug_stage5_fix_evidence",
+            "_resolve_bounce_stage_ids",
+            "_resolve_auto_gate_repo_root",
+        )
+        for sym in required_symbols:
+            self.assertIn(sym, span_by_name, f"Missing AST span for {sym}")
+            lo, hi = span_by_name[sym]
+            # Edit strictly inside body / middle line of multi-line dict (no symbol name on diff line)
+            target_line = lo + ((hi - lo) // 2)
+            fake_diff = f"@@ -{target_line},1 +{target_line},1 @@\n-    old_val = 1\n+    new_val = 2\n"
+            cp = auto_gate.detect_control_plane_touches(
+                ["tools/jira_util.py"], repo_root=REPO_ROOT, jira_util_diff_text=fake_diff
+            )
+            self.assertTrue(cp["matched"], f"Failed to detect edit inside {sym} at line {target_line}")
+            self.assertIn(sym, cp["jira_verdict_matches"])
+
+        # Token normalization must strip leading 'def ' prefix cleanly (no 'def <name>' duplicates)
+        def_diff = "@@ -1,1 +1,1 @@\n+def _resolve_auto_escalated_origin_tier(ticket_key):\n"
+        cp_def = auto_gate.detect_control_plane_touches(
+            ["tools/jira_util.py"], repo_root=REPO_ROOT, jira_util_diff_text=def_diff
+        )
+        self.assertTrue(cp_def["matched"])
+        self.assertEqual(cp_def["jira_verdict_matches"], ["_resolve_auto_escalated_origin_tier"])
+        self.assertFalse(any(m.startswith("def ") for m in cp_def["jira_verdict_matches"]))
+
+    @tst("TST-PRO-185.3")
+    def test_bounce2_cli_tier_a_on_jira_tier_b_or_c_still_escalates_jira_and_enforces_tier_b_deliverable(self):
+        py_ok = {"passed": True, "ran": 1, "failing_tests": [], "details": "ok"}
+        and_ok = {"passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "details": "ok"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            with open(os.path.join(tmp, "tools", "auto_gate.py"), "w", encoding="utf-8") as fh:
+                fh.write("# cp\n")
+
+            # 1. Jira=tier-b + CLI --tier tier-a WITHOUT docs/engineering/tickets/<KEY>.md MUST FAIL deliverable_lint
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-b", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_missing = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19101",
+                    tier="tier-a",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_b_missing["verdict"], "FAIL", res_b_missing)
+            self.assertTrue(res_b_missing["auto_escalated_to_tier_a"])
+            self.assertEqual(res_b_missing["original_risk_tier"], "tier-b")
+            self.assertEqual(res_b_missing["jira_risk_tier"], "tier-b")
+            deliv_chk = next(c for c in res_b_missing["checks"] if c["name"] == "deliverable_lint")
+            self.assertFalse(deliv_chk["passed"])
+            self.assertIn("Missing Tier B combined deliverable", deliv_chk["details"])
+
+            # 2. Jira=tier-b + CLI --tier tier-a WITH docs/engineering/tickets/<KEY>.md PASSES and calls set_risk_tier("tier-a")
+            tickets_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tickets_dir, exist_ok=True)
+            with open(os.path.join(tickets_dir, "ATT-19101.md"), "w", encoding="utf-8") as df:
+                df.write("# ATT-19101\nCombined Tier B deliverable.\n")
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-b", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_b_ok = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19101",
+                    tier="tier-a",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_b_ok["verdict"], "PASS", res_b_ok)
+            self.assertTrue(res_b_ok["auto_escalated_to_tier_a"])
+            self.assertEqual(res_b_ok["original_risk_tier"], "tier-b")
+            with patch("jira_util.set_risk_tier") as m_st, \
+                 patch("jira_util.add_comment"), \
+                 patch("jira_util.transition_issue") as m_tr:
+                self.assertTrue(auto_gate.advance_jira_after_auto_gate(res_b_ok, role="agent1", repo_root=tmp))
+            m_st.assert_called_once()
+            self.assertEqual(m_st.call_args[0], ("ATT-19101", "tier-a"))
+            m_tr.assert_called_once_with("ATT-19101", "final review (agent)", role="agent1", inject_context=False)
+
+            # 3. Jira=tier-c + CLI --tier tier-a PASSES with original_risk_tier='tier-c' and calls set_risk_tier("tier-a")
+            with patch("auto_gate.resolve_jira_risk_tier", return_value=("tier-c", "customfield_10206", None)), \
+                 patch("auto_gate.run_python_tests", return_value=py_ok), \
+                 patch("auto_gate.run_android_tests", return_value=and_ok):
+                res_c_ok = auto_gate.run_automated_gates(
+                    ticket_key="ATT-19102",
+                    tier="tier-a",
+                    repo_root=tmp,
+                    changed_files=["tools/auto_gate.py"],
+                    write_bundle=True,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_c_ok["verdict"], "PASS", res_c_ok)
+            self.assertTrue(res_c_ok["auto_escalated_to_tier_a"])
+            self.assertEqual(res_c_ok["original_risk_tier"], "tier-c")
+            with patch("jira_util.set_risk_tier") as m_st2, \
+                 patch("jira_util.add_comment"), \
+                 patch("jira_util.transition_issue") as m_tr2:
+                self.assertTrue(auto_gate.advance_jira_after_auto_gate(res_c_ok, role="agent1", repo_root=tmp))
+            m_st2.assert_called_once()
+            self.assertEqual(m_st2.call_args[0], ("ATT-19102", "tier-a"))
+            m_tr2.assert_called_once_with("ATT-19102", "final review (agent)", role="agent1", inject_context=False)
+
+    @tst("TST-PRO-185.2")
+    def test_finding3_shifted_line_numbers_inside_nested_verdict_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            ju_path = os.path.join(tmp, "tools", "jira_util.py")
+            base_src = (
+                "def helper_above():\n"
+                "    return 1\n\n"
+                "def final_review_verdict(parent_key, verdict_arg):\n"
+                "    def _maybe_queue_same_vendor_fallback():\n"
+                "        return 'queued'\n"
+                "    return _maybe_queue_same_vendor_fallback()\n"
+            )
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(base_src)
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-19099"], cwd=tmp, check=True, capture_output=True)
+
+            # Commit an edit inside nested helper _maybe_queue_same_vendor_fallback
+            committed_src = base_src.replace("return 'queued'", "return 'skipped'")
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(committed_src)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-19099: edit nested verdict helper"], cwd=tmp, check=True, capture_output=True)
+
+            # Now insert 30 uncommitted lines ABOVE final_review_verdict in the working tree
+            filler = "".join(f"PAD_{i} = {i}\n" for i in range(30))
+            with open(ju_path, "w", encoding="utf-8") as fh:
+                fh.write(filler + committed_src)
+
+            cp = auto_gate.detect_control_plane_touches(["tools/jira_util.py"], repo_root=tmp, base_ref="develop")
+            self.assertTrue(cp["matched"], cp)
+            self.assertIn("final_review_verdict", cp["jira_verdict_matches"])
+
+    @tst("TST-PRO-185.1")
+    def test_finding4_strip_leading_rel_prefix_mixed_slashes_and_dotfiles(self):
+        self.assertEqual(auto_gate._strip_leading_rel_prefix("/./tools/auto_gate.py"), "tools/auto_gate.py")
+        self.assertEqual(auto_gate._strip_leading_rel_prefix("///././tools/auto_gate.py"), "tools/auto_gate.py")
+        self.assertEqual(auto_gate._strip_leading_rel_prefix("\\.\\tools\\auto_gate.py"), "tools/auto_gate.py")
+        self.assertEqual(
+            auto_gate._strip_leading_rel_prefix(".agents/rules/aspice_governance.md"),
+            ".agents/rules/aspice_governance.md",
+        )
+        self.assertEqual(
+            auto_gate._strip_leading_rel_prefix("/./.agents/rules/aspice_governance.md"),
+            ".agents/rules/aspice_governance.md",
+        )
+        cp = auto_gate.detect_control_plane_touches(
+            ["/./tools/auto_gate.py", "/./.agents/rules/aspice_governance.md"],
+            repo_root=REPO_ROOT,
+        )
+        self.assertTrue(cp["matched"])
+        self.assertEqual(cp["paths"], [".agents/rules/aspice_governance.md", "tools/auto_gate.py"])
+
+
 if __name__ == "__main__":
     unittest.main()
