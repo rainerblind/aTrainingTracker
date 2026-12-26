@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 DETEKT_BASELINE_PATH = "app/detekt-baseline.xml"
@@ -30,34 +31,51 @@ DEFAULT_DETEKT_BURN_DOWN_PER_SPRINT = 250
 DEFAULT_LINT_BURN_DOWN_PER_SPRINT = 20
 DEFAULT_PMD_BURN_DOWN_PER_SPRINT = 20
 
-DETEKT_ID_RE = re.compile(r"<ID>")
-LINT_ISSUE_RE = re.compile(r"<issue\b")
-LINT_RECYCLE_ISSUE_RE = re.compile(r'<issue\b[^>]*\bid=["\']Recycle["\']')
-PMD_ID_RE = re.compile(r"<ID>")
-
 
 def _default_repo_root():
     return Path(__file__).resolve().parent.parent
 
 
+def _parse_xml_root(xml_text):
+    if not xml_text or not xml_text.strip():
+        return None
+    try:
+        return ET.fromstring(xml_text)
+    except ET.ParseError:
+        # Support rootless XML fragments (e.g. "<ID>a</ID>\n<ID>b</ID>") while keeping DOM comment immunity
+        stripped = re.sub(r"^\s*<\?xml[^?]*\?>\s*", "", xml_text)
+        return ET.fromstring(f"<_root>{stripped}</_root>")
+
+
+def _count_elements(xml_text, tag, attr_filter=None):
+    root = _parse_xml_root(xml_text)
+    if root is None:
+        return 0
+    matches = ([root] if root.tag == tag else []) + root.findall(f".//{tag}")
+    if attr_filter is None:
+        return len(matches)
+    key, val = attr_filter
+    return sum(1 for elem in matches if elem.attrib.get(key) == val)
+
+
 def count_detekt_baseline_entries(xml_text):
-    """Counts recorded Detekt baseline smell <ID> entries."""
-    return len(DETEKT_ID_RE.findall(xml_text or ""))
+    """Counts recorded Detekt baseline smell <ID> entries via XML DOM parsing (comment-immune)."""
+    return _count_elements(xml_text, "ID")
 
 
 def count_lint_baseline_entries(xml_text):
-    """Counts recorded Android Lint baseline <issue> entries."""
-    return len(LINT_ISSUE_RE.findall(xml_text or ""))
+    """Counts recorded Android Lint baseline <issue> entries via XML DOM parsing (comment-immune)."""
+    return _count_elements(xml_text, "issue")
 
 
 def count_lint_recycle_entries(xml_text):
-    """Counts recorded Android Lint baseline <issue id=\"Recycle\"> entries."""
-    return len(LINT_RECYCLE_ISSUE_RE.findall(xml_text or ""))
+    """Counts recorded Android Lint baseline <issue id=\"Recycle\"> entries via XML DOM parsing (comment-immune)."""
+    return _count_elements(xml_text, "issue", attr_filter=("id", "Recycle"))
 
 
 def count_pmd_baseline_entries(xml_text):
-    """Counts recorded PMD baseline violation <ID> entries."""
-    return len(PMD_ID_RE.findall(xml_text or ""))
+    """Counts recorded PMD baseline violation <ID> entries via XML DOM parsing (comment-immune)."""
+    return _count_elements(xml_text, "ID")
 
 
 def read_baseline_counts(repo_root=None, require_pmd=False):

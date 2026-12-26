@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.136  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 65
+**Total Requirements**: 66
 **Total Requirements**: 52
 
 ---
@@ -1767,6 +1767,28 @@
 
 ---
 
+### REQ-PRO-187: Static Safety Linter Blind-Spot Closure, Skill Verification & Secret/Baseline Hardening (`ATT-10281`, `G-08`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-187`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/verify_skills.py`, `tools/check_secrets_hygiene.py`, `tools/check_static_analysis_baselines.py`
+- **Localization Parity**: `N/A - Python tooling and unit tests only`
+- **Rationale**: KW50 Dual-Vendor Code Review of `tools/` (`ATT-10174` @ `e4c7ce2b`, Finding `G-08`) uncovered false-negative/false-positive blind spots across the 3 safety linters, `stage6-final-review` & template-reference omissions in `verify_skills.py`, missing `sk-ant-`/`sk-`/`Bearer` rules & loose benign-marker matching in `check_secrets_hygiene.py`, regex comment vulnerability in `check_static_analysis_baselines.py`, and missing unit test suites for the linters and skill verifier.
+- **Description**: Close all identified static-safety, skill-verification, secret-scanning, and XML-baseline-parsing blind spots with scope-safe HEAD compatibility and dedicated offline regression unit tests.
+  1. *Kotlin & String/Try-Safe Cursor Safety Auditing (`REQ-PRO-187.1`, `tools/lint_cursor_safety.py`)*: `tools/lint_cursor_safety.py` SHALL audit all `.java` and `.kt` files under `app/src/main/java` using string/char/comment-aware brace and parenthesis scanning (recognizing Kotlin `.use`/`?.use`/`.mapRows`/`try-finally` and verified Java `try (...)` resource headers while rejecting unshielded queries, non-closing chained calls, and false-negative closed-`try` neighbors).
+  2. *`startForegroundService` & Multiline Block-Comment Lifecycle Safety (`REQ-PRO-187.2`, `tools/lint_lifecycle_safety.py`)*: `tools/lint_lifecycle_safety.py` SHALL strip `//` and multiline `/* ... */` comments cleanly and flag unguarded `startService`, `startForegroundService`, `ContextCompat.startForegroundService`, and `unregisterReceiver` invocations lacking a `safe*` wrapper or enclosing `try/catch` (`IllegalStateException`/`SecurityException`/`Exception`/`Throwable`) or `runCatching` guard.
+  3. *Two-Line Variable, `optString` & Alternate-Receiver Safe Enum Auditing (`REQ-PRO-187.3`, `tools/lint_safe_enum.py`)*: `tools/lint_safe_enum.py` SHALL ignore comments/string literals and detect both inline and unguarded multi-line external-input `Enum.valueOf(...)` calls (`getString`, `optString`, `getStringExtra`, `getSerializableExtra`, `getColumnName`) across alternate receiver/variable names (`c`, `cur`, `sp`, `prefs`, `bundle`, `jsonObj`) while respecting `try/catch` and `runCatching` guards.
+  4. *Complete Skill Registry, Unregistered Directory & Template Reference Verification (`REQ-PRO-187.4`, `tools/verify_skills.py`)*: `tools/verify_skills.py` SHALL include `stage6-final-review` (`13/13` skills), reject unregistered subdirectories under `.agents/skills/`, and verify both `EXPECTED_TEMPLATES` and all `templates/*.md` paths referenced by any `SKILL.md` (including `templates/tier_b_ticket_template.md` in `stage1-analysis/SKILL.md`).
+  5. *Anthropic/OpenAI/`Bearer` Rules & Tightened Benign Matching (`REQ-PRO-187.5`, `tools/check_secrets_hygiene.py`)*: `tools/check_secrets_hygiene.py` SHALL detect Anthropic (`sk-ant-`), OpenAI (`sk-`), and non-prose `Bearer` tokens (allowlisting existing repo test fixtures strictly by `(rel_path, sha256)`) and restrict `BENIGN_ASSIGNMENT_MARKERS` to bounded placeholder tokens without global `"supersecret123"` bypasses.
+  6. *Comment-Immune XML DOM Baseline Parsing (`REQ-PRO-187.6`, `tools/check_static_analysis_baselines.py`)*: `tools/check_static_analysis_baselines.py` SHALL parse `app/detekt-baseline.xml`, `app/lint-baseline.xml`, and `app/pmd-baseline.xml` via `xml.etree.ElementTree` so XML comments (`<!-- ... -->`) cannot skew `<ID>`, `<issue>`, or `Recycle` counts.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* clean `HEAD` and synthetic positive/negative Java/Kotlin/XML/skill/secret fixtures, *When* the 6 hardened scripts and their `unittest` suites execute, *Then* all 6 scripts exit `0` on `HEAD` and deterministically flag every synthetic blind-spot violation with `0` false positives on comments or guarded production call sites.
+- **Invariants**: Zero `app/` edits; zero `ANT-Android-SDKs` edits; zero edits to control-plane files (`tools/auto_gate.py`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `tools/jira_util.py`); zero new non-test `tools/*.py` scripts (`Rule 8.10`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1777,6 +1799,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.138` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `REQ-PRO-187` (`REQ-PRO-187.1`–`.6`) to `[Verified]` after `28/28` Python unit tests PASS (`test_lint_cursor_safety.py`, `test_lint_lifecycle_safety.py`, `test_lint_safe_enum.py`, `test_verify_skills.py`, `test_check_secrets_hygiene.py`, `test_check_static_analysis_baselines.py`), all `6/6` hardened linters exit `0` on `HEAD`, and `verify_requirement_governance.py` PASS. |
+| `1.0.137` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Added `[Planned]` `REQ-PRO-187` (`REQ-PRO-187.1`–`.6`) closing static-linter, `verify_skills.py`, `check_secrets_hygiene.py`, and `check_static_analysis_baselines.py` blind spots (`G-08`). |
 | `1.0.136` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `REQ-PRO-186` (`REQ-PRO-186.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-06`) for audit-time / post-week-close `resolved` + `Final Review (Human)` QA sample frame, `is_ceremony_retro_ticket()` exclusion from product strata with separate ceremony tracking, and full candidate pool persistence within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.134` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Addressed Stage 6 Bounce 1/5: hardened `GoldenScreenshotOutputContractTest` (substring `REPO_ROOT_PROBE_REGEX` scrubbing, `System.getenv("ATT_CAPTURE_SCREENSHOTS")` & `Files.copy`/`copyTo`/`Files.newOutputStream` detection, strict read-only `legacyAsset` check) and reconciled `REQ-PRO-184` rationale count wording. |
 | `1.0.135` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `REQ-PRO-185` (`REQ-PRO-185.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-11`) for canonical gate/governance control-plane path and `jira_util.py` verdict-hunk detection, automatic `tier-a` escalation + Jira/bundle persistence in `tools/auto_gate.py` & `Rule 8.3`, and `qa-audit` origin-tier compatibility in `tools/jira_util.py`. |

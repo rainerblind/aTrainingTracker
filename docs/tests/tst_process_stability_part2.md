@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.259  
+**Version**: 1.0.261  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 182
+**Total Tests**: 183
 **Total Tests**: 169
 
 ---
@@ -3360,10 +3360,36 @@
 
 ---
 
+### TST-PRO-187: **Static Safety Linters, Skill Verification, Secrets Hygiene & XML Baseline Unit Test Suite (`ATT-10281`, `G-08`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-187` (`REQ-PRO-187.1`, `REQ-PRO-187.2`, `REQ-PRO-187.3`, `REQ-PRO-187.4`, `REQ-PRO-187.5`, `REQ-PRO-187.6`)
+- **Component**: `tools/lint_cursor_safety.py`, `tools/lint_lifecycle_safety.py`, `tools/lint_safe_enum.py`, `tools/verify_skills.py`, `tools/check_secrets_hygiene.py`, `tools/check_static_analysis_baselines.py`, `tools/test_lint_cursor_safety.py`, `tools/test_lint_lifecycle_safety.py`, `tools/test_lint_safe_enum.py`, `tools/test_verify_skills.py`, `tools/test_check_secrets_hygiene.py`, `tools/test_check_static_analysis_baselines.py`
+- **Jira**: `ATT-10281`
+- **Test Description**:
+  1. *Cursor Safety Linter Suite (`TST-PRO-187.1`, `tools/test_lint_cursor_safety.py`)*:
+     • Verify `lint_cursor_safety.py` catches unshielded Java/Kotlin queries, non-closing chained calls (`.moveToFirst()`), expired suppressions, string-literal `'{'`/`'}'` brace skew, and unrelated closed `try (...)` false negatives while passing `.use`/`?.use`/`.mapRows`, `@CursorProvider`, valid `@SuppressCursorAudit`, and live `HEAD`. Tag `@tst("TST-PRO-187.1")`.
+  2. *Lifecycle Safety Linter Suite (`TST-PRO-187.2`, `tools/test_lint_lifecycle_safety.py`)*:
+     • Verify `lint_lifecycle_safety.py` catches unguarded `startService`, `startForegroundService`, `ContextCompat.startForegroundService`, and `unregisterReceiver` while ignoring multiline `/* ... */` comments without leading `*`, allowing `safe*` / `try-catch` / `runCatching` guards, and passing live `HEAD`. Tag `@tst("TST-PRO-187.2")`.
+  3. *Safe Enum Linter Suite (`TST-PRO-187.3`, `tools/test_lint_safe_enum.py`)*:
+     • Verify `lint_safe_enum.py` catches inline and unguarded 2-line external-input `Enum.valueOf(...)` (`cursor`/`c`/`cur`, `intent`, `prefs`/`sp`, `arguments`/`bundle`, `json`/`obj` with `getString`/`optString`) while ignoring comments/strings, allowing `try/catch`/`runCatching`/`EnumUtils`, and passing live `HEAD`. Tag `@tst("TST-PRO-187.3")`.
+  4. *Skill Verifier Suite (`TST-PRO-187.4`, `tools/test_verify_skills.py`)*:
+     • Verify `verify_skills.py` checks all 13 skills including `stage6-final-review`, detects unregistered skill directories, detects missing `SKILL.md`-referenced templates (`templates/tier_b_ticket_template.md`), and passes live `HEAD`. Tag `@tst("TST-PRO-187.4")`.
+  5. *Secrets Hygiene Hardening (`TST-PRO-187.5`, `tools/test_check_secrets_hygiene.py`)*:
+     • Verify `check_secrets_hygiene.py` detects `sk-ant-`, `sk-`, and non-prose `Bearer` tokens, rejects embedded benign substrings (`example`/`dummy`/`supersecret123` outside path-scoped allowlist), preserves legitimate placeholders/test-fixture allowlists, and passes live `HEAD`. Tag `@tst("TST-PRO-187.5")`.
+  6. *XML DOM Baseline Parsing (`TST-PRO-187.6`, `tools/test_check_static_analysis_baselines.py`)*:
+     • Verify `check_static_analysis_baselines.py` ignores commented-out `<ID>`/`<issue>`/`<issue id="Recycle">` XML elements across Detekt, Lint, and PMD counters and passes `--require-pmd --base-ref` on live `HEAD`. Tag `@tst("TST-PRO-187.6")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.261` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `TST-PRO-187` (`TST-PRO-187.1`–`.6`, `@tst`-linked across all 6 Python linter suites) to `[Verified]` after `28/28` Python tests PASS and all `6/6` hardened linters exit `0` on `HEAD`. |
+| `1.0.260` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Added `[Planned]` `TST-PRO-187` (`TST-PRO-187.1`–`.6`) covering positive/negative regression suites for all 6 hardened `tools/*.py` utilities (`G-08`). |
 | `1.0.259` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `TST-PRO-186` (`TST-PRO-186.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`) covering `resolved` + `Final Review (Human)` weekly QA sample frame and `draw-weekly-qa-sample` CLI, `Review & Retro` / `Wochen Review & Retro` ceremony exclusion from product strata, and full candidate pool persistence & reproducibility within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.257` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `TST-PRO-184` (`TST-PRO-184.1`–`.3`, `@Tst`-linked in `GoldenScreenshotOutputContractTest`) to `[Verified]` after `GoldenScreenshotOutputContractTest` (`2/2`), `GoldenScreenshotOutputTest` (`2/2`), `StaticTestHygieneContractTest` (`5/5`), `RadarSettingsSectionTest` (`33/33`), `SportingJourneyInsightsUiTest` (`6/6`), `TelemetryMetricGraphHrvUiTest` (`5/5`), and all migrated Robolectric suites passed with `0` modified/untracked files under `docs/`. |
 | `1.0.258` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `TST-PRO-185` (`TST-PRO-185.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_jira_util.py`) covering exact control-plane path auto-escalation, `tools/jira_util.py` verdict-hunk vs unrelated-edit matching, evidence bundle + Jira `tier-a` escalation/advancement, and `qa-audit` origin-tier compatibility. |

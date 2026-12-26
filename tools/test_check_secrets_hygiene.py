@@ -14,6 +14,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import check_secrets_hygiene as csh
+from verify_requirement_governance import tst
 
 
 class TestCheckSecretsHygiene(unittest.TestCase):
@@ -124,6 +125,46 @@ class TestCheckSecretsHygiene(unittest.TestCase):
     def test_live_repository_scan_passes(self):
         findings = csh.scan_repository()
         self.assertEqual(findings, [], f"Unexpected secret findings in live repository: {findings}")
+
+
+class TestAtt10281SecretsHygieneHardening(unittest.TestCase):
+    """TST-PRO-187.5 (ATT-10281): Anthropic/OpenAI/Bearer rules and tightened benign-marker matching."""
+
+    @tst("TST-PRO-187.5")
+    def test_detects_anthropic_openai_and_bearer_tokens_and_rejects_embedded_benign_substrings(self):
+        fake_anthropic = "sk-ant-" + "api03-abcdefghijklmnopqrstuvwxyz123456"
+        fake_openai = "sk-" + "proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"
+        fake_bearer = "Bearer " + "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+        fake_bearer_hyphen_token = "Bearer " + "token-real-secret-12345"
+        fake_bearer_hyphen_header = "Bearer " + "header-real-secret-12345"
+        embedded_example = "STRAVA_CLIENT_SECRET=" + "my_example_real_secret_987654"
+        embedded_dummy = "DROPBOX_APP_KEY=" + "real-dummy-value-123456"
+        leaked_strava_fixture = "client_secret=" + "supersecret123"
+
+        for sample in (
+            fake_anthropic,
+            fake_openai,
+            fake_bearer,
+            fake_bearer_hyphen_token,
+            fake_bearer_hyphen_header,
+            embedded_example,
+            embedded_dummy,
+            leaked_strava_fixture,
+        ):
+            findings = csh.scan_text("app/src/main/LeakedToken.kt", sample)
+            self.assertGreaterEqual(len(findings), 1, f"Expected detection for sample: {sample[:16]}")
+
+        # Prose Bearer terms and Kotlin string interpolation must not trigger false positives
+        prose_and_interp = "\n".join(
+            [
+                "Uses Bearer authentication over TLS.",
+                "PAT Bearer authentication/TLS handling.",
+                "Verify Bearer authorization header handling.",
+                '.addHeader("Authorization", "Bearer $accessToken")',
+                '.addHeader("Authorization", "Bearer ${tokenHolder.token}")',
+            ]
+        )
+        self.assertEqual(csh.scan_text("app/src/main/Client.kt", prose_and_interp), [])
 
 
 if __name__ == "__main__":

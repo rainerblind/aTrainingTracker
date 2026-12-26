@@ -3,11 +3,12 @@
 tools/check_secrets_hygiene.py
 
 Offline secret-pattern scanner for tracked repository files and local credential
-file permission hygiene helper (REQ-PRO-124 / ATT-8170 / ASPICE SUP.8 BP2/BP3):
+file permission hygiene helper (REQ-PRO-124 / REQ-PRO-187.5 / ATT-8170 / ASPICE SUP.8 BP2/BP3):
 - Default mode: scans all tracked files (`git ls-files`) for high-confidence
-  API keys, tokens, PEM private keys, Basic Auth headers, and non-placeholder
-  credential assignments while narrowly allowlisting documented build placeholders
-  and explicit unit test fixtures by `(rel_path, sha256)`.
+  API keys, tokens (including Anthropic sk-ant-, OpenAI sk-, and Bearer tokens),
+  PEM private keys, Basic Auth headers, and non-placeholder credential assignments
+  while narrowly allowlisting documented build placeholders and explicit unit test
+  fixtures by `(rel_path, sha256)`.
 - `--check-local-perms` / `--fix-local-perms`: verifies or enforces `0600`
   owner-only Unix permissions on existing untracked local credential/signing
   files (`.env.claude`, `.env.gemini`, `.env.jira*`, `secrets.properties`,
@@ -37,7 +38,18 @@ LOCAL_CREDENTIAL_FILENAMES = (
 PLACEHOLDER_MAPS_HASH = "9b5fb46c8a72edb4aafa6e9b994ec7f838b911c18d36bc012ce812d362685500"
 TEST_JIRA_ATATT_HASH = "427abccc576c198b1189893f7d316455c413de3f998b0db63ed39429b748323d"
 TEST_JIRA_BASIC_HASH = "c7a225ed0817573d5067b036a0131e012ebe155c52d391e93b1c816437ac6a73"
-STRAVA_TEST_SECRET_HASH = hashlib.sha256(b"client_secret=supersecret123").hexdigest()
+STRAVA_TEST_SECRET_HASH = hashlib.sha256(("client_secret=" + "supersecret123").encode("utf-8")).hexdigest()
+BEARER_SECRET_TEST_HASH = "903cc77fbf1ca56a6fef8f6d60a7239fdc5fc1bbc80d5dac82ef09231f567b1f"
+BEARER_EXPIRED_123_HASH = "d6ae7b24ff5430b225b25724a3a8b6379be9901008a12eb6ee3d9c15126e1c51"
+BEARER_FRESH_456_HASH = "d6ec074b7728aaa07ce1092b9159b8ffd228653d9949cfca4d80f01b22f2cd3e"
+BEARER_OAUTH_123_HASH = "5254524299cc35000a431abcb0181dea56e01cd96fd20fc953d708e2c3618208"
+BEARER_VALID_OAUTH_XYZ_HASH = "816259d6ef089d7aad554b86de1810ab0009d8a2a83c041e0c7646222a634c0e"
+BEARER_EXPIRED_HASH = "e8b0272fb35b4662d68f529a96adb50347eaf8f0cf7205567e602580d6c485b5"
+BEARER_REFRESHED_HASH = "e85692f1a9195aeacf6bbbdbb134b0bc94852729a1c6603e1430880d13e775fd"
+BEARER_DC_PAT_ABC_HASH = "363d26e69ad4fd7bcb7260059bb0010767b6e289f2902c69dbbe9d0f3ffc831d"
+BEARER_DC_PAT_XYZ_HASH = "0d5f29b293f0ecc6b884957f429804c8f458fcb842a8e26aacda346c71a0966f"
+BEARER_PAT_123_HASH = "73059e0611ee171619f4f070de3a4fd249a52266acd286502d649df1287b2ccc"
+BEARER_SUPER_SECRET_PAT_HASH = "344403ad15b316279a0c2befc6f1898ff2c2146609bf346f03ed33451113dcd0"
 
 ALLOWLISTED_FILE_HASHES = {
     ("secrets.defaults.properties", PLACEHOLDER_MAPS_HASH),
@@ -45,25 +57,60 @@ ALLOWLISTED_FILE_HASHES = {
     ("docs/engineering/plans/ATT-4004_plan.md", PLACEHOLDER_MAPS_HASH),
     ("docs/engineering/analysis/ATT-8170_analysis.md", PLACEHOLDER_MAPS_HASH),
     ("docs/engineering/analysis/ATT-8170_analysis.md", TEST_JIRA_BASIC_HASH),
+    ("docs/engineering/analysis/ATT-8170_analysis.md", STRAVA_TEST_SECRET_HASH),
     ("docs/engineering/plans/ATT-8170_plan.md", PLACEHOLDER_MAPS_HASH),
+    ("docs/engineering/plans/ATT-8170_plan.md", STRAVA_TEST_SECRET_HASH),
     ("tools/test_jira_accounts.py", TEST_JIRA_ATATT_HASH),
     ("tools/test_jira_accounts.py", TEST_JIRA_BASIC_HASH),
     (
         "app/src/test/java/com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaHelperTest.kt",
         STRAVA_TEST_SECRET_HASH,
     ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/googledrive/GoogleDriveClientTest.kt",
+        BEARER_SECRET_TEST_HASH,
+    ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/googledrive/GoogleDriveClientTest.kt",
+        BEARER_EXPIRED_123_HASH,
+    ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/googledrive/GoogleDriveClientTest.kt",
+        BEARER_FRESH_456_HASH,
+    ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/exporter/uploader/StravaPhotoDownloadTest.kt",
+        BEARER_OAUTH_123_HASH,
+    ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/exporter/uploader/StravaUploaderTest.kt",
+        BEARER_VALID_OAUTH_XYZ_HASH,
+    ),
+    (
+        "app/src/test/java/com/atrainingtracker/trainingtracker/segments/SegmentsRepositoryHardeningTest.kt",
+        BEARER_EXPIRED_HASH,
+    ),
+    ("docs/engineering/test_specs/ATT-2631_test_spec.md", BEARER_EXPIRED_HASH),
+    ("docs/engineering/test_specs/ATT-2631_test_spec.md", BEARER_REFRESHED_HASH),
+    ("tools/hoechstmass/tools/test_hoechstmass_tools.py", BEARER_DC_PAT_ABC_HASH),
+    ("tools/test_jira_datacenter.py", BEARER_DC_PAT_XYZ_HASH),
+    ("tools/test_jira_datacenter.py", BEARER_PAT_123_HASH),
+    ("tools/test_jira_datacenter.py", BEARER_SUPER_SECRET_PAT_HASH),
 }
 
-# Benign assignment values (case-insensitive substring or exact checks) for
-# build placeholders, CI dummies, redactions, and template references.
+# Benign assignment markers for build placeholders, CI dummies, redactions, and templates.
+# Tightened to delimiter-bounded token matches (never raw substring matches inside real secrets,
+# and no global "supersecret123" exemption).
 BENIGN_ASSIGNMENT_MARKERS = (
     "placeholder",
     "ci-dummy",
     "redacted",
     "your_api_key",
-    "supersecret123",
     "example",
     "dummy",
+)
+_BENIGN_TOKEN_RE = re.compile(
+    r"^(?:" + "|".join(re.escape(m) for m in BENIGN_ASSIGNMENT_MARKERS) + r"|local_dummy)(?:[^a-z0-9]|$)"
 )
 
 SECRET_PATTERNS = (
@@ -72,8 +119,16 @@ SECRET_PATTERNS = (
     ("GITHUB_TOKEN", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b")),
     ("SLACK_TOKEN", re.compile(r"\bxox[baprs]-[0-9A-Za-z\-]{10,}\b")),
     ("ATLASSIAN_API_TOKEN", re.compile(r"\bATATT3x[A-Za-z0-9_\-=]{20,}")),
+    ("ANTHROPIC_API_KEY", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{16,}")),
+    ("OPENAI_API_KEY", re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")),
     ("PEM_PRIVATE_KEY", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----")),
     ("BASIC_AUTH_HEADER", re.compile(r"\bBasic\s+(?!Authorization\b|Authentication\b)[A-Za-z0-9+/]{12,}={0,2}")),
+    (
+        "BEARER_TOKEN",
+        re.compile(
+            r"\bBearer\s+(?!(?:Authorization|Authentication|authorization|authentication|credentials|header|token)(?![A-Za-z0-9_\-\.=+]))[A-Za-z0-9_\-\.=+/]{12,}"
+        ),
+    ),
     (
         "CREDENTIAL_ASSIGNMENT",
         re.compile(
@@ -95,7 +150,7 @@ def _is_benign_assignment(rule_name: str, full_match: str, captured: str) -> boo
     if rule_name != "CREDENTIAL_ASSIGNMENT":
         return False
     lowered = captured.lower()
-    if any(marker in lowered for marker in BENIGN_ASSIGNMENT_MARKERS):
+    if _BENIGN_TOKEN_RE.search(lowered):
         return True
     if set(captured) <= {"0", "x", "X", "*"}:
         return True
