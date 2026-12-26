@@ -115,6 +115,8 @@ class RoutesDatabaseManager private constructor(context: Context) {
     }
 
     companion object {
+        private const val BATCH_SELECT_CHUNK_SIZE = 500
+
         @Volatile
         private var instance: RoutesDatabaseManager? = null
 
@@ -737,6 +739,37 @@ class RoutesDatabaseManager private constructor(context: Context) {
             "${RouteContract.COLUMN_ID} = ?",
             arrayOf(routeId.toString())
         )
+    }
+
+    /**
+     * Atomically updates selection state for multiple routes within a single SQLite transaction
+     * (chunked below SQLite's 999 bind-parameter ceiling; REQ-MAP-088.4).
+     */
+    fun setRoutesSelected(routeIds: Collection<Long>, isSelected: Boolean): Int {
+        val uniqueIds = routeIds.distinct()
+        if (uniqueIds.isEmpty()) return 0
+        val db = getDatabase()
+        val values = ContentValues().apply {
+            put(RouteContract.COLUMN_IS_SELECTED, if (isSelected) 1 else 0)
+        }
+        var updatedRows = 0
+        db.beginTransaction()
+        try {
+            for (chunk in uniqueIds.chunked(BATCH_SELECT_CHUNK_SIZE)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = chunk.map { it.toString() }.toTypedArray()
+                updatedRows += db.update(
+                    RouteContract.TABLE_ROUTES,
+                    values,
+                    "${RouteContract.COLUMN_ID} IN ($placeholders)",
+                    args
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return updatedRows
     }
 
     /**

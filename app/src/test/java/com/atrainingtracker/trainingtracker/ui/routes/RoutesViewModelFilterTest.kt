@@ -171,7 +171,8 @@ class RoutesViewModelFilterTest {
             routesRepository = mockRoutesRepo,
             banalServiceRepository = mockBanalRepo,
             segmentsRepository = mockSegmentsRepo,
-            gpxRouteImporter = mockGpxRouteImporter
+            gpxRouteImporter = mockGpxRouteImporter,
+            defaultDispatcher = testDispatcher
         ).also { activeViewModel = it }
     }
 

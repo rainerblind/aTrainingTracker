@@ -1173,6 +1173,12 @@
     <string name="routes_import_success">%1$d routes imported successfully.</string>
     <string name="routes_import_partial">%1$d routes imported, %2$d failed.</string>
     <string name="routes_import_all_failed">Failed to import routes.</string>
+    <string name="gpx_import_error_no_files">No files provided.</string>
+    <string name="gpx_import_error_no_file">No file provided.</string>
+    <string name="gpx_import_error_parse_failed">Failed to parse route file.</string>
+    <string name="routes_import_partial_skipped">%1$d routes imported, %2$d skipped.</string>
+    <string name="routes_import_all_skipped">All routes skipped.</string>
+    <string name="routes_import_partial_failed_skipped">%1$d routes imported, %2$d skipped, %3$d failed.</string>
     <!-- Batch GPX Route Import Sport Type Selection (REQ-MAP-053 / ATT-4284) -->
     <string name="batch_import_dialog_title_format">Import %1$d Routes</string>
     <string name="batch_import_mode_all">Apply to all</string>

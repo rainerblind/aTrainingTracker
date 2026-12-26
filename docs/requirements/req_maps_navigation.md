@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.79  
+**Version**: 1.0.81  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 96
+**Total Requirements**: 97
 
 ---
 
@@ -888,6 +888,26 @@
   - *Given* Offline OSM is active and an athlete selects a cross-border route whose destination lacks a `.map` pack, *When* opening `RouteOnMapScreen` or `RouteSelectorSheet`, *Then* a non-blocking banner identifies the missing region, streams live percentage progress once tapped, and dismisses cleanly once `OfflineMapTileProviderManager` reloads.
 - **Invariants**: Thread-safe evaluation (`synchronized` cache, off-main-thread `Dispatchers.IO`); `OfflineMapCatalogPolygons` enforces zero interior overlap; `<= 1,500` LoC/file; 9-locale parity in `strings_offline_maps.xml`.
 
+### REQ-MAP-088: Off-Main Route/Segment Matching & 1-Hz Sorting, Reactive Background Routes & Strava State, TurnPromptBanner Re-Arming, Blank-Screen BackHandler Elimination & GPX/Sync Coroutine Hardening [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-088`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RouteOnMapScreen.kt`, `SegmentOnMapScreen.kt`, `StarredSegmentsScreen.kt`, `RoutesViewModel.kt`, `RouteSelectorViewModel.kt`, `SegmentListViewModel.kt`, `TurnPromptBanner.kt`, `RoutesScreen.kt`, `GpxImportViewModel.kt`, `GpxImportActivity.kt`, `RouteTabbedScreen.kt`, `EditRouteScreen.kt`, `RoutesRepository.kt`, `RoutesDatabaseManager.kt`, `strings.xml`
+- **Localization Parity**: All 9 locales (`values*/strings.xml`)
+- **Rationale**: Eliminates Main-thread polyline matching and 1-Hz sorting/auto-detection jank, permanently empty background routes on `SegmentOnMapScreen`, consecutive unnamed turn-cue suppression latches, blank-screen `BackHandler` traps, stuck `ImportState.Saving` / swallowed `CancellationException` / double-submit / hardcoded English GPX import errors, N-write Select-All storms, unkeyed `EditRouteScreen` state, and stale Strava connection checks identified in KW50 Code Review `ATT-10175` (`G-01`–`G-02`, ticket `ATT-10273`).
+- **Description**:
+  1. *Off-Main Spatial Matching, Reactive Background Routes & Background List Sorting/Auto-Detection (`REQ-MAP-088.1`)*: Route and segment map inspection (`RouteOnMapScreen`, `SegmentOnMapScreen`), starred-segment background route overlays (`StarredSegmentsScreen`), and 1-Hz GPS route/segment list sorting and auto-detection (`RoutesViewModel`, `SegmentListViewModel`, `RouteSelectorViewModel`) SHALL execute spatial matching, filtering, sorting, distance calculation, and route auto-detection off the UI main thread while actively observing saved routes for map background context.
+  2. *`TurnPromptBanner` Cue-Identity Re-Arming & Blank-Screen Back-Navigation Recovery (`REQ-MAP-088.2`)*: `TurnPromptBanner`, `RoutesScreen`, and `StarredSegmentsScreen` SHALL re-arm turn cue visibility and countdown auto-dismissal on unique cue identity (position, direction, street name, passed-cue count, approaching, turn-now, and off-route states) and automatically clear stale or removed item selections with unconditional back navigation so neither consecutive unnamed turns nor disappeared list items trap the athlete.
+  3. *`GpxImportViewModel` Save Error Recovery, Cancellation Safety, Double-Submit Guard, Skip/Fail Separation & 9-Locale Errors (`REQ-MAP-088.3`)*: `GpxImportViewModel` and `GpxImportActivity` SHALL recover from route persistence exceptions and `-1L` insert failures into localized error feedback instead of stalling in saving state, propagate coroutine cancellation cleanly, ignore concurrent duplicate submissions, report user-skipped routes separately from failed imports, and resolve all user-facing import errors and batch outcomes from 9-locale string resources.
+  4. *`RoutesViewModel` Sync/Batch Safety, Transactional Select-All, Keyed `EditRouteScreen` & Reactive Strava State (`REQ-MAP-088.4`)*: `RoutesViewModel`, `RouteTabbedScreen`, `EditRouteScreen`, and `SegmentListViewModel` SHALL propagate coroutine cancellation and prevent concurrent Strava route sync re-entry while reporting truthful sync outcomes, persist Select-All selection changes in a single atomic database transaction, reset editor fields whenever the target route identity changes, and reflect Strava account connection changes reactively on `StarredSegmentsScreen`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* active route/segment inspection or 1-Hz GPS ticks, *When* matching, sorting, or auto-detecting routes, *Then* zero CPU-intensive matching or sorting runs on `Dispatchers.Main` and `SegmentOnMapScreen` receives non-empty background routes from `StarredSegmentsScreen`.
+  - *Given* consecutive unnamed same-direction turn cues, a deleted/filtered selected route or segment, a failing GPX save, rapid double-tap Save/Skip/Sync, batch Select-All, or live Strava OAuth state change, *When* triggered, *Then* the second turn cue displays, stale selections return to list view without blank screens, GPX/sync errors are localized and cancellation-safe, Select-All performs one DB transaction, and `SegmentListViewModel` updates Strava status live.
+- **Invariants**: Preserves `@JvmOverloads` ViewModel constructors, `RouteAutoDetector` cooldown semantics, SQLite schema (zero migrations), plain-JVM test safety, `ArchitectureConformanceContractTest` allowlists, `<= 1,500` LoC/file, and 9-locale parity in `values*/strings.xml`.
+
 ---
 
 ## 5. Live Navigation, Follow-Me Camera, Turn-by-Turn, Fork Selection & Return Home
@@ -1495,3 +1515,5 @@
 | `1.0.77` | 2026-12-25 | Lane 2 Escalation Author (`ATT-10231`, `--as agent1`) | `ATT-10231` | Promoted `REQ-GEO-004` (`REQ-GEO-004.1`–`REQ-GEO-004.4`) to `[Verified]` (`748/748` Android targeted/contract tests PASS across `80` suites, `:app:detekt` `0` issues with `-263` baseline burn-down `7,790 -> 7,527`, `:app:compileOpensourceDebugKotlin` PASS, `34/34` ticket Python baseline/evidence tests / `676/676` across `10` suites in `auto_gate.py` PASS, and live `emulator-5554` boot smoke PASS). |
 | `1.0.78` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Added `[Planned]` `REQ-GEO-005` (`REQ-GEO-005.1`–`REQ-GEO-005.4`) for KW50 Findings `G-13`..`G-16` (`ATT-10184`): climb math edge-case hardening, `SegmentHelper` -> `GeoMath` migration (`-2` PMD), `GradeFormatter` (`§1.1`), `SegmentsRepository` encapsulation (`§2.5`), Detekt burn-down, `§5.4`/reflection/`@Tst` test hygiene, and Kover `critical_packages`. |
 | `1.0.79` | 2026-12-25 | Lane 2 Author (`ATT-10251`, `--as agent1`) | `ATT-10251` | Promoted `REQ-GEO-005` (`REQ-GEO-005.1`–`REQ-GEO-005.4`) to `[Verified]` following targeted unit/UI/contract verification (`251/251` PASS across 35 suites including `ClimbTitleLocalizationScreenshotTest`), Python baseline/evidence verification (`35/35` PASS), `check_static_analysis_baselines.py --require-pmd` PASS (`Detekt 7527->7387`, `PMD 60->58`), and `verify_requirement_governance.py` PASS. |
+| `1.0.80` | 2026-12-26 | Lane 2 Author (`ATT-10273`, `--as agent1`) | `ATT-10273` | Added `[Planned]` `REQ-MAP-088` (`REQ-MAP-088.1`–`REQ-MAP-088.4`) for KW50 `ATT-10175` Findings `G-01`–`G-02`: off-Main spatial matching/1-Hz sorting/auto-detection, reactive `StarredSegmentsScreen` routes flow, `TurnPromptBanner` cue-identity re-arming, hoisted blank-screen-free `BackHandler`s, `GpxImportViewModel`/`RoutesViewModel` cancellation/error/double-submit/batch-select-all hardening, keyed `EditRouteScreen` state, reactive Strava connection state, and 9-locale GPX import error/skip strings. |
+| `1.0.81` | 2026-12-26 | Lane 2 Author (`ATT-10273`, `--as agent1`) | `ATT-10273` | Promoted `REQ-MAP-088` (`REQ-MAP-088.1`–`REQ-MAP-088.4`) to `[Verified]` following targeted Tier-1 verification (`248/248 PASS` across `48` suites including `RouteAndSegmentHardeningUiTest`, `RoutesDatabaseManagerBatchSelectionTest`, `GpxImportViewModelTest`, `RoutesViewModelTest`, `RouteSelectorViewModelTest`, `SegmentListViewModelTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `ExceptionHandlingHygieneTest`) and live `emulator-5554` verification (`CRASH_LOG_LINES=0`). |

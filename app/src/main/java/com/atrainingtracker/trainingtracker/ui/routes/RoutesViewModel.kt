@@ -42,11 +42,16 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.util.BaseMappableListViewModel
 import com.atrainingtracker.trainingtracker.ui.util.MappableSortOrder
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,7 +72,8 @@ class RoutesViewModel @JvmOverloads constructor(
     private val routesRepository: RoutesRepository = RoutesRepository.getInstance(application),
     private val banalServiceRepository: BANALServiceRepository = BANALServiceRepository.getInstance(application),
     private val segmentsRepository: SegmentsRepository = SegmentsRepository.getInstance(application),
-    private val gpxRouteImporter: GpxRouteImporter = GpxRouteImporter(application)
+    private val gpxRouteImporter: GpxRouteImporter = GpxRouteImporter(application),
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : BaseMappableListViewModel<RouteWithPath, RouteSortOrder>(
     application,
     RouteSortOrder.DISTANCE_TO_USER,
@@ -174,11 +180,12 @@ class RoutesViewModel @JvmOverloads constructor(
                 }
             }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     fun setFilterCriteria(criteria: RouteFilterCriteria) {
         viewModelScope.launch {
@@ -201,6 +208,16 @@ class RoutesViewModel @JvmOverloads constructor(
     fun toggleRouteSelection(routeId: Long, isSelected: Boolean) {
         viewModelScope.launch {
             routesRepository.toggleRouteSelection(routeId, isSelected)
+        }
+    }
+
+    /**
+     * Updates map selection state for [routeIds] in a single transactional write (REQ-MAP-088.4).
+     */
+    fun setRoutesSelected(routeIds: Collection<Long>, isSelected: Boolean) {
+        if (routeIds.isEmpty()) return
+        viewModelScope.launch {
+            routesRepository.setRoutesSelected(routeIds, isSelected)
         }
     }
 
@@ -228,12 +245,13 @@ class RoutesViewModel @JvmOverloads constructor(
     }
 
     fun syncStravaRoutes() {
+        if (!_isSyncingStrava.compareAndSet(false, true)) return
         viewModelScope.launch {
-            _isSyncingStrava.value = true
             try {
-                routesRepository.syncRoutesFromStrava()
-                _syncStravaStatus.value = true
+                val synced = routesRepository.syncRoutesFromStrava()
+                _syncStravaStatus.value = synced
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 _syncStravaStatus.value = false
             } finally {
                 _isSyncingStrava.value = false
@@ -262,42 +280,61 @@ class RoutesViewModel @JvmOverloads constructor(
      */
     fun importRoutesBatch(uris: List<Uri>, sportType: BSportType = BSportType.UNKNOWN) {
         if (uris.isEmpty()) return
+        val total = uris.size
+        if (!_batchImportProgress.compareAndSet(null, BatchImportProgress(current = 1, total = total))) return
         viewModelScope.launch {
             var imported = 0
             var failed = 0
-            val total = uris.size
-            for ((index, uri) in uris.withIndex()) {
-                _batchImportProgress.value = BatchImportProgress(current = index + 1, total = total)
-                try {
-                    val result = gpxRouteImporter.importRouteFromGpx(uri)
-                    if (result.isSuccess) {
-                        val data = result.getOrNull()
-                        if (data != null) {
-                            val targetSummary = if (sportType != BSportType.UNKNOWN) {
-                                data.summary.copy(bSportType = sportType)
+            var completedNormally = false
+            try {
+                for ((index, uri) in uris.withIndex()) {
+                    _batchImportProgress.value = BatchImportProgress(current = index + 1, total = total)
+                    try {
+                        val result = gpxRouteImporter.importRouteFromGpx(uri)
+                        if (result.isSuccess) {
+                            val data = result.getOrNull()
+                            if (data != null) {
+                                val targetSummary = if (sportType != BSportType.UNKNOWN) {
+                                    data.summary.copy(bSportType = sportType)
+                                } else {
+                                    data.summary
+                                }
+                                val insertedId = routesRepository.insertRoute(
+                                    targetSummary,
+                                    data.pathPoints,
+                                    data.waypoints
+                                )
+                                if (insertedId != -1L) {
+                                    imported++
+                                } else {
+                                    failed++
+                                }
                             } else {
-                                data.summary
+                                failed++
                             }
-                            routesRepository.insertRoute(targetSummary, data.pathPoints, data.waypoints)
-                            imported++
                         } else {
+                            val err = result.exceptionOrNull()
+                            if (err is CancellationException) throw err
+                            Log.w(TAG, "Failed to parse route from $uri: ${err?.message}")
                             failed++
                         }
-                    } else {
-                        Log.w(TAG, "Failed to parse route from $uri: ${result.exceptionOrNull()?.message}")
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        Log.w(TAG, "Exception importing route from $uri: ${e.message}", e)
                         failed++
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Exception importing route from $uri: ${e.message}", e)
-                    failed++
                 }
+                completedNormally = true
+            } finally {
+                _batchImportProgress.value = null
             }
-            _batchImportProgress.value = null
-            _batchImportResult.value = BatchImportResult(
-                importedCount = imported,
-                failedCount = failed,
-                totalCount = total
-            )
+            if (completedNormally) {
+                _batchImportResult.value = BatchImportResult(
+                    importedCount = imported,
+                    failedCount = failed,
+                    totalCount = total
+                )
+            }
         }
     }
 

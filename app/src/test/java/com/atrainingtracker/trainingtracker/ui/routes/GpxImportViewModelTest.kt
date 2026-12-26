@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.routes
 import com.atrainingtracker.trainingtracker.testing.Tst
 
 import android.net.Uri
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
@@ -33,6 +34,8 @@ import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -83,7 +86,7 @@ class GpxImportViewModelTest {
         viewModel.handleIntent(null)
         assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Error)
         val error = viewModel.uiState as GpxImportViewModel.ImportState.Error
-        assertEquals("No file provided", error.message)
+        assertEquals(R.string.gpx_import_error_no_file, error.messageResId)
     }
 
     @Test
@@ -128,7 +131,8 @@ class GpxImportViewModelTest {
 
         assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Error)
         val error = viewModel.uiState as GpxImportViewModel.ImportState.Error
-        assertEquals("Corrupted GPX XML", error.message)
+        assertEquals(R.string.gpx_import_error_parse_failed, error.messageResId)
+        assertEquals("Corrupted GPX XML", error.detailMessage)
     }
 
     @Test
@@ -198,7 +202,7 @@ class GpxImportViewModelTest {
         viewModel.handleBatchUris(emptyList())
         assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Error)
         val error = viewModel.uiState as GpxImportViewModel.ImportState.Error
-        assertEquals("No files provided", error.message)
+        assertEquals(R.string.gpx_import_error_no_files, error.messageResId)
     }
 
     @Test
@@ -392,16 +396,123 @@ class GpxImportViewModelTest {
         viewModel.saveCurrentIndividualRoute(updatedSummary3)
         advanceUntilIdle()
 
-        // Assert terminal state is BatchSuccess
+        // Assert terminal state is BatchSuccess with skipped separated from failed
         assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.BatchSuccess)
         val terminalState = viewModel.uiState as GpxImportViewModel.ImportState.BatchSuccess
         assertEquals(2, terminalState.importedCount)
-        assertEquals(1, terminalState.failedCount)
+        assertEquals(0, terminalState.failedCount)
+        assertEquals(1, terminalState.skippedCount)
 
         // Verify repository invocations: Route 1 and Route 3 inserted; Route 2 NOT inserted
         coVerify(exactly = 1) { mockRepository.insertRoute(updatedSummary1, points1, emptyList()) }
         coVerify(exactly = 0) { mockRepository.insertRoute(match { it.externalId == "2.gpx" }, any(), any()) }
         coVerify(exactly = 1) { mockRepository.insertRoute(updatedSummary3, points3, emptyList()) }
+    }
+
+    @Tst("TST-MAP-088.3")
+    @Test
+    fun testSaveRouteFailureAndDoubleSubmitAndCancellationAndSkipSeparation_tstMap088_3() = runTest(testDispatcher) {
+        val summary = RouteSummary(
+            id = 0, externalId = "save.gpx", name = "Save Route", description = "",
+            isSelected = false, distance = 1000.0, elevationGain = 10.0,
+            bSportType = BSportType.BIKE, source = RouteSource.LOCAL_GPX
+        )
+        val points = listOf(PathPoint(0.0, LatLng(48.0, 11.0), 500.0))
+
+        // 1. DB exception transitions to localized Error (never stuck in Saving)
+        coEvery { mockRepository.insertRoute(summary, points, emptyList()) } throws IllegalStateException("Disk full")
+        viewModel.saveRoute(summary, points)
+        advanceUntilIdle()
+        val dbError = viewModel.uiState as GpxImportViewModel.ImportState.Error
+        assertEquals(R.string.route_saved_failed, dbError.messageResId)
+        assertEquals("Disk full", dbError.detailMessage)
+
+        // 2. insertRoute returning -1L transitions to localized Error
+        coEvery { mockRepository.insertRoute(summary, points, emptyList()) } returns -1L
+        viewModel.saveRoute(summary, points)
+        advanceUntilIdle()
+        val minusOneError = viewModel.uiState as GpxImportViewModel.ImportState.Error
+        assertEquals(R.string.route_saved_failed, minusOneError.messageResId)
+
+        // 3. Double-submit guard on saveRoute ignores second tap while Saving
+        val saveGate = CompletableDeferred<Long>()
+        coEvery { mockRepository.insertRoute(summary, points, emptyList()) } coAnswers { saveGate.await() }
+        viewModel.saveRoute(summary, points)
+        viewModel.saveRoute(summary, points)
+        saveGate.complete(99L)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Success)
+        coVerify(exactly = 3) { mockRepository.insertRoute(summary, points, emptyList()) }
+
+        // 4. handleBatchUris counts -1L as failed and guards double-submit
+        val uri1 = mockk<Uri>()
+        val uri2 = mockk<Uri>()
+        val batchGate = CompletableDeferred<Result<RouteImportResult>>()
+        coEvery { mockImporter.importRouteFromGpx(uri1) } coAnswers { batchGate.await() }
+        coEvery { mockImporter.importRouteFromGpx(uri2) } returns Result.success(RouteImportResult(summary, points))
+        coEvery { mockRepository.insertRoute(any(), any(), any()) } returns -1L
+        viewModel.handleBatchUris(listOf(uri1, uri2))
+        viewModel.handleBatchUris(listOf(uri1, uri2))
+        batchGate.complete(Result.success(RouteImportResult(summary, points)))
+        advanceUntilIdle()
+        val batchState = viewModel.uiState as GpxImportViewModel.ImportState.BatchSuccess
+        assertEquals(0, batchState.importedCount)
+        assertEquals(2, batchState.failedCount)
+        assertEquals(0, batchState.skippedCount)
+        coVerify(exactly = 1) { mockImporter.importRouteFromGpx(uri1) }
+    }
+
+    @Tst("TST-MAP-088.3")
+    @Test
+    fun testCancellationExceptionPropagation_andIndividualMinusOneAndDoubleSubmit_tstMap088_3() = runTest(testDispatcher) {
+        val uri1 = mockk<Uri>()
+        val uri2 = mockk<Uri>()
+        val summary1 = RouteSummary(
+            id = 0, externalId = "1.gpx", name = "Route 1", description = "",
+            isSelected = false, distance = 1000.0, elevationGain = 10.0,
+            bSportType = BSportType.BIKE, source = RouteSource.LOCAL_GPX
+        )
+        val summary2 = summary1.copy(externalId = "2.gpx", name = "Route 2")
+        val points = listOf(PathPoint(0.0, LatLng(48.0, 11.0), 500.0))
+
+        // 1. Result.failure(CancellationException) in handleIntent does NOT transition to Error
+        coEvery { mockImporter.importRouteFromGpx(uri1) } returns Result.failure(CancellationException("cancelled"))
+        viewModel.handleIntent(uri1)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Loading)
+
+        // 2. Result.failure(CancellationException) in handleBatchUris does NOT emit BatchSuccess
+        coEvery { mockImporter.importRouteFromGpx(uri1) } returns Result.failure(CancellationException("batch cancelled"))
+        viewModel.handleBatchUris(listOf(uri1, uri2))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.BatchProgress)
+
+        // 3. Individual flow: -1L insert increments failedCount, double-submit ignored, CancellationException does NOT advance index
+        coEvery { mockImporter.importRouteFromGpx(uri1) } returns Result.success(RouteImportResult(summary1, points))
+        coEvery { mockImporter.importRouteFromGpx(uri2) } returns Result.success(RouteImportResult(summary2, points))
+        val firstSaveGate = CompletableDeferred<Long>()
+        coEvery { mockRepository.insertRoute(summary1, points, emptyList()) } coAnswers { firstSaveGate.await() }
+        coEvery { mockRepository.insertRoute(summary2, points, emptyList()) } throws CancellationException("save cancelled")
+
+        viewModel.startIndividualImport(listOf(uri1, uri2))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.EditingIndividual)
+
+        // Double-tap save + skip while saving are ignored
+        viewModel.saveCurrentIndividualRoute(summary1)
+        viewModel.saveCurrentIndividualRoute(summary1)
+        viewModel.skipCurrentIndividualRoute()
+        firstSaveGate.complete(-1L) // DB returns -1L -> failedCount = 1, advances to route 2
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockRepository.insertRoute(summary1, points, emptyList()) }
+        val editing2 = viewModel.uiState as GpxImportViewModel.ImportState.EditingIndividual
+        assertEquals(2, editing2.current)
+
+        // CancellationException during route 2 save must NOT advance index or emit BatchSuccess
+        viewModel.saveCurrentIndividualRoute(summary2)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState is GpxImportViewModel.ImportState.Saving)
     }
 }
 

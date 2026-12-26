@@ -106,7 +106,8 @@ fun RouteTabbedScreen(
     onApplyFilterCriteria: (RouteFilterCriteria) -> Unit = {},
     onClearAllFilters: () -> Unit = {},
     onUpdateFilterCriteria: ((RouteFilterCriteria) -> RouteFilterCriteria) -> Unit = {},
-    onMenuClick: (() -> Unit)? = null
+    onMenuClick: (() -> Unit)? = null,
+    onToggleBatchSelection: ((List<Long>, Boolean) -> Unit)? = null
 ) {
     val tabs = rememberRouteSportTabs()
     val scope = rememberCoroutineScope()
@@ -140,8 +141,8 @@ fun RouteTabbedScreen(
             )
             RouteTabbedCollapsingHeader(
                 tabs, pagerState, routesInCurrentTab, connection.appBarOffset, isSyncing, sortOrder,
-                isLocationAvailable, filterCriteria, onMenuClick, onToggleSelection, onImportClick,
-                onSyncStravaClick, onSortOrderChange, { showFilterBottomSheet = true },
+                isLocationAvailable, filterCriteria, onMenuClick, onToggleSelection, onToggleBatchSelection,
+                onImportClick, onSyncStravaClick, onSortOrderChange, { showFilterBottomSheet = true },
                 { index -> scope.launch { pagerState.animateScrollToPage(index) } },
                 onUpdateFilterCriteria, onClearAllFilters
             )
@@ -235,6 +236,7 @@ private fun RouteTabbedCollapsingHeader(
     filterCriteria: RouteFilterCriteria,
     onMenuClick: (() -> Unit)?,
     onToggleSelection: (Long, Boolean) -> Unit,
+    onToggleBatchSelection: ((List<Long>, Boolean) -> Unit)?,
     onImportClick: () -> Unit,
     onSyncStravaClick: () -> Unit,
     onSortOrderChange: (RouteSortOrder) -> Unit,
@@ -256,6 +258,7 @@ private fun RouteTabbedCollapsingHeader(
                 filterCriteria = filterCriteria,
                 onMenuClick = onMenuClick,
                 onToggleSelection = onToggleSelection,
+                onToggleBatchSelection = onToggleBatchSelection,
                 onImportClick = onImportClick,
                 onSyncStravaClick = onSyncStravaClick,
                 onSortOrderChange = onSortOrderChange,
@@ -294,6 +297,7 @@ private fun RouteTabbedTitleBar(
     filterCriteria: RouteFilterCriteria,
     onMenuClick: (() -> Unit)?,
     onToggleSelection: (Long, Boolean) -> Unit,
+    onToggleBatchSelection: ((List<Long>, Boolean) -> Unit)?,
     onImportClick: () -> Unit,
     onSyncStravaClick: () -> Unit,
     onSortOrderChange: (RouteSortOrder) -> Unit,
@@ -334,6 +338,7 @@ private fun RouteTabbedTitleBar(
                 isLocationAvailable = isLocationAvailable,
                 filterCriteria = filterCriteria,
                 onToggleSelection = onToggleSelection,
+                onToggleBatchSelection = onToggleBatchSelection,
                 onImportClick = onImportClick,
                 onSyncStravaClick = onSyncStravaClick,
                 onSortOrderChange = onSortOrderChange,
@@ -351,6 +356,7 @@ private fun RouteTabbedTitleActions(
     isLocationAvailable: Boolean,
     filterCriteria: RouteFilterCriteria,
     onToggleSelection: (Long, Boolean) -> Unit,
+    onToggleBatchSelection: ((List<Long>, Boolean) -> Unit)?,
     onImportClick: () -> Unit,
     onSyncStravaClick: () -> Unit,
     onSortOrderChange: (RouteSortOrder) -> Unit,
@@ -362,7 +368,11 @@ private fun RouteTabbedTitleActions(
             RouteSelectAllSwitch(
                 isAllSelected = isAllSelected,
                 onCheckedChange = { checked ->
-                    routesInCurrentTab.forEach { onToggleSelection(it.summary.id, checked) }
+                    if (onToggleBatchSelection != null) {
+                        onToggleBatchSelection(routesInCurrentTab.map { it.summary.id }, checked)
+                    } else {
+                        routesInCurrentTab.forEach { onToggleSelection(it.summary.id, checked) }
+                    }
                 }
             )
         }

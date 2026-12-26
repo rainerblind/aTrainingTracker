@@ -429,6 +429,18 @@ class RoutesRepository internal constructor(
     }
 
     /**
+     * Atomically updates selection state for multiple routes in one database transaction and one flow refresh
+     * (REQ-MAP-088.4).
+     */
+    suspend fun setRoutesSelected(routeIds: Collection<Long>, isSelected: Boolean) {
+        if (routeIds.isEmpty()) return
+        withContext(ioDispatcher) {
+            routesDb.setRoutesSelected(routeIds, isSelected)
+            refreshRoutesInternal()
+        }
+    }
+
+    /**
      * Deletes a route, cleans up associated climbs, clears active navigation if matching,
      * reconciles orphaned known start locations (`REQ-DAT-016.3`), and refreshes flows.
      */
