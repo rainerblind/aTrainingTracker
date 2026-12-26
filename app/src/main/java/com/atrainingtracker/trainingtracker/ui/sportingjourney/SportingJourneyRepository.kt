@@ -19,13 +19,16 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.content.Context
+import android.content.res.Resources
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
@@ -40,15 +43,41 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToLong
+
+/**
+ * Executes a recoverable SQLite or cross-DB metadata read while strictly rethrowing
+ * [CancellationException] and never swallowing JVM [Error]s (`REQ-SPT-010.3`).
+ */
+internal inline fun <T> runRecoverableSql(fallback: T, block: () -> T): T = try {
+    block()
+} catch (ce: CancellationException) {
+    throw ce
+} catch (_: SQLiteException) {
+    fallback
+} catch (_: Exception) {
+    fallback
+}
+
+private data class HiddenGemsExtremaTotals(
+    val cadenceRidesCount: Int = 0,
+    val totalRevolutions: Long = 0L,
+    val hrWorkoutsCount: Int = 0,
+    val totalHeartbeats: Long = 0L,
+    val powerWorkoutsCount: Int = 0,
+    val totalMechanicalKj: Double = 0.0
+)
 
 /**
  * Offline SQLite repository aggregating athlete retrospective data for "The Trophy Vault" (REQ-SPT-002).
@@ -62,7 +91,7 @@ class SportingJourneyRepository internal constructor(
     private val isImperialProvider: () -> Boolean = {
         try {
             TrainingApplication.getUnit() == MyUnits.IMPERIAL
-        } catch (_: Throwable) {
+        } catch (_: RuntimeException) {
             false
         }
     },
@@ -97,8 +126,9 @@ class SportingJourneyRepository internal constructor(
      * Loads the distinct calendar years available in [WorkoutSummaries] on [Dispatchers.IO].
      */
     suspend fun getAvailableYears(): List<Int> = withContext(Dispatchers.IO) {
+        ensureActive()
         val years = mutableListOf<Int>()
-        val db = try { dbManager.database } catch (_: Throwable) { return@withContext emptyList() }
+        val db = runRecoverableSql(null) { dbManager.database } ?: return@withContext emptyList()
         if (!db.isOpen) return@withContext emptyList()
 
         val query = """
@@ -108,7 +138,7 @@ class SportingJourneyRepository internal constructor(
             ORDER BY yr DESC
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(query, null).use { cursor ->
                 val yrIdx = cursor.getColumnIndex("yr")
                 while (cursor.moveToNext()) {
@@ -120,27 +150,27 @@ class SportingJourneyRepository internal constructor(
                     }
                 }
             }
-        } catch (_: Throwable) {
-            // Safe fallback
         }
         years
     }
 
     /**
-     * Loads complete retrospective journey data for the given [horizon] and [sportFilter].
+     * Loads complete retrospective journey data for the given [horizon] and [sportFilter]
+     * with cooperative `ensureActive()` cancellation checkpoints (`REQ-SPT-002`, `REQ-SPT-010.3`).
      */
     suspend fun loadJourneyData(
         horizon: SportingHorizon = SportingHorizon.AllTime,
         sportFilter: SportingSportFilter = SportingSportFilter.ALL
     ): SportingJourneyData = withContext(Dispatchers.IO) {
-        val db = try { dbManager.database } catch (_: Throwable) {
-            return@withContext SportingJourneyData(horizon = horizon, sportFilter = sportFilter)
-        }
+        ensureActive()
+        val db = runRecoverableSql(null) { dbManager.database }
+            ?: return@withContext SportingJourneyData(horizon = horizon, sportFilter = sportFilter)
         if (!db.isOpen) {
             return@withContext SportingJourneyData(horizon = horizon, sportFilter = sportFilter)
         }
 
         val availableYears = getAvailableYears()
+        ensureActive()
 
         // 1. Build SQL where filter fragments
         val whereClauses = mutableListOf("${WorkoutSummaries.FINISHED} = 1")
@@ -198,7 +228,7 @@ class SportingJourneyRepository internal constructor(
             WHERE $whereSql
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(heroQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     totalWorkouts = cursor.getInt(cursor.getColumnIndexOrThrow("total_count"))
@@ -210,7 +240,8 @@ class SportingJourneyRepository internal constructor(
                     maxElevationM = cursor.getInt(cursor.getColumnIndexOrThrow("max_elev"))
                 }
             }
-        } catch (_: Throwable) {}
+        }
+        ensureActive()
 
         // Recurring route cluster math: count only recurring clusters with repeat visits (COUNT(*) >= 3)
         var recurringRoutesCount = 0
@@ -228,14 +259,15 @@ class SportingJourneyRepository internal constructor(
             )
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(recurringQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     recurringRoutesCount = cursor.getInt(cursor.getColumnIndexOrThrow("recurring_cluster_count"))
                     ritualCount = cursor.getInt(cursor.getColumnIndexOrThrow("recurring_workouts_count"))
                 }
             }
-        } catch (_: Throwable) {}
+        }
+        ensureActive()
 
         val explorerCount = (totalWorkouts - ritualCount).coerceAtLeast(0)
 
@@ -256,91 +288,15 @@ class SportingJourneyRepository internal constructor(
             favoriteRoutesCount = recurringRoutesCount
         )
 
-        // 3. Hidden Gems: Cadence (suppressed on Running; bike-only for ALL)
-        var cadenceRidesCount = 0
-        var totalRevolutions = 0L
-
-        if (sportFilter != SportingSportFilter.RUNNING) {
-            val cadenceSportCondition = if (sportFilter == SportingSportFilter.ALL) {
-                " AND w.${WorkoutSummaries.B_SPORT} = 'BIKE'"
-            } else ""
-
-            val cadenceQuery = """
-                SELECT
-                    COUNT(DISTINCT w.${WorkoutSummaries.C_ID}) AS cadence_cnt,
-                    IFNULL(SUM(e.${WorkoutSummaries.VALUE} * (w.${WorkoutSummaries.TIME_ACTIVE_s} / 60.0)), 0.0) AS total_revs
-                FROM ${WorkoutSummaries.TABLE} w
-                INNER JOIN ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID}
-                WHERE $whereSqlJoined$cadenceSportCondition
-                  AND e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.CADENCE.name}'
-                  AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.AVG.name}'
-                  AND e.${WorkoutSummaries.VALUE} > 0 AND e.${WorkoutSummaries.VALUE} <= 250
-            """.trimIndent()
-
-            try {
-                db.rawQuery(cadenceQuery, argsArray).use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        cadenceRidesCount = cursor.getInt(cursor.getColumnIndexOrThrow("cadence_cnt"))
-                        totalRevolutions = cursor.getDouble(cursor.getColumnIndexOrThrow("total_revs")).toLong()
-                    }
-                }
-            } catch (_: Throwable) {}
-        }
-
-        // 4. Hidden Gems: Heart Rate
-        var hrWorkoutsCount = 0
-        var totalHeartbeats = 0L
-        val hrQuery = """
-            SELECT
-                COUNT(DISTINCT w.${WorkoutSummaries.C_ID}) AS hr_cnt,
-                IFNULL(SUM(e.${WorkoutSummaries.VALUE} * (w.${WorkoutSummaries.TIME_ACTIVE_s} / 60.0)), 0.0) AS total_beats
-            FROM ${WorkoutSummaries.TABLE} w
-            INNER JOIN ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID}
-            WHERE $whereSqlJoined
-              AND e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.HR.name}'
-              AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.AVG.name}'
-              AND e.${WorkoutSummaries.VALUE} >= 30 AND e.${WorkoutSummaries.VALUE} <= 240
-        """.trimIndent()
-
-        try {
-            db.rawQuery(hrQuery, argsArray).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    hrWorkoutsCount = cursor.getInt(cursor.getColumnIndexOrThrow("hr_cnt"))
-                    totalHeartbeats = cursor.getDouble(cursor.getColumnIndexOrThrow("total_beats")).toLong()
-                }
-            }
-        } catch (_: Throwable) {}
-
-        // 5. Hidden Gems: Mechanical Work / Power
-        var powerWorkoutsCount = 0
-        var totalMechanicalKj = 0.0
-        val powerSubquery = """
-            SELECT
-                COUNT(*) AS pwr_cnt,
-                IFNULL(SUM(workout_kj), 0.0) AS sum_kj
-            FROM (
-                SELECT
-                    w.${WorkoutSummaries.C_ID},
-                    COALESCE(
-                        MAX(CASE WHEN e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.WORK_KJ.name}' AND e.${WorkoutSummaries.EXTREMA_TYPE} IN ('END', 'AVG', 'MAX') THEN e.${WorkoutSummaries.VALUE} END),
-                        MAX(CASE WHEN e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.POWER.name}' AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.AVG.name}' AND e.${WorkoutSummaries.VALUE} > 0 AND e.${WorkoutSummaries.VALUE} <= 2000 THEN (e.${WorkoutSummaries.VALUE} * w.${WorkoutSummaries.TIME_ACTIVE_s} / 1000.0) END)
-                    ) AS workout_kj
-                FROM ${WorkoutSummaries.TABLE} w
-                INNER JOIN ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID}
-                WHERE $whereSqlJoined
-                GROUP BY w.${WorkoutSummaries.C_ID}
-                HAVING workout_kj IS NOT NULL AND workout_kj > 0
-            )
-        """.trimIndent()
-
-        try {
-            db.rawQuery(powerSubquery, argsArray).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    powerWorkoutsCount = cursor.getInt(cursor.getColumnIndexOrThrow("pwr_cnt"))
-                    totalMechanicalKj = cursor.getDouble(cursor.getColumnIndexOrThrow("sum_kj"))
-                }
-            }
-        } catch (_: Throwable) {}
+        // 3-5. Consolidated Hidden Gems scan (Cadence + HR + Mechanical Work/Power) in 1 ExtremumValues JOIN
+        val extremaTotals = queryConsolidatedHiddenGemsExtrema(db, whereSqlJoined, argsArray, sportFilter)
+        ensureActive()
+        val cadenceRidesCount = extremaTotals.cadenceRidesCount
+        val totalRevolutions = extremaTotals.totalRevolutions
+        val hrWorkoutsCount = extremaTotals.hrWorkoutsCount
+        val totalHeartbeats = extremaTotals.totalHeartbeats
+        val powerWorkoutsCount = extremaTotals.powerWorkoutsCount
+        val totalMechanicalKj = extremaTotals.totalMechanicalKj
 
         val mechanicalKwh = SportingJourneyCalculator.calculateKwhFromKj(totalMechanicalKj)
         val ebikeKm = SportingJourneyCalculator.calculateEbikeKm(mechanicalKwh)
@@ -358,13 +314,13 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(hourQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     mostActiveHour = cursor.getInt(cursor.getColumnIndexOrThrow("hr_start"))
                 }
             }
-        } catch (_: Throwable) {}
+        }
 
         var mostActiveDow: Int? = null
         val dowQuery = """
@@ -376,16 +332,16 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(dowQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     mostActiveDow = cursor.getInt(cursor.getColumnIndexOrThrow("dow"))
                 }
             }
-        } catch (_: Throwable) {}
+        }
+        ensureActive()
 
-        val earlyMorningStarts = queryEarlyMorningCount(db, whereSql, argsArray)
-        val winterWorkoutsCount = queryWinterWorkoutCount(db, whereSql, argsArray)
+        val (earlyMorningStarts, winterWorkoutsCount) = queryChronotypeCounts(db, whereSql, argsArray)
 
         val ritualPct = SportingJourneyCalculator.calculateRitualPercentage(ritualCount, totalWorkouts)
 
@@ -427,13 +383,13 @@ class SportingJourneyRepository internal constructor(
             WHERE ${WorkoutSummaries.FINISHED} = 1 AND ${WorkoutSummaries.TIME_START} IS NOT NULL
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(globalLifetimeQuery, null).use { cursor ->
                 if (cursor.moveToFirst()) {
                     globalFirstWorkoutDateStr = cursor.getString(cursor.getColumnIndexOrThrow("global_first_time"))
                 }
             }
-        } catch (_: Throwable) {}
+        }
 
         var firstWorkoutDateFormatted: String? = null
         var daysSinceFirst = 0L
@@ -447,10 +403,11 @@ class SportingJourneyRepository internal constructor(
                     val diffMs = System.currentTimeMillis() - parsedDate.time
                     daysSinceFirst = TimeUnit.MILLISECONDS.toDays(diffMs).coerceAtLeast(1)
                 }
-            } catch (_: Throwable) {
+            } catch (_: ParseException) {
                 firstWorkoutDateFormatted = lifetimeDateStr
             }
         }
+        ensureActive()
 
         // Milestone 1: First Recorded Workout
         val firstWorkoutQuery = """
@@ -461,7 +418,7 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(firstWorkoutQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     val wId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
@@ -486,7 +443,7 @@ class SportingJourneyRepository internal constructor(
                     )
                 }
             }
-        } catch (_: Throwable) {}
+        }
 
         // Milestone 2: Longest Single Workout
         var longestWorkoutId: Long? = null
@@ -500,7 +457,7 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(longestQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     longestWorkoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
@@ -529,7 +486,7 @@ class SportingJourneyRepository internal constructor(
                     )
                 }
             }
-        } catch (_: Throwable) {}
+        }
 
         // Milestone 3: Highest Single Climb
         var highestClimbWorkoutId: Long? = null
@@ -543,7 +500,7 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(climbQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     highestClimbWorkoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
@@ -564,7 +521,7 @@ class SportingJourneyRepository internal constructor(
                     )
                 }
             }
-        } catch (_: Throwable) {}
+        }
 
         // Milestone 4: Busiest Month
         val monthQuery = """
@@ -576,7 +533,7 @@ class SportingJourneyRepository internal constructor(
             LIMIT 1
         """.trimIndent()
 
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(monthQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     val ym = cursor.getString(cursor.getColumnIndexOrThrow("ym"))
@@ -601,9 +558,25 @@ class SportingJourneyRepository internal constructor(
                     )
                 }
             }
-        } catch (_: Throwable) {}
+        }
+        ensureActive()
 
         // 8. Achievement Trophies (Sport-adaptive, progress rings, and Races & Epics — REQ-SPT-003, ATT-9841)
+        val insightFilter = InsightQueryFilter(
+            horizon = horizon,
+            sportFilter = sportFilter,
+            whereSql = whereSql,
+            whereSqlJoined = whereSqlJoined,
+            argsArray = argsArray
+        )
+        val insightSchema = buildInsightQuerySchema()
+        val distinctActiveDates = SportingJourneyInsightQueries.queryDistinctActiveLocalDates(
+            db = db,
+            schema = insightSchema,
+            filter = insightFilter
+        )
+        ensureActive()
+
         val badgeSchema = WorkoutSummaryQuerySchema(
             table = WorkoutSummaries.TABLE,
             idCol = WorkoutSummaries.C_ID,
@@ -616,27 +589,19 @@ class SportingJourneyRepository internal constructor(
             epicCol = WorkoutSummaries.EPIC
         )
         val bikeStats = SportingJourneyBadgeQueries.queryBikeBadgeStats(
-            db,
-            badgeSchema,
-            whereSql,
-            argsArray,
-            sportFilter
+            db, badgeSchema, whereSql, argsArray, sportFilter
         )
-        val runStats = SportingJourneyBadgeQueries.queryRunBadgeStats(db, badgeSchema, whereSql, argsArray, sportFilter)
-        val longestStreakWeeks = SportingJourneyBadgeQueries.queryLongestActiveWeekStreak(
-            db,
-            badgeSchema,
-            whereSql,
-            argsArray
+        val runStats = SportingJourneyBadgeQueries.queryRunBadgeStats(
+            db, badgeSchema, whereSql, argsArray, sportFilter
+        )
+        val longestStreakWeeks = SportingJourneyBadgeQueries.computeLongestActiveWeekStreak(
+            distinctActiveDates.orEmpty()
         )
         val raceStats = SportingJourneyBadgeQueries.queryRaceBadgeStats(
-            db,
-            badgeSchema,
-            whereSqlJoined,
-            whereSql,
-            argsArray
+            db, badgeSchema, whereSqlJoined, whereSql, argsArray
         )
         val epicStats = SportingJourneyBadgeQueries.queryEpicBadgeStats(db, badgeSchema, whereSql, argsArray)
+        ensureActive()
         val achievements = SportingJourneyBadgeCatalog.buildAchievements(
             context = context,
             input = BadgeEvaluationInput(
@@ -676,40 +641,20 @@ class SportingJourneyRepository internal constructor(
         )
 
         val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
-        val insightFilter = InsightQueryFilter(
-            horizon = horizon,
-            sportFilter = sportFilter,
-            whereSql = whereSql,
-            whereSqlJoined = whereSqlJoined,
-            argsArray = argsArray
-        )
-        val visualCharts = loadVisualCharts(
-            db = db,
-            filter = insightFilter,
-            totalElevationM = totalElevationM,
-            locale = locale
-        )
+        ensureActive()
+        val visualCharts = loadVisualCharts(db, insightSchema, insightFilter, totalElevationM, locale)
+        ensureActive()
         val personalInsights = loadPersonalInsights(
-            context = context,
-            db = db,
-            filter = insightFilter,
-            totalWorkouts = totalWorkouts,
-            locale = locale,
-            today = todayProvider(),
-            photoFileExists = photoFileExists
+            context, db, insightSchema, insightFilter, totalWorkouts, locale, todayProvider(), distinctActiveDates,
+            photoFileExists
         )
-        val sensorTelemetry = loadSensorTelemetrySection(
-            context = context,
-            db = db,
-            filter = insightFilter,
-            totalWorkouts = totalWorkouts
-        )
+        ensureActive()
+        val sensorTelemetry = loadSensorTelemetrySection(context, db, insightSchema, insightFilter, totalWorkouts)
+        ensureActive()
         val physiologyEvolution = loadPhysiologyEvolutionSection(
-            context = context,
-            db = db,
-            filter = insightFilter,
-            totalWorkouts = totalWorkouts
+            context, db, insightSchema, insightFilter, totalWorkouts
         )
+        ensureActive()
 
         SportingJourneyData(
             horizon = horizon,
@@ -732,51 +677,28 @@ class SportingJourneyRepository internal constructor(
         )
     }
 
-    private fun queryEarlyMorningCount(
+    private fun queryChronotypeCounts(
         db: SQLiteDatabase,
         whereSql: String,
         argsArray: Array<String>?
-    ): Int {
-        val earlyQuery = """
-            SELECT COUNT(*) AS early_cnt
+    ): Pair<Int, Int> {
+        val query = """
+            SELECT
+                IFNULL(SUM(CASE WHEN CAST(strftime('%H', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) < $EARLY_MORNING_HOUR_CUTOFF THEN 1 ELSE 0 END), 0) AS early_cnt,
+                IFNULL(SUM(CASE WHEN strftime('%m', ${WorkoutSummaries.TIME_START}, 'localtime') IN ('11', '12', '01', '02', '03') THEN 1 ELSE 0 END), 0) AS winter_cnt
             FROM ${WorkoutSummaries.TABLE}
             WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
-              AND CAST(strftime('%H', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) < $EARLY_MORNING_HOUR_CUTOFF
         """.trimIndent()
-        return querySingleInt(db, earlyQuery, argsArray, "early_cnt")
-    }
-
-    private fun queryWinterWorkoutCount(
-        db: SQLiteDatabase,
-        whereSql: String,
-        argsArray: Array<String>?
-    ): Int {
-        val winterQuery = """
-            SELECT COUNT(*) AS winter_cnt
-            FROM ${WorkoutSummaries.TABLE}
-            WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
-              AND strftime('%m', ${WorkoutSummaries.TIME_START}, 'localtime') IN ('11', '12', '01', '02', '03')
-        """.trimIndent()
-        return querySingleInt(db, winterQuery, argsArray, "winter_cnt")
-    }
-
-    private fun querySingleInt(
-        db: SQLiteDatabase,
-        query: String,
-        argsArray: Array<String>?,
-        columnName: String
-    ): Int {
-        var result = 0
-        try {
+        return runRecoverableSql(0 to 0) {
             db.rawQuery(query, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    result = cursor.getInt(cursor.getColumnIndexOrThrow(columnName))
+                    cursor.getInt(cursor.getColumnIndexOrThrow("early_cnt")) to
+                        cursor.getInt(cursor.getColumnIndexOrThrow("winter_cnt"))
+                } else {
+                    0 to 0
                 }
             }
-        } catch (_: Throwable) {
-            result = 0
         }
-        return result
     }
 
     private fun formatDbDate(
@@ -787,7 +709,7 @@ class SportingJourneyRepository internal constructor(
         if (rawDate.isNullOrBlank()) return null
         return try {
             dbDateFormat.parse(rawDate)?.let { displayDateFormat.format(it) } ?: rawDate
-        } catch (_: Throwable) {
+        } catch (_: ParseException) {
             rawDate
         }
     }
@@ -797,42 +719,109 @@ class SportingJourneyRepository internal constructor(
         decimals: Int,
         isImperial: Boolean,
         locale: Locale
-    ): String {
-        val pattern = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
-        val value = if (isImperial) {
-            distanceMeters / BANALService.METER_PER_MILE
-        } else {
-            distanceMeters / METERS_PER_KM
-        }
-        val unit = if (isImperial) "mi" else "km"
-        return "${String.format(locale, pattern, value)} $unit"
-    }
+    ): String = DistanceFormatter().formatWithPrecision(
+        meters = distanceMeters,
+        decimals = decimals,
+        unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC,
+        locale = locale
+    )
 
     private fun formatMilestoneElevation(
         elevationMeters: Int,
         isImperial: Boolean,
         locale: Locale
-    ): String {
-        val value = if (isImperial) {
-            (elevationMeters / BANALService.METER_PER_FOOT).roundToLong()
-        } else {
-            elevationMeters.toLong()
-        }
-        val unit = if (isImperial) "ft" else "m"
-        return "${String.format(locale, "%,d", value)} $unit"
-    }
+    ): String = AltitudeFormatter().formatWholeWithUnits(
+        meters = elevationMeters.toDouble(),
+        unit = if (isImperial) MyUnits.IMPERIAL else MyUnits.METRIC,
+        locale = locale
+    )
 
-    private fun safeGetString(resId: Int, fallback: String): String {
-        return try {
-            context.getString(resId)
-        } catch (_: Throwable) {
-            fallback
-        }
+    private fun safeGetString(resId: Int, fallback: String): String = try {
+        context.getString(resId)
+    } catch (_: Resources.NotFoundException) {
+        fallback
+    } catch (_: RuntimeException) {
+        fallback
     }
 }
 
 private const val MONTHS_IN_YEAR = 12
 private const val REPO_METERS_PER_KM = 1000.0
+private const val ACTIVE_DEVICES_SQL_CHUNK_SIZE = 500
+private const val SECONDS_PER_MINUTE = 60.0
+private const val MAX_CADENCE_RPM = 250
+private const val MIN_HR_BPM = 30
+private const val MAX_HR_BPM = 240
+private const val MAX_POWER_WATTS = 2000
+
+private fun queryConsolidatedHiddenGemsExtrema(
+    db: SQLiteDatabase,
+    whereSqlJoined: String,
+    argsArray: Array<String>?,
+    sportFilter: SportingSportFilter
+): HiddenGemsExtremaTotals {
+    val query = buildHiddenGemsExtremaSql(whereSqlJoined, sportFilter)
+    return runRecoverableSql(HiddenGemsExtremaTotals()) {
+        db.rawQuery(query, argsArray).use { cursor ->
+            if (cursor.moveToFirst()) {
+                HiddenGemsExtremaTotals(
+                    cadenceRidesCount = cursor.getInt(cursor.getColumnIndexOrThrow("cadence_cnt")),
+                    totalRevolutions = cursor.getDouble(cursor.getColumnIndexOrThrow("total_revs")).toLong(),
+                    hrWorkoutsCount = cursor.getInt(cursor.getColumnIndexOrThrow("hr_cnt")),
+                    totalHeartbeats = cursor.getDouble(cursor.getColumnIndexOrThrow("total_beats")).toLong(),
+                    powerWorkoutsCount = cursor.getInt(cursor.getColumnIndexOrThrow("pwr_cnt")),
+                    totalMechanicalKj = cursor.getDouble(cursor.getColumnIndexOrThrow("sum_kj"))
+                )
+            } else {
+                HiddenGemsExtremaTotals()
+            }
+        }
+    }
+}
+
+private fun buildHiddenGemsExtremaSql(whereSqlJoined: String, sportFilter: SportingSportFilter): String {
+    val includeCadence = sportFilter != SportingSportFilter.RUNNING
+    val cadGuard = if (sportFilter == SportingSportFilter.ALL) "w.${WorkoutSummaries.B_SPORT} = 'BIKE' AND " else ""
+    val st = "e.${WorkoutSummaries.SENSOR_TYPE}"
+    val et = "e.${WorkoutSummaries.EXTREMA_TYPE}"
+    val v = "e.${WorkoutSummaries.VALUE}"
+    val cadCond = "${cadGuard}$st = '${SensorType.CADENCE.name}' AND $et = '${ExtremaType.AVG.name}' " +
+        "AND $v > 0 AND $v <= $MAX_CADENCE_RPM"
+    val hasCadExpr = if (includeCadence) "MAX(CASE WHEN $cadCond THEN 1 ELSE 0 END)" else "0"
+    val cadRevsExpr = if (includeCadence) {
+        "IFNULL(SUM(CASE WHEN $cadCond THEN $v * " +
+            "(w.${WorkoutSummaries.TIME_ACTIVE_s} / $SECONDS_PER_MINUTE) ELSE 0.0 END), 0.0)"
+    } else {
+        "0.0"
+    }
+    return """
+        SELECT
+            IFNULL(SUM(has_cad), 0) AS cadence_cnt, IFNULL(SUM(cad_revs), 0.0) AS total_revs,
+            IFNULL(SUM(has_hr), 0) AS hr_cnt, IFNULL(SUM(hr_beats), 0.0) AS total_beats,
+            IFNULL(SUM(CASE WHEN workout_kj IS NOT NULL AND workout_kj > 0 THEN 1 ELSE 0 END), 0) AS pwr_cnt,
+            IFNULL(SUM(CASE WHEN workout_kj IS NOT NULL AND workout_kj > 0 THEN workout_kj ELSE 0.0 END), 0.0) AS sum_kj
+        FROM (
+            SELECT
+                w.${WorkoutSummaries.C_ID}, $hasCadExpr AS has_cad, $cadRevsExpr AS cad_revs,
+                MAX(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.AVG.name}'
+                         AND $v >= $MIN_HR_BPM AND $v <= $MAX_HR_BPM THEN 1 ELSE 0 END) AS has_hr,
+                IFNULL(SUM(CASE WHEN $st = '${SensorType.HR.name}' AND $et = '${ExtremaType.AVG.name}'
+                                AND $v >= $MIN_HR_BPM AND $v <= $MAX_HR_BPM
+                                THEN $v * (w.${WorkoutSummaries.TIME_ACTIVE_s} / $SECONDS_PER_MINUTE) ELSE 0.0 END), 0.0) AS hr_beats,
+                COALESCE(
+                    MAX(CASE WHEN $st = '${SensorType.WORK_KJ.name}' AND $et IN ('END', 'AVG', 'MAX') THEN $v END),
+                    MAX(CASE WHEN $st = '${SensorType.POWER.name}' AND $et = '${ExtremaType.AVG.name}'
+                             AND $v > 0 AND $v <= $MAX_POWER_WATTS
+                             THEN ($v * w.${WorkoutSummaries.TIME_ACTIVE_s} / $REPO_METERS_PER_KM) END)
+                ) AS workout_kj
+            FROM ${WorkoutSummaries.TABLE} w
+            INNER JOIN ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID}
+            WHERE $whereSqlJoined
+              AND $st IN ('${SensorType.CADENCE.name}', '${SensorType.HR.name}', '${SensorType.WORK_KJ.name}', '${SensorType.POWER.name}')
+            GROUP BY w.${WorkoutSummaries.C_ID}
+        )
+    """.trimIndent()
+}
 
 private fun queryMonthlyDistanceKm(
     db: SQLiteDatabase,
@@ -846,10 +835,8 @@ private fun queryMonthlyDistanceKm(
         WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
         GROUP BY mo
     """.trimIndent()
-    return try {
+    return runRecoverableSql(emptyList()) {
         db.rawQuery(query, argsArray).use { cursor -> readMonthlyDistanceCursor(cursor) }
-    } catch (_: Throwable) {
-        emptyList()
     }
 }
 
@@ -905,15 +892,18 @@ private fun buildInsightQuerySchema(): InsightQuerySchema = InsightQuerySchema(
     photoCaptionCol = WorkoutSummaries.PHOTO_CAPTION
 )
 
-private fun loadVisualCharts(
+private suspend fun loadVisualCharts(
     db: SQLiteDatabase,
+    schema: InsightQuerySchema,
     filter: InsightQueryFilter,
     totalElevationM: Int,
     locale: Locale
 ): SportingVisualChartsData {
-    val schema = buildInsightQuerySchema()
+    currentCoroutineContext().ensureActive()
     val circadian = SportingJourneyChartQueries.queryCircadianDistribution(db, schema, filter)
+    currentCoroutineContext().ensureActive()
     val rhythm = SportingJourneyChartQueries.queryRhythmSeries(db, schema, filter)
+    currentCoroutineContext().ensureActive()
     val highestAlt = if (totalElevationM > 0) {
         SportingJourneyChartQueries.queryHighestAltitudePoint(db, schema, filter, locale)
     } else {
@@ -930,68 +920,48 @@ private fun loadVisualCharts(
     )
 }
 
-private fun loadPersonalInsights(
+@Suppress("LongParameterList")
+private suspend fun loadPersonalInsights(
     context: Context,
     db: SQLiteDatabase,
+    schema: InsightQuerySchema,
     filter: InsightQueryFilter,
     totalWorkouts: Int,
     locale: Locale,
     today: LocalDate,
+    distinctActiveDates: List<LocalDate>?,
     photoFileExists: (String) -> Boolean
 ): SportingPersonalInsights {
-    val schema = buildInsightQuerySchema()
+    currentCoroutineContext().ensureActive()
     val equipmentById = loadEquipmentMetaMap(context)
     val clusterMetaById = loadClusterMetaMap(context)
     val envelopes = SportingJourneySpatialQueries.queryWorkoutEnvelopes(db, schema, filter)
-
+    currentCoroutineContext().ensureActive()
+    val racesAndEpics = SportingJourneyInsightQueries.queryRaceAndEpicSpotlight(
+        db, schema, filter, locale, photoFileExists
+    )
+    currentCoroutineContext().ensureActive()
+    val streaks = SportingJourneyInsightQueries.computeConsistencyStreaks(distinctActiveDates, today)
+    val gearCompanion = SportingJourneyInsightQueries.queryGearCompanion(db, schema, filter) { equipmentById[it] }
+    val commuteImpact = SportingJourneyInsightQueries.queryCommuteImpact(db, schema, filter)
+    currentCoroutineContext().ensureActive()
+    val climbsSummary = SportingJourneySpatialQueries.buildClimbsSummary(
+        loadCategorizedClimbsMeta(context), envelopes, filter, totalWorkouts
+    )
+    val temperatureExtremes = SportingJourneyInsightQueries.queryTemperatureExtremes(db, schema, filter, locale)
+    currentCoroutineContext().ensureActive()
+    val geographicFootprint = SportingJourneySpatialQueries.buildGeographicFootprint(
+        db, schema, filter, envelopes, loadKnownLocationsMeta(context), { clusterMetaById[it] }, totalWorkouts
+    )
+    currentCoroutineContext().ensureActive()
+    val photoMemories = SportingJourneyInsightQueries.queryPhotoMemories(db, schema, filter, locale, photoFileExists)
     return SportingPersonalInsights(
-        racesAndEpics = SportingJourneyInsightQueries.queryRaceAndEpicSpotlight(
-            db = db,
-            schema = schema,
-            filter = filter,
-            locale = locale,
-            photoFileExists = photoFileExists
-        ),
-        streaks = SportingJourneyInsightQueries.queryConsistencyStreaks(
-            db = db,
-            schema = schema,
-            filter = filter,
-            today = today
-        ),
-        gearCompanion = SportingJourneyInsightQueries.queryGearCompanion(
-            db = db,
-            schema = schema,
-            filter = filter,
-            equipmentLookup = { id -> equipmentById[id] }
-        ),
-        commuteImpact = SportingJourneyInsightQueries.queryCommuteImpact(db, schema, filter),
-        climbsSummary = SportingJourneySpatialQueries.buildClimbsSummary(
-            allClimbs = loadCategorizedClimbsMeta(context),
-            envelopes = envelopes,
-            filter = filter,
-            totalWorkouts = totalWorkouts
-        ),
-        temperatureExtremes = SportingJourneyInsightQueries.queryTemperatureExtremes(db, schema, filter, locale),
-        geographicFootprint = SportingJourneySpatialQueries.buildGeographicFootprint(
-            db = db,
-            schema = schema,
-            filter = filter,
-            envelopes = envelopes,
-            knownLocations = loadKnownLocationsMeta(context),
-            clusterLookup = { clusterId -> clusterMetaById[clusterId] },
-            totalWorkouts = totalWorkouts
-        ),
-        photoMemories = SportingJourneyInsightQueries.queryPhotoMemories(
-            db = db,
-            schema = schema,
-            filter = filter,
-            locale = locale,
-            photoFileExists = photoFileExists
-        )
+        racesAndEpics, streaks, gearCompanion, commuteImpact, climbsSummary,
+        temperatureExtremes, geographicFootprint, photoMemories
     )
 }
 
-private fun loadEquipmentMetaMap(context: Context): Map<Long, EquipmentMeta> = try {
+private fun loadEquipmentMetaMap(context: Context): Map<Long, EquipmentMeta> = runRecoverableSql(emptyMap()) {
     EquipmentDbHelper.getInstance(context)
         .getEquipmentItems(false)
         .associate { item ->
@@ -1001,19 +971,15 @@ private fun loadEquipmentMetaMap(context: Context): Map<Long, EquipmentMeta> = t
                 sportType = item.sportType?.name
             )
         }
-} catch (_: Throwable) {
-    emptyMap()
 }
 
-private fun loadCategorizedClimbsMeta(context: Context): List<ClimbMeta> = try {
+private fun loadCategorizedClimbsMeta(context: Context): List<ClimbMeta> = runRecoverableSql(emptyList()) {
     val climbsDb = ClimbsDatabaseManager.getInstance(context).database
     if (!climbsDb.isOpen) {
         emptyList()
     } else {
         readCategorizedClimbsFromDb(climbsDb)
     }
-} catch (_: Throwable) {
-    emptyList()
 }
 
 private fun readCategorizedClimbsFromDb(climbsDb: SQLiteDatabase): List<ClimbMeta> {
@@ -1068,7 +1034,7 @@ private fun readCategorizedClimbsFromDb(climbsDb: SQLiteDatabase): List<ClimbMet
     return result
 }
 
-private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = try {
+private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = runRecoverableSql(emptyList()) {
     KnownLocationsDatabaseManager.getInstance(context)
         .allLocations
         .map { loc ->
@@ -1081,11 +1047,9 @@ private fun loadKnownLocationsMeta(context: Context): List<KnownLocationMeta> = 
                 isHome = loc.isHome
             )
         }
-} catch (_: Throwable) {
-    emptyList()
 }
 
-private fun loadClusterMetaMap(context: Context): Map<Long, ClusterMeta> = try {
+private fun loadClusterMetaMap(context: Context): Map<Long, ClusterMeta> = runRecoverableSql(emptyMap()) {
     WorkoutClusterDatabaseManager.getInstance(context)
         .getAllClusters()
         .associate { cluster ->
@@ -1095,21 +1059,22 @@ private fun loadClusterMetaMap(context: Context): Map<Long, ClusterMeta> = try {
                 refDistanceMeters = cluster.refDistance
             )
         }
-} catch (_: Throwable) {
-    emptyMap()
 }
 
-private fun loadSensorTelemetrySection(
+private suspend fun loadSensorTelemetrySection(
     context: Context,
     db: SQLiteDatabase,
+    schema: InsightQuerySchema,
     filter: InsightQueryFilter,
     totalWorkouts: Int
 ): SportingSensorTelemetry {
     if (totalWorkouts <= 0) return SportingSensorTelemetry()
-    val schema = buildInsightQuerySchema()
+    currentCoroutineContext().ensureActive()
     val filteredIds = SportingJourneyTelemetryQueries.queryFilteredWorkoutIds(db, schema, filter)
+    currentCoroutineContext().ensureActive()
     val deviceMeta = loadDeviceProtocolMetaMap(context)
     val activeLinks = loadActiveDeviceLinks(context, filteredIds)
+    currentCoroutineContext().ensureActive()
     return SportingJourneyTelemetryQueries.loadSensorTelemetry(
         db = db,
         schema = schema,
@@ -1121,15 +1086,17 @@ private fun loadSensorTelemetrySection(
     )
 }
 
-private fun loadPhysiologyEvolutionSection(
+private suspend fun loadPhysiologyEvolutionSection(
     context: Context,
     db: SQLiteDatabase,
+    schema: InsightQuerySchema,
     filter: InsightQueryFilter,
     totalWorkouts: Int
 ): SportingPhysiologyEvolution {
     if (totalWorkouts <= 0) return SportingPhysiologyEvolution()
-    val schema = buildInsightQuerySchema()
+    currentCoroutineContext().ensureActive()
     val hrvSamples = loadHrvReadinessSamples(context)
+    currentCoroutineContext().ensureActive()
     return SportingJourneyTelemetryQueries.loadPhysiologyEvolution(
         db = db,
         schema = schema,
@@ -1140,7 +1107,7 @@ private fun loadPhysiologyEvolutionSection(
     )
 }
 
-private fun loadDeviceProtocolMetaMap(context: Context): Map<Long, DeviceProtocolMeta> = try {
+private fun loadDeviceProtocolMetaMap(context: Context): Map<Long, DeviceProtocolMeta> = runRecoverableSql(emptyMap()) {
     val nonTelemetryTypes = setOf(
         DeviceType.DUMMY,
         DeviceType.ALL,
@@ -1164,50 +1131,49 @@ private fun loadDeviceProtocolMetaMap(context: Context): Map<Long, DeviceProtoco
             bucket?.let { device.id to DeviceProtocolMeta(device.id, it) }
         }
         .toMap()
-} catch (_: Throwable) {
-    emptyMap()
 }
 
-private fun loadActiveDeviceLinks(
+internal suspend fun loadActiveDeviceLinks(
     context: Context,
     filteredWorkoutIds: Set<Long>
 ): List<ActiveDeviceLink> {
-    if (filteredWorkoutIds.isEmpty()) return emptyList()
-    return try {
-        val activeDb = ActiveDevicesDbHelper.getInstance(context).readableDatabase
-        if (!activeDb.isOpen) {
-            emptyList()
-        } else {
+    val links = mutableListOf<ActiveDeviceLink>()
+    val activeDb = if (filteredWorkoutIds.isNotEmpty()) {
+        runRecoverableSql(null) { ActiveDevicesDbHelper.getInstance(context).readableDatabase }
+            ?.takeIf { it.isOpen }
+    } else {
+        null
+    }
+    if (activeDb != null) {
+        for (chunk in filteredWorkoutIds.chunked(ACTIVE_DEVICES_SQL_CHUNK_SIZE)) {
+            currentCoroutineContext().ensureActive()
+            val placeholders = chunk.joinToString(",") { "?" }
             val query = "SELECT ${ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID}, " +
                 "${ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID} " +
-                "FROM ${ActiveDevicesDbHelper.ActiveDevices.TABLE}"
-            activeDb.rawQuery(query, null).use { cursor ->
-                readFilteredActiveDeviceLinks(cursor, filteredWorkoutIds)
+                "FROM ${ActiveDevicesDbHelper.ActiveDevices.TABLE} " +
+                "WHERE ${ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID} IN ($placeholders)"
+            val args = Array(chunk.size) { idx -> chunk[idx].toString() }
+            runRecoverableSql(Unit) {
+                activeDb.rawQuery(query, args).use { cursor -> appendActiveDeviceLinks(cursor, links) }
             }
-        }
-    } catch (_: Throwable) {
-        emptyList()
-    }
-}
-
-private fun readFilteredActiveDeviceLinks(
-    cursor: android.database.Cursor,
-    filteredWorkoutIds: Set<Long>
-): List<ActiveDeviceLink> {
-    val wIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID)
-    val dIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID)
-    if (wIdx < 0 || dIdx < 0) return emptyList()
-    val links = mutableListOf<ActiveDeviceLink>()
-    while (cursor.moveToNext()) {
-        val wid = cursor.getLong(wIdx)
-        if (wid in filteredWorkoutIds) {
-            links.add(ActiveDeviceLink(wid, cursor.getLong(dIdx)))
         }
     }
     return links
 }
 
-private fun loadHrvReadinessSamples(context: Context): List<HrvReadinessSample> = try {
+private fun appendActiveDeviceLinks(
+    cursor: android.database.Cursor,
+    outLinks: MutableList<ActiveDeviceLink>
+) {
+    val wIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID)
+    val dIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID)
+    if (wIdx < 0 || dIdx < 0) return
+    while (cursor.moveToNext()) {
+        outLinks.add(ActiveDeviceLink(cursor.getLong(wIdx), cursor.getLong(dIdx)))
+    }
+}
+
+private fun loadHrvReadinessSamples(context: Context): List<HrvReadinessSample> = runRecoverableSql(emptyList()) {
     val entries = HrvReadinessDatabaseManager.getInstance(context).getAllEntries()
     val byDate = LinkedHashMap<String, HrvReadinessSample>()
     val ordered = entries.sortedWith(
@@ -1227,6 +1193,4 @@ private fun loadHrvReadinessSamples(context: Context): List<HrvReadinessSample> 
         }
     }
     byDate.values.toList()
-} catch (_: Throwable) {
-    emptyList()
 }

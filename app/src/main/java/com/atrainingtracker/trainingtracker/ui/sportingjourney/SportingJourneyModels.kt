@@ -23,16 +23,13 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
  */
 sealed interface SportingHorizon {
     val key: String
-    val label: String
 
     data object AllTime : SportingHorizon {
         override val key: String = "ALL_TIME"
-        override val label: String = "All-Time"
     }
 
     data class Year(val year: Int) : SportingHorizon {
         override val key: String = year.toString()
-        override val label: String = year.toString()
     }
 }
 

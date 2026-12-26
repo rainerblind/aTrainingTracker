@@ -21,15 +21,20 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -238,5 +243,96 @@ class SportingJourneyShareDispatchTest {
         }
 
         assertNull("Cancellation must not trigger spurious text/plain fallback intent", dispatchedIntent)
+    }
+
+    @Tst("TST-SPT-014.2")
+    @Test
+    fun testWritePassportPngToCache_atomicFailurePreservesExistingAndCleansTemp_tstSpt014_2() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val data = sampleData()
+        val validBitmap = SportingJourneyCardRenderer.renderBitmapSync(
+            context = context,
+            data = data,
+            tier = SupporterTier.GOLD,
+            theme = PassportCardTheme.DARK_OBSIDIAN,
+            isImperial = false,
+            locale = Locale.US
+        )
+        val initialFile = SportingJourneyShareHelper.writePassportPngToCache(context, validBitmap)
+        val initialBytes = initialFile.readBytes()
+        assertTrue("Initial PNG must be non-empty", initialBytes.size > 1024)
+
+        // 1. Failing compress() must throw IOException, leave ZERO .tmp files, and keep prior valid PNG intact
+        val failingBitmap = mockk<Bitmap>()
+        every { failingBitmap.isRecycled } returns false
+        every { failingBitmap.compress(Bitmap.CompressFormat.PNG, 100, any()) } returns false
+
+        try {
+            SportingJourneyShareHelper.writePassportPngToCache(context, failingBitmap)
+            fail("Expected IOException when Bitmap.compress returns false")
+        } catch (_: IOException) {
+            // Expected
+        }
+        val sharedDir = File(context.cacheDir, SportingJourneyShareHelper.SHARED_JOURNEY_DIR)
+        val leftoverTemps = sharedDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
+        assertTrue("No temporary .tmp files may remain after failed export, found: $leftoverTemps", leftoverTemps.isEmpty())
+        assertArrayEquals(
+            "Existing valid athlete_passport.png must remain intact after failed atomic write",
+            initialBytes,
+            initialFile.readBytes()
+        )
+
+        // 2. Recycled bitmap must fail fast before creating or corrupting cache files
+        validBitmap.recycle()
+        try {
+            SportingJourneyShareHelper.writePassportPngToCache(context, validBitmap)
+            fail("Expected IOException for recycled bitmap")
+        } catch (_: IOException) {
+            // Expected
+        }
+        assertArrayEquals(initialBytes, initialFile.readBytes())
+
+        // 3. Forwarded isImperial & locale propagate consistently to BOTH image caption AND text fallback
+        val deContext = StressLocaleComposeTestHelper.createLocalizedContext(context, "de", fontScale = 1.0f)
+        val freshBitmap = Bitmap.createBitmap(64, 80, Bitmap.Config.ARGB_8888)
+        var imageChooser: Intent? = null
+        val imageResult = SportingJourneyShareHelper.sharePassportImage(
+            context = deContext,
+            bitmap = freshBitmap,
+            data = data,
+            tier = SupporterTier.GOLD,
+            isImperial = true,
+            locale = Locale.GERMANY,
+            ioDispatcher = Dispatchers.Unconfined,
+            pngWriter = { _, bmp -> SportingJourneyShareHelper.writePassportPngToCache(context, bmp) },
+            uriResolver = { _, file ->
+                Uri.parse("content://${context.packageName}.fileprovider/shared_journey/${file.name}")
+            },
+            intentDispatcher = { _, intent -> imageChooser = intent }
+        )
+        assertEquals(ShareDispatchResult.IMAGE_SHARED, imageResult)
+        val imageCaption = extractParcelableIntent(requireNotNull(imageChooser))
+            ?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue("Image caption must use forwarded Imperial miles & German decimal comma: $imageCaption", imageCaption.contains("2.616,3 mi"))
+        assertTrue("Image caption must localize Gold tier in German: $imageCaption", imageCaption.contains("GOLD-SPONSOR"))
+
+        var fallbackChooser: Intent? = null
+        val fallbackResult = SportingJourneyShareHelper.sharePassportImage(
+            context = deContext,
+            bitmap = freshBitmap,
+            data = data,
+            tier = SupporterTier.GOLD,
+            isImperial = true,
+            locale = Locale.GERMANY,
+            ioDispatcher = Dispatchers.Unconfined,
+            pngWriter = { _, _ -> throw IOException("Disk full") },
+            intentDispatcher = { _, intent -> fallbackChooser = intent }
+        )
+        assertEquals(ShareDispatchResult.TEXT_FALLBACK, fallbackResult)
+        val fallbackText = extractParcelableIntent(requireNotNull(fallbackChooser))
+            ?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue("Fallback text must preserve forwarded Imperial units & German locale: $fallbackText", fallbackText.contains("2.616,3 mi"))
+        assertTrue("Fallback text must localize Gold tier in German: $fallbackText", fallbackText.contains("GOLD-SPONSOR"))
+        freshBitmap.recycle()
     }
 }

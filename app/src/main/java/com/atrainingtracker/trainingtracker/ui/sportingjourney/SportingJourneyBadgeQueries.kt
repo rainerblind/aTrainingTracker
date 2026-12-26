@@ -20,9 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -170,22 +172,29 @@ internal object SportingJourneyBadgeQueries {
             ORDER BY ${schema.distanceCol} DESC
             LIMIT 1
         """.trimIndent()
-        var workoutId: Long? = null
-        var name: String? = null
-        var maxKm = 0.0
-        try {
+        return runRecoverableSql(LongestSportWorkout(workoutId = null, name = null, distanceKm = 0.0)) {
             db.rawQuery(longestQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(schema.idCol))
-                    name = cursor.getString(cursor.getColumnIndexOrThrow(schema.nameCol))
-                    maxKm = cursor.getDouble(cursor.getColumnIndexOrThrow(schema.distanceCol)) /
-                        QUERY_METERS_PER_KM
+                    LongestSportWorkout(
+                        workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(schema.idCol)),
+                        name = cursor.getString(cursor.getColumnIndexOrThrow(schema.nameCol)),
+                        distanceKm = cursor.getDouble(cursor.getColumnIndexOrThrow(schema.distanceCol)) /
+                            QUERY_METERS_PER_KM
+                    )
+                } else {
+                    LongestSportWorkout(workoutId = null, name = null, distanceKm = 0.0)
                 }
             }
-        } catch (_: Throwable) {
-            // Safe fallback
         }
-        return LongestSportWorkout(workoutId = workoutId, name = name, distanceKm = maxKm)
+    }
+
+    /**
+     * Computes the longest consecutive active ISO week streak from pre-fetched [localDates],
+     * eliminating duplicate `SELECT DISTINCT date(...)` scans (`REQ-SPT-010.3`).
+     */
+    fun computeLongestActiveWeekStreak(localDates: Collection<LocalDate>): Int {
+        val weeks = localDates.map { date -> date.with(DayOfWeek.MONDAY).toEpochDay() / QUERY_DAYS_PER_WEEK }
+        return SportingJourneyCalculator.calculateLongestConsecutiveWeeks(weeks)
     }
 
     fun queryLongestActiveWeekStreak(
@@ -200,10 +209,8 @@ internal object SportingJourneyBadgeQueries {
             WHERE $whereSql AND ${schema.timeStartCol} IS NOT NULL
             ORDER BY local_day ASC
         """.trimIndent()
-        val weeks = try {
+        val weeks = runRecoverableSql(emptyList()) {
             db.rawQuery(query, argsArray).use { cursor -> readEpochWeeks(cursor) }
-        } catch (_: Throwable) {
-            emptyList()
         }
         return SportingJourneyCalculator.calculateLongestConsecutiveWeeks(weeks)
     }
@@ -241,7 +248,9 @@ internal object SportingJourneyBadgeQueries {
         """.trimIndent()
         return try {
             db.rawQuery(joinedQuery, argsArray).use { cursor -> parseRaceBadgeCursor(cursor) }
-        } catch (_: Throwable) {
+        } catch (_: SQLiteException) {
+            queryTaggedRacesFallback(db, schema, whereSql, argsArray)
+        } catch (_: IllegalArgumentException) {
             queryTaggedRacesFallback(db, schema, whereSql, argsArray)
         }
     }
@@ -269,26 +278,25 @@ internal object SportingJourneyBadgeQueries {
                      ${schema.timeStartCol} DESC
             LIMIT 1
         """.trimIndent()
-        var workoutId: Long? = null
-        var epicName: String? = null
-        var distanceKm = 0.0
-        try {
+        val standout = runRecoverableSql(LongestSportWorkout(null, null, 0.0)) {
             db.rawQuery(bestQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(schema.idCol))
-                    epicName = cursor.getString(cursor.getColumnIndexOrThrow(schema.nameCol))
-                    distanceKm = cursor.getDouble(cursor.getColumnIndexOrThrow(schema.distanceCol)) /
-                        QUERY_METERS_PER_KM
+                    LongestSportWorkout(
+                        workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(schema.idCol)),
+                        name = cursor.getString(cursor.getColumnIndexOrThrow(schema.nameCol)),
+                        distanceKm = cursor.getDouble(cursor.getColumnIndexOrThrow(schema.distanceCol)) /
+                            QUERY_METERS_PER_KM
+                    )
+                } else {
+                    LongestSportWorkout(null, null, 0.0)
                 }
             }
-        } catch (_: Throwable) {
-            // Safe fallback
         }
         return EpicBadgeStats(
             epicCount = epicCount,
-            standoutEpicWorkoutId = workoutId,
-            standoutEpicName = epicName,
-            standoutEpicDistanceKm = distanceKm
+            standoutEpicWorkoutId = standout.workoutId,
+            standoutEpicName = standout.name,
+            standoutEpicDistanceKm = standout.distanceKm
         )
     }
 
@@ -408,10 +416,8 @@ internal object SportingJourneyBadgeQueries {
             WHERE $whereSql AND ${schema.raceCol} = 1
             ORDER BY ${schema.timeStartCol} DESC
         """.trimIndent()
-        return try {
+        return runRecoverableSql(RaceBadgeStats()) {
             db.rawQuery(fallbackQuery, argsArray).use { cursor -> readTaggedRacesCursor(cursor, schema) }
-        } catch (_: Throwable) {
-            RaceBadgeStats()
         }
     }
 
@@ -440,7 +446,7 @@ internal object SportingJourneyBadgeQueries {
         return try {
             val date = LocalDate.parse(dayStr)
             date.with(DayOfWeek.MONDAY).toEpochDay() / QUERY_DAYS_PER_WEEK
-        } catch (_: Throwable) {
+        } catch (_: DateTimeParseException) {
             null
         }
     }
@@ -450,12 +456,10 @@ internal object SportingJourneyBadgeQueries {
         query: String,
         argsArray: Array<String>?,
         columnName: String
-    ): Int = try {
+    ): Int = runRecoverableSql(0) {
         db.rawQuery(query, argsArray).use { cursor ->
             if (cursor.moveToFirst()) cursor.getInt(cursor.getColumnIndexOrThrow(columnName)) else 0
         }
-    } catch (_: Throwable) {
-        0
     }
 
     private fun getNullableInt(cursor: Cursor, idx: Int): Int? =

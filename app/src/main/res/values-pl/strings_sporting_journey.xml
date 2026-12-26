@@ -366,4 +366,6 @@
     <string name="sporting_journey_physiology_trend_hr">HR</string>
     <string name="sporting_journey_physiology_trend_tap_hint">Dotknij lub przeciągnij wykres, aby sprawdzić</string>
     <string name="sporting_journey_physiology_trend_readout">%1$s · %2$s (%3$d)</string>
+    <string name="sporting_journey_card_preview_error">Podgląd niedostępny</string>
+    <string name="sporting_journey_card_preview_retry">Ponów</string>
 </resources>

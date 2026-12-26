@@ -22,6 +22,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -105,12 +106,10 @@ internal object SportingJourneyChartQueries {
             LIMIT 1
         """.trimIndent()
         val displayFormat = SimpleDateFormat("d MMM yyyy", locale)
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readHighestAltitudeRow(cursor, displayFormat)
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -130,12 +129,10 @@ internal object SportingJourneyChartQueries {
             GROUP BY hr
             ORDER BY hr ASC
         """.trimIndent()
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readHourlyCursor(cursor, counts, activeHrs)
             }
-        } catch (_: Throwable) {
-            // Preserve zeroed fallback
         }
         return List(HOURS_IN_DAY) { hour ->
             SportingHourlyBucket(
@@ -174,12 +171,10 @@ internal object SportingJourneyChartQueries {
             GROUP BY dow
             ORDER BY dow ASC
         """.trimIndent()
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readWeekdayCursor(cursor, counts)
             }
-        } catch (_: Throwable) {
-            // Preserve zeroed fallback
         }
         return List(DAYS_IN_WEEK) { dow ->
             SportingWeekdayBucket(dayOfWeek = dow, workoutCount = counts[dow])
@@ -216,12 +211,10 @@ internal object SportingJourneyChartQueries {
             GROUP BY mo
             ORDER BY mo ASC
         """.trimIndent()
-        try {
+        runRecoverableSql(Unit) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readMonthlyRhythmCursor(cursor, counts, distKm, activeHrs)
             }
-        } catch (_: Throwable) {
-            // Preserve empty buckets
         }
         return List(MONTHS_PER_YEAR) { idx ->
             SportingRhythmBucket(
@@ -272,12 +265,10 @@ internal object SportingJourneyChartQueries {
             HAVING yr > $MIN_VALID_YEAR
             ORDER BY yr ASC
         """.trimIndent()
-        return try {
+        return runRecoverableSql(emptyList()) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readYearlyRhythmCursor(cursor)
             }
-        } catch (_: Throwable) {
-            emptyList()
         }
     }
 
@@ -333,7 +324,9 @@ internal object SportingJourneyChartQueries {
         }
         return try {
             dbFormat.parse(rawDate)?.let { displayFormat.format(it) } ?: rawDate
-        } catch (_: Throwable) {
+        } catch (_: ParseException) {
+            rawDate
+        } catch (_: IllegalArgumentException) {
             rawDate
         }
     }

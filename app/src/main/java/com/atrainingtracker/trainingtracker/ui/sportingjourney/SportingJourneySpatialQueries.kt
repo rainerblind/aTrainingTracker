@@ -114,10 +114,8 @@ internal object SportingJourneySpatialQueries {
               AND ${schema.boundMaxLngCol} IS NOT NULL
             ORDER BY ${schema.timeStartCol} DESC
         """.trimIndent()
-        return try {
+        return runRecoverableSql(emptyList()) {
             db.rawQuery(query, filter.argsArray).use { cursor -> readEnvelopesCursor(cursor, schema) }
-        } catch (_: Throwable) {
-            emptyList()
         }
     }
 
@@ -312,12 +310,10 @@ internal object SportingJourneySpatialQueries {
             GROUP BY ${schema.clusterIdCol}
             ORDER BY visits DESC, avg_dist DESC
         """.trimIndent()
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, filter.argsArray).use { cursor ->
                 readFavoriteRouteCursor(cursor, db, schema, filter, clusterLookup)
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -366,12 +362,10 @@ internal object SportingJourneySpatialQueries {
             LIMIT 1
         """.trimIndent()
         val combinedArgs = (filter.argsArray?.toList().orEmpty() + clusterId.toString()).toTypedArray()
-        return try {
+        return runRecoverableSql(null) {
             db.rawQuery(query, combinedArgs).use { cursor ->
                 if (cursor.moveToFirst()) cursor.getLong(0) else null
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 

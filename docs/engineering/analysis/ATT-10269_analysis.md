@@ -1,0 +1,48 @@
+# Stage 1 Analysis: ATT-10269 - SportingJourney Bitmap Leaks, Atomic PNG Export, Localized Share Text & Cancellable SQLite Loading
+
+**Ticket**: [ATT-10269](https://rainerblind.atlassian.net/browse/ATT-10269) (`3 SP`, `Bug`, `severity-critical`, `tier-a`) | **Parent Epic**: [ATT-8119](https://rainerblind.atlassian.net/browse/ATT-8119) | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-26_01_Früh` (ID `605`) | **Branch**: `feature/ATT-10269` (base `3c3a0f5c`) | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-26
+
+---
+
+## 1. Problem Domain, Root Cause Analysis & Live Codebase Audit
+Auditing `app/src/main/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/` against `3c3a0f5c` confirms all three critical findings from `ATT-10176` (`G-03`..`G-05`):
+1. **RC-1 (`G-03` — Native Bitmap Leaks, Infinite Render Spinner & Unmutated Drawable Bounds)**:
+   * `SportingJourneyShareSheet.kt:111-123, 271-278`: Allocates a `1080×1350` `ARGB_8888` `Bitmap` (~5.6 MiB) in `LaunchedEffect` on open and each Dark/Light toggle without recycling superseded or dismissed bitmaps, invokes un-remembered `previewBitmap.asImageBitmap()` during composition, and leaves `previewBitmap == null` as an infinite spinner if `renderBitmap` fails.
+   * `SportingJourneyCardRenderer.kt:218, 368-376`: Calls `drawable.setBounds(...)` on a shared `ContextCompat.getDrawable(...)` without `.mutate()`, and does not recycle the newly allocated `Bitmap` if drawing throws mid-render.
+   * `SportingJourneyPhotoStrip.kt:206-241` (called by `PhotoMemoryTile` and `SportingJourneyRacesAndEpicsSection.kt:463`): Decodes up to `24 + 3` thumbnails (`<= 480×480`) with zero `LruCache` and zero `DisposableEffect` recycling, calls un-remembered `decoded.asImageBitmap()`, and wraps `decodeSampledBitmap` in `runCatching` (swallowing `CancellationException`).
+2. **RC-2 (`G-04` — Non-Atomic PNG Overwrite, Unforwarded Units/Locale & Hardcoded English Share Text)**:
+   * `SportingJourneyShareHelper.kt:184-199, 240-278, 289-327` & `SportingJourneyShareSheet.kt:143-157`: `writePassportPngToCache` overwrites `athlete_passport.png` directly (truncation risk on failed compress/interruption); `SportingJourneyShareSheet` omits forwarding `isImperial` and Compose `locale` into `sharePassportImage`/`sharePassport` (allowing caption divergence from the PNG card).
+   * `SportingJourneyShareHelper.kt:92-126, 148-155` & `SportingJourneyModels.kt:28-31`: `buildShareText()` hardcodes English tier names (`"PIONEER"`..`"ATHLETE"`), interpolates hardcoded English `SportingHorizon.AllTime.label` (`"All-Time"`), and duplicates manual `km`/`mi`/`m`/`ft` unit math (`coding_standards.md` §1.1, `design_guidelines.md` §4).
+3. **RC-3 (`G-05` — ViewModel Loading-Trap, Unsnapshotted Filter Race & Uncancellable SQLite Storm)**:
+   * `SportingJourneyViewModel.kt:47-50, 69-80`: `loadData()` sets `isLoading = true` without `try/finally` (permanent spinner on failure) and reads mutable `currentHorizon`/`currentSportFilter` inside `viewModelScope.launch`.
+   * `SportingJourneyRepository.kt:132-733, 1171-1208` & query helpers (`Badge`/`Chart`/`Insight`/`Spatial`/`TelemetryQueries`): Executes ~30 sequential SQLite queries across 7 DBs with zero `ensureActive()` checkpoints, **75** silent `catch (_: Throwable)` blocks across 10 `ui/sportingjourney/` files (`28` in `SportingJourneyRepository.kt`), full-table `ActiveDevices` scan filtered in Kotlin, duplicate `DISTINCT date(...)` scans, and **9** separate `ExtremumValues` JOIN scans.
+
+---
+
+## 2. Independent Peer Review & Verification (4-Augen-Prinzip — Rules 69 & 70)
+Independent codebase verification uncovered four subtleties essential for a crash-free fix:
+1. **Use-After-Recycle Races (`Compose Image`, Async Export & `LruCache`)**: Recycling a `Bitmap` on `LruCache.entryRemoved` or synchronously on state replacement while Compose's display list or `Dispatchers.IO` PNG compression still holds it triggers fatal `Canvas: trying to use a recycled bitmap`. `SportingJourneyShareSheet` requires an export-aware pin (`inUseByExport` + `disposeRequested`) plus `!bitmap.isRecycled` gating; `SampledPhotoThumbnail` requires a **reference-counted** bounded `LruCache` (`inCache` + `activePins`, recycling strictly when `!inCache && activePins == 0`) with `SportingJourneyScreen` teardown eviction so shared photo paths (Epic + PhotoStrip) never double-decode or crash.
+2. **Existing 9-Locale Tier Resources & Active-Time Unit Bug**: All 7 `sporting_journey_tier_*` resources (`strings_sporting_journey.xml` + `strings_monetization.xml`) and `sporting_journey_horizon_all_time` already exist in all 9 locales; `SportingHorizon.label` has only one caller (`SportingJourneyShareHelper.kt:122`, zero test callers). All 9 locales define `sporting_journey_share_active_time` as `"... %1$s (%2$s ...)"` without `" h"`, while `SportingJourneyShareHelper.kt:125` passed bare `hoursStr` (missing `" h"` on real Android contexts).
+3. **Superseded-Load `finally` Clobber in `SportingJourneyViewModel`**: A bare `finally { isLoading = false }` lets a cancelled job clobber a newer superseding load's `isLoading = true`; guarding `finally` with a monotonic `loadGeneration` counter + `coroutineContext.isActive` eliminates both the loading-trap and cancel-clobber race.
+4. **Existing `ActiveDevices` Covering Index & Query Consolidation Opportunities**: `ActiveDevicesDbHelper.java:191` already declares `UNIQUE INDEX idx_active_devices_workout_device (workoutID, deviceDbId)`, so chunked `WHERE workoutID IN (?, ...)` (`<= 500` IDs/batch) uses the index with zero schema migration. Consolidating Cadence+HR+Power (`3->1`), ChannelCoverage+Radar (`2->1`), EF+CardioOutput (`2->1`), Temperature Min+Max (`2->1`), and `DISTINCT date(...)` (`2->1`) cuts `ExtremumValues` scans from `9 -> 5` and eliminates duplicate date scans while preserving exact metric formulas and `REQ-PRO-050.1` DB isolation.
+
+---
+
+## 3. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+* Net-new non-functional reliability requirement **`REQ-SPT-010`** (`[Planned]`, `.1`–`.3`) and **`TST-SPT-014`** (`[Planned]`) in `docs/requirements/req_aftermath_periods.md` and `docs/tests/tst_aftermath_periods.md`.
+* Zero relaxation of existing `[Verified]` `REQ-SPT-001`..`009`: preserves all hero/gem/badge/insight/chart/telemetry formulas, `1080×1350` Passport card visuals, `FileProvider` `shared_journey/athlete_passport.png` path & `text/plain` fallback, `@JvmOverloads` single-arg `AndroidViewModel` constructor, and `REQ-PRO-050.1` allowlist (`SportingJourneyRepository.kt`).
+
+---
+
+## 4. User Scope Grounding & Complexity Assessment (`ATT-1250`, `REQ-PRO-029`)
+* **In-Scope (`3 SP`, `tier-a`, cohesive — no split)**: Complete remediation of `G-03`, `G-04`, and `G-05` across `SportingJourneyShareSheet`, `SportingJourneyCardRenderer`, `SportingJourneyPhotoStrip`, `SportingJourneyScreen` (cache teardown), `SportingJourneyShareHelper`, `SportingJourneyModels`, `DistanceFormatter`/`AltitudeFormatter` (precision/whole helpers), `SportingJourneyViewModel`, `SportingJourneyRepository`, all 5 `SportingJourney*Queries` + `BadgeCatalog`/`HeroSection` `catch(Throwable)` cleanup, plus 2 preview-error strings across all 9 locales (`strings_sporting_journey.xml`).
+* **Out-of-Scope**: `PhotoTrackOverlayComposer` EXIF/recycling (`ATT-10220`), standalone `RaceResults` badge parity / Canvas `coerceIn` / `NaN` / reactive unit flow (`ATT-10270`), `<48dp` targets / `safePainterResource` / `locales[0]` (`ATT-10271`), repository package move & Canvas frame allocations (`ATT-10272`), and SQLite schema migrations.
+
+---
+
+## 5. Change-Request Impact Analysis (`SUP.10`, `REQ-PRO-064`)
+* **Affected Requirements**: Adds `REQ-SPT-010` (`.1`–`.3`) and `TST-SPT-014` (`.1`–`.3`) in `req_aftermath_periods.md` / `tst_aftermath_periods.md` (+ master index sync). **SYS.2/SYS.3 System-Level Impact (`REQ-PRO-131.4`)**: None — pure SW/UI/local-SQLite remediation; zero external hardware sensors, BLE/ANT+ protocols, platform HAL/FGS permissions, or cloud APIs touched.
+* **Affected Architecture Elements**: `SportingJourneyShareSheet.kt`, `SportingJourneyCardRenderer.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyScreen.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyModels.kt`, `SportingJourneyHeroSection.kt`, `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyRepository.kt`, `SportingJourney{Badge,Chart,Insight,Spatial,Telemetry}Queries.kt`, `SportingJourneyBadgeCatalog.kt`, 9× `values*/strings_sporting_journey.xml`. No new subsystem/DB/repository -> `docs/architecture.md` SWE.2 and `docs/architecture/detailed_design/` SWE.3 unchanged.
+* **Verification Impact & Test Surface**: All `ui.sportingjourney.*` unit/Robolectric/Compose UI suites (incl. new bitmap lifecycle, `LruCache` ref-count/cancellation, atomic PNG failure, 9-locale share text, ViewModel error/race, `ensureActive()` cancellation, chunked `ActiveDevices`, and consolidated query parity tests), `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `Rule 8.5` PNG screenshots (incl. Share Sheet error state + `de`/`pl` `130%` `360.dp`), `:app:detekt`, and live `emulator-5554` verification.
+* **Risk Assessment & Invariants**: **HIGH (`tier-a`)** — native `Bitmap.recycle()` and multi-DB SQLite consolidation risk use-after-recycle crashes or subtle metric drift. Mitigated via reference-counted `LruCache`, export-pinned `DisposableEffect` ownership, `!isRecycled` guards, exact query parity tests, and Gate 3 plan audit before any `app/src/` edits.

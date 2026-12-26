@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.150  
+**Version**: 1.0.152  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 103
+**Total Tests**: 104
 
 ---
 
@@ -1128,6 +1128,39 @@
 
 ---
 
+### TST-SPT-014: Sporting Journey Bitmap Lifecycle, Atomic PNG Export, Localized Share Text, ViewModel Loading-Trap & Cancellable SQLite Verification [Verified]
+- **Target Requirement**: `REQ-SPT-010`
+- **Target Verification Component**: `SportingJourneyShareSheetUiTest.kt`, `SportingJourneyCardRendererTest.kt`, `SportingJourneyPhotoStripTest.kt`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareHelperTest.kt`, `SportingJourneyViewModelTest.kt`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyTelemetryRepositoryTest.kt`, `SportingJourneyInsightsRepositoryTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Type**: Automated Unit, Robolectric Canvas/SQLite & Compose UI Verification
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Bitmap Recycling, Bounded `LruCache` Ref-Counting, Drawable `.mutate()` & Preview Error State (`TST-SPT-014.1`, `SportingJourneyShareSheetUiTest.kt`, `SportingJourneyPhotoStripTest.kt`, `SportingJourneyCardRendererTest.kt`)*:
+  • Verify `SportingJourneyShareSheet` recycles superseded bitmaps on Dark/Light toggle and on dismissal while deferring recycling during in-flight export, renders localized preview-error + Retry UI (leaving *"Share as Text"* enabled) when rendering fails, and captures `Rule 8.5` error-state & `de`/`pl` `130%` `360.dp` PNG screenshots.
+  • Verify `SportingJourneyPhotoThumbnailCache` reuses cached thumbnails across scroll-out/in, never recycles pinned bitmaps while displayed, recycles unpinned evicted/cleared bitmaps, and propagates `CancellationException` while recycling cancelled decodes.
+  • Verify `SportingJourneyCardRenderer.drawTierEmblem` invokes `.mutate()` before `setBounds(...)` so shared drawable state is never corrupted.
+  2. *Atomic PNG Cache Write, Unit/Locale Forwarding & 9-Locale Share Text (`TST-SPT-014.2`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareHelperTest.kt`, `TranslationParityTest.kt`, `SportingJourneyLocalizationContractTest.kt`)*:
+  • Verify `writePassportPngToCache` writes atomically via temp+rename, preserves any existing valid `athlete_passport.png` and leaves zero `.tmp` debris when compression throws, and cleans stale files after successful swap.
+  • Verify `SportingJourneyShareSheet` forwards `isImperial` and Compose `locale` into both `sharePassportImage` and `sharePassport` (including `text/plain` fallback), and `buildShareText()` resolves localized `sporting_journey_tier_*`, `sporting_journey_horizon_all_time`, `" h"` active-time unit, and canonical `DistanceFormatter`/`AltitudeFormatter` output across `en`/`de`/`pl`/`ja` and Metric/Imperial with 100% 9-locale parity (`TranslationParityTest`).
+  3. *ViewModel Loading-Trap/Snapshot Guard, `ensureActive()` Cancellation, Chunked `ActiveDevices` & Consolidated SQLite Parity (`TST-SPT-014.3`, `SportingJourneyViewModelTest.kt`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyTelemetryRepositoryTest.kt`, `SportingJourneyInsightsRepositoryTest.kt`)*:
+  • Verify `SportingJourneyViewModel.loadData()` clears `isLoading = false` when `repository.loadJourneyData` throws, snapshots `(horizon, sportFilter)` before launching, and never lets a cancelled superseded job clear a newer active load's `isLoading = true`.
+  • Verify `SportingJourneyRepository.loadJourneyData()` aborts promptly on cancelled coroutine contexts (`ensureActive()`), propagates `CancellationException` and `Error` (zero `catch (_: Throwable)` across `ui/sportingjourney/`), filters `ActiveDevices` via chunked SQL `WHERE workoutID IN (...)` (including `> 500` workout IDs), and produces identical Hero, Hidden Gems, Badges, Streaks, Temperature, Channel Fidelity, Radar, EF, and CardioOutput aggregates after consolidating duplicate `ExtremumValues` and `DISTINCT date(...)` scans.
+  (ATT-10269)
+- **Verification Evidence**:
+  - `SportingJourneyShareSheetUiTest#testShareSheet_recyclesSupersededAndDismissedBitmapsAndShowsErrorRetry_tstSpt014_1` (`@Tst("TST-SPT-014.1")`)
+  - `SportingJourneyShareSheetUiTest#testShareSheetErrorState_visualAuditLightDarkAmoledAndStressLocales_tstSpt014_1` (`@Tst("TST-SPT-014.1")`)
+  - `SportingJourneyShareSheetUiTest#testShareSheetErrorState_stressLocalesDeAndPlAt130PercentZeroOverflow_tstSpt014_1` (`@Tst("TST-SPT-014.1")`)
+  - `SportingJourneyPhotoStripTest#testPhotoThumbnailCache_refCountsEvictsAndPropagatesCancellation_tstSpt014_1` (`@Tst("TST-SPT-014.1")`)
+  - `SportingJourneyCardRendererTest#testDrawTierEmblem_mutatesDrawableWithoutMutatingSharedState_tstSpt014_1` (`@Tst("TST-SPT-014.1")`)
+  - `SportingJourneyShareDispatchTest#testWritePassportPngToCache_atomicFailurePreservesExistingAndCleansTemp_tstSpt014_2` (`@Tst("TST-SPT-014.2")`)
+  - `SportingJourneyShareHelperTest#testBuildShareText_usesLocalizedTierHorizonAndCanonicalUnitsAcrossLocales_tstSpt014_2` (`@Tst("TST-SPT-014.2")`)
+  - `SportingJourneyViewModelTest#testLoadData_failureClearsLoadingAndSupersededCancelNeverClobbersActiveLoad_tstSpt014_3` (`@Tst("TST-SPT-014.3")`)
+  - `SportingJourneyRepositoryTest#testLoadJourneyData_respectsCancellationPropagatesErrorAndPreservesConsolidatedMetrics_tstSpt014_3` (`@Tst("TST-SPT-014.3")`)
+  - Regression & Contract Suites (`190/190` PASS across `25` suites incl. all `ui.sportingjourney.*`, `TranslationParityTest`, `ArchitectureConformanceContractTest`; `:app:detekt` `0` issues; `Rule 8.5` PNGs & live `emulator-5554` verified; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10269/`).
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -2168,3 +2201,5 @@
 | `1.0.148` | 2026-12-24 | Lane 3 Author (`ATT-10906`, `--as agent1`) | `ATT-10906` | Promoted `TST-WKO-047` (`.1`–`.5`, symmetric with `REQ-WKO-047` `v1.0.136`) to `[Verified]` with verbatim passing citations (`37/37` PASS across 5 suites incl. 9-locale `360.dp @ 130%` checks & `TranslationParityTest`), 3 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10906/`). |
 | `1.0.149` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Refined `TST-HRV-041` (added `.3`) and `TST-HRV-055` (`.3`) (`[Planned]`, symmetric with `REQ-HRV-041`/`REQ-HRV-055` `v1.0.139`) specifying verification for complete same-day wellness hydration, `DURATION_SLIDER` duration restoration, `hasUserEditedWellness == false`, HRV-row unbinding, manual-edit precedence, no-entry fallback preservation, and duplicate-free standalone re-entry editing/HRV-merging (`N/A - 0 string changes`). |
 | `1.0.150` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Promoted `TST-HRV-041` and `TST-HRV-055` (symmetric with `REQ-HRV-041`/`REQ-HRV-055` `v1.0.140`) to `[Verified]` with verbatim passing citations (`91/91` PASS across 6 MorningHrv ViewModel suites, `0` fail, `0` skip, `0` compiler warnings on modified files, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10902/`). |
+| `1.0.151` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Added `[Planned]` `TST-SPT-014` (`.1`–`.3`, symmetric with `REQ-SPT-010` `v1.0.141`) specifying unit, Robolectric Canvas/SQLite, Compose UI, and 9-locale parity verification for SportingJourney bitmap lifecycle/LruCache, `.mutate()` emblem bounds, preview error recovery, atomic PNG export, localized share text, ViewModel loading-trap & filter snapshotting, `ensureActive()` cancellation, chunked `ActiveDevices` SQL `WHERE`, and consolidated query parity. |
+| `1.0.152` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Promoted `TST-SPT-014` (`.1`–`.3`, symmetric with `REQ-SPT-010` `v1.0.142`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-014.*")` citations across `SportingJourneyShareSheetUiTest` (`5/5`), `SportingJourneyPhotoStripTest` (`1/1`), `SportingJourneyCardRendererTest` (`5/5`), `SportingJourneyShareDispatchTest` (`5/5`), `SportingJourneyShareHelperTest` (`5/5`), `SportingJourneyViewModelTest` (`5/5`), `SportingJourneyRepositoryTest` (`15/15`), all sibling `ui.sportingjourney.*`, `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `190/190` PASS across `25` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` & live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10269/`). |

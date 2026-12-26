@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.140  
+**Version**: 1.0.142  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 94
+**Total Requirements**: 95
 
 ---
 
@@ -1535,6 +1535,22 @@
 
 ---
 
+### REQ-SPT-010: Sporting Journey Bitmap Lifecycle, Atomic PNG Export, Localized Share Text & Cancellable SQLite Loading [Verified]
+- **Tests**: `TST-SPT-014`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyShareSheet.kt`, `SportingJourneyCardRenderer.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyScreen.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyModels.kt`, `SportingJourneyHeroSection.kt`, `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyRepository.kt`, `SportingJourneyBadgeQueries.kt`, `SportingJourneyChartQueries.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyTelemetryQueries.kt`, `SportingJourneyBadgeCatalog.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyShareSheet.kt`, `SportingJourneyCardRenderer.kt`, `SportingJourneyPhotoStrip.kt`, `SportingJourneyScreen.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyModels.kt`, `SportingJourneyHeroSection.kt`, `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyRepository.kt`, `SportingJourneyBadgeQueries.kt`, `SportingJourneyChartQueries.kt`, `SportingJourneyInsightQueries.kt`, `SportingJourneySpatialQueries.kt`, `SportingJourneyTelemetryQueries.kt`, `SportingJourneyBadgeCatalog.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Eliminates native `Bitmap` leaks, infinite render spinners, non-atomic PNG overwrite corruption, hardcoded English share text, ViewModel loading-state traps, and uncancellable redundant SQLite scans across *My Sporting Journey* (`ATT-10176` `G-03`..`G-05`, `ATT-10269`).
+- **Description**:
+  1. *Safe Bitmap Lifecycle, Bounded Photo Thumbnail Cache & Render Error Recovery (`REQ-SPT-010.1`)*: `SportingJourneyShareSheet`, `SportingJourneyCardRenderer`, and `SportingJourneyPhotoStrip` SHALL recycle superseded, cancelled, and disposed preview bitmaps without drawing or compressing recycled bitmaps, render a localized preview-error state with retry while keeping text sharing enabled when card rendering fails, call `.mutate()` before modifying emblem drawable bounds, and cache decoded photo thumbnails in a bounded reference-counted `LruCache` cleared on screen exit while propagating `CancellationException`.
+  2. *Atomic PNG Cache Export, Unit/Locale Forwarding & 9-Locale Share Text (`REQ-SPT-010.2`)*: `SportingJourneyShareHelper`, `SportingJourneyShareSheet`, and `SportingJourneyModels` SHALL write `athlete_passport.png` via a same-directory temporary file and atomic replacement (cleaning temporary files on failure without corrupting any existing PNG), forward active `isImperial` and Compose `locale` into image and text share dispatch, and format `buildShareText()` using 9-locale tier/horizon string resources (`R.string.sporting_journey_tier_*`, `R.string.sporting_journey_horizon_all_time`) and canonical `DistanceFormatter`/`AltitudeFormatter` helpers with zero hardcoded English tier or horizon literals.
+  3. *Loading-Trap Immunity, Snapshotted Filters, Cancellable SQLite Queries & Narrow Error Handling (`REQ-SPT-010.3`)*: `SportingJourneyViewModel`, `SportingJourneyRepository`, and the `SportingJourney*` query helpers SHALL snapshot target horizon/sport filters prior to launching and always clear `isLoading` for the active load generation on completion or failure, enforce `ensureActive()` cancellation checkpoints across `loadJourneyData()`, replace all `catch (_: Throwable)` blocks with narrow recoverable exception handling that rethrows `CancellationException` and `Error`, filter `ActiveDevices` via chunked parameterized SQL `WHERE workoutID IN (...)` queries, and consolidate duplicate `ExtremumValues` and `DISTINCT date(...)` scans.
+- **Invariants**: Preserves all `REQ-SPT-001`..`009` metrics, `1080 × 1350` card visuals, `FileProvider` `shared_journey/athlete_passport.png` URI contract, `@JvmOverloads` `AndroidViewModel` constructor, `REQ-PRO-050.1` DB isolation, 9-locale parity, and zero SQLite schema migrations.
+
+---
+
 ## 8. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for capabilities retired or consolidated into owning specifications (`docs/coding_standards.md` §5.14 / `REQ-PRO-161`).*
 
@@ -1694,3 +1710,5 @@
 | `1.0.138` | 2026-12-24 | Lane 1 Author (`ATT-10903`, `--as agent1`) | `ATT-10903` | Promoted `REQ-HRV-051` (`REQ-HRV-051.2`, symmetric with `TST-SET-155` `v1.0.160`) to `[Verified]` following `230/230` targeted unit, migration, Compose UI, 9-locale, and architectural contract tests PASS (`docs/engineering/test_evidence/tickets/ATT-10903/`). |
 | `1.0.139` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Refined `REQ-HRV-041` (added `REQ-HRV-041.6`) and `REQ-HRV-055` (`REQ-HRV-055.2`) (`[Planned]`, with 4-field Chesterton's Fence Audit in `docs/engineering/tickets/ATT-10902.md`) for complete same-day Morning Wellness hydration across ratings, `DURATION_SLIDER` sleep duration, and structured/alcohol context tags while preserving `hasUserEditedWellness == false`, HRV-row unbinding, manual-edit precedence, and duplicate-free standalone re-entry (`N/A - 0 string changes`). |
 | `1.0.140` | 2026-12-24 | Lane 1 Author (`ATT-10902`, `--as agent1`) | `ATT-10902` | Promoted `REQ-HRV-041` (`REQ-HRV-041.6`) and `REQ-HRV-055` (`REQ-HRV-055.2`, symmetric with `TST-HRV-041`/`TST-HRV-055` `v1.0.150`) to `[Verified]` following `91/91` targeted unit tests PASS across 6 MorningHrv ViewModel suites (`0` compiler warnings on modified files, `0` DB schema changes, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10902/`). |
+| `1.0.141` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Added `[Planned]` `REQ-SPT-010` (`.1`–`.3`, `ATT-10176` `G-03`..`G-05`) for safe SportingJourney preview/photo native `Bitmap` lifecycle & bounded ref-counted `LruCache`, preview error recovery, `.mutate()` emblem bounds, atomic temp+rename PNG export, `isImperial`/`locale` forwarding, 9-locale share text via canonical `DistanceFormatter`/`AltitudeFormatter`, ViewModel `isLoading` `try/finally` + snapshotted filters, `ensureActive()` checkpoints, narrow exception handling replacing all `75` `catch (_: Throwable)` blocks, chunked SQL `WHERE` in `loadActiveDeviceLinks()`, and consolidated `ExtremumValues`/`DISTINCT date(...)` scans. |
+| `1.0.142` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Promoted `REQ-SPT-010` (`.1`–`.3`, symmetric with `TST-SPT-014` `v1.0.152`) to `[Verified]` following `190/190` targeted unit, Robolectric Canvas/SQLite, Compose UI, `TranslationParityTest`, and `ArchitectureConformanceContractTest` PASS across `25` suites (`:app:detekt` `0` issues, `0` Kotlin warnings on modified files, `0` `catch (_: Throwable)` in `ui/sportingjourney/`, all 26 LoC budgets PASS), `5` `Rule 8.5` Share Sheet PNGs (Light/Dark/AMOLED Error + `de`/`pl` `130%` `360.dp`) + `2` live `emulator-5554` PNGs (`3,106` workouts, filter toggles, Share Sheet Dark/Light switches, `CRASH_LOG=0`) inspected via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10269/`). |
