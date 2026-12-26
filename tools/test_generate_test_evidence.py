@@ -1931,6 +1931,297 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertIn("- **Android-Only Unit Tests**: 3/3 passed", md_text)
             self.assertIn("- **Python Tooling Tests Included**: 2/2 passed", md_text)
 
+    def test_q50_10_lint_status_errors_seconds_xml_parsing_and_tier2_failure_gate(self):
+        """ATT-10508 (Q50-10): Record lint_status/lint_errors/lint_seconds in .md/.json, parse lint-results-*.xml, and fail on non-baseline errors unless --allow-failure."""
+        try:
+            from tools.generate_test_evidence import (
+                main as gte_main,
+                parse_lint_results_xml,
+                resolve_lint_evidence,
+            )
+        except ImportError:
+            from generate_test_evidence import (  # type: ignore
+                main as gte_main,
+                parse_lint_results_xml,
+                resolve_lint_evidence,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+
+            # 1. Backwards-compatible default when no lint flags and no lint XML exist -> NOT_RUN
+            _, json_default, payload_default = generate_test_evidence(
+                target_id="sprint_2026-12-26_02_Spät",
+                target_type="sprint",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                out_dir=out_dir,
+                skip_kover=True,
+                min_tests=1,
+            )
+            self.assertEqual(payload_default["lint_status"], "NOT_RUN")
+            self.assertEqual(payload_default["lint_errors"], 0)
+            self.assertIsNone(payload_default["lint_seconds"])
+            md_default = open(json_default[:-5] + ".md", "r", encoding="utf-8").read()
+            self.assertIn("- **lint_status**: `NOT_RUN`", md_default)
+            self.assertIn("- **lint_errors**: `0`", md_default)
+            self.assertIn("- **lint_seconds**: `N/A`", md_default)
+
+            # 2. Auto-parse mirrored lint-results-playDebug.xml + lint-results-debug.xml (Warnings only -> PASS)
+            reports_dir = os.path.join(tmp_root, "app", "build", "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            warn_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<issues format="6">\n'
+                '  <issue id="ObsoleteSdkInt" severity="Warning" message="Old check">\n'
+                '    <location file="src/main/java/com/example/Foo.kt" line="10"/>\n'
+                '  </issue>\n'
+                '</issues>\n'
+            )
+            play_xml = os.path.join(reports_dir, "lint-results-playDebug.xml")
+            debug_xml = os.path.join(reports_dir, "lint-results-debug.xml")
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(warn_xml)
+            with open(debug_xml, "w", encoding="utf-8") as f:
+                f.write(warn_xml)
+
+            rc_pass = gte_main([
+                "--target", "weekly_2026_KW52",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--no-run-python-tests",
+                "--min-tests", "1",
+                "--allow-dirty-non-baseline",
+                "--lint-seconds", "41.25",
+            ])
+            self.assertEqual(rc_pass, 0)
+            kw_json = os.path.join(out_dir, "weekly_2026_KW52.json")
+            kw_manifest = os.path.join(out_dir, "weekly_2026_KW52.manifest.json")
+            kw_md = os.path.join(out_dir, "weekly_2026_KW52.md")
+            with open(kw_json, "r", encoding="utf-8") as f:
+                kw_data = json.load(f)
+            with open(kw_manifest, "r", encoding="utf-8") as f:
+                kw_man_data = json.load(f)
+            with open(kw_md, "r", encoding="utf-8") as f:
+                kw_md_text = f.read()
+            self.assertEqual(kw_data["lint_status"], "PASS")
+            self.assertEqual(kw_data["lint_errors"], 0)
+            self.assertEqual(kw_data["lint_seconds"], 41.25)
+            self.assertEqual(kw_data["lint"]["lint_warnings"], 1)  # deduplicated mirror
+            self.assertEqual(kw_man_data["lint_status"], "PASS")
+            self.assertEqual(kw_man_data["lint_errors"], 0)
+            self.assertEqual(kw_man_data["lint_seconds"], 41.25)
+            self.assertIn("- **lint_status**: `PASS`", kw_md_text)
+            self.assertIn("- **lint_errors**: `0`", kw_md_text)
+            self.assertIn("- **lint_seconds**: `41.25`", kw_md_text)
+
+            # 3. Baseline exclusion: issue present in app/lint-baseline.xml is ignored; non-baseline Error/Fatal fails
+            baseline_xml = os.path.join(tmp_root, "app", "lint-baseline.xml")
+            with open(baseline_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="utf-8"?>\n'
+                    '<issues format="6" type="baseline">\n'
+                    '  <issue id="Recycle" message="Baselined leak">\n'
+                    '    <location file="src/main/java/com/example/Old.java" line="42"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="Recycle" severity="Error" message="Baselined leak">\n'
+                    '    <location file="src/main/java/com/example/Old.java" line="42"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            os.remove(debug_xml)
+            parsed_baselined = parse_lint_results_xml([play_xml], repo_root=tmp_root)
+            self.assertEqual(parsed_baselined["lint_errors"], 0)
+            self.assertEqual(parsed_baselined["baselined_filtered"], 1)
+
+            # Add non-baseline Error + Fatal
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="Recycle" severity="Error" message="Baselined leak">\n'
+                    '    <location file="src/main/java/com/example/Old.java" line="42"/>\n'
+                    '  </issue>\n'
+                    '  <issue id="NewApi" severity="Error" message="Requires API 34">\n'
+                    '    <location file="src/main/java/com/example/New.kt" line="15"/>\n'
+                    '  </issue>\n'
+                    '  <issue id="FatalIssue" severity="Fatal" message="Manifest broken">\n'
+                    '    <location file="src/main/AndroidManifest.xml" line="8"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            res_fail = resolve_lint_evidence(repo_root=tmp_root, lint_seconds=12.5)
+            self.assertEqual(res_fail["lint_status"], "FAIL")
+            self.assertEqual(res_fail["lint_errors"], 2)
+            self.assertEqual(len(res_fail["error_findings"]), 2)
+
+            # Must fail Tier-2 non-zero without --allow-failure
+            rc_fail = gte_main([
+                "--sprint", "2026-12-26_02_Spät",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--force",
+                "--lint-seconds", "12.5",
+            ])
+            self.assertNotEqual(rc_fail, 0)
+
+            # Succeeds when --allow-failure is passed, recording FAIL + error count + duration
+            rc_override = gte_main([
+                "--sprint", "2026-12-26_02_Spät",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--force",
+                "--lint-seconds", "12.5",
+                "--allow-failure",
+            ])
+            self.assertEqual(rc_override, 0)
+            with open(os.path.join(out_dir, "sprint_2026-12-26_02_Spät.json"), "r", encoding="utf-8") as f:
+                ov_data = json.load(f)
+            with open(os.path.join(out_dir, "sprint_2026-12-26_02_Spät.md"), "r", encoding="utf-8") as f:
+                ov_md = f.read()
+            self.assertEqual(ov_data["lint_status"], "FAIL")
+            self.assertEqual(ov_data["lint_errors"], 2)
+            self.assertEqual(ov_data["lint_seconds"], 12.5)
+            self.assertEqual(ov_data["overall_result"], "FAIL")
+            self.assertIn("- **lint_status**: `FAIL`", ov_md)
+            self.assertIn("- **lint_errors**: `2`", ov_md)
+            self.assertIn("- **lint_seconds**: `12.50`", ov_md)
+            self.assertIn("New.kt:15 [NewApi/Error]", ov_md)
+
+            # 4. Explicit SKIPPED does not pick up stale XML on disk when --lint-xml is absent
+            res_skip = resolve_lint_evidence(repo_root=tmp_root, lint_status="SKIPPED", lint_seconds=0.0)
+            self.assertEqual(res_skip["lint_status"], "SKIPPED")
+            self.assertEqual(res_skip["lint_errors"], 0)
+            self.assertEqual(res_skip["lint_seconds"], 0.0)
+
+            # 5. Explicit --lint-status FAIL or --lint-errors > 0 without XML still fails unless --allow-failure
+            rc_cli_err = gte_main([
+                "--sprint", "2026-12-26_02_Spät",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--force",
+                "--lint-status", "SKIPPED",
+                "--lint-errors", "1",
+            ])
+            self.assertNotEqual(rc_cli_err, 0)
+
+    def test_q50_10_bounce1_skipped_guard_stale_variant_xml_and_weekly_flake_fail_preservation(self):
+        """ATT-10508 Bounce 1 (Findings 3 & 4): SKIPPED/NOT_RUN + lint_errors=0 skips stale XML, stale variant XMLs are excluded, and weekly flake re-derivation preserves FAIL."""
+        try:
+            from tools.generate_test_evidence import (
+                discover_lint_xml_files,
+                resolve_lint_evidence,
+            )
+        except ImportError:
+            from generate_test_evidence import (  # type: ignore
+                discover_lint_xml_files,
+                resolve_lint_evidence,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_root, tempfile.TemporaryDirectory() as ext_dir:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+            reports_dir = os.path.join(tmp_root, "app", "build", "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            play_xml = os.path.join(reports_dir, "lint-results-playDebug.xml")
+            debug_xml = os.path.join(reports_dir, "lint-results-debug.xml")
+            os_xml = os.path.join(reports_dir, "lint-results-opensourceDebug.xml")
+
+            # 1. Finding 3a: SKIPPED / NOT_RUN with lint_errors=0 must NOT auto-parse stale failing XML
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="NewApi" severity="Error" message="Stale fail">\n'
+                    '    <location file="src/main/java/com/example/Foo.kt" line="9"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            for st in ("SKIPPED", "NOT_RUN"):
+                res = resolve_lint_evidence(repo_root=tmp_root, lint_status=st, lint_errors=0, lint_seconds=0.0)
+                self.assertEqual(res["lint_status"], st)
+                self.assertEqual(res["lint_errors"], 0)
+                self.assertEqual(res["xml_files"], [])
+
+            # 2. Finding 3b: Fresh playDebug (0 errors) supersedes debug (1 error) even with different SHA,
+            #    and stale >60s older opensourceDebug (1 error) is filtered out.
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write('<?xml version="1.0" encoding="UTF-8"?>\n<issues format="6"></issues>\n')
+            with open(debug_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6"><issue id="OldErr" severity="Error" message="Old debug">'
+                    '<location file="src/main/java/com/example/Old.kt" line="1"/></issue></issues>\n'
+                )
+            with open(os_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6"><issue id="StaleOs" severity="Error" message="Stale opensource">'
+                    '<location file="src/main/java/com/example/Os.kt" line="2"/></issue></issues>\n'
+                )
+            now_ts = os.path.getmtime(play_xml)
+            os.utime(os_xml, (now_ts - 3600.0, now_ts - 3600.0))
+
+            discovered = discover_lint_xml_files(tmp_root)
+            self.assertEqual(discovered, [os.path.abspath(play_xml)])
+            res_fresh = resolve_lint_evidence(repo_root=tmp_root)
+            self.assertEqual(res_fresh["lint_status"], "PASS")
+            self.assertEqual(res_fresh["lint_errors"], 0)
+
+            # 3. Finding 4: Weekly flake_candidates re-derivation with --allow-failure & lint_status=FAIL keeps FAIL
+            first_run_dir = os.path.join(ext_dir, "first_run")
+            os.makedirs(first_run_dir, exist_ok=True)
+            with open(os.path.join(first_run_dir, "TEST-com.example.SampleBaselineTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.SampleBaselineTest" tests="1" failures="1" errors="0" skipped="0" time="0.05">'
+                    '<testcase classname="com.example.SampleBaselineTest" name="testBaselinePass" time="0.05">'
+                    '<failure message="flake">transient</failure></testcase></testsuite>'
+                )
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6"><issue id="NewApi" severity="Error" message="Lint err">'
+                    '<location file="src/main/java/com/example/Foo.kt" line="11"/></issue></issues>\n'
+                )
+            flake_reg = os.path.join(ext_dir, "flake_register.jsonl")
+            md_p, json_p, payload = generate_test_evidence(
+                target_id="weekly_2026_KW52",
+                target_type="generic",
+                repo_root=tmp_root,
+                merge_results_dirs=[first_run_dir],
+                results_dir=results_dir,
+                out_dir=out_dir,
+                skip_kover=True,
+                min_tests=1,
+                allow_failure=True,
+                allow_dirty_non_baseline=True,
+                flake_register_path=flake_reg,
+                lint_seconds=9.5,
+            )
+            self.assertEqual(payload["lint_status"], "FAIL")
+            self.assertEqual(payload["lint_errors"], 1)
+            self.assertEqual(payload["overall_result"], "FAIL")
+            with open(json_p[:-5] + ".manifest.json", "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["overall_result"], "FAIL")
+            with open(md_p, "r", encoding="utf-8") as f:
+                self.assertIn("- **Overall Test Result**: **FAIL**", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

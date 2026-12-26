@@ -6229,5 +6229,81 @@ class TestATT10503QuotaProbeCapAndTruncation(unittest.TestCase):
         self.assertEqual(parsed2["probe_conv_id"], sonnet_id)
 
 
+class TestATT10508ExportTestEvidenceLintFlags(unittest.TestCase):
+    """ATT-10508 Bounce 1 (Finding 2): jira_util.py export-test-evidence parses and forwards --lint-* flags within 13,540 LoC."""
+
+    def test_export_test_evidence_cli_forwards_lint_flags_and_enforces_errors(self):
+        import subprocess
+        import sys
+
+        jira_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(jira_path, "r", encoding="utf-8") as fh:
+            self.assertLessEqual(sum(1 for _ in fh), 13540)
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "test-results")
+            out_dir = os.path.join(tmp_root, "out")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-Sample.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0"?><testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase name="testA" classname="Sample"/></testsuite>'
+                )
+            custom_xml = os.path.join(tmp_root, "custom-lint.xml")
+            with open(custom_xml, "w", encoding="utf-8") as fh:
+                fh.write('<?xml version="1.0" encoding="UTF-8"?><issues format="6"></issues>\n')
+            custom_base = os.path.join(tmp_root, "custom-baseline.xml")
+            with open(custom_base, "w", encoding="utf-8") as fh:
+                fh.write('<?xml version="1.0" encoding="UTF-8"?><issues format="6"></issues>\n')
+
+            res_ok = subprocess.run(
+                [
+                    sys.executable, jira_path, "export-test-evidence",
+                    "--target", "generic_lint_cli",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--lint-status", "PASS",
+                    "--lint-errors", "0",
+                    "--lint-seconds", "12.5",
+                    "--lint-xml", custom_xml,
+                    "--lint-baseline", custom_base,
+                ],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            with open(os.path.join(out_dir, "generic_lint_cli.json"), "r", encoding="utf-8") as fh:
+                data_ok = json.load(fh)
+            self.assertEqual(data_ok["lint_status"], "PASS")
+            self.assertEqual(data_ok["lint_errors"], 0)
+            self.assertEqual(data_ok["lint_seconds"], 12.5)
+
+            # Error XML forwarded via --lint-xml fails closed unless --allow-failure is passed
+            with open(custom_xml, "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0" encoding="UTF-8"?><issues format="6">'
+                    '<issue id="NewApi" severity="Error" message="API 34"><location file="src/main/Foo.kt" line="7"/></issue>'
+                    '</issues>\n'
+                )
+            res_fail = subprocess.run(
+                [
+                    sys.executable, jira_path, "export-test-evidence",
+                    "--target", "generic_lint_cli",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--lint-seconds", "14.0",
+                    "--lint-xml", custom_xml,
+                ],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertNotEqual(res_fail.returncode, 0)
+            self.assertIn("Android Lint failed", res_fail.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

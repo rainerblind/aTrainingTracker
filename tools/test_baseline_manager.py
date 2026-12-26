@@ -2998,5 +2998,237 @@ class TestAtt10279AdbInstallTimeout(unittest.TestCase):
             self.assertIn("timed out", msg.lower())
 
 
+class TestAtt10508ManifestLintTracking(unittest.TestCase):
+    """ATT-10508 (Q50-10): Tier-2 manifest.md lint_status, lint_errors, lint_seconds and fail-closed lint gate."""
+
+    def _seed_manifest_repo(self, tmpdir):
+        _init_temp_git_repo(tmpdir)
+        os.makedirs(os.path.join(tmpdir, "docs", "engineering", "test_evidence"), exist_ok=True)
+        with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+            f.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+        with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+            f.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+        ev_json = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "sprint_2026-12-26_02_Spät.json")
+        ev_md = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "sprint_2026-12-26_02_Spät.md")
+        with open(ev_json, "w", encoding="utf-8") as f:
+            json.dump({"unit_tests": {"total": 120, "passed": 120, "failures": 0, "errors": 0}}, f)
+        with open(ev_md, "w", encoding="utf-8") as f:
+            f.write("# Test Evidence\n- **Overall Test Result**: **PASS**\n")
+        return ev_json, ev_md
+
+    def test_manifest_defaults_to_not_run_and_records_explicit_lint_flags(self):
+        from tools.baseline_manager import _parse_manifest_metadata
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._seed_manifest_repo(tmpdir)
+
+            # 1. Backwards compatibility: no lint flags & no XML -> NOT_RUN, 0, N/A
+            rc_def = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+            ])
+            self.assertEqual(rc_def, 0)
+            man_path = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-26_02_Spät", "manifest.md")
+            with open(man_path, "r", encoding="utf-8") as f:
+                txt_def = f.read()
+            self.assertIn("- **lint_status**: `NOT_RUN`", txt_def)
+            self.assertIn("- **lint_errors**: `0`", txt_def)
+            self.assertIn("- **lint_seconds**: `N/A`", txt_def)
+
+            # 2. Explicit CLI flags (--lint-status PASS --lint-errors 0 --lint-seconds 37.25)
+            rc_exp = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+                "--lint-status", "PASS",
+                "--lint-errors", "0",
+                "--lint-seconds", "37.25",
+            ])
+            self.assertEqual(rc_exp, 0)
+            with open(man_path, "r", encoding="utf-8") as f:
+                txt_exp = f.read()
+            self.assertIn("- **lint_status**: `PASS`", txt_exp)
+            self.assertIn("- **lint_errors**: `0`", txt_exp)
+            self.assertIn("- **lint_seconds**: `37.25`", txt_exp)
+            meta = _parse_manifest_metadata(man_path, tmpdir)
+            self.assertEqual(meta["lint_status"], "PASS")
+            self.assertEqual(meta["lint_errors"], 0)
+            self.assertEqual(meta["lint_seconds"], 37.25)
+
+            # 3. SKIPPED status works cleanly
+            rc_skip = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "merge-safety",
+                "--allow-missing-evidence",
+                "--lint-status", "SKIPPED",
+                "--lint-seconds", "0",
+            ])
+            self.assertEqual(rc_skip, 0)
+            with open(man_path, "r", encoding="utf-8") as f:
+                txt_skip = f.read()
+            self.assertIn("- **lint_status**: `SKIPPED`", txt_skip)
+            self.assertIn("- **lint_seconds**: `0.00`", txt_skip)
+
+    def test_manifest_auto_parses_lint_xml_inherits_evidence_and_fails_closed_on_errors(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ev_json, _ = self._seed_manifest_repo(tmpdir)
+            reports_dir = os.path.join(tmpdir, "app", "build", "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            play_xml = os.path.join(reports_dir, "lint-results-playDebug.xml")
+
+            # 1. Warning-only XML auto-parsed -> PASS, 0 errors
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="UnusedResources" severity="Warning" message="Unused string">\n'
+                    '    <location file="src/main/res/values/strings.xml" line="10"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            rc_ok = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+            ])
+            self.assertEqual(rc_ok, 0)
+            man_path = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-26_02_Spät", "manifest.md")
+            with open(man_path, "r", encoding="utf-8") as f:
+                self.assertIn("- **lint_status**: `PASS`", f.read())
+
+            # 2. Error/Fatal outside lint-baseline.xml -> non-zero exit & refuses manifest write
+            os.remove(man_path)
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="NewApi" severity="Error" message="Requires API 34">\n'
+                    '    <location file="src/main/java/com/example/Foo.kt" line="21"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+            rc_fail = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+                "--lint-seconds", "19.4",
+            ])
+            self.assertNotEqual(rc_fail, 0)
+            self.assertFalse(os.path.exists(man_path))
+
+            # 3. --allow-failure emits manifest with FAIL status + Open Release Deviation
+            rc_allow = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+                "--lint-seconds", "19.4",
+                "--allow-failure",
+            ])
+            self.assertEqual(rc_allow, 0)
+            with open(man_path, "r", encoding="utf-8") as f:
+                txt_allow = f.read()
+            self.assertIn("- **lint_status**: `FAIL`", txt_allow)
+            self.assertIn("- **lint_errors**: `1`", txt_allow)
+            self.assertIn("- **lint_seconds**: `19.40`", txt_allow)
+            self.assertIn("Android Lint failed (lint_status=FAIL, lint_errors=1) [override: --allow-failure]", txt_allow)
+
+            # 4. Inherit lint fields from test_evidence/*.json when XML absent (and fail closed if JSON shows FAIL)
+            os.remove(play_xml)
+            os.remove(man_path)
+            with open(ev_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "unit_tests": {"total": 120, "passed": 120, "failures": 0, "errors": 0},
+                    "lint_status": "FAIL",
+                    "lint_errors": 3,
+                    "lint_seconds": 28.1,
+                }, f)
+            rc_inh_fail = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+            ])
+            self.assertNotEqual(rc_inh_fail, 0)
+            self.assertFalse(os.path.exists(man_path))
+
+            with open(ev_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "unit_tests": {"total": 120, "passed": 120, "failures": 0, "errors": 0},
+                    "lint_status": "PASS",
+                    "lint_errors": 0,
+                    "lint_seconds": 28.1,
+                }, f)
+            rc_inh_ok = baseline_main([
+                "--repo-root", tmpdir, "manifest", "sprint/2026-12-26_02_Spät",
+                "--governance-status", "PASS (exit 0)",
+                "--tier2-mode", "daily",
+            ])
+            self.assertEqual(rc_inh_ok, 0)
+            with open(man_path, "r", encoding="utf-8") as f:
+                txt_inh = f.read()
+            self.assertIn("- **lint_status**: `PASS`", txt_inh)
+            self.assertIn("- **lint_errors**: `0`", txt_inh)
+            self.assertIn("- **lint_seconds**: `28.10`", txt_inh)
+
+    def test_merge_safety_gate_ignores_stale_lint_xml_and_records_skipped(self):
+        """ATT-10508 Bounce 1 (Finding 1): Merge-Safety Gate defaults lint_status=SKIPPED without auto-parsing stale lint-results-*.xml."""
+        from tools import baseline_manager as bm
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            os.makedirs(os.path.join(tmpdir, "docs"), exist_ok=True)
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write("| **Total** | **10** | **10** | **0** | **0** |\n")
+
+            # Seed prior Daily Tier-2 state within 24h so --tier2-mode auto resolves to merge-safety
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            state_path = os.path.join(tmpdir, ".state", "tier2_state.json")
+            bm.record_tier2_pass(
+                schicht="2026-12-25_02_Spät",
+                mode="daily",
+                target_ref=base_sha,
+                state_file=state_path,
+                repo_root=tmpdir,
+            )
+
+            # Place a stale failing lint-results-playDebug.xml on disk
+            reports_dir = os.path.join(tmpdir, "app", "build", "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            play_xml = os.path.join(reports_dir, "lint-results-playDebug.xml")
+            with open(play_xml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<issues format="6">\n'
+                    '  <issue id="NewApi" severity="Error" message="Stale error">\n'
+                    '    <location file="src/main/java/com/example/Stale.kt" line="9"/>\n'
+                    '  </issue>\n'
+                    '</issues>\n'
+                )
+
+            # Both --tier2-mode auto (resolving merge-safety) and explicit --tier2-mode merge-safety must succeed with SKIPPED
+            for mode_arg, schicht_name in (
+                ("auto", "sprint/2026-12-26_01_Früh"),
+                ("merge-safety", "sprint/2026-12-26_03_Nacht"),
+            ):
+                rc = baseline_main([
+                    "--repo-root", tmpdir, "manifest", schicht_name,
+                    "--governance-status", "PASS (exit 0)",
+                    "--tier2-mode", mode_arg,
+                    "--state-file", state_path,
+                ])
+                self.assertEqual(rc, 0, f"Merge-Safety Gate ({mode_arg}) must not fail on stale lint XML")
+                man_path = os.path.join(
+                    tmpdir, "docs", "releases", bm.sanitize_baseline_dirname(schicht_name), "manifest.md"
+                )
+                with open(man_path, "r", encoding="utf-8") as f:
+                    txt = f.read()
+                self.assertIn("- **lint_status**: `SKIPPED`", txt)
+                self.assertIn("- **lint_errors**: `0`", txt)
+                self.assertIn("- **lint_seconds**: `N/A`", txt)
+
+
 if __name__ == "__main__":
     unittest.main()

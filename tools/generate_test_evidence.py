@@ -45,15 +45,302 @@ VALID_OVERALL_RESULTS = frozenset({
     OVERALL_RESULT_UNKNOWN,
 })
 
+LINT_STATUS_PASS = "PASS"
+LINT_STATUS_FAIL = "FAIL"
+LINT_STATUS_SKIPPED = "SKIPPED"
+LINT_STATUS_NOT_RUN = "NOT_RUN"
+VALID_LINT_STATUSES = frozenset({
+    LINT_STATUS_PASS,
+    LINT_STATUS_FAIL,
+    LINT_STATUS_SKIPPED,
+    LINT_STATUS_NOT_RUN,
+})
+DEFAULT_LINT_REPORTS_REL_DIR = os.path.join("app", "build", "reports")
+DEFAULT_LINT_BASELINE_REL_PATH = os.path.join("app", "lint-baseline.xml")
+
+
+def _normalize_lint_rel_path(path: Optional[str], repo_root: Optional[str] = None) -> str:
+    """Normalizes an Android Lint XML location path to repo-relative POSIX form."""
+    raw = str(path or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    if repo_root and os.path.isabs(raw):
+        try:
+            rel = os.path.relpath(raw, os.path.abspath(repo_root)).replace("\\", "/")
+            if not rel.startswith("../"):
+                raw = rel
+        except ValueError:
+            pass
+    while raw.startswith("./"):
+        raw = raw[2:]
+    if raw.startswith("src/"):
+        return f"app/{raw}"
+    return raw
+
+
+def load_lint_baseline_signatures(
+    baseline_path: Optional[str],
+    repo_root: Optional[str] = None,
+) -> set:
+    """Extracts (issue_id, norm_file, line) tuples from app/lint-baseline.xml."""
+    signatures = set()
+    if not baseline_path or not os.path.isfile(baseline_path):
+        return signatures
+    try:
+        root = ET.parse(baseline_path).getroot()
+    except (OSError, ET.ParseError):
+        return signatures
+    for issue_el in root.findall("issue"):
+        issue_id = (issue_el.attrib.get("id") or "").strip()
+        if not issue_id:
+            continue
+        for loc in issue_el.findall("location"):
+            norm_file = _normalize_lint_rel_path(loc.attrib.get("file"), repo_root=repo_root)
+            line_str = (loc.attrib.get("line") or "").strip()
+            if norm_file:
+                signatures.add((issue_id, norm_file, line_str))
+    return signatures
+
+
+def discover_lint_xml_files(
+    repo_root: str,
+    lint_xml_path: Optional[str] = None,
+    lint_xml_paths: Optional[List[str]] = None,
+) -> List[str]:
+    """
+    Discovers Android Lint XML reports (explicit paths or app/build/reports/lint-results-*.xml),
+    deduplicating byte-identical variant mirrors (e.g., lint-results-playDebug.xml vs lint-results-debug.xml).
+    """
+    explicit: List[str] = []
+    for raw in ([lint_xml_path] if lint_xml_path else []) + list(lint_xml_paths or []):
+        cand_raw = str(raw or "").strip()
+        if not cand_raw:
+            continue
+        resolved = cand_raw if os.path.isabs(cand_raw) else os.path.join(repo_root, cand_raw)
+        if not os.path.isfile(resolved):
+            raise ValueError(f"Android Lint XML report not found: {resolved}")
+        norm_abs = os.path.abspath(resolved)
+        if norm_abs not in explicit:
+            explicit.append(norm_abs)
+    if explicit:
+        return explicit
+
+    reports_dir = os.path.join(repo_root, DEFAULT_LINT_REPORTS_REL_DIR)
+    if not os.path.isdir(reports_dir):
+        return []
+    candidates = [
+        fn for fn in sorted(os.listdir(reports_dir))
+        if fn.startswith("lint-results-") and fn.endswith(".xml")
+        and os.path.isfile(os.path.join(reports_dir, fn))
+    ]
+    if not candidates:
+        return []
+
+    # Exclude stale variant reports left behind from earlier runs (>60s older than freshest XML).
+    mtimes: Dict[str, float] = {}
+    for fn in candidates:
+        try:
+            mtimes[fn] = os.path.getmtime(os.path.join(reports_dir, fn))
+        except OSError:
+            mtimes[fn] = 0.0
+    newest_mtime = max(mtimes.values())
+    fresh_candidates = [fn for fn in candidates if (newest_mtime - mtimes.get(fn, 0.0)) <= 60.0]
+    if "lint-results-playDebug.xml" in fresh_candidates and "lint-results-debug.xml" in fresh_candidates:
+        fresh_candidates = [fn for fn in fresh_candidates if fn != "lint-results-debug.xml"]
+
+    def _priority(fn: str) -> Tuple[int, str]:
+        if fn == "lint-results-playDebug.xml":
+            return (0, fn)
+        if fn == "lint-results-debug.xml":
+            return (1, fn)
+        return (2, fn)
+
+    selected: List[str] = []
+    seen_hashes = set()
+    for fn in sorted(fresh_candidates, key=_priority):
+        full_p = os.path.abspath(os.path.join(reports_dir, fn))
+        try:
+            digest = _sha256_file(full_p)
+        except OSError:
+            digest = full_p
+        if digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
+        selected.append(full_p)
+    return selected
+
+
+def parse_lint_results_xml(
+    xml_paths: List[str],
+    repo_root: Optional[str] = None,
+    baseline_xml_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Parses Android Lint lint-results-*.xml report(s), counting non-baseline Error/Fatal issues.
+    Issues matching (id, file, line) in app/lint-baseline.xml are excluded.
+    """
+    eff_baseline = baseline_xml_path or (
+        os.path.join(repo_root, DEFAULT_LINT_BASELINE_REL_PATH) if repo_root else None
+    )
+    baseline_sigs = load_lint_baseline_signatures(eff_baseline, repo_root=repo_root)
+
+    error_findings: List[str] = []
+    lint_warnings = 0
+    baselined_filtered = 0
+    seen_issues = set()
+    rel_xml_files: List[str] = []
+
+    for xml_path in xml_paths:
+        try:
+            root = ET.parse(xml_path).getroot()
+        except (OSError, ET.ParseError) as exc:
+            raise ValueError(f"Failed to parse Android Lint XML '{xml_path}': {exc}") from exc
+
+        if repo_root:
+            try:
+                rel_p = os.path.relpath(xml_path, os.path.abspath(repo_root)).replace("\\", "/")
+                rel_xml_files.append(xml_path if rel_p.startswith("../") else rel_p)
+            except ValueError:
+                rel_xml_files.append(xml_path)
+        else:
+            rel_xml_files.append(xml_path)
+
+        for issue_el in root.findall("issue"):
+            issue_id = (issue_el.attrib.get("id") or "Lint").strip()
+            severity = (issue_el.attrib.get("severity") or "Warning").strip()
+            message = " ".join((issue_el.attrib.get("message") or "").split())
+
+            locs = issue_el.findall("location")
+            parsed_locs: List[Tuple[str, str]] = []
+            for loc in locs:
+                norm_file = _normalize_lint_rel_path(loc.attrib.get("file"), repo_root=repo_root)
+                line_str = (loc.attrib.get("line") or "").strip()
+                if norm_file or line_str:
+                    parsed_locs.append((norm_file, line_str))
+
+            non_baselined_locs: List[Tuple[str, str]] = []
+            for norm_file, line_str in parsed_locs:
+                is_baselined = bool(
+                    norm_file
+                    and (
+                        (issue_id, norm_file, line_str) in baseline_sigs
+                        or (issue_id, norm_file, "") in baseline_sigs
+                    )
+                )
+                if not is_baselined:
+                    non_baselined_locs.append((norm_file, line_str))
+
+            if parsed_locs and not non_baselined_locs:
+                baselined_filtered += 1
+                continue
+
+            primary_file = next((nf for nf, _ in non_baselined_locs if nf), "app")
+            first_line = next((ln for _, ln in non_baselined_locs if ln), "?")
+            dedup_key = (issue_id, primary_file, first_line, severity.lower(), message)
+            if dedup_key in seen_issues:
+                continue
+            seen_issues.add(dedup_key)
+
+            if severity.lower() in ("error", "fatal"):
+                error_findings.append(f"{primary_file}:{first_line} [{issue_id}/{severity}] {message}")
+            else:
+                lint_warnings += 1
+
+    return {
+        "xml_files": rel_xml_files,
+        "lint_errors": len(error_findings),
+        "lint_warnings": lint_warnings,
+        "error_findings": error_findings,
+        "baselined_filtered": baselined_filtered,
+    }
+
+
+def resolve_lint_evidence(
+    repo_root: str,
+    lint_status: Optional[str] = None,
+    lint_errors: Optional[int] = None,
+    lint_seconds: Optional[float] = None,
+    lint_xml_path: Optional[str] = None,
+    lint_xml_paths: Optional[List[str]] = None,
+    baseline_xml_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Resolves structured lint_status (PASS/FAIL/SKIPPED/NOT_RUN), lint_errors (int),
+    and lint_seconds (float|None) from explicit CLI args and/or app/build/reports/lint-results-*.xml.
+    """
+    norm_status: Optional[str] = None
+    if lint_status is not None and str(lint_status).strip():
+        norm_status = str(lint_status).strip().upper().replace("-", "_")
+        if norm_status not in VALID_LINT_STATUSES:
+            raise ValueError(
+                f"Invalid --lint-status '{lint_status}' (expected one of {', '.join(sorted(VALID_LINT_STATUSES))})."
+            )
+
+    norm_errors: Optional[int] = None
+    if lint_errors is not None:
+        try:
+            norm_errors = int(lint_errors)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid --lint-errors '{lint_errors}': must be an integer >= 0.") from exc
+        if norm_errors < 0:
+            raise ValueError(f"--lint-errors must be >= 0 (got {norm_errors}).")
+
+    norm_seconds: Optional[float] = None
+    if lint_seconds is not None:
+        try:
+            norm_seconds = round(float(lint_seconds), 3)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid --lint-seconds '{lint_seconds}': must be a number >= 0.") from exc
+        if norm_seconds < 0:
+            raise ValueError(f"--lint-seconds must be >= 0 (got {norm_seconds}).")
+
+    has_explicit_xml = bool(lint_xml_path or lint_xml_paths)
+    should_discover_xml = has_explicit_xml or norm_status not in (
+        LINT_STATUS_SKIPPED,
+        LINT_STATUS_NOT_RUN,
+    )
+    xml_files = (
+        discover_lint_xml_files(repo_root, lint_xml_path=lint_xml_path, lint_xml_paths=lint_xml_paths)
+        if should_discover_xml
+        else []
+    )
+
+    parsed: Optional[Dict[str, Any]] = None
+    if xml_files:
+        parsed = parse_lint_results_xml(xml_files, repo_root=repo_root, baseline_xml_path=baseline_xml_path)
+
+    parsed_errors = int(parsed["lint_errors"]) if parsed else 0
+    eff_errors = max(parsed_errors, norm_errors) if norm_errors is not None else parsed_errors
+
+    if eff_errors > 0:
+        eff_status = LINT_STATUS_FAIL
+    elif norm_status is not None:
+        eff_status = norm_status
+    elif xml_files:
+        eff_status = LINT_STATUS_PASS
+    else:
+        eff_status = LINT_STATUS_NOT_RUN
+
+    return {
+        "lint_status": eff_status,
+        "lint_errors": int(eff_errors),
+        "lint_seconds": norm_seconds,
+        "lint_warnings": int(parsed["lint_warnings"]) if parsed else 0,
+        "xml_files": list(parsed["xml_files"]) if parsed else [],
+        "error_findings": list(parsed["error_findings"]) if parsed else [],
+        "baselined_filtered": int(parsed["baselined_filtered"]) if parsed else 0,
+    }
+
 
 def derive_overall_test_result(
     test_summary: Dict[str, Any],
     rerun_provenance: Optional[Dict[str, Any]] = None,
     single_full_green_run: bool = False,
+    lint_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Derives the machine-readable Overall Test Result enum (AC 4 / ATT-10512 / C50-08):
-      - 'FAIL' when failures > 0 or errors > 0
+      - 'FAIL' when failures > 0 or errors > 0 (or lint_status == 'FAIL' / lint_errors > 0)
       - 'UNKNOWN' when total <= 0
       - 'PASS (reconciled)' when first_run_failures > 0 (or had_first_run_failures is True)
         unless single_full_green_run=True certifies a full green run on the integrated SHA
@@ -64,6 +351,11 @@ def derive_overall_test_result(
     total = int((test_summary or {}).get("total", 0) or 0)
     if failures > 0 or errors > 0:
         return OVERALL_RESULT_FAIL
+    if lint_summary is not None:
+        l_status = str(lint_summary.get("lint_status") or "").strip().upper()
+        l_errors = int(lint_summary.get("lint_errors", 0) or 0)
+        if l_status == LINT_STATUS_FAIL or l_errors > 0:
+            return OVERALL_RESULT_FAIL
     if total <= 0:
         return OVERALL_RESULT_UNKNOWN
     rp = rerun_provenance or {}
@@ -1109,6 +1401,7 @@ def render_markdown_evidence(
     drift_since_baseline: Optional[Dict[str, Any]] = None,
     single_full_green_run: bool = False,
     android_summary: Optional[Dict[str, Any]] = None,
+    lint_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -1123,6 +1416,7 @@ def render_markdown_evidence(
         test_summary,
         rerun_provenance=rerun_provenance,
         single_full_green_run=single_full_green_run,
+        lint_summary=lint_summary,
     )
 
     md = [
@@ -1252,6 +1546,39 @@ def render_markdown_evidence(
         md.append(f"- **Status**: {status_label} ({coverage_summary.get('reason', 'N/A')})")
         if coverage_summary.get("error_summary"):
             md.append(f"- **Kover Error Summary**: `{coverage_summary['error_summary']}`")
+
+    eff_lint = lint_summary or {
+        "lint_status": LINT_STATUS_NOT_RUN,
+        "lint_errors": 0,
+        "lint_seconds": None,
+    }
+    l_status = eff_lint.get("lint_status", LINT_STATUS_NOT_RUN)
+    l_errors = int(eff_lint.get("lint_errors", 0) or 0)
+    l_secs = eff_lint.get("lint_seconds")
+    l_secs_str = f"{float(l_secs):.2f}" if l_secs is not None else "N/A"
+    md.extend([
+        "",
+        "---",
+        "",
+        "## Static Analysis (Android Lint)",
+        f"- **lint_status**: `{l_status}`",
+        f"- **lint_errors**: `{l_errors}`",
+        f"- **lint_seconds**: `{l_secs_str}`",
+    ])
+    if eff_lint.get("xml_files"):
+        xml_str = ", ".join(f"`{p}`" for p in eff_lint["xml_files"])
+        md.append(
+            f"- **Lint Report(s)**: {xml_str} "
+            f"(warnings: `{int(eff_lint.get('lint_warnings', 0) or 0)}`)"
+        )
+    if eff_lint.get("error_findings"):
+        md.append("- **Lint Error Findings**:")
+        for finding in eff_lint["error_findings"][:20]:
+            md.append(f"  - `{finding}`")
+        if len(eff_lint["error_findings"]) > 20:
+            md.append(
+                f"  - *({len(eff_lint['error_findings']) - 20} additional lint error(s) in companion JSON)*"
+            )
 
     md.extend([
         "",
@@ -1832,6 +2159,12 @@ def generate_test_evidence(
     flake_register_path: Optional[str] = None,
     first_run_failed_tests: Optional[List[str]] = None,
     ticket_key: Optional[str] = None,
+    lint_status: Optional[str] = None,
+    lint_errors: Optional[int] = None,
+    lint_seconds: Optional[float] = None,
+    lint_xml_path: Optional[str] = None,
+    lint_xml_paths: Optional[List[str]] = None,
+    lint_baseline_path: Optional[str] = None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
     Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124 / ATT-10512).
@@ -1841,10 +2174,27 @@ def generate_test_evidence(
       docs/engineering/test_evidence/<target_id>.manifest.json (for weekly_* baselines)
     Returns (md_path, json_path, payload_dict).
     Raises ValueError if weekly_* runs on a dirty git tree without allow_dirty_non_baseline,
-    if total tests < min_tests, or if failures/errors > 0 without allow_failure=True.
+    if total tests < min_tests, if failures/errors > 0 without allow_failure=True,
+    or if Android Lint errors > 0 / lint_status == 'FAIL' without allow_failure=True.
     """
     root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     is_weekly_target = str(target_id or "").startswith("weekly_")
+
+    lint_summary = resolve_lint_evidence(
+        repo_root=root,
+        lint_status=lint_status,
+        lint_errors=lint_errors,
+        lint_seconds=lint_seconds,
+        lint_xml_path=lint_xml_path,
+        lint_xml_paths=lint_xml_paths,
+        baseline_xml_path=lint_baseline_path,
+    )
+    if (lint_summary["lint_errors"] > 0 or lint_summary["lint_status"] == LINT_STATUS_FAIL) and not allow_failure:
+        raise ValueError(
+            f"Refusing to archive test evidence for '{target_id}': Android Lint failed "
+            f"(lint_status={lint_summary['lint_status']}, lint_errors={lint_summary['lint_errors']}). "
+            "Fix Android Lint errors first or pass --allow-failure to record an explicit deviation."
+        )
 
     if first_run_failures is not None and int(first_run_failures) < 0:
         raise ValueError(f"--first-run-failures must be >= 0 (got {first_run_failures}).")
@@ -2179,6 +2529,7 @@ def generate_test_evidence(
         test_summary,
         rerun_provenance=rerun_provenance,
         single_full_green_run=single_full_green_run,
+        lint_summary=lint_summary,
     )
 
     drift_since_baseline: Optional[Dict[str, Any]] = None
@@ -2254,6 +2605,7 @@ def generate_test_evidence(
                         test_summary,
                         rerun_provenance=rerun_provenance,
                         single_full_green_run=single_full_green_run,
+                        lint_summary=lint_summary,
                     )
                 rerun_provenance["first_run_failed_tests"] = [
                     c.get("test_id") for c in flake_candidates if c.get("test_id")
@@ -2282,6 +2634,10 @@ def generate_test_evidence(
             "unit_tests_is_combined": True,
         },
         "coverage": coverage_summary,
+        "lint_status": lint_summary["lint_status"],
+        "lint_errors": lint_summary["lint_errors"],
+        "lint_seconds": lint_summary["lint_seconds"],
+        "lint": lint_summary,
         "tst_results": tst_clean_results,
         "passed_methods": passed_methods_by_class,
         "failed_methods": failed_methods_by_class,
@@ -2329,6 +2685,7 @@ def generate_test_evidence(
         drift_since_baseline=drift_since_baseline,
         single_full_green_run=single_full_green_run,
         android_summary=android_summary,
+        lint_summary=lint_summary,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)
@@ -2340,6 +2697,9 @@ def generate_test_evidence(
             "type": target_type,
             "commit_sha": commit,
             "overall_result": overall_result,
+            "lint_status": lint_summary["lint_status"],
+            "lint_errors": lint_summary["lint_errors"],
+            "lint_seconds": lint_summary["lint_seconds"],
             "timestamp_utc": ts,
             "non_baseline_dirty_tree": non_baseline_dirty,
             "commit_metadata": commit_metadata,
@@ -2558,6 +2918,36 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Optional Jira ticket key (e.g. ATT-10755) recorded on weekly_first_run flake_register entries.",
     )
     parser.add_argument(
+        "--lint-status",
+        type=str,
+        default=None,
+        help="Explicit Android Lint status (PASS, FAIL, SKIPPED, NOT_RUN; auto-parsed from lint-results-*.xml when absent).",
+    )
+    parser.add_argument(
+        "--lint-errors",
+        type=int,
+        default=None,
+        help="Explicit non-baseline Android Lint error count (auto-parsed from lint-results-*.xml when absent).",
+    )
+    parser.add_argument(
+        "--lint-seconds",
+        type=float,
+        default=None,
+        help="Android Lint execution duration in seconds.",
+    )
+    parser.add_argument(
+        "--lint-xml",
+        action="append",
+        default=None,
+        help="Explicit path to lint-results-*.xml (repeatable; defaults to app/build/reports/lint-results-*.xml).",
+    )
+    parser.add_argument(
+        "--lint-baseline",
+        type=str,
+        default=None,
+        help="Optional path to lint-baseline.xml (defaults to app/lint-baseline.xml).",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Force sprint evidence export even when baseline_manager.check_tier2_mode resolves merge-safety (ATT-10562).",
@@ -2663,6 +3053,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             flake_register_path=args.flake_register,
             first_run_failed_tests=args.first_run_failed_tests,
             ticket_key=args.ticket,
+            lint_status=args.lint_status,
+            lint_errors=args.lint_errors,
+            lint_seconds=args.lint_seconds,
+            lint_xml_paths=args.lint_xml,
+            lint_baseline_path=args.lint_baseline,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

@@ -599,6 +599,28 @@ def _lookup_sprint_id_from_metrics(repo_root: str, baseline: str) -> Optional[st
     return None
 
 
+def _load_sibling_generate_test_evidence():
+    """Loads sibling tools/generate_test_evidence.py without colliding with unrelated cached sys.modules."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py"))
+    for mod_name in ("generate_test_evidence", "tools.generate_test_evidence"):
+        cached = sys.modules.get(mod_name)
+        if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+            return cached
+    try:
+        from tools import generate_test_evidence as _pkg_gte
+        if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
+            return _pkg_gte
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_generate_test_evidence", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _collect_test_evidence(
     repo_root: str,
     baseline: str,
@@ -670,10 +692,17 @@ def _collect_test_evidence(
             verdict = "PASS" if (total > 0 and failures == 0 and errors == 0) else "CHECK"
             md_companion = chosen[:-5] + ".md"
             display_path = os.path.relpath(md_companion, repo_root).replace("\\", "/") if os.path.isfile(md_companion) else rel_path
+            lint_obj = data.get("lint") if isinstance(data.get("lint"), dict) else {}
+            ev_lint_status = data.get("lint_status") if data.get("lint_status") is not None else lint_obj.get("lint_status")
+            ev_lint_errors = data.get("lint_errors") if data.get("lint_errors") is not None else lint_obj.get("lint_errors")
+            ev_lint_seconds = data.get("lint_seconds") if data.get("lint_seconds") is not None else lint_obj.get("lint_seconds")
             return {
                 "found": True,
                 "rel_path": display_path,
                 "summary": f"{verdict} ({passed}/{total} passed, {failures} failures, {errors} errors)",
+                "lint_status": ev_lint_status,
+                "lint_errors": ev_lint_errors,
+                "lint_seconds": ev_lint_seconds,
             }
         except Exception as exc:
             return {"found": True, "rel_path": rel_path, "summary": f"Present (JSON parse warning: {exc})"}
@@ -682,7 +711,23 @@ def _collect_test_evidence(
         text = f.read()
     m_res = re.search(r"\*\*Overall Test Result\*\*:\s*\*\*([^*]+)\*\*", text)
     summary = m_res.group(1).strip() if m_res else "Present"
-    return {"found": True, "rel_path": rel_path, "summary": summary}
+    m_ls = re.search(r"^\-\s+\*\*lint_status\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    m_le = re.search(r"^\-\s+\*\*lint_errors\*\*:\s*`(\d+)`", text, re.MULTILINE)
+    m_lsec = re.search(r"^\-\s+\*\*lint_seconds\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    ev_lint_seconds = None
+    if m_lsec and m_lsec.group(1).strip().upper() != "N/A":
+        try:
+            ev_lint_seconds = float(m_lsec.group(1).strip())
+        except ValueError:
+            ev_lint_seconds = None
+    return {
+        "found": True,
+        "rel_path": rel_path,
+        "summary": summary,
+        "lint_status": m_ls.group(1).strip() if m_ls else None,
+        "lint_errors": int(m_le.group(1)) if m_le else None,
+        "lint_seconds": ev_lint_seconds,
+    }
 
 
 def _collect_latest_emulator_sweep_deviation(repo_root: str) -> Optional[str]:
@@ -1081,6 +1126,21 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
     tier2_mode_raw = _m(r"^\-\s+\*\*Tier-2 Mode\*\*:\s*`([^`]+)`")
     evidence_artifact = _m(r"^\-\s+\*\*Test Evidence Artifact\*\*:\s*`([^`]+)`")
     evidence_summary = _m(r"^\-\s+\*\*Test Evidence Summary\*\*:\s*(.+)$")
+    lint_status = _m(r"^\-\s+\*\*lint_status\*\*:\s*`([^`]+)`")
+    lint_errors_raw = _m(r"^\-\s+\*\*lint_errors\*\*:\s*`([^`]+)`")
+    lint_seconds_raw = _m(r"^\-\s+\*\*lint_seconds\*\*:\s*`([^`]+)`")
+    lint_errors_val: Optional[int] = None
+    if lint_errors_raw:
+        try:
+            lint_errors_val = int(lint_errors_raw)
+        except ValueError:
+            lint_errors_val = None
+    lint_seconds_val: Optional[float] = None
+    if lint_seconds_raw and lint_seconds_raw.upper() != "N/A":
+        try:
+            lint_seconds_val = float(lint_seconds_raw)
+        except ValueError:
+            lint_seconds_val = None
 
     dirname = os.path.basename(os.path.dirname(manifest_path))
     if not baseline and dirname.startswith("sprint_"):
@@ -1122,6 +1182,9 @@ def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, An
         "is_daily_tier2": is_daily,
         "test_evidence_artifact": evidence_artifact,
         "test_evidence_summary": evidence_summary,
+        "lint_status": lint_status,
+        "lint_errors": lint_errors_val,
+        "lint_seconds": lint_seconds_val,
     }
 
 
@@ -1669,6 +1732,11 @@ def generate_baseline_manifest(
     governance_diagnostics: Optional[List[str]] = None,
     governance_disposition: Optional[str] = None,
     state_file: Optional[str] = None,
+    lint_status: Optional[str] = None,
+    lint_errors: Optional[int] = None,
+    lint_seconds: Optional[float] = None,
+    lint_xml_path: Optional[str] = None,
+    allow_failure: bool = False,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -1714,31 +1782,6 @@ def generate_baseline_manifest(
     evidence = _collect_test_evidence(
         repo_root, baseline_name, test_evidence_path=test_evidence_path, sprint_id=sprint_id
     )
-    risks_devs = _collect_open_risks_and_deviations(repo_root, norm_dir)
-    # Pass target_ref (or exact commit_sha when target_ref == "develop") so verify_requirement_governance.py
-    # validates the merged baseline commit instead of scanning leftover sprint/* branches (ATT-9900).
-    gov_base_ref = commit_sha if target_ref.strip() == "develop" else target_ref.strip()
-    gov_status, resolved_gov_diags = _resolve_governance_details(
-        repo_root,
-        override=governance_status,
-        base_ref=gov_base_ref,
-        exclude_baseline=baseline_name if baseline_type in ("sprint", "weekly") else None,
-    )
-    gov_diags: List[str] = []
-    for item in list(governance_diagnostics or []) + list(resolved_gov_diags or []):
-        cleaned = " ".join(str(item or "").strip().split())
-        if cleaned and cleaned not in gov_diags:
-            gov_diags.append(cleaned)
-    gov_failed = not gov_status.strip().upper().startswith("PASS")
-
-    if not allow_failed_governance and gov_failed:
-        diag_suffix = f" Diagnostics: {'; '.join(gov_diags[:3])}" if gov_diags else ""
-        return (
-            False,
-            "",
-            f"ERROR: Governance verification failed ({gov_status}); refusing to emit baseline manifest "
-            f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.{diag_suffix}",
-        )
 
     eff_tier2_mode = (tier2_mode or "auto").strip().lower()
     if eff_tier2_mode not in ("auto", TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY):
@@ -1774,6 +1817,85 @@ def generate_baseline_manifest(
     is_merge_safety = bool(gate_info and gate_info.get("mode") == TIER2_MODE_MERGE_SAFETY)
     latest_daily = gate_info.get("latest_daily_baseline") if gate_info else None
     has_merge_safety_evidence = is_merge_safety and (bool(valid_bundles) or latest_daily is not None) and not invalid_bundles
+
+    gte_mod = _load_sibling_generate_test_evidence()
+    if gte_mod is None:
+        return False, "", "ERROR: Unable to load sibling tools/generate_test_evidence.py for lint resolution."
+    try:
+        has_explicit_lint = (
+            lint_status is not None
+            or lint_errors is not None
+            or lint_seconds is not None
+            or lint_xml_path is not None
+        )
+        if is_merge_safety and not has_explicit_lint:
+            if evidence.get("lint_status"):
+                lint_info = gte_mod.resolve_lint_evidence(
+                    repo_root=repo_root,
+                    lint_status=evidence.get("lint_status"),
+                    lint_errors=evidence.get("lint_errors"),
+                    lint_seconds=evidence.get("lint_seconds"),
+                )
+            else:
+                lint_info = gte_mod.resolve_lint_evidence(
+                    repo_root=repo_root,
+                    lint_status=gte_mod.LINT_STATUS_SKIPPED,
+                )
+        else:
+            lint_info = gte_mod.resolve_lint_evidence(
+                repo_root=repo_root,
+                lint_status=lint_status,
+                lint_errors=lint_errors,
+                lint_seconds=lint_seconds,
+                lint_xml_path=lint_xml_path,
+            )
+            if not has_explicit_lint and not lint_info.get("xml_files") and evidence.get("lint_status"):
+                lint_info = gte_mod.resolve_lint_evidence(
+                    repo_root=repo_root,
+                    lint_status=evidence.get("lint_status"),
+                    lint_errors=evidence.get("lint_errors"),
+                    lint_seconds=evidence.get("lint_seconds"),
+                )
+            elif lint_info.get("lint_seconds") is None and evidence.get("lint_seconds") is not None:
+                if not has_explicit_lint or lint_info["lint_status"] == evidence.get("lint_status"):
+                    lint_info["lint_seconds"] = evidence.get("lint_seconds")
+    except ValueError as exc:
+        return False, "", f"ERROR: {exc}"
+
+    if (lint_info["lint_errors"] > 0 or lint_info["lint_status"] == "FAIL") and not allow_failure:
+        return (
+            False,
+            "",
+            f"ERROR: Android Lint failed (lint_status={lint_info['lint_status']}, "
+            f"lint_errors={lint_info['lint_errors']}); refusing to emit baseline manifest '{baseline_name}'. "
+            "Fix Android Lint errors first or pass --allow-failure explicitly.",
+        )
+
+    risks_devs = _collect_open_risks_and_deviations(repo_root, norm_dir)
+    # Pass target_ref (or exact commit_sha when target_ref == "develop") so verify_requirement_governance.py
+    # validates the merged baseline commit instead of scanning leftover sprint/* branches (ATT-9900).
+    gov_base_ref = commit_sha if target_ref.strip() == "develop" else target_ref.strip()
+    gov_status, resolved_gov_diags = _resolve_governance_details(
+        repo_root,
+        override=governance_status,
+        base_ref=gov_base_ref,
+        exclude_baseline=baseline_name if baseline_type in ("sprint", "weekly") else None,
+    )
+    gov_diags: List[str] = []
+    for item in list(governance_diagnostics or []) + list(resolved_gov_diags or []):
+        cleaned = " ".join(str(item or "").strip().split())
+        if cleaned and cleaned not in gov_diags:
+            gov_diags.append(cleaned)
+    gov_failed = not gov_status.strip().upper().startswith("PASS")
+
+    if not allow_failed_governance and gov_failed:
+        diag_suffix = f" Diagnostics: {'; '.join(gov_diags[:3])}" if gov_diags else ""
+        return (
+            False,
+            "",
+            f"ERROR: Governance verification failed ({gov_status}); refusing to emit baseline manifest "
+            f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.{diag_suffix}",
+        )
 
     if not allow_missing_evidence:
         if is_merge_safety:
@@ -1862,6 +1984,15 @@ def generate_baseline_manifest(
         lines.append(f"- **Test Evidence Artifact**: `{evidence['rel_path']}`")
         lines.append(f"- **Test Evidence Summary**: {evidence['summary']}")
 
+    lint_sec_str = (
+        f"{float(lint_info['lint_seconds']):.2f}"
+        if lint_info.get("lint_seconds") is not None
+        else "N/A"
+    )
+    lines.append(f"- **lint_status**: `{lint_info['lint_status']}`")
+    lines.append(f"- **lint_errors**: `{lint_info['lint_errors']}`")
+    lines.append(f"- **lint_seconds**: `{lint_sec_str}`")
+
     if gate_info and latest_daily:
         lines.append(
             f"- **Latest Daily Tier-2 Baseline**: `{latest_daily['manifest_rel']}` "
@@ -1895,6 +2026,11 @@ def generate_baseline_manifest(
         deviations_out.append(
             f"origin/develop sync lag exceeds {REMOTE_SYNC_LAG_THRESHOLD} commits: "
             f"local 'develop' is {remote_ahead} commit(s) ahead and {remote_behind} commit(s) behind 'origin/develop'."
+        )
+    if (lint_info["lint_errors"] > 0 or lint_info["lint_status"] == "FAIL") and allow_failure:
+        deviations_out.append(
+            f"Android Lint failed (lint_status={lint_info['lint_status']}, "
+            f"lint_errors={lint_info['lint_errors']}) [override: --allow-failure]"
         )
     lines.append(f"- **Open Release Deviations**: {len(deviations_out)}")
     for d in deviations_out:
@@ -3849,6 +3985,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_man.add_argument("--governance-disposition", default=None, help="Explicit disposition when Governance Status is FAIL (accepted-deviation:<KEY> or fixed-by:<sha>)")
     p_man.add_argument("--out", default=None, help="Explicit output path")
     p_man.add_argument("--state-file", default=None, help="Optional path to host-local tier2_state.json")
+    p_man.add_argument("--lint-status", default=None, help="Android Lint status (PASS, FAIL, SKIPPED, NOT_RUN)")
+    p_man.add_argument("--lint-errors", type=int, default=None, help="Non-baseline Android Lint error count")
+    p_man.add_argument("--lint-seconds", type=float, default=None, help="Android Lint execution duration in seconds")
+    p_man.add_argument("--lint-xml", default=None, help="Explicit path to lint-results-*.xml")
+    p_man.add_argument("--allow-failure", action="store_true", help="Allow manifest emission when Android Lint fails or lint_errors > 0")
 
     p_disp = sub.add_parser("set-manifest-disposition", help="Record accepted-deviation:<KEY> or fixed-by:<sha> on an existing FAIL manifest.md (ATT-10795).")
     p_disp.add_argument("target", help="Baseline name (e.g. sprint/2026-12-19_02_Spät) or path to manifest.md")
@@ -4014,6 +4155,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             release_artifacts_path=args.release_artifacts,
             governance_disposition=args.governance_disposition,
             state_file=args.state_file,
+            lint_status=args.lint_status,
+            lint_errors=args.lint_errors,
+            lint_seconds=args.lint_seconds,
+            lint_xml_path=args.lint_xml,
+            allow_failure=args.allow_failure,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

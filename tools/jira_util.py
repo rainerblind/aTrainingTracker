@@ -10799,7 +10799,8 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
                          merge_results_dirs=None, min_tests=None, allow_failure=False,
                          snapshot_to=None, archive_batch=False, preserve_batches=True,
                          fresh_batches=False, commit_sha=None, repo_root=None,
-                         force=False):
+                         force=False, lint_status=None, lint_errors=None, lint_seconds=None,
+                         lint_xml_paths=None, lint_baseline_path=None):
     """
     REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900 / ATT-10562:
     Exports persistent, version-controlled test and coverage evidence to
@@ -10908,21 +10909,19 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         print(f"Archived {count} JUnit XML suite file(s) for '{target_id}' into {arch_dir}.")
         return arch_dir, None, {"archived": count, "target": target_id}
 
+    lint_kwargs = {
+        k: v for k, v in (
+            ("lint_status", lint_status), ("lint_errors", lint_errors),
+            ("lint_seconds", lint_seconds), ("lint_xml_paths", lint_xml_paths),
+            ("lint_baseline_path", lint_baseline_path),
+        ) if v is not None
+    }
     md_path, json_path, payload = gte_mod.generate_test_evidence(
-        target_id=target_id,
-        target_type=target_type,
-        repo_root=repo_root,
-        results_dir=test_results_dir,
-        archive_path=archive_path,
-        kover_xml_path=kover_xml_path,
-        out_dir=out_dir,
-        commit_sha=commit_sha,
-        skip_kover=skip_kover,
-        merge_results_dirs=merge_results_dirs,
-        min_tests=min_tests,
-        allow_failure=allow_failure,
-        preserve_batches=preserve_batches,
-        fresh_batches=fresh_batches,
+        target_id=target_id, target_type=target_type, repo_root=repo_root,
+        results_dir=test_results_dir, archive_path=archive_path, kover_xml_path=kover_xml_path,
+        out_dir=out_dir, commit_sha=commit_sha, skip_kover=skip_kover,
+        merge_results_dirs=merge_results_dirs, min_tests=min_tests, allow_failure=allow_failure,
+        preserve_batches=preserve_batches, fresh_batches=fresh_batches, **lint_kwargs,
     )
     return md_path, json_path, payload
 
@@ -12530,7 +12529,7 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--lint-status <S>] [--lint-errors <N>] [--lint-seconds <SEC>] [--lint-xml <FILE>] [--lint-baseline <FILE>] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
     "  qa-audit [--sprint <ID|NAME> | --weekly <YYYY-KWww>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
@@ -13140,113 +13139,50 @@ if __name__ == "__main__":
             idx += 1
         export_gates(sprint_arg=sprint_arg, out_path=out_arg, role=active_role)
     elif cmd in ("export-test-evidence", "export_test_evidence"):
-        sprint_arg = None
-        release_arg = None
-        target_arg = None
-        out_arg = None
-        results_dir_arg = None
-        repo_root_arg = None
-        snapshot_to_arg = None
-        commit_arg = None
-        no_kover_arg = False
-        archive_batch_arg = False
-        preserve_batches_arg = True
-        fresh_batches_arg = False
-        merge_dirs_arg = []
-        min_tests_arg = None
-        allow_failure_arg = False
-        force_arg = False
-        idx = 1
+        opts = {k: None for k in (
+            "sprint", "release", "target", "out-dir", "test-results-dir", "repo-root",
+            "snapshot-to", "commit", "min-tests", "lint-status", "lint-errors",
+            "lint-seconds", "lint-baseline",
+        )}
+        bool_flags = {"--archive-batch": False, "--fresh-batches": False, "--no-preserve-batches": False,
+                      "--allow-failure": False, "--no-kover": False, "--force": False}
+        merge_dirs_arg, lint_xml_arg, idx = [], [], 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
-            if a.startswith("--sprint="):
-                sprint_arg = a.split("=", 1)[1]
-            elif a == "--sprint" and idx + 1 < len(remaining_argv):
-                sprint_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--release="):
-                release_arg = a.split("=", 1)[1]
-            elif a == "--release" and idx + 1 < len(remaining_argv):
-                release_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--target="):
-                target_arg = a.split("=", 1)[1]
-            elif a == "--target" and idx + 1 < len(remaining_argv):
-                target_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--out-dir="):
-                out_arg = a.split("=", 1)[1]
-            elif a == "--out-dir" and idx + 1 < len(remaining_argv):
-                out_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--test-results-dir="):
-                results_dir_arg = a.split("=", 1)[1]
-            elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
-                results_dir_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--repo-root="):
-                repo_root_arg = a.split("=", 1)[1]
-            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
-                repo_root_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--snapshot-to="):
-                snapshot_to_arg = a.split("=", 1)[1]
-            elif a == "--snapshot-to" and idx + 1 < len(remaining_argv):
-                snapshot_to_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--commit="):
-                commit_arg = a.split("=", 1)[1]
-            elif a == "--commit" and idx + 1 < len(remaining_argv):
-                commit_arg = remaining_argv[idx + 1]
-                idx += 1
-            elif a.startswith("--merge-results-dir=") or a.startswith("--batch-dir="):
-                merge_dirs_arg.append(a.split("=", 1)[1])
-            elif a in ("--merge-results-dir", "--batch-dir") and idx + 1 < len(remaining_argv):
-                merge_dirs_arg.append(remaining_argv[idx + 1])
-                idx += 1
-            elif a.startswith("--min-tests="):
-                min_tests_arg = int(a.split("=", 1)[1])
-            elif a == "--min-tests" and idx + 1 < len(remaining_argv):
-                min_tests_arg = int(remaining_argv[idx + 1])
-                idx += 1
-            elif a == "--archive-batch":
-                archive_batch_arg = True
-            elif a == "--fresh-batches":
-                fresh_batches_arg = True
-            elif a == "--no-preserve-batches":
-                preserve_batches_arg = False
-            elif a == "--allow-failure":
-                allow_failure_arg = True
-            elif a == "--no-kover":
-                no_kover_arg = True
-            elif a == "--force":
-                force_arg = True
+            flag, eq_val = (a.split("=", 1)[0], a.split("=", 1)[1]) if "=" in a else (a, None)
+            if flag in ("--merge-results-dir", "--batch-dir", "--lint-xml") and (eq_val is not None or idx + 1 < len(remaining_argv)):
+                val = eq_val if eq_val is not None else remaining_argv[idx + 1]
+                idx += 0 if eq_val is not None else 1
+                (lint_xml_arg if flag == "--lint-xml" else merge_dirs_arg).append(val)
+            elif flag.lstrip("-") in opts and (eq_val is not None or idx + 1 < len(remaining_argv)):
+                val = eq_val if eq_val is not None else remaining_argv[idx + 1]
+                idx += 0 if eq_val is not None else 1
+                opts[flag.lstrip("-")] = val
+            elif a in bool_flags:
+                bool_flags[a] = True
             elif a.startswith("--"):
                 print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
                 sys.exit(1)
-            elif not sprint_arg and not release_arg and not target_arg:
-                sprint_arg = a
+            elif not opts["sprint"] and not opts["release"] and not opts["target"]:
+                opts["sprint"] = a
             idx += 1
-        effective_min_tests = None if (snapshot_to_arg or archive_batch_arg) else (100 if min_tests_arg is None else min_tests_arg)
         try:
+            eff_min = None if (opts["snapshot-to"] or bool_flags["--archive-batch"]) else (
+                100 if opts["min-tests"] is None else int(opts["min-tests"])
+            )
             export_test_evidence(
-                sprint_arg=sprint_arg,
-                release_arg=release_arg,
-                target_arg=target_arg,
-                out_dir=out_arg,
-                test_results_dir=results_dir_arg,
-                skip_kover=no_kover_arg,
-                role=active_role,
-                merge_results_dirs=merge_dirs_arg or None,
-                min_tests=effective_min_tests,
-                allow_failure=allow_failure_arg,
-                snapshot_to=snapshot_to_arg,
-                archive_batch=archive_batch_arg,
-                preserve_batches=preserve_batches_arg,
-                fresh_batches=fresh_batches_arg,
-                commit_sha=commit_arg,
-                repo_root=repo_root_arg,
-                force=force_arg,
+                sprint_arg=opts["sprint"], release_arg=opts["release"], target_arg=opts["target"],
+                out_dir=opts["out-dir"], test_results_dir=opts["test-results-dir"],
+                skip_kover=bool_flags["--no-kover"], role=active_role,
+                merge_results_dirs=merge_dirs_arg or None, min_tests=eff_min,
+                allow_failure=bool_flags["--allow-failure"], snapshot_to=opts["snapshot-to"],
+                archive_batch=bool_flags["--archive-batch"],
+                preserve_batches=not bool_flags["--no-preserve-batches"],
+                fresh_batches=bool_flags["--fresh-batches"], commit_sha=opts["commit"],
+                repo_root=opts["repo-root"], force=bool_flags["--force"],
+                lint_status=opts["lint-status"], lint_errors=opts["lint-errors"],
+                lint_seconds=opts["lint-seconds"], lint_xml_paths=lint_xml_arg or None,
+                lint_baseline_path=opts["lint-baseline"],
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)
