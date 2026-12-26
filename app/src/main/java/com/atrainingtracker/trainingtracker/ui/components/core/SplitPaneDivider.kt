@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,14 +53,25 @@ object SplitPaneMath {
     val GRIP_WIDTH: Dp = 32.dp
     val GRIP_HEIGHT: Dp = 4.dp
 
-    fun calculateAvailableHeight(totalHeightPx: Float, dividerHeightPx: Float): Float =
-        (totalHeightPx - dividerHeightPx).coerceAtLeast(1f)
+    fun calculateAvailableHeight(totalHeightPx: Float, dividerHeightPx: Float): Float {
+        if (!totalHeightPx.isFinite() || !dividerHeightPx.isFinite()) return 1f
+        return (totalHeightPx - dividerHeightPx).coerceAtLeast(1f)
+    }
 
-    fun calculateMinFraction(minTopHeightPx: Float, availableHeightPx: Float): Float =
-        (minTopHeightPx / availableHeightPx).coerceIn(0.05f, 0.95f)
+    fun calculateMinFraction(minTopHeightPx: Float, availableHeightPx: Float): Float {
+        if (!minTopHeightPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
+            return 0.05f
+        }
+        return (minTopHeightPx / availableHeightPx).coerceIn(0.05f, 0.95f)
+    }
 
-    fun calculateMaxFraction(minBottomHeightPx: Float, availableHeightPx: Float, minFraction: Float): Float =
-        (1f - (minBottomHeightPx / availableHeightPx)).coerceIn(minFraction, 0.95f)
+    fun calculateMaxFraction(minBottomHeightPx: Float, availableHeightPx: Float, minFraction: Float): Float {
+        val safeMin = if (minFraction.isFinite()) minFraction.coerceIn(0.05f, 0.95f) else 0.05f
+        if (!minBottomHeightPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
+            return 0.95f.coerceAtLeast(safeMin)
+        }
+        return (1f - (minBottomHeightPx / availableHeightPx)).coerceIn(safeMin, 0.95f)
+    }
 
     fun updateFraction(
         currentFraction: Float,
@@ -67,8 +80,18 @@ object SplitPaneMath {
         minFraction: Float,
         maxFraction: Float
     ): Float {
+        val safeMin = if (minFraction.isFinite()) minFraction.coerceIn(0.05f, 0.95f) else 0.05f
+        val safeMax = if (maxFraction.isFinite()) maxFraction.coerceIn(safeMin, 0.95f) else 0.95f.coerceAtLeast(safeMin)
+        val safeCurrent = if (currentFraction.isFinite()) {
+            currentFraction.coerceIn(safeMin, safeMax)
+        } else {
+            DEFAULT_SPLIT_FRACTION.coerceIn(safeMin, safeMax)
+        }
+        if (!deltaPx.isFinite() || !availableHeightPx.isFinite() || availableHeightPx <= 0f) {
+            return safeCurrent
+        }
         val deltaFraction = deltaPx / availableHeightPx
-        return (currentFraction + deltaFraction).coerceIn(minFraction, maxFraction)
+        return (safeCurrent + deltaFraction).coerceIn(safeMin, safeMax)
     }
 }
 
@@ -83,6 +106,8 @@ fun SplitPaneDivider(
     modifier: Modifier = Modifier
 ) {
     val description = stringResource(R.string.map_splitter_content_description)
+    val currentOnReset by rememberUpdatedState(onReset)
+    val currentOnDelta by rememberUpdatedState(onDelta)
 
     Box(
         modifier = modifier
@@ -92,11 +117,11 @@ fun SplitPaneDivider(
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = { onReset() }
+                    onDoubleTap = { currentOnReset() }
                 )
             }
             .draggable(
-                state = rememberDraggableState { delta -> onDelta(delta) },
+                state = rememberDraggableState { delta -> currentOnDelta(delta) },
                 orientation = Orientation.Vertical
             ),
         contentAlignment = Alignment.Center

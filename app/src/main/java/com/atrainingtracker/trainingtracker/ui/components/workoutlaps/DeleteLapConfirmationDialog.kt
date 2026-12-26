@@ -34,6 +34,8 @@ import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 
+private const val MIN_VALID_PACE_SPEED_MPS = 0.001
+
 /**
  * Direction indicator for merging an interior lap (Option A per REQ-UI-454.1).
  */
@@ -211,7 +213,14 @@ fun DeleteLapConfirmationDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 val speedPaceFormatted = if (isRunningSport) {
-                                    formatters.pace.format_with_units(previewLap.speedAverageMps)
+                                    if (
+                                        previewLap.speedAverageMps.isFinite() &&
+                                        previewLap.speedAverageMps > MIN_VALID_PACE_SPEED_MPS
+                                    ) {
+                                        formatters.pace.format_with_units(1.0 / previewLap.speedAverageMps)
+                                    } else {
+                                        "--"
+                                    }
                                 } else {
                                     formatters.speed.format_with_units(previewLap.speedAverageMps)
                                 }

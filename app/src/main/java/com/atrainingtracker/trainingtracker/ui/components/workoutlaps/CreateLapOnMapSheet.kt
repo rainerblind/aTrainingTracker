@@ -20,8 +20,6 @@ package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,7 +44,11 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private const val SPLIT_SUBMIT_LOCK_TIMEOUT_MS = 3_000L
 
 /**
  * Interactive bottom sheet allowing athletes to create / split a lap directly along the recorded GPS polyline.
@@ -66,25 +68,18 @@ fun CreateLapOnMapSheet(
     existingLaps: List<LapData> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    var samples by remember { mutableStateOf<List<CropSamplePoint>>(providedSamples ?: emptyList()) }
-    var isLoading by remember { mutableStateOf(providedSamples == null) }
+    val (samples, isLoading) = rememberLapSheetSamples(workoutId, repository, providedSamples)
     var isSplitting by remember { mutableStateOf(false) }
 
-    LaunchedEffect(workoutId, repository) {
-        if (providedSamples == null && repository != null) {
-            isLoading = true
-            samples = repository.getCropSamplePoints(workoutId)
-            isLoading = false
+    LaunchedEffect(isSplitting) {
+        if (isSplitting) {
+            delay(SPLIT_SUBMIT_LOCK_TIMEOUT_MS)
+            isSplitting = false
         }
     }
 
     var selectedIndex by rememberSaveable(samples.size, initialSampleIndex) {
-        val defaultIdx = when {
-            initialSampleIndex != null && initialSampleIndex in samples.indices -> initialSampleIndex
-            samples.size >= 2 -> samples.size / 2
-            else -> 0
-        }
-        mutableIntStateOf(defaultIdx)
+        mutableIntStateOf(resolveInitialSplitIndex(samples, initialSampleIndex))
     }
 
     val validationResult = remember(samples, selectedIndex, existingLaps) {
@@ -105,7 +100,9 @@ fun CreateLapOnMapSheet(
                 onConfirm = {
                     if (validationResult.isValid && !isSplitting) {
                         isSplitting = true
-                        onSplitConfirmed(selectedIndex)
+                        runCatchingCancellable {
+                            onSplitConfirmed(selectedIndex)
+                        }.onFailure { isSplitting = false }
                     }
                 }
             )
@@ -123,6 +120,15 @@ fun CreateLapOnMapSheet(
             distanceFormatter = distanceFormatter
         )
     }
+}
+
+private fun resolveInitialSplitIndex(
+    samples: List<CropSamplePoint>,
+    initialSampleIndex: Int?
+): Int = when {
+    initialSampleIndex != null && initialSampleIndex in samples.indices -> initialSampleIndex
+    samples.size >= 2 -> samples.size / 2
+    else -> 0
 }
 
 @Composable

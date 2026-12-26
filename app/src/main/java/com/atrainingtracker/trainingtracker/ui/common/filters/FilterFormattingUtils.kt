@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.common.filters
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
@@ -35,12 +34,12 @@ import kotlin.math.roundToInt
 object FilterFormattingUtils {
 
     /**
-     * Remembers whether the active application unit system is Imperial (REQ-UI-508.1).
+     * Reads whether the active application unit system is Imperial without stale unkeyed caching
+     * (REQ-UI-508.1, REQ-UI-2816.3).
      */
     @Composable
-    fun rememberIsImperialUnits(): Boolean = remember {
-        TrainingApplication.getUnit() == MyUnits.IMPERIAL
-    }
+    fun rememberIsImperialUnits(): Boolean =
+        runCatching { TrainingApplication.getUnit() == MyUnits.IMPERIAL }.getOrDefault(false)
 
     /**
      * Returns the distance multiplier to convert SI meters to user display units (km or mi).
@@ -68,10 +67,16 @@ object FilterFormattingUtils {
 
     /**
      * Formats distance in SI meters to a display value with at most 1 decimal place,
-     * stripping trailing `.0` for whole numbers (REQ-UI-508.1).
+     * stripping trailing `.0` for whole numbers and guarding non-finite/non-positive inputs
+     * (REQ-UI-508.1, REQ-UI-2816.3).
      */
     fun formatDistanceValue(meters: Double, multiplier: Double): String {
-        val value = meters / multiplier
+        val value = if (meters.isFinite() && multiplier.isFinite() && multiplier > 0.0) {
+            meters / multiplier
+        } else {
+            Double.NaN
+        }
+        if (!value.isFinite()) return ""
         val rounded = (Math.round(value * 10.0) / 10.0)
         return if (rounded % 1.0 == 0.0) {
             rounded.toLong().toString()
@@ -81,17 +86,22 @@ object FilterFormattingUtils {
     }
 
     /**
-     * Formats distance in SI meters for text field inputs (returns "" for null).
+     * Formats distance in SI meters for text field inputs (returns "" for null or non-finite values).
      */
     fun formatDistanceInputValue(meters: Double?, multiplier: Double): String =
         meters?.let { formatDistanceValue(it, multiplier) } ?: ""
 
     /**
-     * Formats elevation in SI meters to integer rounded display value (REQ-UI-508.1).
+     * Formats elevation in SI meters to integer rounded display value, guarding non-finite/non-positive inputs
+     * (REQ-UI-508.1, REQ-UI-2816.3).
      */
     fun formatElevationValue(meters: Double, multiplier: Double): String {
-        val value = meters / multiplier
-        return value.roundToInt().toString()
+        val value = if (meters.isFinite() && multiplier.isFinite() && multiplier > 0.0) {
+            meters / multiplier
+        } else {
+            Double.NaN
+        }
+        return if (value.isFinite()) value.roundToInt().toString() else ""
     }
 
     /**
@@ -156,8 +166,8 @@ object FilterFormattingUtils {
         isImperial: Boolean
     ): String {
         val multiplier = getDistanceMultiplier(isImperial)
-        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier) }
-        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier) }
+        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
+        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
         return when {
             minFormatted != null && maxFormatted != null -> {
                 val resId = if (isImperial) R.string.filter_distance_interval_format_mi else R.string.filter_distance_interval_format
@@ -185,8 +195,8 @@ object FilterFormattingUtils {
         isImperial: Boolean
     ): String {
         val multiplier = getElevationMultiplier(isImperial)
-        val minFormatted = minMeters?.let { formatElevationValue(it, multiplier) }
-        val maxFormatted = maxMeters?.let { formatElevationValue(it, multiplier) }
+        val minFormatted = minMeters?.let { formatElevationValue(it, multiplier).ifEmpty { null } }
+        val maxFormatted = maxMeters?.let { formatElevationValue(it, multiplier).ifEmpty { null } }
         return when {
             minFormatted != null && maxFormatted != null -> {
                 val resId = if (isImperial) R.string.filter_elevation_interval_format_ft else R.string.filter_elevation_interval_format
@@ -213,8 +223,8 @@ object FilterFormattingUtils {
         isImperial: Boolean
     ): String {
         val multiplier = getDistanceMultiplier(isImperial)
-        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier) }
-        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier) }
+        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
+        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
         val unit = getDistanceUnit(isImperial)
         return when {
             minFormatted != null && maxFormatted != null -> "$minFormatted - $maxFormatted $unit"
@@ -233,8 +243,8 @@ object FilterFormattingUtils {
         isImperial: Boolean
     ): String {
         val multiplier = getElevationMultiplier(isImperial)
-        val minFormatted = minMeters?.let { formatElevationValue(it, multiplier) }
-        val maxFormatted = maxMeters?.let { formatElevationValue(it, multiplier) }
+        val minFormatted = minMeters?.let { formatElevationValue(it, multiplier).ifEmpty { null } }
+        val maxFormatted = maxMeters?.let { formatElevationValue(it, multiplier).ifEmpty { null } }
         val unit = getElevationUnit(isImperial)
         return when {
             minFormatted != null && maxFormatted != null -> "$minFormatted - $maxFormatted $unit"

@@ -21,123 +21,157 @@ package com.atrainingtracker.trainingtracker.ui.components.stats
 import android.content.Context
 import com.atrainingtracker.R
 import java.util.Calendar
+import java.util.TimeZone
 
 object StatsPeriodHelper {
+    internal const val MIN_VALID_STATS_YEAR = 2000
+    private const val MILLIS_PER_SECOND = 1000L
+    private const val ISO_MIN_DAYS_IN_FIRST_WEEK = 4
+    private const val END_OF_DAY_HOUR = 23
+    private const val END_OF_DAY_MINUTE_SECOND = 59
+    private const val END_OF_DAY_MILLIS = 999
+    private const val ISO_MONDAY_OFFSET = 5
+    private const val DAYS_IN_WEEK = 7
+    private const val LAST_DAY_OF_WEEK_OFFSET = 6
+    private const val LAST_DAY_OF_DECEMBER = 31
+
     fun getDetailedStats(
         context: Context,
         firstUsageDate: String?,
         fetchPeriod: (title: String, startS: Long, endS: Long) -> StatsData
+    ): List<StatsData> = getDetailedStats(
+        context = context,
+        firstUsageDate = firstUsageDate,
+        nowMillis = System.currentTimeMillis(),
+        timeZone = TimeZone.getDefault(),
+        fetchPeriod = fetchPeriod
+    )
+
+    internal fun getDetailedStats(
+        context: Context,
+        firstUsageDate: String?,
+        nowMillis: Long,
+        timeZone: TimeZone,
+        fetchPeriod: (title: String, startS: Long, endS: Long) -> StatsData
     ): List<StatsData> {
         val statsList = mutableListOf<StatsData>()
+        val nowS = nowMillis / MILLIS_PER_SECOND
 
-        // Base calendar for calculations
-        val cal = Calendar.getInstance()
-
-        fun Calendar.toStartOfDay() {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        // Base calendar anchored to explicit timestamp and time zone (REQ-UI-2816.1)
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = ISO_MIN_DAYS_IN_FIRST_WEEK
         }
 
-        fun Calendar.toEndOfDay() {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-
-        // --- 1. THIS WEEK (Monday to Now) ---
+        // --- 1. THIS WEEK (ISO Monday 00:00:00 to Now) ---
         val thisWeekStart = (cal.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
-            toStartOfDay()
-        }.timeInMillis / 1000
-        statsList.add(
-            fetchPeriod(
-                context.getString(R.string.stats_this_week),
-                thisWeekStart,
-                System.currentTimeMillis() / 1000
-            )
-        )
+            moveToStartOfIsoWeek()
+        }.toEpochSeconds()
+        statsList.add(fetchPeriod(context.getString(R.string.stats_this_week), thisWeekStart, nowS))
 
-        // --- 2. LAST WEEK (Previous full Mon-Sun) ---
-        val lastWeekRange = (cal.clone() as Calendar).run {
-            set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
-            add(Calendar.WEEK_OF_YEAR, -1)
-            toStartOfDay()
-            val start = timeInMillis / 1000
-
-            add(Calendar.DAY_OF_WEEK, 6)
-            toEndOfDay()
-            val end = timeInMillis / 1000
-            Pair(start, end)
-        }
-        statsList.add(
-            fetchPeriod(
-                context.getString(R.string.stats_last_week),
-                lastWeekRange.first,
-                lastWeekRange.second
-            )
-        )
+        // --- 2. LAST WEEK (Previous full ISO Mon-Sun) ---
+        val (lastWeekStart, lastWeekEnd) = computeLastWeekRange(cal)
+        statsList.add(fetchPeriod(context.getString(R.string.stats_last_week), lastWeekStart, lastWeekEnd))
 
         // --- 3. THIS MONTH (1st to Now) ---
         val thisMonthStart = (cal.clone() as Calendar).apply {
             set(Calendar.DAY_OF_MONTH, 1)
             toStartOfDay()
-        }.timeInMillis / 1000
-        statsList.add(
-            fetchPeriod(
-                context.getString(R.string.stats_this_month),
-                thisMonthStart,
-                System.currentTimeMillis() / 1000
-            )
-        )
+        }.toEpochSeconds()
+        statsList.add(fetchPeriod(context.getString(R.string.stats_this_month), thisMonthStart, nowS))
 
         // --- 4. LAST MONTH (Previous full 1st to End of Month) ---
-        val lastMonthRange = (cal.clone() as Calendar).run {
-            add(Calendar.MONTH, -1)
-            set(Calendar.DAY_OF_MONTH, 1)
-            toStartOfDay()
-            val start = timeInMillis / 1000
+        val (lastMonthStart, lastMonthEnd) = computeLastMonthRange(cal)
+        statsList.add(fetchPeriod(context.getString(R.string.stats_last_month), lastMonthStart, lastMonthEnd))
 
-            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-            toEndOfDay()
-            val end = timeInMillis / 1000
-            Pair(start, end)
-        }
-        statsList.add(
-            fetchPeriod(
-                context.getString(R.string.stats_last_month),
-                lastMonthRange.first,
-                lastMonthRange.second
-            )
-        )
-
-        // --- 5. YEARLY STATS (Current Year + Previous Years) ---
-        val currentYear = cal.get(Calendar.YEAR)
-        // Extract year from "yyyy-MM-dd HH:mm:ss"
-        val startYear = firstUsageDate?.substringBefore("-")?.toIntOrNull() ?: currentYear
-
-        for (year in currentYear downTo startYear) {
-            val yearStart = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.DAY_OF_YEAR, 1)
-                toStartOfDay()
-            }.timeInMillis / 1000
-
-            val yearEnd = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, Calendar.DECEMBER)
-                set(Calendar.DAY_OF_MONTH, 31)
-                toEndOfDay()
-            }.timeInMillis / 1000
-
-            val title =
-                if (year == currentYear) context.getString(R.string.stats_this_year) else year.toString()
-            statsList.add(fetchPeriod(title, yearStart, yearEnd))
-        }
+        // --- 5. YEARLY STATS (Current Year + Bounded Previous Years) ---
+        appendYearlyStats(context, cal, firstUsageDate, fetchPeriod, statsList)
 
         // Return only periods with actual workouts.
         return statsList.distinctBy { it.secondaryTitle }.filter { it.totalWorkouts > 0 }
+    }
+
+    private fun computeLastWeekRange(cal: Calendar): Pair<Long, Long> =
+        (cal.clone() as Calendar).run {
+            moveToStartOfIsoWeek()
+            add(Calendar.DAY_OF_MONTH, -DAYS_IN_WEEK)
+            val start = toEpochSeconds()
+
+            add(Calendar.DAY_OF_MONTH, LAST_DAY_OF_WEEK_OFFSET)
+            toEndOfDay()
+            Pair(start, toEpochSeconds())
+        }
+
+    private fun computeLastMonthRange(cal: Calendar): Pair<Long, Long> =
+        (cal.clone() as Calendar).run {
+            add(Calendar.MONTH, -1)
+            set(Calendar.DAY_OF_MONTH, 1)
+            toStartOfDay()
+            val start = toEpochSeconds()
+
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            toEndOfDay()
+            Pair(start, toEpochSeconds())
+        }
+
+    private fun appendYearlyStats(
+        context: Context,
+        cal: Calendar,
+        firstUsageDate: String?,
+        fetchPeriod: (title: String, startS: Long, endS: Long) -> StatsData,
+        statsList: MutableList<StatsData>
+    ) {
+        val currentYear = cal.get(Calendar.YEAR)
+        val minYear = minOf(MIN_VALID_STATS_YEAR, currentYear)
+        // Extract year from "yyyy-MM-dd HH:mm:ss" and bound to prevent unbounded loops on corrupt dates
+        val startYear = (firstUsageDate?.substringBefore("-")?.toIntOrNull() ?: currentYear)
+            .coerceIn(minYear, currentYear)
+
+        for (year in currentYear downTo startYear) {
+            val yearStart = (cal.clone() as Calendar).apply {
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, Calendar.JANUARY)
+                set(Calendar.DAY_OF_MONTH, 1)
+                toStartOfDay()
+            }.toEpochSeconds()
+
+            val yearEnd = (cal.clone() as Calendar).apply {
+                set(Calendar.YEAR, year)
+                set(Calendar.MONTH, Calendar.DECEMBER)
+                set(Calendar.DAY_OF_MONTH, LAST_DAY_OF_DECEMBER)
+                toEndOfDay()
+            }.toEpochSeconds()
+
+            val title = if (year == currentYear) {
+                context.getString(R.string.stats_this_year)
+            } else {
+                year.toString()
+            }
+            statsList.add(fetchPeriod(title, yearStart, yearEnd))
+        }
+    }
+
+    private fun Calendar.toEpochSeconds(): Long = timeInMillis / MILLIS_PER_SECOND
+
+    private fun Calendar.toStartOfDay() {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    private fun Calendar.toEndOfDay() {
+        set(Calendar.HOUR_OF_DAY, END_OF_DAY_HOUR)
+        set(Calendar.MINUTE, END_OF_DAY_MINUTE_SECOND)
+        set(Calendar.SECOND, END_OF_DAY_MINUTE_SECOND)
+        set(Calendar.MILLISECOND, END_OF_DAY_MILLIS)
+    }
+
+    private fun Calendar.moveToStartOfIsoWeek() {
+        // Calendar.SUNDAY=1..SATURDAY=7 -> Monday offset 0, Tuesday 1, ..., Sunday 6
+        val daysSinceMonday = (get(Calendar.DAY_OF_WEEK) + ISO_MONDAY_OFFSET) % DAYS_IN_WEEK
+        add(Calendar.DAY_OF_MONTH, -daysSinceMonday)
+        toStartOfDay()
     }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.69  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 59
+**Total Requirements**: 60
 
 ---
 
@@ -1932,6 +1932,21 @@
 
 ---
 
+### REQ-UI-2816: Workout Laps, Stats & Shared UI Component Calculation, State-Safety & Gesture Hardening (`ATT-10260`) [Verified]
+- **Tests**: `TST-UI-2816`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `DeleteLapConfirmationDialog.kt`, `StatsData.kt`, `StatsPeriodHelper.kt`, `LapEditBottomSheet.kt`, `MoveLapBoundaryOnMapSheet.kt`, `CreateLapOnMapSheet.kt`, `NumericIntervalFilterSection.kt`, `CardioPowerDynamicsRow.kt`, `FilterFormattingUtils.kt`, `WPrimeBatteryGaugeBar.kt`, `FastScrollbar.kt`, `SplitPaneDivider.kt`, `CollapsingAppBarNestedScrollConnection.kt`, `StravaActivitySection.kt`, `BackgroundReliabilityPromptCard.kt`
+- **Rationale**: Remediates KW50 `ATT-10178` findings `G-07`, `G-08`, and `G-09` across shared UI components: ~10x wrong running lap pace previews, ascent formatted as distance, locale-dependent/unbounded stats period loops, lap sheet theme/window clobbering and silent save-on-cancel, stuck loading/submit locks and unscrollable clipping on map lap sheets, broken comma-decimal filter inputs in 7/9 locales, unchecked `NaN`/`Infinity` `.roundToInt()` crashes, negative Canvas `Size`, permanently hidden `FastScrollbar`, stale gesture closures, div-by-zero split math, unclamped collapsing header shrink, and wrapped `Context` activity unwrapping (`0` new strings).
+- **Description**:
+  1. *Lap Pace Preview, Stats Ascent Formatting & Bounded ISO Period Ranges (`REQ-UI-2816.1`)*: `DeleteLapConfirmationDialog`, `StatsData.fromDatabase`, and `StatsPeriodHelper.getDetailedStats` SHALL convert running lap preview speeds (`> 0.001 m/s`) via reciprocal `1.0 / speedAverageMps` before `PaceFormatter` (emitting `"--"` when `<= 0.001`), format `totalAscentM` with `AltitudeFormatter`, compute locale-independent ISO Monday-to-Sunday week ranges, and clamp `startYear` to `[2000, currentYear]`.
+  2. *Lap Edit Sheet Theme/Cancel Safety & Map Lap Sheet Resilience (`REQ-UI-2816.2`)*: `LapEditBottomSheet`, `MoveLapBoundaryOnMapSheet`, and `CreateLapOnMapSheet` SHALL inherit the enclosing `MaterialTheme` without mutating host window bar colors, dispatch backdrop dismiss via `rememberUpdatedState`, retain unsaved multi-lap edits in memory without calling `onSaveLap` until explicit Save, rethrow `CancellationException` in map camera effects, guard `getCropSamplePoints` with `try/catch/finally` and `repository == null` handling, reset `isMoving`/`isSplitting` on failure, enable vertical scrolling in `MoveLapBoundaryOnMapSheet`, and return non-inverted `minIndex <= maxIndex` bounds on degenerate 1-sample adjacent laps.
+  3. *Localized Filter Decimals, Finite Metric Guards, Reactive Units & Non-Negative Gauge Geometry (`REQ-UI-2816.3`)*: `NumericIntervalFilterSection`, `FilterFormattingUtils`, `CardioPowerDynamicsRow`, `WPrimeBatteryGaugeBar`, and `StravaActivitySection` SHALL parse comma and dot non-negative finite decimals while rejecting negative or non-finite input, guard `.roundToInt()` and formatting against `NaN`/`Infinity`/`multiplier <= 0.0`, read `TrainingApplication.getUnit()` reactively without unkeyed `remember {}`, clamp `WPrimeBatteryGaugeBar` capsule `Size` dimensions to `>= 0f` (skipping draw when `<= 0f`), and propagate `CancellationException` in `StravaActivitySection`.
+  4. *FastScrollbar Resize/Drag/Range, SplitPane Math/Reset, CollapsingAppBar Re-Clamp & Activity Unwrapping (`REQ-UI-2816.4`)*: `FastScrollbar`, `SplitPaneDivider`/`SplitPaneMath`, `CollapsingAppBarNestedScrollConnection`, and `BackgroundReliabilityPromptCard` SHALL keep the `FastScrollbar` measurement box mounted across transient height shrinks while deriving visibility via `derivedStateOf`, coalescing drag scroll jobs, and reaching `1.0f` at list bottom (preserving the 4-arg `calculateScrollProgress` API), guard `SplitPaneMath` against `availableHeightPx <= 0f` or non-finite inputs while updating `onReset` via `rememberUpdatedState`, re-clamp `rawOffset`/`appBarOffset` when `appBarMaxHeight` shrinks, and unwrap `Context` via `context.findActivity()` in `shouldShowPermissionRationaleSafe` and `openAppPermissionSettings`.
+
+---
+
 ## 5. Retired & Superseded Requirements (Traceability Archive)
 *No retired or superseded requirements currently archived in this shard; future retired/superseded IDs SHALL be archived here per `REQ-PRO-161.3`.*
 
@@ -2005,3 +2020,5 @@
 | `1.0.67` | 2026-12-24 | Lane 1 Author (`ATT-10905`, `--as agent1`) | `ATT-10905` | Promoted `REQ-UI-2814` (`.1`–`.5`, symmetric with `TST-UI-2814` `v1.0.90`) to `[Verified]` (`72/72` targeted tests PASS across `8` suites incl. `SettingsDataStorePmcOverlayTest`, `AthleteProfileViewModelPmcOverlayTest`, `PerformanceManagementChartCardTest 20/20`, `AthleteProfileTabFlowIsolationTest 4/4`, `ArchitectureConformanceContractTest 16/16`; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10905/`). |
 | `1.0.68` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Added `[Planned]` `REQ-UI-2815` (`.1`–`.4`, linked to `TST-UI-2815` `v1.0.91`) for monolith decomposition, Compose/Canvas perf hygiene, dead island/unused API excision, `RouteDetailSheet` non-no-op switch guard, `§5.4`/`REQ-PRO-132`/`@Tst` test modernization, and Detekt burn-down across `ui/{routes,clusters,segments,knownlocations,climbs}` (`0` `strings*.xml` edits). |
 | `1.0.69` | 2026-12-25 | Lane 3 Author (`ATT-10277`, `--as agent1`) | `ATT-10277` | Promoted `REQ-UI-2815` (`.1`–`.4`, symmetric with `TST-UI-2815` `v1.0.92`) to `[Verified]` and grounded extracted sub-files `KnownLocationCard.kt`, `KnownLocationMergeDialogs.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterMapThumbnail.kt`, and `WorkoutClusterDialogs.kt` (`404/404` unit/Compose/contract/regression tests PASS across `87` suites; `:app:detekt` `0` weighted issues with `-378` pure deletions `8,168 -> 7,790`; `source-reading-baseline` `99 -> 76` `-23`; `ui-reflection-baseline` `171 -> 147` `-24`; `tst-annotation-baseline` `1,139 -> 1,062` `-77`; max file `< 880` LoC; `Rule 8.5` Light/Dark `de`/`en` + live `emulator-5554` PNGs inspected via `read_file`; live `emulator-5554` smoke across Routes/Segments/Favorite Tracks/Favorite Locations `0` crashes). |
+| `1.0.70` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Added `[Planned]` `REQ-UI-2816` (`.1`–`.4`, linked to `TST-UI-2816` `v1.0.94`) for `ATT-10178` `G-07`/`G-08`/`G-09` workout laps, stats, filter, gauge, scrollbar, split-pane, collapsing-appbar, Strava, and reliability prompt calculation, state-safety & gesture hardening (`0` `strings*.xml` edits). |
+| `1.0.71` | 2026-12-25 | Lane 1 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Promoted `REQ-UI-2816` (`.1`–`.4`, symmetric with `TST-UI-2816` `v1.0.95`) to `[Verified]` across all 15 production files (`259/259` PASS across `45` Tier-1 suites incl. `23/23` dedicated `@Tst` tests across `DeleteLapConfirmationDialogBehaviorTest`, `StatsDataAndPeriodHelperTest`, `LapSheetsResilienceUiTest`, `FilterAndMetricGuardsUiTest`, `CoreUiPrimitivesResilienceTest`; `0` new compiler warnings; 3 Robolectric Light/AMOLED + 1 live `emulator-5554` PNG visually verified via `read_file`, `CRASH_BUFFER_LEN=0`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10260/`). |

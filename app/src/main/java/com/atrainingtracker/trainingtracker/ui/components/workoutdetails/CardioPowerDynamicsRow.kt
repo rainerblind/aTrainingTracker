@@ -28,8 +28,11 @@ import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import kotlin.math.roundToInt
 
+internal fun Double.safeRoundToIntOrNull(): Int? =
+    if (isFinite()) roundToInt() else null
+
 /**
- * Grouped Cardio-Power Dynamics (HR@200W, \tau, 1/K) row (REQ-REV-010, Section 5.10).
+ * Grouped Cardio-Power Dynamics (HR@200W, \tau, 1/K) row (REQ-REV-010, Section 5.10, REQ-UI-2816.3).
  */
 @Composable
 internal fun CardioPowerDynamicsRow(
@@ -44,20 +47,21 @@ internal fun CardioPowerDynamicsRow(
         modifier = modifier
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            val hr200Value = if (record.hr200End != null) {
-                stringResource(
+            val hr200StartInt = record.hr200Start.safeRoundToIntOrNull()
+            val hr200EndInt = record.hr200End?.safeRoundToIntOrNull()
+            val hr200Value = when {
+                hr200StartInt == null -> "--"
+                hr200EndInt != null -> stringResource(
                     R.string.cardio_power_hr200_range_format,
-                    record.hr200Start.roundToInt(),
-                    record.hr200End.roundToInt()
+                    hr200StartInt,
+                    hr200EndInt
                 )
-            } else {
-                stringResource(
+                else -> stringResource(
                     R.string.cardio_power_hr200_single_format,
-                    record.hr200Start.roundToInt()
+                    hr200StartInt
                 )
             }
-            val driftSubtitle = record.deltaHr200?.let { delta ->
-                val deltaInt = delta.roundToInt()
+            val driftSubtitle = record.deltaHr200?.safeRoundToIntOrNull()?.let { deltaInt ->
                 val deltaStr = if (deltaInt >= 0) "+$deltaInt" else "$deltaInt"
                 stringResource(R.string.cardio_power_drift_format, deltaStr)
             }
@@ -70,20 +74,21 @@ internal fun CardioPowerDynamicsRow(
                 modifier = Modifier.weight(1f)
             )
 
-            val tauValue = if (record.tauEnd != null) {
-                stringResource(
+            val tauStartInt = record.tauStart.safeRoundToIntOrNull()
+            val tauEndInt = record.tauEnd?.safeRoundToIntOrNull()
+            val tauValue = when {
+                tauStartInt == null -> "--"
+                tauEndInt != null -> stringResource(
                     R.string.cardio_power_tau_range_format,
-                    record.tauStart.roundToInt(),
-                    record.tauEnd.roundToInt()
+                    tauStartInt,
+                    tauEndInt
                 )
-            } else {
-                stringResource(
+                else -> stringResource(
                     R.string.cardio_power_tau_single_format,
-                    record.tauStart.roundToInt()
+                    tauStartInt
                 )
             }
-            val deltaTauSubtitle = record.deltaTau?.let { dTau ->
-                val dTauInt = dTau.roundToInt()
+            val deltaTauSubtitle = record.deltaTau?.safeRoundToIntOrNull()?.let { dTauInt ->
                 val dTauStr = if (dTauInt >= 0) "+$dTauInt" else "$dTauInt"
                 stringResource(R.string.cardio_power_tau_delta_format, dTauStr)
             }
@@ -96,13 +101,16 @@ internal fun CardioPowerDynamicsRow(
                 modifier = Modifier.weight(1f)
             )
 
-            val slope = record.aerobicSlopeStart
+            val slope = record.aerobicSlopeStart?.takeIf { it.isFinite() }
             if (slope != null) {
+                val r2Subtitle = record.r2Start.takeIf { it.isFinite() }?.let {
+                    stringResource(R.string.cardio_power_r2_format, it)
+                }
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.cardio_power_slope_label),
                     value = stringResource(R.string.cardio_power_slope_format, slope),
-                    secondaryValue = stringResource(R.string.cardio_power_r2_format, record.r2Start),
+                    secondaryValue = r2Subtitle,
                     layout = MetricLayout.VERTICAL,
                     modifier = Modifier.weight(1f)
                 )

@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.util
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -48,7 +47,19 @@ class CollapsingAppBarNestedScrollConnection(
     val quickReturn: Boolean = true
 ) : NestedScrollConnection {
 
-    var appBarMaxHeight by mutableIntStateOf(initialAppBarMaxHeight)
+    private var _appBarMaxHeight by mutableIntStateOf(initialAppBarMaxHeight.coerceAtLeast(0))
+
+    var appBarMaxHeight: Int
+        get() = _appBarMaxHeight
+        set(value) {
+            val clampedHeight = value.coerceAtLeast(0)
+            _appBarMaxHeight = clampedHeight
+            val clampedOffset = rawOffset.coerceIn(-clampedHeight.toFloat(), 0f)
+            if (clampedOffset != rawOffset) {
+                rawOffset = clampedOffset
+                appBarOffset = clampedOffset.roundToInt()
+            }
+        }
 
     // This holds the current translation of the bar in Pixels (rounded from rawOffset for 100% caller compatibility)
     var appBarOffset by mutableIntStateOf(0)

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.components.stats
 
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.Stats
@@ -47,6 +48,7 @@ data class StatsData(
             endTimeS: Long? = null
         ): StatsData {
             val distanceFormater = DistanceFormatter()
+            val altitudeFormatter = AltitudeFormatter()
 
             return StatsData (
                 primaryTitle = primaryTitle,
@@ -54,7 +56,7 @@ data class StatsData(
                 totalWorkouts = stats.count,
                 totalDistanceWithUnits = distanceFormater.format_with_units(stats.totalDistanceM),
                 timeWithUnits = TimeFormatter().format_with_units(stats.totalActiveTimeS),
-                totalAscentWithUnits = distanceFormater.format_with_units(stats.totalAscentM),
+                totalAscentWithUnits = altitudeFormatter.format_with_units(stats.totalAscentM),
                 // Pass the filters through
                 filterSportTypeId = sportTypeId,
                 filterEquipmentId = equipmentId,

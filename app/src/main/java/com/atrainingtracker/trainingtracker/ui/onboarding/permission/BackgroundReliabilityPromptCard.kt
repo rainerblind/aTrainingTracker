@@ -175,13 +175,14 @@ fun checkIsIgnoringBatteryOptimizationsSafe(
 fun openAppPermissionSettings(context: Context) {
     LauncherIconManager.notifyExternalNavigationLaunched()
     try {
+        val activity = context.findActivity()
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", context.packageName, null)
-            if (context !is Activity) {
+            if (activity == null) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
-        context.startActivity(intent)
+        (activity ?: context).startActivity(intent)
     } catch (_: Exception) {
         LauncherIconManager.clearExternalNavigationSuppressionIfInitialized()
     }
