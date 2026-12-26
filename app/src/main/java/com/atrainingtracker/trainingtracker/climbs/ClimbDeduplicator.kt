@@ -30,7 +30,7 @@ import kotlin.math.sqrt
 
 /**
  * Pure geometric and corridor engine for identifying, deduplicating, and consolidating
- * overlapping climbs along identical road segments (REQ-CLM-011, TST-CLM-011).
+ * overlapping climbs along identical road segments (REQ-CLM-011, TST-CLM-011, REQ-GEO-005.1).
  */
 object ClimbDeduplicator {
 
@@ -39,38 +39,51 @@ object ClimbDeduplicator {
     const val DEFAULT_MIN_OVERLAP_FRACTION = 0.70
     const val MAX_HEADING_DIFFERENCE_DEGREES = 45.0
 
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+    private const val FULL_CIRCLE_DEGREES = 360.0
+    private const val HALF_FACTOR = 0.5
+    private const val GAIN_RELATIVE_TOLERANCE = 0.50
+    private const val GAIN_ABSOLUTE_TOLERANCE_METERS = 25.0
+    private const val CORRIDOR_SAMPLE_DIVISOR = 15
+
     /**
-     * Pure spherical distance calculation (Haversine formula) in meters.
-     * Free of Android framework dependencies for fast, deterministic execution across all environments.
+     * Pure spherical distance calculation (Haversine formula) in meters with clamped radicand
+     * preventing `NaN` on antipodal points (`REQ-GEO-005.1`).
      */
+    private fun isFinitePair(lat: Double, lng: Double): Boolean = lat.isFinite() && lng.isFinite()
+
     fun computeDistanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        if (!isFinitePair(lat1, lng1) || !isFinitePair(lat2, lng2)) {
+            return Double.NaN
+        }
         val dLat = Math.toRadians(lat2 - lat1)
-        val dLng = Math.toRadians(lng2 - lng1)
-        val a = sin(dLat / 2.0).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2.0).pow(2)
+        val dLng = Math.toRadians(GeoMath.wrapDeltaLongitude(lng2 - lng1))
+        val rawA = sin(dLat / 2.0).pow(2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2.0).pow(2)
+        val a = rawA.coerceIn(0.0, 1.0)
         val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
-        return 6371000.0 * c
+        return EARTH_RADIUS_METERS * c
     }
 
     /**
-     * Calculates the forward azimuth / heading in degrees (0..360) from (lat1, lng1) to (lat2, lng2).
+     * Calculates the forward azimuth / heading in degrees (`[0.0, 360.0)`) from `(lat1, lng1)` to `(lat2, lng2)`.
      */
     fun computeHeading(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
-        val dLng = Math.toRadians(lng2 - lng1)
+        val dLng = Math.toRadians(GeoMath.wrapDeltaLongitude(lng2 - lng1))
         val lat1Rad = Math.toRadians(lat1)
         val lat2Rad = Math.toRadians(lat2)
         val y = sin(dLng) * cos(lat2Rad)
         val x = cos(lat1Rad) * sin(lat2Rad) - sin(lat1Rad) * cos(lat2Rad) * cos(dLng)
         val heading = Math.toDegrees(atan2(y, x))
-        return (heading + 360.0) % 360.0
+        return (heading + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
     }
 
     /**
-     * Computes the perpendicular distance in meters from point [p] to segment [[a], [b]]
+     * Computes the perpendicular distance in meters from point [p] to segment `[[a], [b]]`
      * via canonical [GeoMath.distanceToSegmentMeters] (REQ-GEO-003).
      */
-    fun distanceToSegmentMeters(p: LatLng, a: LatLng, b: LatLng): Double {
-        return GeoMath.distanceToSegmentMeters(p, a, b)
-    }
+    fun distanceToSegmentMeters(p: LatLng, a: LatLng, b: LatLng): Double =
+        GeoMath.distanceToSegmentMeters(p, a, b)
 
     enum class MetadataPreFilterResult {
         NO_MATCH,
@@ -80,8 +93,8 @@ object ClimbDeduplicator {
 
     /**
      * Computes a conservative axis-aligned bounding box from climb endpoints and total path length
-     * using the triangle-inequality ellipse bound so curved/switchback climbs are never falsely
-     * rejected before lazy polyline hydration (REQ-STB-021.1).
+     * using the triangle-inequality ellipse bound with antimeridian wraparound safety
+     * (`REQ-STB-021.1`, `REQ-GEO-005.1`).
      */
     fun buildConservativeBoundingBox(
         startLat: Double,
@@ -92,22 +105,22 @@ object ClimbDeduplicator {
     ): GeoBoundingBox {
         val minLa = minOf(startLat, endLat)
         val maxLa = maxOf(startLat, endLat)
-        val minLn = minOf(startLng, endLng)
-        val maxLn = maxOf(startLng, endLng)
+        val (minLn, maxLn) = GeoBoundingBox.minimalLongitudeSpan(listOf(startLng, endLng))
         val straightDist = computeDistanceMeters(startLat, startLng, endLat, endLng)
-        if (distanceMeters <= straightDist) {
+        if (!straightDist.isFinite() || !distanceMeters.isFinite() || distanceMeters <= straightDist) {
             return GeoBoundingBox(minLa, maxLa, minLn, maxLn)
         }
-        val slackMeters = 0.5 * sqrt((distanceMeters * distanceMeters - straightDist * straightDist).coerceAtLeast(0.0))
+        val slackSq = (distanceMeters * distanceMeters - straightDist * straightDist).coerceAtLeast(0.0)
+        val slackMeters = HALF_FACTOR * sqrt(slackSq)
         val meanLat = (minLa + maxLa) / 2.0
-        val deltaLat = slackMeters / 111_000.0
-        val cosLat = cos(Math.toRadians(meanLat)).coerceAtLeast(0.01)
-        val deltaLng = slackMeters / (111_000.0 * cosLat)
+        val deltaLat = GeoMath.metersToLatitudeDegrees(slackMeters, meanLat)
+        val deltaLng = GeoMath.metersToLongitudeDegrees(slackMeters, meanLat)
+        val (expandedMinLng, expandedMaxLng) = GeoBoundingBox.expandLongitudeSpan(minLn, maxLn, deltaLng)
         return GeoBoundingBox(
             minLat = minLa - deltaLat,
             maxLat = maxLa + deltaLat,
-            minLng = minLn - deltaLng,
-            maxLng = maxLn + deltaLng
+            minLng = expandedMinLng,
+            maxLng = expandedMaxLng
         )
     }
 
@@ -116,6 +129,7 @@ object ClimbDeduplicator {
      * allowing callers to resolve endpoint matches or reject non-candidates without loading `pathPoints`
      * (REQ-CLM-011.1, REQ-STB-021.1).
      */
+    @Suppress("LongParameterList")
     fun preFilterMetadata(
         idA: Long,
         boxA: GeoBoundingBox,
@@ -133,150 +147,138 @@ object ClimbDeduplicator {
         gainB: Double,
         thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS
     ): MetadataPreFilterResult {
-        if (idA != 0L && idA == idB) return MetadataPreFilterResult.ENDPOINT_MATCH
-
         val effectiveThreshold = maxOf(thresholdMeters, DEFAULT_ENDPOINT_THRESHOLD_METERS)
-
-        // 0. O(1) Fast Geographic Bounding-Box Pre-Filter (REQ-CLM-011.1)
-        if (!boxA.overlaps(boxB, effectiveThreshold.toDouble())) {
-            return MetadataPreFilterResult.NO_MATCH
+        return when {
+            idA != 0L && idA == idB -> MetadataPreFilterResult.ENDPOINT_MATCH
+            !boxA.overlaps(boxB, effectiveThreshold.toDouble()) -> MetadataPreFilterResult.NO_MATCH
+            else -> evaluateEndpointAndHeadingPreFilter(
+                startLatA, startLngA, endLatA, endLngA, gainA,
+                startLatB, startLngB, endLatB, endLngB, gainB,
+                effectiveThreshold
+            )
         }
+    }
 
+    @Suppress("LongParameterList")
+    private fun evaluateEndpointAndHeadingPreFilter(
+        startLatA: Double,
+        startLngA: Double,
+        endLatA: Double,
+        endLngA: Double,
+        gainA: Double,
+        startLatB: Double,
+        startLngB: Double,
+        endLatB: Double,
+        endLngB: Double,
+        gainB: Double,
+        effectiveThreshold: Float
+    ): MetadataPreFilterResult {
         val startDist = computeDistanceMeters(startLatA, startLngA, startLatB, startLngB)
         val endDist = computeDistanceMeters(endLatA, endLngA, endLatB, endLngB)
-
-        // 1. Direct endpoint proximity match
         if (startDist <= effectiveThreshold && endDist <= effectiveThreshold) {
             return MetadataPreFilterResult.ENDPOINT_MATCH
         }
-
-        // 2. Heading alignment check
         val headingA = computeHeading(startLatA, startLngA, endLatA, endLngA)
         val headingB = computeHeading(startLatB, startLngB, endLatB, endLngB)
         val diff = abs(headingA - headingB)
-        val bearingDiff = minOf(diff, 360.0 - diff)
-        if (bearingDiff > MAX_HEADING_DIFFERENCE_DEGREES) {
-            return MetadataPreFilterResult.NO_MATCH
-        }
-
-        // 3. Elevation gain compatibility check
+        val bearingDiff = minOf(diff, FULL_CIRCLE_DEGREES - diff)
         val maxGain = maxOf(gainA, gainB)
-        if (abs(gainA - gainB) > maxGain * 0.50 + 25.0) {
-            return MetadataPreFilterResult.NO_MATCH
+        val gainCompatible = abs(gainA - gainB) <= maxGain * GAIN_RELATIVE_TOLERANCE + GAIN_ABSOLUTE_TOLERANCE_METERS
+        return if (bearingDiff <= MAX_HEADING_DIFFERENCE_DEGREES && gainCompatible) {
+            MetadataPreFilterResult.NEEDS_CORRIDOR_CHECK
+        } else {
+            MetadataPreFilterResult.NO_MATCH
         }
-
-        return MetadataPreFilterResult.NEEDS_CORRIDOR_CHECK
     }
 
     /**
      * Evaluates whether two climbs represent identical or heavily overlapping ascents along
      * the same road segment (REQ-CLM-011.1).
-     *
-     * Criteria:
-     * 1. Start and summit endpoints are within [thresholdMeters] (clamped to at least 100m).
-     * OR
-     * 2. Start-to-summit heading aligns within 45°, elevation gains are compatible,
-     *    and spatial corridor overlap is >= 70% within 40m cross-track corridor.
      */
     fun isDuplicateOrOverlapping(
         climbA: Climb,
         climbB: Climb,
         thresholdMeters: Float = DEFAULT_ENDPOINT_THRESHOLD_METERS
     ): Boolean {
-        when (
-            preFilterMetadata(
-                idA = climbA.id,
-                boxA = climbA.boundingBox,
-                startLatA = climbA.startLat,
-                startLngA = climbA.startLng,
-                endLatA = climbA.endLat,
-                endLngA = climbA.endLng,
-                gainA = climbA.elevationGainMeters,
-                idB = climbB.id,
-                boxB = climbB.boundingBox,
-                startLatB = climbB.startLat,
-                startLngB = climbB.startLng,
-                endLatB = climbB.endLat,
-                endLngB = climbB.endLng,
-                gainB = climbB.elevationGainMeters,
-                thresholdMeters = thresholdMeters
-            )
-        ) {
-            MetadataPreFilterResult.NO_MATCH -> return false
-            MetadataPreFilterResult.ENDPOINT_MATCH -> return true
-            MetadataPreFilterResult.NEEDS_CORRIDOR_CHECK -> Unit
+        val preFilter = preFilterMetadata(
+            idA = climbA.id, boxA = climbA.boundingBox,
+            startLatA = climbA.startLat, startLngA = climbA.startLng,
+            endLatA = climbA.endLat, endLngA = climbA.endLng, gainA = climbA.elevationGainMeters,
+            idB = climbB.id, boxB = climbB.boundingBox,
+            startLatB = climbB.startLat, startLngB = climbB.startLng,
+            endLatB = climbB.endLat, endLngB = climbB.endLng, gainB = climbB.elevationGainMeters,
+            thresholdMeters = thresholdMeters
+        )
+        return when (preFilter) {
+            MetadataPreFilterResult.NO_MATCH -> false
+            MetadataPreFilterResult.ENDPOINT_MATCH -> true
+            MetadataPreFilterResult.NEEDS_CORRIDOR_CHECK -> checkCorridorOverlap(climbA, climbB)
         }
+    }
 
-        // 4. Spatial corridor overlap check with segment pruning and early-exit (REQ-CLM-011.1)
+    private fun checkCorridorOverlap(climbA: Climb, climbB: Climb): Boolean {
         val shorter = if (climbA.distanceMeters <= climbB.distanceMeters) climbA else climbB
         val longer = if (climbA.distanceMeters <= climbB.distanceMeters) climbB else climbA
+        val shorterPoints = resolveLatLngPath(shorter)
+        val longerPoints = resolveLatLngPath(longer)
 
-        val shorterPoints = if (shorter.pathPoints.size >= 2) {
-            shorter.pathPoints.map { it.latLng }
-        } else {
-            listOf(shorter.startLatLng, shorter.endLatLng)
+        val step = maxOf(1, shorterPoints.size / CORRIDOR_SAMPLE_DIVISOR)
+        val samplePoints = shorterPoints.filterIndexed { index, _ ->
+            index % step == 0 || index == shorterPoints.lastIndex
         }
-
-        val longerPoints = if (longer.pathPoints.size >= 2) {
-            longer.pathPoints.map { it.latLng }
-        } else {
-            listOf(longer.startLatLng, longer.endLatLng)
-        }
-
-        val step = maxOf(1, shorterPoints.size / 15)
-        val samplePoints = shorterPoints.filterIndexed { index, _ -> index % step == 0 || index == shorterPoints.lastIndex }
         if (samplePoints.isEmpty()) return false
 
         val totalSamples = samplePoints.size
         val requiredMatches = ceil(totalSamples * DEFAULT_MIN_OVERLAP_FRACTION).toInt()
         var matchedCount = 0
+        var index = 0
 
-        for ((index, p) in samplePoints.withIndex()) {
-            val remainingSamples = totalSamples - index - 1
-            if (matchedCount + remainingSamples + 1 < requiredMatches) {
-                // Early exit: impossible to reach required match fraction
-                return false
-            }
-
-            val pLat = p.latitude
-            val pLng = p.longitude
-            val cosLat = cos(Math.toRadians(pLat)).coerceAtLeast(0.01)
-            val deltaLat = DEFAULT_CORRIDOR_TOLERANCE_METERS / 111_000.0
-            val deltaLng = DEFAULT_CORRIDOR_TOLERANCE_METERS / (111_000.0 * cosLat)
-            val pMinLat = pLat - deltaLat
-            val pMaxLat = pLat + deltaLat
-            val pMinLng = pLng - deltaLng
-            val pMaxLng = pLng + deltaLng
-
-            var matched = false
-            for (i in 0 until longerPoints.size - 1) {
-                val a = longerPoints[i]
-                val b = longerPoints[i + 1]
-
-                val segMinLat = minOf(a.latitude, b.latitude)
-                val segMaxLat = maxOf(a.latitude, b.latitude)
-                if (pMinLat > segMaxLat || pMaxLat < segMinLat) continue
-
-                val segMinLng = minOf(a.longitude, b.longitude)
-                val segMaxLng = maxOf(a.longitude, b.longitude)
-                if (pMinLng > segMaxLng || pMaxLng < segMinLng) continue
-
-                val d = distanceToSegmentMeters(p, a, b)
-                if (d <= DEFAULT_CORRIDOR_TOLERANCE_METERS) {
-                    matched = true
-                    break
-                }
-            }
-
-            if (matched) {
+        while (
+            index < totalSamples &&
+            matchedCount < requiredMatches &&
+            matchedCount + (totalSamples - index) >= requiredMatches
+        ) {
+            if (isPointWithinCorridor(samplePoints[index], longerPoints)) {
                 matchedCount++
-                if (matchedCount >= requiredMatches) {
+            }
+            index++
+        }
+        return matchedCount >= requiredMatches
+    }
+
+    private fun resolveLatLngPath(climb: Climb): List<LatLng> =
+        if (climb.pathPoints.size >= 2) {
+            climb.pathPoints.map { it.latLng }
+        } else {
+            listOf(climb.startLatLng, climb.endLatLng)
+        }
+
+    private fun isPointWithinCorridor(p: LatLng, polyline: List<LatLng>): Boolean {
+        val pLat = p.latitude
+        val pLng = p.longitude
+        val deltaLat = GeoMath.metersToLatitudeDegrees(DEFAULT_CORRIDOR_TOLERANCE_METERS, pLat)
+        val deltaLng = GeoMath.metersToLongitudeDegrees(DEFAULT_CORRIDOR_TOLERANCE_METERS, pLat)
+        val pMinLat = pLat - deltaLat
+        val pMaxLat = pLat + deltaLat
+        val (pMinLng, pMaxLng) = GeoBoundingBox.expandLongitudeSpan(pLng, pLng, deltaLng)
+
+        for (i in 0 until polyline.size - 1) {
+            val a = polyline[i]
+            val b = polyline[i + 1]
+            val segMinLat = minOf(a.latitude, b.latitude)
+            val segMaxLat = maxOf(a.latitude, b.latitude)
+            if (pMinLat <= segMaxLat && pMaxLat >= segMinLat) {
+                val (segMinLng, segMaxLng) = GeoBoundingBox.minimalLongitudeSpan(
+                    listOf(a.longitude, b.longitude)
+                )
+                if (GeoBoundingBox.longitudeSpansOverlap(pMinLng, pMaxLng, segMinLng, segMaxLng) &&
+                    distanceToSegmentMeters(p, a, b) <= DEFAULT_CORRIDOR_TOLERANCE_METERS
+                ) {
                     return true
                 }
             }
         }
-
-        return matchedCount >= requiredMatches
+        return false
     }
 
     /**

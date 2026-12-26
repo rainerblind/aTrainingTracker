@@ -45,6 +45,7 @@ class StravaSegmentsSyncWorker @JvmOverloads constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : CoroutineWorker(context, params) {
 
+    @Suppress("TooGenericExceptionCaught")
     override suspend fun doWork(): Result {
         Log.i(TAG, "Starting periodic automated Strava segments sync...")
 
@@ -72,20 +73,21 @@ class StravaSegmentsSyncWorker @JvmOverloads constructor(
         val refreshedToken = withContext(ioDispatcher) {
             StravaHelper.getRefreshedAccessToken()
         }
+        var result = Result.retry()
         if (refreshedToken.isNullOrBlank()) {
             Log.w(TAG, "Strava access token refresh returned null or blank; pruning TTL and retrying.")
             repository.pruneExpiredSegments()
-            return Result.retry()
-        }
-        // syncStarredSegments executes TTL pruning once and updates timestamp strictly on success
-        val synced = repository.syncStarredSegments(BSportType.UNKNOWN)
-        return if (synced) {
-            Log.i(TAG, "Periodic automated Strava segments sync completed successfully.")
-            Result.success()
         } else {
-            Log.w(TAG, "Periodic automated Strava segments sync failed; scheduling retry.")
-            Result.retry()
+            // syncStarredSegments executes TTL pruning once and updates timestamp strictly on success
+            val synced = repository.syncStarredSegments(BSportType.UNKNOWN)
+            if (synced) {
+                Log.i(TAG, "Periodic automated Strava segments sync completed successfully.")
+                result = Result.success()
+            } else {
+                Log.w(TAG, "Periodic automated Strava segments sync failed; scheduling retry.")
+            }
         }
+        return result
     }
 
     companion object {
@@ -111,3 +113,4 @@ class StravaSegmentsSyncWorker @JvmOverloads constructor(
         }
     }
 }
+

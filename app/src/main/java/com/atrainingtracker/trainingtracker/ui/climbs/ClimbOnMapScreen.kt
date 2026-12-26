@@ -58,7 +58,6 @@ import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import kotlin.math.roundToInt
 
 /**
  * Dedicated Climb Inspection Screen backed by [MapDetailLayout] (REQ-UI-333, ATT-3053).
@@ -192,8 +191,15 @@ fun ClimbHeader(
                 )
 
                 // 2. Name
+                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                    ?: java.util.Locale.getDefault()
                 Text(
-                    text = climb.name.ifBlank { stringResource(R.string.climb_title) },
+                    text = climb.resolveDisplayTitle(
+                        climbTitlePrefix = stringResource(R.string.climb_title),
+                        distanceFormatter = formatters.distance,
+                        gradeFormatter = formatters.grade,
+                        locale = locale
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -232,7 +238,6 @@ fun ClimbHeader(
                     text = stringResource(
                         R.string.routes_climb_start_at,
                         formatters.distance.format_with_units(startDistMeters)
-                            ?: "${(startDistMeters / 1000.0).roundToInt()} km"
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -264,8 +269,7 @@ fun ClimbDetails(
         ) {
             MetricItem(
                 iconRes = R.drawable.ic_distance,
-                value = formatters.distance.format_with_units(climb.distanceMeters)
-                    ?: "${(climb.distanceMeters / 1000.0).roundToInt()} km",
+                value = formatters.distance.format_with_units(climb.distanceMeters),
                 isPrimary = true
             )
         }

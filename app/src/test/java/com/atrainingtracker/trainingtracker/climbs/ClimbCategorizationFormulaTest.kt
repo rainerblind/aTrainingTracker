@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.climbs
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -30,6 +31,7 @@ import org.junit.Test
 class ClimbCategorizationFormulaTest {
 
     @Test
+    @Tst("TST-CLM-010.1", "TST-GEO-005.4")
     fun testFietsIndex_calculationAndAltitudeBonus() {
         // TST-CLM-010.1: Base FIETS = H^2 / (10 * D)
         // 1000m distance, 150m gain = 150^2 / (10 * 1000) = 22500 / 10000 = 2.25
@@ -55,6 +57,7 @@ class ClimbCategorizationFormulaTest {
     }
 
     @Test
+    @Tst("TST-CLM-010.1", "TST-GEO-005.4")
     fun testFietsIndex_categoryThresholds() {
         // HC >= 6.5, CAT_1 >= 5.0, CAT_2 >= 3.5, CAT_3 >= 2.0, CAT_4 >= 0.5, UNCATEGORIZED < 0.5
         // D = 1000m, H^2 / 10000 = score -> H = sqrt(score * 10000)
@@ -73,6 +76,7 @@ class ClimbCategorizationFormulaTest {
     }
 
     @Test
+    @Tst("TST-CLM-010.2", "TST-GEO-005.4")
     fun testStravaGarmin_formulaBackwardCompatibility() {
         // TST-CLM-010.2: Score = dist * avgGrade = 100 * gain
         // HC >= 80000, CAT_1 >= 64000, CAT_2 >= 32000, CAT_3 >= 16000, CAT_4 >= 8000
@@ -85,6 +89,7 @@ class ClimbCategorizationFormulaTest {
     }
 
     @Test
+    @Tst("TST-CLM-010.3", "TST-GEO-005.4")
     fun testClimb_dynamicCategoryResolutionWithoutDbRebuild() {
         // TST-CLM-010.3:
         // A steep punchy climb: 1000m @ 15% (gain = 150m, summit = 450m)
@@ -112,5 +117,30 @@ class ClimbCategorizationFormulaTest {
         assertEquals(ClimbCategory.CAT_3, punchyClimb.resolveCategory(ClimbScoringFormula.FIETS))
         // Dynamic resolution under STRAVA_GARMIN
         assertEquals(ClimbCategory.CAT_4, punchyClimb.resolveCategory(ClimbScoringFormula.STRAVA_GARMIN))
+    }
+
+    @Test
+    @Tst("TST-GEO-005.1")
+    fun testFietsAndFormula_rejectNegativeGainAndNonFiniteInputs() {
+        // Descents (negative gain) must never be squared into positive FIETS scores
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(1000.0, -250.0, 2200.0), 1e-9)
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(1000.0, 0.0, 2200.0), 1e-9)
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(0.0, 150.0, 2200.0), 1e-9)
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(-500.0, 150.0, 2200.0), 1e-9)
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(Double.NaN, 150.0, 2200.0), 1e-9)
+        assertEquals(0.0, ClimbCategory.calculateFietsIndex(1000.0, Double.POSITIVE_INFINITY, 2200.0), 1e-9)
+        assertEquals(2.25, ClimbCategory.calculateFietsIndex(1000.0, 150.0, Double.NaN), 1e-3)
+
+        assertEquals(ClimbCategory.UNCATEGORIZED, ClimbCategory.fromFietsIndex(1000.0, -250.0, 2200.0))
+        assertEquals(ClimbCategory.UNCATEGORIZED, ClimbCategory.fromScore(Double.NaN))
+        assertEquals(ClimbCategory.UNCATEGORIZED, ClimbCategory.fromScore(-90000.0))
+        assertEquals(
+            ClimbCategory.UNCATEGORIZED,
+            ClimbCategory.fromFormula(ClimbScoringFormula.STRAVA_GARMIN, 1000.0, -50.0, -5.0)
+        )
+        assertEquals(
+            ClimbCategory.UNCATEGORIZED,
+            ClimbCategory.fromFormula(ClimbScoringFormula.STRAVA_GARMIN, 1000.0, 50.0, Double.NaN)
+        )
     }
 }

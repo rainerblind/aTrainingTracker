@@ -66,8 +66,10 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import java.util.Locale
 
 private const val INSIGHT_CARD_RADIUS_DP = 12
@@ -469,7 +471,14 @@ private fun ClimbSpotlightRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             ClimbSpotlightTextColumn(
-                name = spotlight.name,
+                name = Climb.resolveDisplayTitle(
+                    name = spotlight.name,
+                    climbTitlePrefix = stringResource(R.string.climb_title),
+                    formattedDistance = distText,
+                    avgGradePercent = spotlight.avgGradePercent,
+                    gradeFormatter = LocalMetricFormatter.current.grade,
+                    locale = locale
+                ),
                 metaLine = metaLine,
                 palette = palette,
                 modifier = Modifier.weight(1f)

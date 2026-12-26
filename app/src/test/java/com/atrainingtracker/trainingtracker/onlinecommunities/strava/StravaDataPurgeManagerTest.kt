@@ -27,7 +27,6 @@ import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
-import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -48,7 +47,6 @@ class StravaDataPurgeManagerTest {
 
     private lateinit var mockContext: Context
     private lateinit var mockWorkManager: WorkManager
-    private lateinit var mockSegmentsDb: SegmentsDatabaseManager
     private lateinit var mockRoutesDb: RoutesDatabaseManager
     private lateinit var mockRoutesRepo: RoutesRepository
     private lateinit var mockSegmentsRepo: SegmentsRepository
@@ -75,10 +73,6 @@ class StravaDataPurgeManagerTest {
         every { mockStravaUploadDbHelper.clearAllStravaData() } returns 5
         every { mockStravaUploadDbHelper.checkpointWal() } returns Unit
         StravaUploadDbHelper.resetForTesting(mockStravaUploadDbHelper)
-
-        mockSegmentsDb = mockk(relaxed = true)
-        mockkStatic(SegmentsDatabaseManager::class)
-        every { SegmentsDatabaseManager.getInstance(any()) } returns mockSegmentsDb
 
         mockRoutesDb = mockk(relaxed = true)
         RoutesDatabaseManager.resetForTesting(mockRoutesDb)
@@ -124,9 +118,8 @@ class StravaDataPurgeManagerTest {
         verify { mockStravaUploadDbHelper.clearAllStravaData() }
         verify { mockStravaUploadDbHelper.checkpointWal() }
 
-        // 3. Segments.db starred segments wiped & in-memory cache cleared
-        verify { mockSegmentsDb.deleteAllTables() }
-        verify { mockSegmentsRepo.clearSegmentsCache() }
+        // 3. Segments.db starred segments wiped & in-memory cache cleared atomically via repository (§2.5)
+        verify { mockSegmentsRepo.purgeAllSegmentsData() }
 
         // 4. Routes.db Strava-origin routes deleted & in-memory cache refreshed
         verify { mockRoutesDb.deleteRoutesBySource(RouteSource.STRAVA) }

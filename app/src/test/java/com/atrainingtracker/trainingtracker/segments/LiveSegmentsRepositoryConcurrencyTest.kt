@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -130,6 +131,7 @@ class LiveSegmentsRepositoryConcurrencyTest {
      * and reconcileSegments. Asserts zero lost updates and no race conditions.
      */
     @Test
+    @Tst("TST-MAP-067.1", "TST-GEO-005.4")
     fun testConcurrentReconcileAndUpdate_noLostUpdates() = runBlocking {
         val seg1 = createSampleSegment(101L, "Segment 1", 47.0)
         val seg2 = createSampleSegment(202L, "Segment 2", 48.0)

@@ -292,42 +292,52 @@ class LiveClimbsRepository @VisibleForTesting internal constructor(
         if (!isValidLocation(location)) return
 
         val snapshot = _candidateSnapshot.value
-        if (snapshot.climbs.isEmpty()) {
-            setActiveLiveClimb(null)
-            return
-        }
-
         val currentLive = _activeLiveClimb.value
-        if (currentLive != null &&
-            (currentLive.status == LiveClimbStatus.ON_CLIMB || currentLive.status == LiveClimbStatus.APPROACHING)
-        ) {
-            val updated = evaluateClimbProgress(currentLive, location)
-            setActiveLiveClimb(updated)
-            if (updated != null &&
-                (updated.status == LiveClimbStatus.ON_CLIMB || updated.status == LiveClimbStatus.APPROACHING)
-            ) {
-                maybeHydrateActiveClimb(updated.climb.id)
-            }
-            return
-        }
-
-        if (currentLive != null && currentLive.status == LiveClimbStatus.FINISHED) {
-            val holdStart = finishedHoldStartElapsedMs
-            if (holdStart == null || elapsedRealtimeMsProvider() - holdStart >= FINISHED_HOLD_DURATION_MS) {
-                finishedHoldStartElapsedMs = null
+        val handledActive = when {
+            snapshot.climbs.isEmpty() -> {
                 setActiveLiveClimb(null)
-            } else {
-                return
+                true
             }
+            currentLive != null && isActiveStatus(currentLive.status) -> {
+                updateActiveClimb(currentLive, location)
+                true
+            }
+            else -> isHoldingFinishedClimb(currentLive)
         }
+        if (!handledActive) {
+            selectBestCandidateClimb(location, bearing, snapshot)
+        }
+    }
 
-        val validBearing = bearing?.takeIf { it.isFinite() }
-        if (validBearing == null) {
+    private fun isActiveStatus(status: LiveClimbStatus): Boolean =
+        status == LiveClimbStatus.ON_CLIMB || status == LiveClimbStatus.APPROACHING
+
+    private fun updateActiveClimb(currentLive: LiveClimbData, location: LatLng) {
+        val updated = evaluateClimbProgress(currentLive, location)
+        setActiveLiveClimb(updated)
+        if (updated != null && isActiveStatus(updated.status)) {
+            maybeHydrateActiveClimb(updated.climb.id)
+        }
+    }
+
+    private fun isHoldingFinishedClimb(currentLive: LiveClimbData?): Boolean {
+        if (currentLive == null || currentLive.status != LiveClimbStatus.FINISHED) return false
+        val holdStart = finishedHoldStartElapsedMs
+        val expired = holdStart == null || elapsedRealtimeMsProvider() - holdStart >= FINISHED_HOLD_DURATION_MS
+        if (expired) {
+            finishedHoldStartElapsedMs = null
             setActiveLiveClimb(null)
-            return
         }
+        return !expired
+    }
 
-        val bestCandidate = findBestCandidateClimb(location, validBearing, snapshot)
+    private fun selectBestCandidateClimb(
+        location: LatLng,
+        bearing: Double?,
+        snapshot: CandidateClimbsSnapshot
+    ) {
+        val validBearing = bearing?.takeIf { it.isFinite() }
+        val bestCandidate = validBearing?.let { findBestCandidateClimb(location, it, snapshot) }
         if (bestCandidate != null) {
             if (bestCandidate.status == LiveClimbStatus.ON_CLIMB) {
                 activeClimbStartElapsedMs = elapsedRealtimeMsProvider()

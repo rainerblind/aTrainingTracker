@@ -26,7 +26,7 @@ import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.provider.BaseColumns
 import androidx.annotation.VisibleForTesting
-import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
+import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import kotlin.math.roundToLong
 
 /**
@@ -558,9 +558,10 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
     }
 
     /**
-     * Seeds the elevation cache from existing segment streams in [SegmentsDatabaseManager] (REQ-SEN-025.3, REQ-SEN-025.6).
+     * Seeds the elevation cache from existing segment streams via [SegmentsRepository]
+     * (`REQ-SEN-025.3`, `REQ-SEN-025.6`, `REQ-GEO-005.3`).
      * Strictly read-only against Segments.db; never mutates KnownLocations.db.
-     * Streams cursor rows in bounded batches with CONFLICT_IGNORE so existing ROUTE_SEED and
+     * Streams rows in bounded batches with CONFLICT_IGNORE so existing ROUTE_SEED and
      * authoritative DEM_CACHE entries are never overwritten (`REQ-STB-047.4`).
      */
     private fun flushSegmentSeedBatch(batch: MutableList<ElevationCacheItem>): Int {
@@ -584,16 +585,12 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         return inserted
     }
 
-    private fun readSegmentSeedRowOrNull(
-        cursor: Cursor,
-        latIdx: Int,
-        lngIdx: Int,
-        elevIdx: Int,
+    private fun buildSegmentSeedItemOrNull(
+        lat: Double,
+        lng: Double,
+        elev: Double,
         now: Long
     ): ElevationCacheItem? {
-        val lat = cursor.getDouble(latIdx)
-        val lng = cursor.getDouble(lngIdx)
-        val elev = cursor.getDouble(elevIdx)
         if (!isValidLatLon(lat, lng) || !elev.isFinite() || Math.abs(elev) < 1e-4) {
             return null
         }
@@ -607,35 +604,21 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
     }
 
     @Synchronized
-    fun seedFromSegments(segmentsDatabaseManager: SegmentsDatabaseManager? = null): Int {
-        if (segmentsDatabaseManager == null) return 0
-        purgeCorruptZeroSeeds()
-        val dbSegments = segmentsDatabaseManager.database
-        val now = System.currentTimeMillis()
+    fun seedFromSegments(segmentsRepository: SegmentsRepository? = null): Int {
         var insertedCount = 0
-        val batch = ArrayList<ElevationCacheItem>(SEED_BATCH_SIZE)
-
-        val cursor = dbSegments.query(
-            "SegmentStreams",
-            arrayOf("Latitude", "Longitude", "Altitude"),
-            "Latitude IS NOT NULL AND Longitude IS NOT NULL AND Altitude IS NOT NULL",
-            null, null, null, null
-        )
-
-        cursor.use { c ->
-            val latIdx = c.getColumnIndexOrThrow("Latitude")
-            val lngIdx = c.getColumnIndexOrThrow("Longitude")
-            val elevIdx = c.getColumnIndexOrThrow("Altitude")
-
-            while (c.moveToNext()) {
-                val item = readSegmentSeedRowOrNull(c, latIdx, lngIdx, elevIdx, now) ?: continue
+        if (segmentsRepository != null) {
+            purgeCorruptZeroSeeds()
+            val now = System.currentTimeMillis()
+            val batch = ArrayList<ElevationCacheItem>(SEED_BATCH_SIZE)
+            segmentsRepository.forEachSegmentElevationPoint { lat, lng, elev ->
+                val item = buildSegmentSeedItemOrNull(lat, lng, elev, now) ?: return@forEachSegmentElevationPoint
                 batch.add(item)
                 if (batch.size >= SEED_BATCH_SIZE) {
                     insertedCount += flushSegmentSeedBatch(batch)
                 }
             }
+            insertedCount += flushSegmentSeedBatch(batch)
         }
-        insertedCount += flushSegmentSeedBatch(batch)
         return insertedCount
     }
 

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.climbs
 
 import android.location.Location
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
@@ -56,6 +57,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun computeHeading_returnsExpectedAzimuth() {
         // Due North: lat increases, lng unchanged
         val north = ClimbDeduplicator.computeHeading(48.0, 11.0, 48.01, 11.0)
@@ -71,6 +73,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun isDuplicateOrOverlapping_matchesWhenEndpointsWithin100Meters() {
         val climbA = Climb(
             id = 1L,
@@ -108,6 +111,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun isDuplicateOrOverlapping_matchesWhenCorridorOverlapsHeavilyInSameDirection() {
         // Road running from (48.0, 11.0) to (48.02, 11.0) ~2200m North
         val pathA = (0..20).map { i ->
@@ -156,6 +160,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun isDuplicateOrOverlapping_rejectsReverseHeadingAscents() {
         val climbNorth = Climb(
             id = 1L,
@@ -190,6 +195,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun isDuplicateOrOverlapping_rejectsPerpendicularOrDistantRoads() {
         val climb1 = Climb(
             id = 1L,
@@ -225,6 +231,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.3", "TST-GEO-005.4")
     fun deduplicateForDisplay_removesOverlappingClimbs() {
         val climb1 = Climb(
             id = 1L,
@@ -273,6 +280,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-GEO-005.4")
     fun isDuplicateOrOverlapping_rejectsDistantClimbsInstantlyViaBoundingBox() {
         // REQ-CLM-011.1 / TST-CLM-011.5: O(1) Bounding-box pre-filtering
         val climbMunich = Climb(
@@ -309,6 +317,7 @@ class ClimbDeduplicatorTest {
     }
 
     @Test
+    @Tst("TST-CLM-011.1", "TST-CLM-011.3", "TST-GEO-005.4")
     fun deduplicateForDisplay_performanceBenchmark300Climbs_completesUnder100ms() {
         // REQ-CLM-011.1, REQ-CLM-011.3 / TST-CLM-011.5: Benchmark asserting sub-100ms deduplication for dense dataset
         val climbs = mutableListOf<Climb>()
@@ -379,6 +388,96 @@ class ClimbDeduplicatorTest {
         assertTrue(
             "Deduplicating 300 climbs must execute in under 100ms on JVM (actual: $elapsedMs ms)",
             elapsedMs < 100L
+        )
+    }
+
+    @Test
+    @Tst("TST-GEO-005.1")
+    fun computeDistanceAndBoundingBox_handleAntipodalAndAntimeridianWraparound() {
+        // 1. Antipodal coordinates must clamp a <= 1.0 and return finite ~pi*R distance (never NaN)
+        val antipodal = ClimbDeduplicator.computeDistanceMeters(0.0, 0.0, 0.0, 180.0)
+        assertTrue("Antipodal Haversine must be finite", antipodal.isFinite())
+        assertEquals(Math.PI * 6_371_000.0, antipodal, 1.0)
+        val nearAntipodal = ClimbDeduplicator.computeDistanceMeters(47.1234567, 11.654321, -47.1234567, -168.345679)
+        assertTrue("Near-antipodal Haversine must be finite", nearAntipodal.isFinite())
+
+        // 2. Antimeridian-crossing climbs (179.99° -> -179.99°) have compact wrapped GeoBoundingBox
+        val pathWestToEast = listOf(
+            PathPoint(0.0, LatLng(18.0, 179.995), 100.0),
+            PathPoint(600.0, LatLng(18.0, 180.0), 140.0),
+            PathPoint(1200.0, LatLng(18.0, -179.995), 180.0)
+        )
+        val climbCrossing = Climb(
+            id = 901L,
+            name = "Fiji Antimeridian",
+            startLat = 18.0, startLng = 179.995,
+            endLat = 18.0, endLng = -179.995,
+            distanceMeters = 1200.0, elevationGainMeters = 80.0,
+            avgGradePercent = 6.7, maxGradePercent = 8.0,
+            pathPoints = pathWestToEast
+        )
+        assertTrue("Wrapped box has minLng > maxLng", climbCrossing.boundingBox.minLng > climbCrossing.boundingBox.maxLng)
+        assertFalse(
+            "Distant zero-meridian climb must not overlap antimeridian box",
+            climbCrossing.boundingBox.overlaps(GeoBoundingBox(17.9, 18.1, -0.1, 0.1))
+        )
+
+        // Sub-climb starting slightly later across ±180° must match corridor overlap
+        val subPath = listOf(
+            PathPoint(0.0, LatLng(18.0, 179.997), 115.0),
+            PathPoint(400.0, LatLng(18.0, -179.999), 145.0),
+            PathPoint(800.0, LatLng(18.0, -179.996), 175.0)
+        )
+        val climbSub = Climb(
+            id = 902L,
+            name = "Fiji Antimeridian Sub",
+            startLat = 18.0, startLng = 179.997,
+            endLat = 18.0, endLng = -179.996,
+            distanceMeters = 800.0, elevationGainMeters = 60.0,
+            avgGradePercent = 7.5, maxGradePercent = 9.0,
+            pathPoints = subPath
+        )
+        val conservativeBox = ClimbDeduplicator.buildConservativeBoundingBox(18.0, 179.997, 18.0, -179.996, 800.0)
+        assertTrue("Conservative antimeridian box must overlap crossing box", conservativeBox.overlaps(climbCrossing.boundingBox))
+        assertTrue("Overlapping antimeridian climbs must deduplicate", ClimbDeduplicator.isDuplicateOrOverlapping(climbCrossing, climbSub))
+    }
+
+    @Test
+    @Tst("TST-GEO-005.1")
+    fun geoBoundingBoxOverlaps_enforcesSingleMarginWidthAndZeroMarginAntimeridianTouch() {
+        // 1. East-West margin must be 1x marginMeters (160m separation must NOT overlap at margin=100m)
+        val degPer160m = 160.0 / com.atrainingtracker.trainingtracker.geo.GeoMath.longitudeDegreeInMeters(0.0)
+        val degPer80m = 80.0 / com.atrainingtracker.trainingtracker.geo.GeoMath.longitudeDegreeInMeters(0.0)
+        val boxA = GeoBoundingBox(0.0, 0.001, 0.0, 0.001)
+        val boxFar = GeoBoundingBox(0.0, 0.001, 0.001 + degPer160m, 0.002 + degPer160m)
+        val boxNear = GeoBoundingBox(0.0, 0.001, 0.001 + degPer80m, 0.002 + degPer80m)
+
+        assertFalse(
+            "160m E-W gap must NOT overlap with 100m margin (guards against 2x margin expansion)",
+            boxA.overlaps(boxFar, marginMeters = 100.0)
+        )
+        assertTrue(
+            "80m E-W gap MUST overlap with 100m margin",
+            boxA.overlaps(boxNear, marginMeters = 100.0)
+        )
+
+        // 2. ±180° meridian equivalence at marginMeters = 0.0
+        val westEdge = GeoBoundingBox(10.0, 11.0, 179.9, 180.0)
+        val eastEdge = GeoBoundingBox(10.0, 11.0, -180.0, -179.9)
+        assertTrue(
+            "Boxes touching +180° and -180° must overlap at margin=0",
+            westEdge.overlaps(eastEdge, marginMeters = 0.0)
+        )
+        val pointPlus180 = GeoBoundingBox(10.0, 11.0, 180.0, 180.0)
+        val pointMinus180 = GeoBoundingBox(10.0, 11.0, -180.0, -180.0)
+        assertTrue(
+            "Point +180° and point -180° must overlap at margin=0",
+            pointPlus180.overlaps(pointMinus180, marginMeters = 0.0)
+        )
+        val separatedWest = GeoBoundingBox(10.0, 11.0, 179.9, 179.95)
+        assertFalse(
+            "Gap before +180° must NOT overlap -180° at margin=0",
+            separatedWest.overlaps(eastEdge, marginMeters = 0.0)
         )
     }
 }

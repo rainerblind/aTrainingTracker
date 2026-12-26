@@ -52,8 +52,6 @@
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/database/WorkoutDeletionHelper.java#WorkoutDeletionHelper##mContext</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaDeauthorizationThread.java#StravaDeauthorizationThread##DEBUG</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaDeauthorizationThread.java#StravaDeauthorizationThread##TAG</ID>
-    <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/segments/SegmentHelper.java#SegmentHelper##DEBUG</ID>
-    <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/segments/SegmentHelper.java#SegmentHelper##TAG</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/views/SensorArrayAdapter.java#SensorArrayAdapter##TAG</ID>
     <ID>UnusedPrivateMethod:com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikePowerDevice.java#BTLEBikePowerDevice#isAccumulatedEnergyPresent#</ID>
     <ID>UnusedPrivateMethod:com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikePowerDevice.java#BTLEBikePowerDevice#isBottomDeadSpotAnglePresent#</ID>

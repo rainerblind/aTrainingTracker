@@ -22,6 +22,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.CadenceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.GradeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
@@ -35,7 +36,8 @@ data class MetricFormatterContext(
     val time: TimeFormatter = TimeFormatter(),
     val speed: SpeedFormatter = SpeedFormatter(),
     val pace: PaceFormatter = PaceFormatter(),
-    val cadence: CadenceFormatter = CadenceFormatter()
+    val cadence: CadenceFormatter = CadenceFormatter(),
+    val grade: GradeFormatter = GradeFormatter()
 )
 
 val LocalMetricFormatter = staticCompositionLocalOf { MetricFormatterContext() }

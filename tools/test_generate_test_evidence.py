@@ -113,6 +113,45 @@ class TestGenerateTestEvidence(unittest.TestCase):
             for sub_id in ("physiology", "geo", "elevation"):
                 self.assertIn(sub_id, crit)
                 self.assertIn(sub_id, CRITICAL_SUBSYSTEMS)
+            # ATT-10251 / REQ-GEO-005.4: segments, climbs registered in CRITICAL_SUBSYSTEMS
+            for sub_id in ("segments", "climbs"):
+                self.assertIn(sub_id, crit)
+                self.assertIn(sub_id, CRITICAL_SUBSYSTEMS)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_parse_kover_xml_report_tracks_segments_and_climbs_packages(self):
+        """TST-GEO-005.4 (ATT-10251): Verify Kover critical_packages aggregates segments and climbs."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/segments">
+        <counter type="LINE" missed="20" covered="80"/>
+        <counter type="BRANCH" missed="35" covered="65"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/climbs">
+        <counter type="LINE" missed="15" covered="85"/>
+        <counter type="BRANCH" missed="30" covered="70"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertEqual(crit["segments"]["line_percent"], 80.0)
+            self.assertEqual(crit["segments"]["line_status"], "PASS")
+            self.assertEqual(crit["segments"]["branch_percent"], 65.0)
+            self.assertEqual(crit["segments"]["branch_status"], "PASS")
+            self.assertEqual(crit["climbs"]["line_percent"], 85.0)
+            self.assertEqual(crit["climbs"]["line_status"], "PASS")
+            self.assertEqual(crit["climbs"]["branch_percent"], 70.0)
+            self.assertEqual(crit["climbs"]["branch_status"], "PASS")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)

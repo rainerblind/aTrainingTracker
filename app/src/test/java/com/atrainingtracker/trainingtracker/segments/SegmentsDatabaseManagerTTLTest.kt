@@ -28,6 +28,7 @@ import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaMap
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaSegment
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager.Segments
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager.SegmentsDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -88,6 +89,7 @@ class SegmentsDatabaseManagerTTLTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testSchemaV9_dbVersionIsNine_andOnUpgradeExecutesAlterTableAndBackfill() {
         assertEquals(9, SegmentsDbHelper.DB_VERSION)
 
@@ -101,6 +103,7 @@ class SegmentsDatabaseManagerTTLTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testPruneExpiredSegments_deletesExpiredSegmentsAndCascadeStreams() {
         val cursor = mockk<Cursor>(relaxed = true)
         // Two expired segments with Strava IDs 501L and 502L
@@ -130,6 +133,7 @@ class SegmentsDatabaseManagerTTLTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testPruneOrphanSegments_deletesSegmentsNotPresentInRemoteSet() {
         val cursor = mockk<Cursor>(relaxed = true)
         // Three local segments: 1001L (active), 1002L (orphan/unstarred), 1003L (active)
@@ -162,6 +166,7 @@ class SegmentsDatabaseManagerTTLTest {
     }
 
     @Test
+    @Tst("TST-EXP-057", "TST-GEO-005.4")
     fun testAddOrUpdateSegment_persistsSyncedAtTimestamp() {
         val queryCursor = mockk<Cursor>(relaxed = true)
         every { queryCursor.moveToNext() } returns false

@@ -255,6 +255,18 @@ CRITICAL_SUBSYSTEMS = {
         "line_floor": 65.0,
         "branch_floor": 50.0,
     },
+    "segments": {
+        "name": "Critical Strava Segments & Live Tracking",
+        "packages": ["com.atrainingtracker.trainingtracker.segments"],
+        "line_floor": 65.0,
+        "branch_floor": 50.0,
+    },
+    "climbs": {
+        "name": "Critical Climb Detection, Deduplication & Live Tracking",
+        "packages": ["com.atrainingtracker.trainingtracker.climbs"],
+        "line_floor": 70.0,
+        "branch_floor": 55.0,
+    },
 }
 
 GROUP_B_MANUAL_NFRS = [

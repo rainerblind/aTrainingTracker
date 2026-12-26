@@ -390,4 +390,47 @@ class GeoMathTest {
         )
         assertEquals(10.0, parsed.summary.elevationGain, 1e-6)
     }
+
+    @Test
+    @Tst("TST-GEO-005.2", "TST-GEO-005.4")
+    fun testDegreeInMetersAndAntimeridianProjection_TST_GEO_005() {
+        // 1. WGS-84 degree-to-meter math across equator, mid-latitude (48°N), and pole
+        val equatorLatM = GeoMath.latitudeDegreeInMeters(LatLng(0.0, 10.0))
+        val equatorLonM = GeoMath.longitudeDegreeInMeters(LatLng(0.0, 10.0))
+        assertEquals(110574.27, equatorLatM, 1.0)
+        assertEquals(111319.46, equatorLonM, 1.0)
+
+        val munichLatM = GeoMath.latitudeDegreeInMeters(48.0)
+        val munichLonM = GeoMath.longitudeDegreeInMeters(48.0)
+        assertEquals(111190.12, munichLatM, 1.0)
+        assertEquals(74625.8, munichLonM, 1.0)
+
+        val poleLonM = GeoMath.longitudeDegreeInMeters(90.0)
+        assertEquals(0.0, poleLonM, 1e-6)
+        assertTrue(GeoMath.latitudeDegreeInMeters(Double.NaN).isNaN())
+        assertTrue(GeoMath.longitudeDegreeInMeters(Double.POSITIVE_INFINITY).isNaN())
+
+        // Meters-to-degrees helpers preserve WGS-84 accuracy and polar floor clamping
+        val dLatEq = GeoMath.metersToLatitudeDegrees(equatorLatM, 0.0)
+        val dLonEq = GeoMath.metersToLongitudeDegrees(equatorLonM, 0.0)
+        assertEquals(1.0, dLatEq, 1e-6)
+        assertEquals(1.0, dLonEq, 1e-6)
+        val dLonPole = GeoMath.metersToLongitudeDegrees(100.0, 90.0)
+        assertTrue("Polar metersToLongitudeDegrees must remain finite and positive", dLonPole.isFinite() && dLonPole > 0.0)
+        assertTrue(GeoMath.metersToLatitudeDegrees(Double.NaN, 0.0).isNaN())
+        assertTrue(GeoMath.metersToLongitudeDegrees(100.0, Double.NaN).isNaN())
+
+        // 2. Antimeridian projection across 179.99° -> -179.99°
+        val proj = GeoMath.projectPointOntoSegment(
+            pointLat = 18.0001,
+            pointLng = -180.0,
+            startLat = 18.0,
+            startLng = 179.99,
+            endLat = 18.0,
+            endLng = -179.99
+        )
+        assertEquals(0.5, proj.t, 0.01)
+        assertTrue(proj.crossTrackDistanceMeters < 20.0)
+        assertEquals(180.0, Math.abs(proj.projectedLatLng.longitude), 0.01)
+    }
 }

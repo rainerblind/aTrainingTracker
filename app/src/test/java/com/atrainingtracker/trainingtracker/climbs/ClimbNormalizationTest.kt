@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.climbs
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricUtils
 import com.google.android.gms.maps.model.LatLng
@@ -31,6 +32,7 @@ import org.junit.Test
 class ClimbNormalizationTest {
 
     @Test
+    @Tst("TST-UI-298", "TST-GEO-005.1")
     fun testNormalizedPathPoints_shiftsDistancesToBaseZero() {
         val p1 = PathPoint(distance = 27380.0, latLng = LatLng(47.100, 11.200), altitude = 600.0)
         val p2 = PathPoint(distance = 27700.0, latLng = LatLng(47.105, 11.205), altitude = 640.0)
@@ -73,9 +75,13 @@ class ClimbNormalizationTest {
         // Original climb.pathPoints must remain immutable
         assertEquals(27380.0, climb.pathPoints[0].distance, 0.001)
         assertEquals(28102.0, climb.pathPoints[2].distance, 0.001)
+
+        // Lazy caching: repeated accesses return identical cached list instance (REQ-GEO-005.1)
+        assertSame("normalizedPathPoints must be lazily cached", normalized, climb.normalizedPathPoints)
     }
 
     @Test
+    @Tst("TST-UI-298", "TST-GEO-005.4")
     fun testNormalizedPathPoints_emptyListReturnsEmpty() {
         val climb = Climb(
             id = 102L,
@@ -96,6 +102,7 @@ class ClimbNormalizationTest {
     }
 
     @Test
+    @Tst("TST-UI-298", "TST-GEO-005.4")
     fun testNormalizedPathPoints_alreadyZeroBaseReturnsSameList() {
         val p1 = PathPoint(distance = 0.0, latLng = LatLng(47.0, 11.0), altitude = 500.0)
         val p2 = PathPoint(distance = 500.0, latLng = LatLng(47.01, 11.01), altitude = 550.0)
@@ -121,6 +128,7 @@ class ClimbNormalizationTest {
     }
 
     @Test
+    @Tst("TST-UI-298", "TST-GEO-005.4")
     fun testScrubbingLookup_findNearestPointResolvesCorrectCoordinates() {
         val p1 = PathPoint(distance = 27380.0, latLng = LatLng(47.100, 11.200), altitude = 600.0)
         val p2 = PathPoint(distance = 27700.0, latLng = LatLng(47.105, 11.205), altitude = 640.0)

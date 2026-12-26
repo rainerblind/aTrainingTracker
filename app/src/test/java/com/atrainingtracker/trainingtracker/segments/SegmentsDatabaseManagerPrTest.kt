@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager.Segments
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -75,11 +76,8 @@ class SegmentsDatabaseManagerPrTest {
             (contentValueStores[cv]?.get(firstArg<String>()) as? Number)?.toInt()
         }
 
-        // Instantiate SegmentsDatabaseManager via private constructor and inject mockDb
-        val constructor = SegmentsDatabaseManager::class.java.getDeclaredConstructor(Context::class.java)
-        constructor.isAccessible = true
-        manager = constructor.newInstance(mockContext)
-
+        // Instantiate SegmentsDatabaseManager via package-private @VisibleForTesting constructor
+        manager = SegmentsDatabaseManager(mockContext)
         manager.setDatabaseForTesting(mockDb)
     }
 
@@ -89,6 +87,7 @@ class SegmentsDatabaseManagerPrTest {
     }
 
     @Test
+    @Tst("TST-EXP-007", "TST-GEO-005.4")
     fun testUpdateSegmentPrTime_invalidSeconds_returnsFalseImmediately() {
         assertFalse(manager.updateSegmentPrTime(12345L, 0))
         assertFalse(manager.updateSegmentPrTime(12345L, -10))
@@ -98,6 +97,7 @@ class SegmentsDatabaseManagerPrTest {
     }
 
     @Test
+    @Tst("TST-EXP-007", "TST-GEO-005.4")
     fun testUpdateSegmentPrTime_segmentNotInStarredSegments_returnsFalse() {
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToFirst() } returns false
@@ -121,6 +121,7 @@ class SegmentsDatabaseManagerPrTest {
     }
 
     @Test
+    @Tst("TST-EXP-007", "TST-GEO-005.4")
     fun testUpdateSegmentPrTime_whenNewTimeIsSlowerOrEqual_doesNotUpdateAndReturnsFalse() {
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToFirst() } returns true
@@ -150,6 +151,7 @@ class SegmentsDatabaseManagerPrTest {
     }
 
     @Test
+    @Tst("TST-EXP-007", "TST-GEO-005.4")
     fun testUpdateSegmentPrTime_whenNewTimeIsFaster_updatesDatabaseAndReturnsTrue() {
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToFirst() } returns true
@@ -186,6 +188,7 @@ class SegmentsDatabaseManagerPrTest {
     }
 
     @Test
+    @Tst("TST-EXP-007", "TST-GEO-005.4")
     fun testUpdateSegmentPrTime_whenPreviousPrZero_updatesDatabaseAndReturnsTrue() {
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToFirst() } returns true

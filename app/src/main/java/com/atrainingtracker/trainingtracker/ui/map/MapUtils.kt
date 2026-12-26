@@ -35,7 +35,7 @@ import androidx.core.graphics.createBitmap
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.routes.WaypointType
-import com.atrainingtracker.trainingtracker.segments.SegmentHelper
+import com.atrainingtracker.trainingtracker.geo.GeoMath
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
@@ -574,8 +574,8 @@ private fun LatLng.hasFiniteCoords(): Boolean = latitude.isFinite() && longitude
 
 fun calculateOrthogonalLine(point: LatLng, nextPoint: LatLng): List<LatLng> {
     val validInputs = point.hasFiniteCoords() && nextPoint.hasFiniteCoords()
-    val latDegM = if (validInputs) SegmentHelper.LatitudeDegreeInMeters(point) else Double.NaN
-    val lonDegM = if (validInputs) SegmentHelper.LongitudeDegreeInMeters(point) else Double.NaN
+    val latDegM = if (validInputs) GeoMath.latitudeDegreeInMeters(point) else Double.NaN
+    val lonDegM = if (validInputs) GeoMath.longitudeDegreeInMeters(point) else Double.NaN
     val hasValidScale = latDegM.isFinite() && lonDegM.isFinite() &&
         latDegM > MIN_DEGREE_METERS_EPSILON && lonDegM > MIN_DEGREE_METERS_EPSILON
     val deltaLatM = if (hasValidScale) (nextPoint.latitude - point.latitude) * latDegM else 0.0

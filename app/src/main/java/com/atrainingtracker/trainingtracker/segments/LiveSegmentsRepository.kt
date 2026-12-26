@@ -49,6 +49,7 @@ enum class LiveSegmentStatus(val resId: Int) {
     FINISHED(R.string.segment_status_finished)
 }
 
+@Suppress("ConstructorParameterNaming")
 data class LiveSegmentData(
     val segmentStatus: LiveSegmentStatus,
     val timeOnSegment: String = "--:--",
@@ -67,6 +68,7 @@ data class LiveSegmentData(
     val prDeltaFormatted: String? = null
 )
 
+@Suppress("ConstructorParameterNaming")
 data class LiveSegmentMath(
     val start: LatLng,
     val start_a: LatLng,
@@ -551,7 +553,7 @@ class LiveSegmentsRepository internal constructor(
 
     companion object {
         val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
-        val TAG = "LiveSegmentsRepository"
+        const val TAG = "LiveSegmentsRepository"
 
         const val SEGMENT_DISTANCE_THRESHOLD = 50 // m
         const val SEGMENT_START_DISTANCE_THRESHOLD = 250 // m
@@ -589,3 +591,4 @@ class LiveSegmentsRepository internal constructor(
         }
     }
 }
+
