@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.135  
+**Version**: 1.0.136  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 64
+**Total Requirements**: 65
 **Total Requirements**: 52
 
 ---
@@ -1746,6 +1746,27 @@
 
 ---
 
+### REQ-PRO-186: Audit-Time Weekly QA Sample Frame (`resolved`), Ceremony Ticket Exclusion & Full Candidate Pool Persistence (`ATT-10505`, `Q50-06`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-186`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/jira_util.py`
+- **Localization Parity**: `N/A - Python QA tooling only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW50` (`ATT-10399`, Finding `Q50-06`) and `2026-KW51` (`ATT-10701`) demonstrated that freezing the sample pool at mid-week ticket creation using `updated` excludes ~32–100 late-week tickets while leaking previously resolved tickets whose fields were updated in-window, and that `Review & Retro` ceremony tickets typed `Feature` pollute the `unlabeled` stratum without full candidate pool persistence for reproducibility.
+- **Description**: Align Pillar 5 Weekly Second-Vendor QA Sample pooling with the complete ISO week window using `resolved` plus active `Final Review (Human)` items, isolate ceremony tickets from product strata, and persist the full candidate pool.
+  1. *Audit-Time / Post-Week-Close Sample Frame (`REQ-PRO-186.1`, `tools/jira_util.py`)*: `tools/jira_util.py` (`ensure_weekly_qa_sample_ticket()`, `draw_weekly_qa_sample()`, and `draw-weekly-qa-sample` CLI) SHALL validate explicit `--week` inputs strictly (`YYYY-KWww`/`YYYY-Www`), require `--ticket` when `--persist` is set, reject conflicting `--out-meta`/`--no-meta` flags, and query `[week_start, week_end)` via `status = "Erledigt" AND resolved >= week_start AND resolved < week_end` combined with active `status = "Final Review (Human)" AND updated >= week_start AND updated < week_end` (noting that Monday `05:00` `archive-po-acceptance` or post-week comments shift `Final Review (Human)` `updated` timestamps out of the prior week, so audit-time draws should run before Monday rollover).
+  2. *Ceremony Ticket Exclusion & Separate Compliance Tracking (`REQ-PRO-186.2`, `tools/jira_util.py`)*: `select_stratified_weekly_qa_sample()` SHALL exclude `Review & Retro` and `Wochen Review & Retro` ceremony tickets (`is_ceremony_retro_ticket()`) from all product strata (`tier-a`, `tier-b`, `tier-c`, `unlabeled`) and track excluded ceremony tickets alongside an independent deterministic ceremony compliance sample (`ceremony_pool` / `ceremony_sample`) without perturbing product stratum RNG draws.
+  3. *Full Candidate Pool Persistence & Reproducibility (`REQ-PRO-186.3`, `tools/jira_util.py`)*: `select_stratified_weekly_qa_sample()`, `build_weekly_qa_sample_description()`, and `draw_weekly_qa_sample()` SHALL persist the complete sorted candidate pool (`candidate_pool` keys, tiers, `issuetype`, and summaries plus stratum counts and ceremony pool) without substituting `selected` when `candidate_pool` is absent or incomplete in the Jira ticket description and optional audit metadata JSON (`docs/engineering/qa_audits/weekly_qa_<YYYY>_KW<ww>_pool.json`) for exact seeded reproducibility.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* an ISO week window `[week_start, week_end)` with `Erledigt` tickets resolved inside the week, prior-week `Erledigt` tickets updated in-window, and active `Final Review (Human)` tickets in-window, *When* `_build_weekly_qa_pool_jql()` and `draw_weekly_qa_sample()` execute, *Then* the JQL restricts `Erledigt` strictly by `resolved` and includes in-window `Final Review (Human)` items.
+  • *Given* a mixed pool containing tiered product tickets and `Review & Retro` / `Wochen Review & Retro` ceremony tickets, *When* `select_stratified_weekly_qa_sample()` runs, *Then* zero ceremony tickets appear in `population_size`, `tier_counts`, or `selected`, while `ceremony_pool` and `ceremony_sample` capture ceremony compliance separately.
+  • *Given* a non-empty product candidate pool, *When* `build_weekly_qa_sample_description()` or `draw_weekly_qa_sample()` runs, *Then* every candidate key and tier is persisted in both the description and optional JSON metadata so re-running `select_stratified_weekly_qa_sample(candidate_pool, seed=seed)` reproduces identical `selected_keys`.
+- **Invariants**: Zero `app/` edits; zero `ANT-Android-SDKs` edits; `tools/jira_util.py <= 13,540` LoC (`REQ-PRO-180.4`); zero new non-test `tools/*.py` scripts (`Rule 8.10`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -1756,6 +1777,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.136` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `REQ-PRO-186` (`REQ-PRO-186.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-06`) for audit-time / post-week-close `resolved` + `Final Review (Human)` QA sample frame, `is_ceremony_retro_ticket()` exclusion from product strata with separate ceremony tracking, and full candidate pool persistence within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.134` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Addressed Stage 6 Bounce 1/5: hardened `GoldenScreenshotOutputContractTest` (substring `REPO_ROOT_PROBE_REGEX` scrubbing, `System.getenv("ATT_CAPTURE_SCREENSHOTS")` & `Files.copy`/`copyTo`/`Files.newOutputStream` detection, strict read-only `legacyAsset` check) and reconciled `REQ-PRO-184` rationale count wording. |
 | `1.0.135` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `REQ-PRO-185` (`REQ-PRO-185.1`–`.3`, single-`SHALL` Q2 atomic, `Q50-11`) for canonical gate/governance control-plane path and `jira_util.py` verdict-hunk detection, automatic `tier-a` escalation + Jira/bundle persistence in `tools/auto_gate.py` & `Rule 8.3`, and `qa-audit` origin-tier compatibility in `tools/jira_util.py`. |
 | `1.0.133` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `REQ-PRO-184` (`REQ-PRO-184.1`–`.3`) to `[Verified]` after migrating all 49 direct `docs/` PNG-writing Robolectric test files + removing `att.capture.screenshots` bypass in `RadarSettingsSectionTest`, hardening `GoldenScreenshotOutputContractTest` (`2/2` PASS) & `GoldenScreenshotOutputTest` (`2/2` PASS), verifying `StaticTestHygieneContractTest` (`5/5` PASS) and all migrated suites pass with `0` modified/untracked files under `docs/`. |

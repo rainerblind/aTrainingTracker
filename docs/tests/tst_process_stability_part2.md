@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.258  
+**Version**: 1.0.259  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 181
+**Total Tests**: 182
 **Total Tests**: 169
 
 ---
@@ -3342,10 +3342,29 @@
 
 ---
 
+### TST-PRO-186: **Weekly QA Sample Frame (`resolved`), Ceremony Exclusion & Full Candidate Pool Persistence Suite (`ATT-10505`, `Q50-06`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-186` (`REQ-PRO-186.1`, `REQ-PRO-186.2`, `REQ-PRO-186.3`)
+- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`
+- **Jira**: `ATT-10505`
+- **Test Description**:
+  1. *Audit-Time / Post-Week-Close Sample Frame (`TST-PRO-186.1`, `tools/test_jira_util.py`)*:
+     • Verify `_build_weekly_qa_pool_jql()`, `ensure_weekly_qa_sample_ticket()`, and `draw_weekly_qa_sample()` query `status = "Erledigt" AND resolved >= ... AND resolved < ...` plus `status = "Final Review (Human)" AND updated >= ... AND updated < ...` (never `Erledigt` by `updated`), mark creation-time previews provisional, include `--ticket <KEY>` in both `N>0` and `N=0` brief commands, reject invalid `--week` values, `--persist` without `--ticket`, and conflicting `--out-meta`/`--no-meta` flags, and finalize at audit time via `draw-weekly-qa-sample` CLI. Tag `@tst("TST-PRO-186.1")`.
+  2. *Ceremony Exclusion & Separate Compliance Tracking (`TST-PRO-186.2`, `tools/test_jira_util.py`)*:
+     • Verify `select_stratified_weekly_qa_sample()` excludes `Review & Retro` and `Wochen Review & Retro` ceremony tickets from `population_size`, `tier_counts`, `unlabeled`, and `selected` while tracking `ceremony_pool` and deterministic `ceremony_sample` separately without altering product stratum RNG draws. Tag `@tst("TST-PRO-186.2")`.
+  3. *Full Candidate Pool Persistence & Exact Reproducibility (`TST-PRO-186.3`, `tools/test_jira_util.py`)*:
+     • Verify `build_weekly_qa_sample_description()` and `draw_weekly_qa_sample()` persist every candidate key + tier + `issuetype` (`candidate_pool`) in the Jira brief/update and metadata JSON (`weekly_qa_<YYYY>_KW<ww>_pool.json`) without falling back to `selected` when `candidate_pool` is absent/incomplete, and confirm re-running `select_stratified_weekly_qa_sample()` from persisted pool data reproduces identical `selected_keys` (including `Bug` items with ceremony-like summaries) within `tools/jira_util.py <= 13,540` LoC. Tag `@tst("TST-PRO-186.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.259` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `TST-PRO-186` (`TST-PRO-186.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`) covering `resolved` + `Final Review (Human)` weekly QA sample frame and `draw-weekly-qa-sample` CLI, `Review & Retro` / `Wochen Review & Retro` ceremony exclusion from product strata, and full candidate pool persistence & reproducibility within `tools/jira_util.py <= 13,540` LoC. |
 | `1.0.257` | 2026-12-25 | Lane 1 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Promoted `TST-PRO-184` (`TST-PRO-184.1`–`.3`, `@Tst`-linked in `GoldenScreenshotOutputContractTest`) to `[Verified]` after `GoldenScreenshotOutputContractTest` (`2/2`), `GoldenScreenshotOutputTest` (`2/2`), `StaticTestHygieneContractTest` (`5/5`), `RadarSettingsSectionTest` (`33/33`), `SportingJourneyInsightsUiTest` (`6/6`), `TelemetryMetricGraphHrvUiTest` (`5/5`), and all migrated Robolectric suites passed with `0` modified/untracked files under `docs/`. |
 | `1.0.258` | 2026-12-26 | Lane 2 Author (`ATT-10509`, `--as agent1`) | `ATT-10509` | Added and promoted `[Verified]` `TST-PRO-185` (`TST-PRO-185.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_jira_util.py`) covering exact control-plane path auto-escalation, `tools/jira_util.py` verdict-hunk vs unrelated-edit matching, evidence bundle + Jira `tier-a` escalation/advancement, and `qa-audit` origin-tier compatibility. |
 | `1.0.256` | 2026-12-25 | Lane 3 Author (`ATT-10284`, `--as agent1`) | `ATT-10284` | Added `[Planned]` `TST-PRO-184` (`TST-PRO-184.1`–`.3`) covering untracked `app/build/outputs/test-screenshots/` routing across all 49 migrated Robolectric UI tests, `-DupdateGoldenScreenshots=true` opt-in parity, and `GoldenScreenshotOutputContractTest` corpus & synthetic fixture verification under `build/`. |

@@ -3,6 +3,7 @@
 Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week routing (ATT-9899).
 """
 
+import contextlib
 import io
 import json
 import os
@@ -5942,6 +5943,189 @@ class TestAtt10509QaAuditAutoEscalatedTier(unittest.TestCase):
             self.assertNotIn("Gate 3 plan subtask", g_b)
             _, g_a = jira_util._format_qa_tier_deliverable_and_gate_lines(key, "tier-a", True, True)
             self.assertIn("Gate 3 plan subtask", g_a)
+
+
+class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
+    """ATT-10505 (Q50-06): Weekly QA sample frame (resolved + FR(Human), ceremony exclusion, full pool persistence)."""
+
+    @tst("TST-PRO-186.1")
+    def test_weekly_qa_pool_jql_uses_resolved_and_final_review_human_and_draw_cli_finalizes(self):
+        jql = jira_util._build_weekly_qa_pool_jql("2026-12-07", "2026-12-14")
+        self.assertIn('status = "Erledigt" AND resolved >= "2026-12-07" AND resolved < "2026-12-14"', jql)
+        self.assertIn('status = "Final Review (Human)" AND updated >= "2026-12-07" AND updated < "2026-12-14"', jql)
+        self.assertNotIn('status in ("Final Review (Human)", "Erledigt") AND updated', jql)
+
+        pool_creation = [
+            {"key": f"ATT-{10100 + i}", "fields": {"summary": f"Item {i}", "labels": [t], "issuetype": {"name": "Feature"}}}
+            for i, t in enumerate(["tier-a", "tier-a", "tier-b", "tier-b", "tier-c", "tier-c"], start=1)
+        ]
+        with patch("jira_util.is_weekly_qa_sample_overdue", return_value=True), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], pool_creation]) as mock_search, \
+             patch("jira_util.create_issue", return_value="ATT-10399") as mock_create:
+            created = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+        self.assertEqual(created, "ATT-10399")
+        self.assertIn('resolved >=', mock_search.call_args_list[1].args[0])
+        creation_desc = mock_create.call_args.kwargs["description"]
+        self.assertIn("Provisional Creation-Time Preview", creation_desc)
+        self.assertIn("draw-weekly-qa-sample", creation_desc)
+
+        pool_final = pool_creation + [
+            {"key": "ATT-10300", "fields": {"summary": "Late week resolved", "labels": ["tier-a"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10301", "fields": {"summary": "Late week FR(Human)", "labels": ["tier-b"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-10346", "fields": {"summary": "Review & Retro - 2026-12-10_01_Früh", "labels": [], "issuetype": {"name": "Feature"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "qa_audits", "weekly_qa_2026_KW50_pool.json")
+            stdout_buf = io.StringIO()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=pool_final) as mock_draw_search, \
+                 patch("jira_util.update_issue_description") as mock_upd_desc, \
+                 contextlib.redirect_stdout(stdout_buf):
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW50", "--ticket", "ATT-10399", "--persist", "--out-meta", meta_file, "--json"],
+                    active_role="qa",
+                )
+            self.assertIn('resolved >= "2026-12-07" AND resolved < "2026-12-14"', mock_draw_search.call_args.args[0])
+            cli_out = json.loads(stdout_buf.getvalue())
+            self.assertEqual(cli_out["week"], "2026-KW50")
+            self.assertEqual(cli_out["seed"], 202650)
+            self.assertEqual(cli_out["population_size"], 8)
+            self.assertEqual(cli_out["ceremony_excluded_count"], 1)
+            self.assertTrue(os.path.isfile(meta_file))
+            mock_upd_desc.assert_called_once()
+            updated_desc = mock_upd_desc.call_args.args[1]
+            self.assertIn("Finalized Audit-Time Sample", updated_desc)
+            self.assertIn("ATT-10300 (tier-a)", updated_desc)
+            self.assertIn("ATT-10301 (tier-b)", updated_desc)
+
+    @tst("TST-PRO-186.2")
+    def test_weekly_qa_sample_excludes_ceremony_tickets_from_product_strata(self):
+        product_only = [
+            {"key": "ATT-10101", "fields": {"summary": "Sensor fix", "labels": ["tier-a"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10102", "fields": {"summary": "BLE retry", "labels": ["tier-a"], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10505", "fields": {"summary": "Q50-06: Fix sample frame (exclude ceremony Review & Retro)", "labels": ["tier-b"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-10104", "fields": {"summary": "Chart axis", "labels": ["tier-b"], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10105", "fields": {"summary": "Docs tweak", "labels": ["tier-c"], "issuetype": {"name": "Verbesserung"}}},
+            {"key": "ATT-8431", "fields": {"summary": "PO Systemtest SYS-VRF-005", "labels": ["human-execution"], "issuetype": {"name": "Feature"}}},
+        ]
+        ceremony_items = [
+            {"key": "ATT-10346", "fields": {"summary": "Review & Retro - 2026-12-10_01_Früh", "labels": [], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10390", "fields": {"summary": "Sprint Review & Retro (2026-12-11)", "labels": [], "issuetype": {"name": "Feature"}}},
+            {"key": "ATT-10536", "fields": {"summary": "Wochen Review & Retro - 2026-KW50", "labels": ["weekly-retro"], "issuetype": {"name": "Verbesserung"}}},
+        ]
+        res_pure = jira_util.select_stratified_weekly_qa_sample(product_only, seed=202650)
+        res_mixed = jira_util.select_stratified_weekly_qa_sample(product_only + ceremony_items, seed=202650)
+
+        self.assertEqual(res_mixed["population_size"], 6)
+        self.assertEqual(res_mixed["tier_counts"], {"tier-a": 2, "tier-b": 2, "tier-c": 1, "unlabeled": 1})
+        self.assertEqual(res_mixed["selected_keys"], res_pure["selected_keys"])
+        pool_keys = {e["key"] for e in res_mixed["candidate_pool"]}
+        self.assertIn("ATT-10505", pool_keys)
+        self.assertIn("ATT-8431", pool_keys)
+        for ck in ("ATT-10346", "ATT-10390", "ATT-10536"):
+            self.assertNotIn(ck, pool_keys)
+            self.assertNotIn(ck, res_mixed["selected_keys"])
+        self.assertEqual(res_mixed["ceremony_excluded_count"], 3)
+        self.assertEqual([c["key"] for c in res_mixed["ceremony_pool"]], ["ATT-10346", "ATT-10390", "ATT-10536"])
+        self.assertEqual(len(res_mixed["ceremony_sample"]), 1)
+        self.assertIn(res_mixed["ceremony_sample"][0]["key"], {"ATT-10346", "ATT-10390", "ATT-10536"})
+
+    @tst("TST-PRO-186.3")
+    def test_weekly_qa_sample_persists_full_candidate_pool_and_reproduces_identically(self):
+        tickets = [
+            {"key": f"ATT-{10200 + i}", "fields": {"summary": f"Ticket {i}", "labels": [t], "issuetype": {"name": "Verbesserung"}}}
+            for i, t in enumerate(["tier-a", "tier-a", "tier-a", "tier-b", "tier-b", "tier-b", "tier-c", "tier-c"], start=1)
+        ] + [
+            {"key": "ATT-10299", "fields": {"summary": "Review & Retro - 2026-12-12_02_Spät", "labels": [], "issuetype": {"name": "Feature"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "weekly_qa_2026_KW50_pool.json")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=tickets), \
+                 patch("jira_util.update_issue_description") as mock_upd:
+                meta = jira_util.draw_weekly_qa_sample(
+                    week="2026-KW50", ticket_key="ATT-10399", role="qa", out_meta=meta_file, persist_jira=True
+                )
+            with open(meta_file, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            desc = mock_upd.call_args.args[1]
+
+        self.assertEqual(len(loaded["candidate_pool"]), 8)
+        for entry in loaded["candidate_pool"]:
+            self.assertIn(f"{entry['key']} ({entry['tier']})", desc)
+        self.assertIn("Excluded Ceremony Pool (`M=1`", desc)
+        self.assertIn("ATT-10299", desc)
+
+        reproduced = jira_util.select_stratified_weekly_qa_sample(loaded["candidate_pool"], seed=loaded["seed"])
+        self.assertEqual(reproduced["selected_keys"], loaded["selected_keys"])
+        self.assertEqual(reproduced["tier_counts"], loaded["tier_counts"])
+        self.assertEqual(reproduced["allocated_counts"], loaded["allocated_counts"])
+        self.assertEqual(reproduced["candidate_pool"], loaded["candidate_pool"])
+
+        jira_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+        with open(jira_path, "r", encoding="utf-8") as fh:
+            self.assertLessEqual(sum(1 for _ in fh), 13540)
+
+    @tst("TST-PRO-186.1")
+    def test_draw_weekly_qa_sample_rejects_invalid_week_missing_ticket_and_conflicting_meta_flags(self):
+        # Finding 1: malformed or out-of-range ISO week raises ValueError (no silent today fallback)
+        for bad_week in ("invalid", "2026-KW99", "2025-KW53", "2026-12-10", ""):
+            with self.assertRaises(ValueError):
+                jira_util.draw_weekly_qa_sample(week=bad_week, role="qa")
+            with self.assertRaises(SystemExit) as cm:
+                jira_util._run_draw_weekly_qa_sample_cli(["draw-weekly-qa-sample", "--week", bad_week, "--no-meta"], active_role="qa")
+            self.assertEqual(cm.exception.code, 1)
+
+        # Finding 2: persist_jira=True / --persist without --ticket raises ValueError (exit 1) and N=0 brief includes --ticket <KEY>
+        with self.assertRaises(ValueError):
+            jira_util.draw_weekly_qa_sample(week="2026-KW50", ticket_key="", persist_jira=True, role="qa")
+        with self.assertRaises(SystemExit) as cm_persist:
+            jira_util._run_draw_weekly_qa_sample_cli(["draw-weekly-qa-sample", "--week", "2026-KW50", "--persist", "--no-meta"], active_role="qa")
+        self.assertEqual(cm_persist.exception.code, 1)
+
+        empty_desc = jira_util.build_weekly_qa_sample_description("2026-KW50", "docs/engineering/qa_audits/weekly_qa_2026_KW50.md", sample_info={"seed": 202650})
+        self.assertIn("--week 2026-KW50 --ticket <KEY> --persist", empty_desc)
+
+        # Finding 3b: mutually exclusive --out-meta and --no-meta rejected by argparse (exit 2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm_excl:
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW50", "--out-meta", "/tmp/pool.json", "--no-meta"], active_role="qa"
+                )
+        self.assertEqual(cm_excl.exception.code, 2)
+
+    @tst("TST-PRO-186.3")
+    def test_missing_candidate_pool_not_mislabeled_and_bug_with_ceremony_summary_reproduces(self):
+        # Finding 3a: missing/incomplete candidate_pool must NOT fall back to selected
+        partial_desc = jira_util.build_weekly_qa_sample_description(
+            "2026-KW50",
+            "docs/engineering/qa_audits/weekly_qa_2026_KW50.md",
+            sample_info={
+                "seed": 202650,
+                "population_size": 20,
+                "target_sample_size": 5,
+                "tier_counts": {"tier-a": 10, "tier-b": 10, "tier-c": 0},
+                "allocated_counts": {"tier-a": 2, "tier-b": 3, "tier-c": 0},
+                "selected": [{"key": "ATT-1", "tier": "tier-a", "summary": "S1"}],
+            },
+        )
+        self.assertIn("Unavailable/incomplete", partial_desc)
+        self.assertNotIn("*Full Candidate Pool (`N=20`)*: ATT-1 (tier-a)\n", partial_desc)
+
+        # Finding 4: Bug with ceremony-like summary retains issuetype in candidate_pool and reproduces identically
+        bug_pool = [
+            {"key": "ATT-10500", "fields": {"summary": "Review & Retro - 2026-12-10 broken", "labels": ["tier-b"], "issuetype": {"name": "Bug"}}},
+            {"key": "ATT-10501", "fields": {"summary": "Normal fix", "labels": ["tier-a"], "issuetype": {"name": "Feature"}}},
+        ]
+        res1 = jira_util.select_stratified_weekly_qa_sample(bug_pool, seed=202650)
+        self.assertEqual(res1["population_size"], 2)
+        self.assertEqual(res1["ceremony_excluded_count"], 0)
+        res2 = jira_util.select_stratified_weekly_qa_sample(res1["candidate_pool"], seed=202650)
+        self.assertEqual(res2["population_size"], 2)
+        self.assertEqual(res2["ceremony_excluded_count"], 0)
+        self.assertEqual(res2["selected_keys"], res1["selected_keys"])
+        self.assertEqual(res2["candidate_pool"], res1["candidate_pool"])
 
 
 if __name__ == "__main__":
