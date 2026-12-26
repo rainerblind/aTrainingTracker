@@ -79,6 +79,7 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverla
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.GoogleMap
@@ -100,9 +101,11 @@ fun ManualClusterScreen(
     val sportNames = remember(sportTypesList) { sportTypesList.map { it.name } }
 
     var name by remember { mutableStateOf("") }
-    var selectedSportName by remember { mutableStateOf(sportNames.firstOrNull() ?: "") }
+    var selectedSportName by remember { mutableStateOf(sportNames.firstOrNull().orEmpty()) }
+    var hasUserSelectedSport by remember { mutableStateOf(false) }
     LaunchedEffect(sportTypesList) {
-        if (selectedSportName.isEmpty() && sportTypesList.isNotEmpty()) {
+        val needsInitialSport = !hasUserSelectedSport && selectedSportName.isEmpty()
+        if (sportTypesList.isNotEmpty() && (needsInitialSport || selectedSportName !in sportNames)) {
             selectedSportName = sportTypesList.first().name
         }
     }
@@ -140,7 +143,7 @@ fun ManualClusterScreen(
         if (!isGoogleMapsReady) return@LaunchedEffect
         currentLocation?.let {
             if (cameraPositionState.position.target.latitude == 0.0) {
-                runCatching {
+                runCatchingCancellable {
                     cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(it, 15f))
                 }
             }
@@ -213,7 +216,10 @@ fun ManualClusterScreen(
                         label = stringResource(R.string.Sport),
                         options = sportNames,
                         selectedOption = selectedSportName,
-                        onOptionSelected = { selectedSportName = it },
+                        onOptionSelected = {
+                            hasUserSelectedSport = true
+                            selectedSportName = it
+                        },
                         modifier = Modifier.weight(1.2f),
                         stayOpenOn = emptySet()
                     )

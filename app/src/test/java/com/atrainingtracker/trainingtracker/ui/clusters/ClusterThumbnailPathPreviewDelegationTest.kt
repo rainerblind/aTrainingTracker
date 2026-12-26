@@ -125,6 +125,10 @@ class ClusterThumbnailPathPreviewDelegationTest {
             )
         )
         return mockk<WorkoutClustersViewModel>(relaxed = true).apply {
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, listOf("Canyon Aeroad CF SLX")))
+            )
+            every { clusterLocationNames } returns MutableStateFlow(mapOf(clusterId to ("Home" to "Home")))
             every { getBSportType(any()) } returns BSportType.BIKE
             every { getSportName(any()) } returns "Road Bike"
             every { getLinkedEquipment(any()) } returns listOf("Canyon Aeroad CF SLX")

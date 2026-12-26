@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.523  
+**Version**: 1.0.524  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -25,11 +25,11 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [UI Components & Design System (Part 2)](tests/tst_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 154 | 154 | 0 | 0 |
 | [UI Components & Design System (Part 3)](tests/tst_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 116 | 115 | 1 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](tests/tst_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST` | 150 | 142 | 8 | 0 |
-| [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 183 | 175 | 0 | 8 |
+| [Engineering Process, Stability & Architecture (Part 2)](tests/tst_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 184 | 176 | 0 | 8 |
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 29 | 29 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1700 across 14 domain shards.
+**Total Living Tests**: 1701 across 14 domain shards.
 
 ---
 
@@ -177,3 +177,5 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.510` | 2026-12-25 | Lane 3 Author (`ATT-10283`, `--as agent1`) | `ATT-10283` | Synchronized master index for verified `TST-PRO-183` (`.1`–`.3`) in `tst_process_stability_part2.md` (`v1.0.255`, `Total=1686`, `Verified=1643`). |
 | `1.0.511` | 2026-12-25 | Lane 3 Author (`ATT-10260`, `--as agent1`) | `ATT-10260` | Synchronized master index for verified `TST-UI-2816` (`.1`–`.4`) in `tst_ui_design_system_part3.md` (`v1.0.95`, `Part3=112/111/1/0`, `Total=1688`). |
 | `1.0.518` | 2026-12-26 | Lane 2 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Synchronized master index for verified `TST-SPT-015` (`.1`–`.3`) in `tst_aftermath_periods.md` (`v1.0.154`, `Aftermath=105/102/3/0`, `Total=1695`). |
+| `1.0.522` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Synchronized master index for `[Planned]` `TST-STB-057` (`.1`–`.5`) in `tst_process_stability_part2.md` (`v1.0.260`, `Part2=183/174/0/9`, `Total=1699`). |
+| `1.0.523` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `TST-STB-057` (`.1`–`.5`) to `[Verified]` in `tst_process_stability_part2.md` (`v1.0.261`, `Part2=183/175/0/8`, `Total=1699`). |

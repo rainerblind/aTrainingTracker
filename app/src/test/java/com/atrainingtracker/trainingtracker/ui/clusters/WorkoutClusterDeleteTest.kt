@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,9 +117,9 @@ class WorkoutClusterDeleteTest {
             bSportType = BSportType.BIKE
         )
         val vm = mockk<WorkoutClustersViewModel>(relaxed = true).apply {
-            every { getBSportType(any()) } returns BSportType.BIKE
-            every { getSportName(any()) } returns "Road Bike"
-            every { getLinkedEquipment(any()) } returns emptyList()
+            every { sportMetadataById } returns MutableStateFlow(
+                mapOf(1L to ClusterSportMetadata("Road Bike", BSportType.BIKE, emptyList()))
+            )
         }
         var deleteRequested = false
 

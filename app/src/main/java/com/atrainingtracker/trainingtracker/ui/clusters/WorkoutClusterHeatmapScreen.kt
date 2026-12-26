@@ -60,12 +60,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
@@ -85,14 +88,16 @@ import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
+import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.ThermalColorLut
 import com.atrainingtracker.trainingtracker.ui.map.AftermathMapUIState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
-import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
+import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 
@@ -101,7 +106,6 @@ private const val MEDIUM_HIT_COUNT_THRESHOLD = 20
 private const val LOW_HEATMAP_OPACITY = 0.6
 private const val MEDIUM_HEATMAP_OPACITY = 0.8
 private const val HIGH_HEATMAP_OPACITY = 1.0
-private const val MEMBER_MARKER_ALPHA = 0.5f
 private const val LOADING_SCRIM_ALPHA = 0.2f
 private const val SPLIT_VARIANT_ALPHA = 0.85f
 private const val MEMBER_TRACK_ALPHA = 0.3f
@@ -133,7 +137,10 @@ fun WorkoutClusterHeatmapScreen(
     val enabledMarkerTypes by viewModel.enabledMarkerTypes.collectAsStateWithLifecycle()
     val isSplitPreviewActive by viewModel.isSplitPreviewActive.collectAsStateWithLifecycle()
     val splitVariantPaths by viewModel.splitVariantPaths.collectAsStateWithLifecycle()
-    val sportType = remember(cluster.probableSportId) { viewModel.getBSportType(cluster.probableSportId) }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
+    val sportType = sportMetadataById[cluster.probableSportId]?.bSportType ?: cluster.bSportType
+    val isGoogleMapsReady = !LocalInspectionMode.current &&
+        rememberGoogleMapsReadinessState() == MapsReadinessState.READY
 
     var isEditingFingerprint by remember { mutableStateOf(false) }
     var selectedEditMarkerType by remember { mutableStateOf<ClusterMarkerType?>(null) }
@@ -174,6 +181,14 @@ fun WorkoutClusterHeatmapScreen(
         maxAlt = stringResource(R.string.marker_max_altitude)
     )
 
+    val markerDescriptorsByType = remember(context, enabledMarkerTypes, isGoogleMapsReady) {
+        resolveClusterMarkerDescriptors(
+            context = context,
+            enabledMarkerTypes = enabledMarkerTypes,
+            isGoogleMapsReady = isGoogleMapsReady
+        )
+    }
+
     val fingerprintMarkers = remember(
         editStart,
         editEnd,
@@ -183,13 +198,14 @@ fun WorkoutClusterHeatmapScreen(
         isEditingFingerprint,
         selectedEditMarkerType,
         labels,
-        enabledMarkerTypes
+        enabledMarkerTypes,
+        markerDescriptorsByType
     ) {
         buildFingerprintMarkers(
-            context = context,
             enabledMarkerTypes = enabledMarkerTypes,
             isEditingFingerprint = isEditingFingerprint,
             labels = labels,
+            descriptorsByType = markerDescriptorsByType,
             editState = FingerprintEditMarkersState(
                 editStart = editStart,
                 editEnd = editEnd,
@@ -206,11 +222,11 @@ fun WorkoutClusterHeatmapScreen(
         )
     }
 
-    val filteredMemberMarkers = remember(mapState.memberMarkers, enabledMarkerTypes) {
-        buildFilteredMemberMarkers(
-            context = context,
+    val filteredMemberMarkers = remember(mapState.memberMarkers, enabledMarkerTypes, markerDescriptorsByType) {
+        buildClusterMemberLocationMarkers(
             memberMarkers = mapState.memberMarkers,
             enabledMarkerTypes = enabledMarkerTypes,
+            descriptorsByType = markerDescriptorsByType,
             onSelectWorkout = { viewModel.selectWorkoutForPeek(it) }
         )
     }
@@ -349,10 +365,7 @@ fun WorkoutClusterHeatmapScreen(
                             }
                         },
                         onRename = { showEditDialog = true },
-                        onSplit = {
-                            viewModel.openSplitPreview()
-                            showSplitSheet = true
-                        },
+                        onSplit = { showSplitSheet = true },
                         onEditFingerprint = {
                             isEditingFingerprint = true
                             selectedEditMarkerType = ClusterMarkerType.START
@@ -461,10 +474,10 @@ private data class FingerprintEditMarkersState(
 )
 
 private fun buildFingerprintMarkers(
-    context: Context,
     enabledMarkerTypes: Set<ClusterMarkerType>,
     isEditingFingerprint: Boolean,
     labels: ClusterMarkerLabels,
+    descriptorsByType: Map<ClusterMarkerType, BitmapDescriptor?>,
     editState: FingerprintEditMarkersState
 ): List<LocationMarker> = buildFingerprintMarkerSpecs(editState, labels, isEditingFingerprint)
     .filter { it.type in enabledMarkerTypes }
@@ -473,7 +486,7 @@ private fun buildFingerprintMarkers(
             position = spec.position,
             iconResId = spec.iconResId,
             title = spec.title,
-            iconDescriptor = createSensorMarker(context, spec.iconResId, spec.color),
+            iconDescriptor = descriptorsByType[spec.type],
             draggable = isEditingFingerprint,
             onDragEnd = spec.onDrag,
             onClick = {
@@ -526,36 +539,6 @@ private data class FingerprintMarkerSpec(
     val color: Color,
     val onDrag: (LatLng) -> Unit
 )
-
-private fun buildFilteredMemberMarkers(
-    context: Context,
-    memberMarkers: List<ClusterPeakMarker>,
-    enabledMarkerTypes: Set<ClusterMarkerType>,
-    onSelectWorkout: (Long) -> Unit
-): List<LocationMarker> {
-    return memberMarkers
-        .filter { it.markerType in enabledMarkerTypes }
-        .map { marker ->
-            val color = when (marker.markerType) {
-                ClusterMarkerType.START -> TTColor.StartPoint
-                ClusterMarkerType.END -> TTColor.EndPoint
-                ClusterMarkerType.DISTANCE -> TTColor.ApexPoint
-                ClusterMarkerType.ALTITUDE_MIN -> TTColor.MinAltitude
-                ClusterMarkerType.ALTITUDE_MAX -> TTColor.MaxAltitude
-            }
-            LocationMarker(
-                position = marker.pos,
-                iconResId = marker.iconResId,
-                title = marker.title,
-                iconDescriptor = createSensorMarker(context, marker.iconResId, color, Color.White),
-                alpha = MEMBER_MARKER_ALPHA,
-                onClick = {
-                    onSelectWorkout(marker.workoutId)
-                    true
-                }
-            )
-        }
-}
 
 @Composable
 private fun ClusterHeatmapDialogsHost(
@@ -629,18 +612,25 @@ private fun ClusterMoveWorkoutSelectionDialog(
     viewModel: WorkoutClustersViewModel,
     onClearWorkoutToMove: () -> Unit
 ) {
-    val candidates = remember(workoutToMove) { viewModel.getCandidateClustersForWorkout(workoutToMove) }
+    val candidates by produceState<List<Pair<WorkoutCluster, Double>>?>(
+        initialValue = null,
+        key1 = workoutToMove
+    ) {
+        value = viewModel.loadCandidateClustersForWorkout(workoutToMove)
+    }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
     WorkoutClusterSelectionDialog(
         title = stringResource(R.string.cluster_move_workout_title),
-        candidates = candidates,
+        candidates = candidates.orEmpty(),
+        isLoadingCandidates = candidates == null,
         onSelect = { target ->
             viewModel.moveWorkout(workoutToMove, target.id)
             onClearWorkoutToMove()
             viewModel.clearPeekSelection()
         },
         onDismiss = onClearWorkoutToMove,
-        sportNameResolver = { viewModel.getSportName(it) },
-        bSportTypeResolver = { viewModel.getBSportType(it) },
+        sportNameResolver = { sportMetadataById[it]?.sportName.orEmpty() },
+        bSportTypeResolver = { sportMetadataById[it]?.bSportType ?: BSportType.UNKNOWN },
         onCreateNew = if (workoutToMove.startLatLng != null && workoutToMove.endLatLng != null) {
             {
                 viewModel.createNewClusterFromWorkout(workoutToMove)

@@ -397,8 +397,10 @@ fun WorkoutClusterMetadataRow(
     modifier: Modifier = Modifier
 ) {
     val distanceFormatter = remember { DistanceFormatter() }
-    val sportName = remember(cluster.probableSportId) { viewModel.getSportName(cluster.probableSportId) }
-    val linkedEquipment = remember(cluster.probableSportId) { viewModel.getLinkedEquipment(cluster.probableSportId) }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
+    val sportMetadata = sportMetadataById[cluster.probableSportId]
+    val sportName = sportMetadata?.sportName.orEmpty()
+    val linkedEquipment = sportMetadata?.linkedEquipment.orEmpty()
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -441,7 +443,8 @@ fun WorkoutClusterDetailDashboard(
     onHitCountClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bSportType = remember(cluster.probableSportId) { viewModel.getBSportType(cluster.probableSportId) }
+    val sportMetadataById by viewModel.sportMetadataById.collectAsStateWithLifecycle()
+    val bSportType = sportMetadataById[cluster.probableSportId]?.bSportType ?: cluster.bSportType
     val statsMap by viewModel.clusterStats.collectAsStateWithLifecycle()
     val stats = statsMap[cluster.id] ?: WorkoutClusterStats.EMPTY
     val clusterWorkouts by viewModel.clusterWorkouts.collectAsStateWithLifecycle()
@@ -693,8 +696,8 @@ fun EditWorkoutClusterIdentityDialog(
     onConfirm: (String, Long, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(cluster.name) }
-    var hasCounter by remember { mutableStateOf(cluster.hasCounter) }
+    var name by remember(cluster.id) { mutableStateOf(cluster.name) }
+    var hasCounter by remember(cluster.id) { mutableStateOf(cluster.hasCounter) }
 
     val sportTypesList = rememberSportTypesList()
     val sportNames = remember(sportTypesList) { sportTypesList.map { it.name } }
@@ -702,9 +705,12 @@ fun EditWorkoutClusterIdentityDialog(
     val resolveSport = {
         sportTypesList.find { it.id == cluster.probableSportId }?.name ?: sportNames.firstOrNull().orEmpty()
     }
-    var selectedSportName by remember { mutableStateOf(resolveSport()) }
-    LaunchedEffect(sportTypesList) {
-        if (selectedSportName.isEmpty() && sportTypesList.isNotEmpty()) selectedSportName = resolveSport()
+    var selectedSportName by remember(cluster.id) { mutableStateOf(resolveSport()) }
+    var hasUserSelectedSport by remember(cluster.id) { mutableStateOf(false) }
+    LaunchedEffect(cluster.id, cluster.probableSportId, sportTypesList) {
+        if (sportTypesList.isNotEmpty() && (!hasUserSelectedSport || selectedSportName !in sportNames)) {
+            selectedSportName = resolveSport()
+        }
     }
 
     AppModalBottomSheet(
@@ -731,25 +737,45 @@ fun EditWorkoutClusterIdentityDialog(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            DropdownSelector(
-                label = stringResource(R.string.Sport),
-                options = sportNames,
-                selectedOption = selectedSportName,
-                onOptionSelected = { selectedSportName = it },
-                modifier = Modifier.fillMaxWidth(),
-                stayOpenOn = emptySet()
+            ClusterIdentityNameAndSportFields(
+                name = name,
+                onNameChange = { name = it },
+                sportNames = sportNames,
+                selectedSportName = selectedSportName,
+                onSportSelected = {
+                    hasUserSelectedSport = true
+                    selectedSportName = it
+                }
             )
             ClusterIdentityCounterToggleRow(hasCounter = hasCounter, onHasCounterChange = { hasCounter = it })
             Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+@Composable
+private fun ClusterIdentityNameAndSportFields(
+    name: String,
+    onNameChange: (String) -> Unit,
+    sportNames: List<String>,
+    selectedSportName: String,
+    onSportSelected: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = name,
+        onValueChange = onNameChange,
+        label = { Text(stringResource(R.string.name)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    DropdownSelector(
+        label = stringResource(R.string.Sport),
+        options = sportNames,
+        selectedOption = selectedSportName,
+        onOptionSelected = onSportSelected,
+        modifier = Modifier.fillMaxWidth(),
+        stayOpenOn = emptySet()
+    )
 }
 
 @Composable

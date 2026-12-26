@@ -64,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
@@ -75,6 +76,8 @@ import com.atrainingtracker.trainingtracker.ui.clusters.ClusterMarkerType
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterIdentityRow
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterMetadataBlock
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersViewModel
+import com.atrainingtracker.trainingtracker.ui.clusters.buildClusterMemberLocationMarkers
+import com.atrainingtracker.trainingtracker.ui.clusters.resolveClusterMarkerDescriptors
 import com.atrainingtracker.trainingtracker.ui.climbs.ClimbOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
@@ -858,6 +861,15 @@ fun ClusterOnMapSheet(
     val linkedRoute by clustersViewModel.linkedRoute.collectAsStateWithLifecycle()
     val mapState by clustersViewModel.mapState.collectAsStateWithLifecycle()
     val enabledMarkerTypes by clustersViewModel.enabledMarkerTypes.collectAsStateWithLifecycle()
+    val isGoogleMapsReady = !LocalInspectionMode.current &&
+        rememberGoogleMapsReadinessState() == MapsReadinessState.READY
+    val markerDescriptorsByType = remember(context, enabledMarkerTypes, isGoogleMapsReady) {
+        resolveClusterMarkerDescriptors(
+            context = context,
+            enabledMarkerTypes = enabledMarkerTypes,
+            isGoogleMapsReady = isGoogleMapsReady
+        )
+    }
 
     val clusterBounds = remember(resolvedCluster, cluster.latLngs) {
         resolveClusterMapBounds(
@@ -879,6 +891,7 @@ fun ClusterOnMapSheet(
     val fingerprintMarkers = remember(
         resolvedCluster,
         enabledMarkerTypes,
+        markerDescriptorsByType,
         startLabel,
         endLabel,
         apexLabel,
@@ -895,7 +908,7 @@ fun ClusterOnMapSheet(
                     position = LatLng(resolvedCluster.startLat, resolvedCluster.startLng),
                     iconResId = R.drawable.control_start,
                     title = startLabel,
-                    iconDescriptor = createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint),
+                    iconDescriptor = markerDescriptorsByType[ClusterMarkerType.START],
                     draggable = false
                 )
             )
@@ -909,7 +922,7 @@ fun ClusterOnMapSheet(
                     position = LatLng(resolvedCluster.endLat, resolvedCluster.endLng),
                     iconResId = R.drawable.control_stop,
                     title = endLabel,
-                    iconDescriptor = createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint),
+                    iconDescriptor = markerDescriptorsByType[ClusterMarkerType.END],
                     draggable = false
                 )
             )
@@ -923,7 +936,7 @@ fun ClusterOnMapSheet(
                     position = LatLng(resolvedCluster.maxDispLat, resolvedCluster.maxDispLng),
                     iconResId = R.drawable.ic_distance,
                     title = apexLabel,
-                    iconDescriptor = createSensorMarker(context, R.drawable.ic_distance, TTColor.ApexPoint),
+                    iconDescriptor = markerDescriptorsByType[ClusterMarkerType.DISTANCE],
                     draggable = false
                 )
             )
@@ -938,7 +951,7 @@ fun ClusterOnMapSheet(
                         position = minAltPos,
                         iconResId = R.drawable.ic_altitude_min,
                         title = minAltLabel,
-                        iconDescriptor = createSensorMarker(context, R.drawable.ic_altitude_min, TTColor.MinAltitude),
+                        iconDescriptor = markerDescriptorsByType[ClusterMarkerType.ALTITUDE_MIN],
                         draggable = false
                     )
                 )
@@ -954,7 +967,7 @@ fun ClusterOnMapSheet(
                         position = maxAltPos,
                         iconResId = R.drawable.ic_altitude_max,
                         title = maxAltLabel,
-                        iconDescriptor = createSensorMarker(context, R.drawable.ic_altitude_max, TTColor.MaxAltitude),
+                        iconDescriptor = markerDescriptorsByType[ClusterMarkerType.ALTITUDE_MAX],
                         draggable = false
                     )
                 )
@@ -964,25 +977,12 @@ fun ClusterOnMapSheet(
         list
     }
 
-    val filteredMemberMarkers = remember(mapState.memberMarkers, enabledMarkerTypes) {
-        mapState.memberMarkers
-            .filter { enabledMarkerTypes.contains(it.markerType) }
-            .map { marker ->
-                val color = when (marker.markerType) {
-                    ClusterMarkerType.START -> TTColor.StartPoint
-                    ClusterMarkerType.END -> TTColor.EndPoint
-                    ClusterMarkerType.DISTANCE -> TTColor.ApexPoint
-                    ClusterMarkerType.ALTITUDE_MIN -> TTColor.MinAltitude
-                    ClusterMarkerType.ALTITUDE_MAX -> TTColor.MaxAltitude
-                }
-                LocationMarker(
-                    position = marker.pos,
-                    iconResId = marker.iconResId,
-                    title = marker.title,
-                    iconDescriptor = createSensorMarker(context, marker.iconResId, color, Color.White),
-                    alpha = 0.5f
-                )
-            }
+    val filteredMemberMarkers = remember(mapState.memberMarkers, enabledMarkerTypes, markerDescriptorsByType) {
+        buildClusterMemberLocationMarkers(
+            memberMarkers = mapState.memberMarkers,
+            enabledMarkerTypes = enabledMarkerTypes,
+            descriptorsByType = markerDescriptorsByType
+        )
     }
 
     val heatmapOpacity = when {

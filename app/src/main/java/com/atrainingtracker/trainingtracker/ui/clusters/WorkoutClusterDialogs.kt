@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -146,7 +147,8 @@ fun WorkoutClusterSelectionDialog(
     sportNameResolver: (Long) -> String,
     bSportTypeResolver: (Long) -> BSportType,
     onCreateNew: (() -> Unit)? = null,
-    onUnassign: (() -> Unit)? = null
+    onUnassign: (() -> Unit)? = null,
+    isLoadingCandidates: Boolean = false
 ) {
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -183,13 +185,24 @@ fun WorkoutClusterSelectionDialog(
                 modifier = Modifier.padding(bottom = 8.dp),
                 color = MaterialTheme.colorScheme.primary
             )
-            ClusterCandidatesLazyList(
-                candidates = candidates,
-                maxHeight = SELECTION_LIST_MAX_HEIGHT_DP.dp,
-                sportNameResolver = sportNameResolver,
-                bSportTypeResolver = bSportTypeResolver,
-                onSelect = { cluster -> onSelect(cluster); onDismiss() }
-            )
+            if (isLoadingCandidates && candidates.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                ClusterCandidatesLazyList(
+                    candidates = candidates,
+                    maxHeight = SELECTION_LIST_MAX_HEIGHT_DP.dp,
+                    sportNameResolver = sportNameResolver,
+                    bSportTypeResolver = bSportTypeResolver,
+                    onSelect = { cluster -> onSelect(cluster); onDismiss() }
+                )
+            }
         }
     }
 }

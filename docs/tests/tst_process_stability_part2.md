@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.261  
+**Version**: 1.0.263  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 183
+**Total Tests**: 184
 **Total Tests**: 169
 
 ---
@@ -2742,6 +2742,30 @@
 
 ---
 
+### TST-STB-057: **`ui/clusters/` Marker Descriptor Caching, Off-Main Metadata & Dialog Scoring, Loading/Split-Load Concurrency Safety & Reactive State Hydration Suite (`ATT-10274`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-057` (`REQ-STB-057.1`–`REQ-STB-057.5`)
+- **Component**: `ClusterData.kt`, `WorkoutClustersViewModel.kt`, `MyPreferenceManager.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClusterHeatmapHeaderAndDashboard.kt`, `WorkoutClusterComponents.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterSplitSheet.kt`, `ManualClusterScreen.kt`, `WorkoutClusterDialogs.kt`, `MapScreenWithTrack.kt`
+- **Jira**: `ATT-10274`
+- **Test Description**:
+  1. *Bounded Per-Type Cluster Member Marker Descriptor Caching (`TST-STB-057.1`, `WorkoutClusterHeatmapMarkerCacheTest.kt`)*:
+     • Verify building member and fingerprint `LocationMarker`s for `50` member workouts (`250` `ClusterPeakMarker`s across all 5 `ClusterMarkerType`s) via the shared helper used by `WorkoutClusterHeatmapScreen` and `ClusterOnMapSheet` invokes the descriptor factory `0` times when `!isGoogleMapsReady` and `<= 5` times once `READY` (never caching `null` descriptors across `WARMING_UP -> READY`) and shares identical `BitmapDescriptor` references per type; verify filtered subsets invoke `<= enabledMarkerTypes.size` times. Tag `@Tst("TST-STB-057.1")`.
+  2. *Off-Main Cluster Metadata, Equipment & Candidate Dialog Loading (`TST-STB-057.2`, `WorkoutClustersViewModelTest.kt`, `ClusterItemAndFilterPolishTest.kt`, `ClusterItemThumbnailComposeTest.kt`, `WorkoutClusterTrendLayoutAndVisibilityTest.kt`, `WorkoutClusterDeleteTest.kt`, `WorkoutClusterSplitDialogContractTest.kt`, `WorkoutClusterDialogsUiTest.kt`, `WorkoutClusterSelectionDialogTest.kt`, `WorkoutClusterMergeDialogContractTest.kt`)*:
+     • Verify `availableEquipment`, `sportMetadataById`, `clusterLocationNames` (including `_selectedCluster`), `loadCandidateClustersForCluster`, and `loadCandidateClustersForWorkout` execute strictly on the injected `ioDispatcher` with zero `knownLocationsRepo.getMyLocation` SQLite calls, Frame 0 falls back cleanly to `cluster.bSportType`, and Compose list items, heatmap header/dashboard, and merge/move candidate dialogs render preloaded metadata and async candidates with zero Main-thread SQLite blocking. Tag `@Tst("TST-STB-057.2")`.
+  3. *Guaranteed Loading Reset & Malformed-Polyline Resilience (`TST-STB-057.3`, `WorkoutClustersViewModelTest.kt`)*:
+     • Verify overlapping `recalculateClusters()` calls are blocked by atomic re-entrancy guard and exceptions, cancellation, or a pre-cancelled scope reset `_isRecalculating = false` before completion events (`Rule 74`).
+     • Verify `selectCluster()` increments `selectionGeneration` on entry (including `null`) and resets `_mapState.isLoading = false` on DB failure without clobbering a superseding selection's `isLoading = true`, and verify a corrupt `mapPolyline` skips only the invalid track while sibling tracks still decode and render. Tag `@Tst("TST-STB-057.3")`.
+  4. *Tracked Cancellable Split-Preview Loading & Cancellation Propagation (`TST-STB-057.4`, `WorkoutClustersViewModelTest.kt`, `WorkoutClusterSplitMapPreviewTest.kt`, `ClusterImperialAndLocaleUiTest.kt`)*:
+     • Verify `closeSplitPreview()` cancels an in-flight `openSplitPreview(cluster)` load job so `_detectedVariants` cannot repopulate after dismissal, and verify opening `WorkoutClusterSplitSheet` from `WorkoutClusterHeatmapScreen` invokes `openSplitPreview` once per open.
+     • Verify `CancellationException` propagates out of `handleClusterSplitEvent` and `ManualClusterScreen` camera move, and verify `moveWorkout`, `unassignWorkout`, and `createNewClusterFromWorkout` run on injected `ioDispatcher`. Tag `@Tst("TST-STB-057.4")`.
+  5. *Reactive Tuning/Filter Observation, Keyed Sport/Navigation State & Scoped Post-Edit Peek (`TST-STB-057.5`, `WorkoutClustersViewModelTest.kt`, `WorkoutClusterDialogsUiTest.kt`, `SportTypesComposeHelpersTest.kt`, `ClusterImperialAndLocaleUiTest.kt`, `WorkoutClustersScreenStateTest.kt`)*:
+     • Verify `WorkoutClustersViewModel` reactively updates all 7 clustering tuning properties (`clusterUseSportType`, `clusterUseAltitudePos`, tolerances, threshold) from `TuningPreferencesDataStore.tuningConfigFlow` and synchronizes with `MyPreferenceManager.clusterFilterCriteriaFlow` and `clusterFilterResetEvents` (skipping no-op `unackedFilterWrites`, adopting external non-empty filters, resetting external Drawer/Back clear to `minHitCount = 5` per `REQ-UI-467.1` even when key was absent, and preserving local `clearFilterCriteria()` -> `minHitCount = null` per `REQ-UI-467.2`).
+     • Verify `EditWorkoutClusterIdentityDialog` keys form state on `cluster.id` and hydrates async `rememberSportTypesList()`, `ManualClusterScreen` hydrates async sport list safely, `WorkoutClustersScreen` keys `targetClusterId` on `initialClusterId`, and returning from `EditWorkoutScreen` opened from `WorkoutList` does not invoke `selectWorkoutForPeek`. Tag `@Tst("TST-STB-057.5")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3388,6 +3412,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.263` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `TST-STB-057` (`TST-STB-057.1`–`.5`, `@Tst`-linked in `WorkoutClusterHeatmapMarkerCacheTest`, `WorkoutClustersViewModelTest`, `WorkoutClustersScreenStateTest`) to `[Verified]` after `96/96` Tier-1 tests PASS across `19` suites, `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10274/`. |
+| `1.0.262` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Added `[Planned]` `TST-STB-057` (`TST-STB-057.1`–`.5`) verifying `ui/clusters/` (and sister `ClusterOnMapSheet`) `<= 5` marker descriptor caching, off-Main metadata/equipment/candidate dialog loading, guaranteed loading resets & malformed-polyline resilience, tracked cancellable split-preview loading & cancellation propagation, and reactive tuning/filter/sport/navigation state hydration preserving `REQ-UI-467`. |
 | `1.0.261` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Promoted `TST-PRO-187` (`TST-PRO-187.1`–`.6`, `@tst`-linked across all 6 Python linter suites) to `[Verified]` after `28/28` Python tests PASS and all `6/6` hardened linters exit `0` on `HEAD`. |
 | `1.0.260` | 2026-12-26 | Lane 1 Author (`ATT-10281`, `--as agent1`) | `ATT-10281` | Added `[Planned]` `TST-PRO-187` (`TST-PRO-187.1`–`.6`) covering positive/negative regression suites for all 6 hardened `tools/*.py` utilities (`G-08`). |
 | `1.0.259` | 2026-12-26 | Lane 2 Author (`ATT-10505`, `--as agent1`) | `ATT-10505` | Added and promoted `[Verified]` `TST-PRO-186` (`TST-PRO-186.1`–`.3`, `@tst`-linked in `tools/test_jira_util.py`) covering `resolved` + `Final Review (Human)` weekly QA sample frame and `draw-weekly-qa-sample` CLI, `Review & Retro` / `Wochen Review & Retro` ceremony exclusion from product strata, and full candidate pool persistence & reproducibility within `tools/jira_util.py <= 13,540` LoC. |
