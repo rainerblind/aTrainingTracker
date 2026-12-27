@@ -2554,4 +2554,8 @@
     <string name="settings_app_language_title">App-taal</string>
     <string name="settings_app_language_subtitle">Kies de voorkeurstaal voor deze app</string>
     <string name="settings_app_language_unavailable">Taalinstellingen per app zijn niet beschikbaar op dit apparaat</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="workout_diagnostic_no_email_app">Geen e-mailapp gevonden om het rapport te verzenden.</string>
+    <string name="accessibility_state_expanded">Uitgevouwen</string>
+    <string name="accessibility_state_collapsed">Ingevouwen</string>
 </resources>

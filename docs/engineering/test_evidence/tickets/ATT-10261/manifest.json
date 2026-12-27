@@ -1,0 +1,28 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "52ba3e65760bebeabbfc647276f1c76fda96c4d7",
+  "files": {
+    "evidence_summary.json": "9fb63d2a3dac673c11e1a36140d151b447efb17ae30149c3951f69dda8b08ab9",
+    "junit_summary.json": "ae8b626a81d3d526d8927bb74b16033a95dde5a2b57594f6a8e323d79abf7693",
+    "screenshots/01_drawer_dropdown_light_amoled.png": "27f3c8ac63304537b70efae57b12498be37fd1d86fda60fb9c71258f0e76f231",
+    "screenshots/02_strava_export_zoom_dark_de.png": "9c64a4162a971e1050ea7e43cd94ade7581e5599001c013d3d17ea11a2da05ff",
+    "screenshots/03_sheets_filters_de_360dp_130pct.png": "527013c2d6fa64a4189260b4bdc9888831e59ccb0092c3fda1ed7f44c6476c31",
+    "screenshots/04_sheets_filters_pl_amoled_360dp_130pct.png": "9ca6bfddff0b92db85b0f8aa4aaea833f826ebc99213a2da0adf0afadfadaf20",
+    "screenshots/05_emulator_drawer.png": "63e15bd393be744276d6f1c18047144f582d3cfa7f6366e54a848438b2b12305",
+    "screenshots/06_emulator_tips_guide.png": "dfea6f8409031bff4f7b1a0c0a613469af19480d553ac24952766a68183bbff5",
+    "screenshots/07_emulator_tips_guide_bottom.png": "177b7423cee248696a85d3735c6a5811f1aa6bfe67335a17460f8d890a8f5bee"
+  },
+  "generated_by": {
+    "script_sha256": "ceade16827c066165be113559910e848d6208c756571767a9485c92adff51ade",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "2aa361e0b62200500ed8c931a58a3239c0a7ecce",
+  "integrated_source_tree_sha": "9785b6c04f6cbc714793dac5ede635679b7162d726b7cbc304a469f4586d946a",
+  "integrated_sprint": "sprint/2026-12-26_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "52ba3e65760bebeabbfc647276f1c76fda96c4d7",
+  "run_started_utc": "2026-12-26T23:53:22.387342+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10261"
+}

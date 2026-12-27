@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +64,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
+import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
+import com.atrainingtracker.trainingtracker.ui.components.core.MinimumDragHandle
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /** Sequential permission onboarding steps for Settings on-demand wizard (REQ-PRI-007 / ATT-4455). */
 enum class OnboardingStep {
@@ -214,9 +218,12 @@ fun PermissionOnboardingSheet(
     ModalBottomSheet(
         onDismissRequest = onFinish,
         sheetState = sheetState,
-        modifier = modifier,
+        shape = BottomSheetDesign.SheetShape,
         containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = BottomSheetDesign.SheetTonalElevation,
+        dragHandle = { MinimumDragHandle() },
+        modifier = modifier
     ) {
         PermissionOnboardingContent(
             currentStep = currentStep,
@@ -302,9 +309,11 @@ fun PermissionOnboardingContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 24.dp)
-            .padding(bottom = 24.dp)
-            .verticalScroll(rememberScrollState()),
+            .padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         OnboardingStepHeaderRow(
@@ -315,7 +324,7 @@ fun PermissionOnboardingContent(
 
         Spacer(modifier = Modifier.height(16.dp))
         Icon(
-            painter = painterResource(id = currentStep.iconRes),
+            painter = safePainterResource(id = currentStep.iconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(56.dp)

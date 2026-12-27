@@ -78,7 +78,7 @@ fun RemovableFilterChip(
         trailingIcon = {
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = stringResource(R.string.Cancel),
+                contentDescription = stringResource(R.string.filter_remove_chip_desc, label),
                 modifier = Modifier.size(16.dp)
             )
         },

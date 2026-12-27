@@ -56,10 +56,10 @@ class WorkoutHeaderLandscapeTest {
         assertTrue("WorkoutHeader.kt source file must exist", headerSourceFile.exists())
         val content = headerSourceFile.readText()
 
-        // Single compact row with heightIn <= 44.dp
+        // Single compact row with heightIn <= 48.dp (WCAG 48dp touch target parity, REQ-UI-2820.4)
         assertTrue(
-            "WorkoutHeader landscape layout must specify heightIn(max = 44.dp)",
-            content.contains(".heightIn(max = 44.dp)")
+            "WorkoutHeader landscape layout must specify heightIn(max = 48.dp)",
+            content.contains(".heightIn(max = 48.dp)")
         )
 
         // Landscape branch extracts and preserves all header metadata elements

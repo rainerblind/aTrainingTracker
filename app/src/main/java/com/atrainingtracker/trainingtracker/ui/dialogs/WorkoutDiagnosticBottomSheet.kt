@@ -200,6 +200,7 @@ fun WorkoutDiagnosticBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { showDetails = !showDetails }
                             .testTag(WorkoutDiagnosticTestTags.DETAILS_TOGGLE),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -222,7 +223,7 @@ fun WorkoutDiagnosticBottomSheet(
                                     ).show()
                                 },
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(48.dp)
                                     .testTag(WorkoutDiagnosticTestTags.COPY_BUTTON)
                             ) {
                                 Icon(
@@ -340,6 +341,10 @@ private fun launchEmailIntent(context: Context, subject: String, body: String) {
     try {
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "No email app found to send report.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            context,
+            context.getString(R.string.workout_diagnostic_no_email_app),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }

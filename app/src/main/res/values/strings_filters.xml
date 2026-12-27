@@ -75,4 +75,10 @@
     <string name="filter_always_show_manual_locations">Always show manually added locations</string>
     <string name="filter_always_show_manual_locations_desc">Include manual locations even below the minimum starts threshold</string>
     <string name="filter_always_show_manual_chip">Always show manual</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="filter_remove_chip_desc">Remove %1$s filter</string>
+    <string name="filter_unit_km">km</string>
+    <string name="filter_unit_mi">mi</string>
+    <string name="filter_unit_m">m</string>
+    <string name="filter_unit_ft">ft</string>
 </resources>

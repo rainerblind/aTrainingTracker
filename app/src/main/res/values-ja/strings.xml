@@ -2534,4 +2534,8 @@
     <string name="settings_app_language_title">アプリの言語</string>
     <string name="settings_app_language_subtitle">このアプリで使用する言語を選択します</string>
     <string name="settings_app_language_unavailable">このデバイスではアプリごとの言語設定を利用できません</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="workout_diagnostic_no_email_app">レポートを送信するメールアプリが見つかりませんでした。</string>
+    <string name="accessibility_state_expanded">展開済み</string>
+    <string name="accessibility_state_collapsed">折りたたみ済み</string>
 </resources>

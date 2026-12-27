@@ -93,14 +93,14 @@ data class ExportStatusGroupData(
 
 /**
  * Formats a compact single-line summary of all fully succeeded export groups
- * (e.g. `"✅ File, Dropbox, Communities"`), or returns `null` if no group is fully succeeded (`REQ-UI-407.1`).
+ * (e.g. `"File, Dropbox, Communities"`), or returns `null` if no group is fully succeeded (`REQ-UI-407.1`).
  */
 fun formatCollapsedSucceededSummary(groups: List<ExportStatusGroupData>): String? {
     val succeededTitles = groups
         .filter { it.isFullySucceeded && it.groupTitle.isNotBlank() }
         .map { it.groupTitle }
     return if (succeededTitles.isNotEmpty()) {
-        "✅ ${succeededTitles.joinToString(", ")}"
+        succeededTitles.joinToString(", ")
     } else {
         null
     }

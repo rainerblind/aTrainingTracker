@@ -19,11 +19,13 @@
 package com.atrainingtracker.trainingtracker.ui.common.filters
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -54,23 +56,39 @@ object FilterFormattingUtils {
         if (isImperial) BANALService.METER_PER_FOOT else 1.0
 
     /**
-     * Returns the unit abbreviation for distance.
+     * Returns the distance unit abbreviation (pure-JVM fallback;
+     * Compose callers should prefer [localizedDistanceUnit]).
      */
     fun getDistanceUnit(isImperial: Boolean): String =
         if (isImperial) "mi" else "km"
 
     /**
-     * Returns the unit abbreviation for elevation.
+     * Returns the localized unit abbreviation for distance from 9-locale string resources (`REQ-UI-2820.3`).
+     */
+    @Composable
+    fun localizedDistanceUnit(isImperial: Boolean): String =
+        stringResource(if (isImperial) R.string.filter_unit_mi else R.string.filter_unit_km)
+
+    /**
+     * Returns the elevation unit abbreviation (pure-JVM fallback;
+     * Compose callers should prefer [localizedElevationUnit]).
      */
     fun getElevationUnit(isImperial: Boolean): String =
         if (isImperial) "ft" else "m"
 
     /**
+     * Returns the localized unit abbreviation for elevation from 9-locale string resources (`REQ-UI-2820.3`).
+     */
+    @Composable
+    fun localizedElevationUnit(isImperial: Boolean): String =
+        stringResource(if (isImperial) R.string.filter_unit_ft else R.string.filter_unit_m)
+
+    /**
      * Formats distance in SI meters to a display value with at most 1 decimal place,
      * stripping trailing `.0` for whole numbers and guarding non-finite/non-positive inputs
-     * (REQ-UI-508.1, REQ-UI-2816.3).
+     * (REQ-UI-508.1, REQ-UI-2816.3, REQ-UI-2820.3).
      */
-    fun formatDistanceValue(meters: Double, multiplier: Double): String {
+    fun formatDistanceValue(meters: Double, multiplier: Double, locale: Locale = Locale.US): String {
         val value = if (meters.isFinite() && multiplier.isFinite() && multiplier > 0.0) {
             meters / multiplier
         } else {
@@ -81,15 +99,18 @@ object FilterFormattingUtils {
         return if (rounded % 1.0 == 0.0) {
             rounded.toLong().toString()
         } else {
-            String.format(Locale.US, "%.1f", rounded)
+            String.format(locale, "%.1f", rounded)
         }
     }
 
     /**
      * Formats distance in SI meters for text field inputs (returns "" for null or non-finite values).
      */
-    fun formatDistanceInputValue(meters: Double?, multiplier: Double): String =
-        meters?.let { formatDistanceValue(it, multiplier) } ?: ""
+    fun formatDistanceInputValue(
+        meters: Double?,
+        multiplier: Double,
+        locale: Locale = Locale.US
+    ): String = meters?.let { formatDistanceValue(it, multiplier, locale) } ?: ""
 
     /**
      * Formats elevation in SI meters to integer rounded display value, guarding non-finite/non-positive inputs
@@ -157,7 +178,78 @@ object FilterFormattingUtils {
         }
 
     /**
-     * Formats distance filter chip text consuming localized string resources (REQ-UI-508.1, REQ-UI-508.2).
+     * Returns localized athletic presets for distance interval filtering from 9-locale resources (`REQ-UI-2820.3`).
+     */
+    @Composable
+    fun localizedDistancePresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> {
+        val maxFmt = if (isImperial) {
+            R.string.filter_max_distance_format_mi
+        } else {
+            R.string.filter_max_distance_format
+        }
+        val rangeFmt = if (isImperial) {
+            R.string.filter_distance_interval_format_mi
+        } else {
+            R.string.filter_distance_interval_format
+        }
+        val minFmt = if (isImperial) {
+            R.string.filter_min_distance_format_mi
+        } else {
+            R.string.filter_min_distance_format
+        }
+        val unitMeters = getDistanceMultiplier(isImperial)
+        return listOf(
+            Triple(stringResource(maxFmt, "10"), null, 10.0 * unitMeters),
+            Triple(stringResource(rangeFmt, "10", "25"), 10.0 * unitMeters, 25.0 * unitMeters),
+            Triple(stringResource(rangeFmt, "25", "50"), 25.0 * unitMeters, 50.0 * unitMeters),
+            Triple(stringResource(rangeFmt, "50", "100"), 50.0 * unitMeters, 100.0 * unitMeters),
+            Triple(stringResource(minFmt, "100"), 100.0 * unitMeters, null)
+        )
+    }
+
+    /**
+     * Returns localized athletic presets for elevation gain filtering from 9-locale resources (`REQ-UI-2820.3`).
+     */
+    @Composable
+    fun localizedElevationPresets(isImperial: Boolean): List<Triple<String, Double?, Double?>> {
+        val maxFmt = if (isImperial) {
+            R.string.filter_max_elevation_format_ft
+        } else {
+            R.string.filter_max_elevation_format
+        }
+        val rangeFmt = if (isImperial) {
+            R.string.filter_elevation_interval_format_ft
+        } else {
+            R.string.filter_elevation_interval_format
+        }
+        val minFmt = if (isImperial) {
+            R.string.filter_min_elevation_format_ft
+        } else {
+            R.string.filter_min_elevation_format
+        }
+        val ftToMeters = BANALService.METER_PER_FOOT
+        return if (isImperial) {
+            listOf(
+                Triple(stringResource(maxFmt, "500"), null, 500.0 * ftToMeters),
+                Triple(stringResource(rangeFmt, "500", "1000"), 500.0 * ftToMeters, 1000.0 * ftToMeters),
+                Triple(stringResource(rangeFmt, "1000", "2000"), 1000.0 * ftToMeters, 2000.0 * ftToMeters),
+                Triple(stringResource(rangeFmt, "2000", "4000"), 2000.0 * ftToMeters, 4000.0 * ftToMeters),
+                Triple(stringResource(minFmt, "4000"), 4000.0 * ftToMeters, null)
+            )
+        } else {
+            listOf(
+                Triple(stringResource(maxFmt, "100"), null, 100.0),
+                Triple(stringResource(rangeFmt, "100", "250"), 100.0, 250.0),
+                Triple(stringResource(rangeFmt, "250", "500"), 250.0, 500.0),
+                Triple(stringResource(rangeFmt, "500", "1000"), 500.0, 1000.0),
+                Triple(stringResource(minFmt, "1000"), 1000.0, null)
+            )
+        }
+    }
+
+    /**
+     * Formats distance filter chip text consuming localized string resources and
+     * active locale decimals (REQ-UI-508.1, REQ-UI-508.2, REQ-UI-2820.3).
      */
     @Composable
     fun formatFilterDistanceChip(
@@ -166,8 +258,9 @@ object FilterFormattingUtils {
         isImperial: Boolean
     ): String {
         val multiplier = getDistanceMultiplier(isImperial)
-        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
-        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier).ifEmpty { null } }
+        val locale = LocalConfiguration.current.safePrimaryLocale()
+        val minFormatted = minMeters?.let { formatDistanceValue(it, multiplier, locale).ifEmpty { null } }
+        val maxFormatted = maxMeters?.let { formatDistanceValue(it, multiplier, locale).ifEmpty { null } }
         return when {
             minFormatted != null && maxFormatted != null -> {
                 val resId = if (isImperial) R.string.filter_distance_interval_format_mi else R.string.filter_distance_interval_format

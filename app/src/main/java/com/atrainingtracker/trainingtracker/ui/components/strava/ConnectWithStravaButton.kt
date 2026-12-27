@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 /**
  * Official "Connect with Strava" button using the approved assets.
@@ -45,7 +45,7 @@ fun ConnectWithStravaButton(
                 else R.drawable.btn_strava_connect_with_orange
     
     Image(
-        painter = painterResource(id = resId),
+        painter = safePainterResource(id = resId),
         contentDescription = stringResource(R.string.connect_with_strava),
         contentScale = ContentScale.Fit,
         modifier = modifier

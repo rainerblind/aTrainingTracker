@@ -20,7 +20,9 @@ package com.atrainingtracker.trainingtracker.ui.components.core
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 
 /**
@@ -63,14 +66,29 @@ object AppDialogActions {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onCancel) {
-                Text(cancelText)
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                Text(
+                    text = cancelText,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = onSave,
-                enabled = saveEnabled
+                enabled = saveEnabled,
+                modifier = Modifier.weight(1f, fill = false)
             ) {
-                Text(saveText)
+                Text(
+                    text = saveText,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -91,7 +109,12 @@ object AppDialogActions {
                 onClick = onConfirm,
                 modifier = modifier.fillMaxWidth()
             ) {
-                Text(confirmText)
+                Text(
+                    text = confirmText,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else {
             Row(
@@ -100,7 +123,12 @@ object AppDialogActions {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(onClick = onConfirm) {
-                    Text(confirmText)
+                    Text(
+                        text = confirmText,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -120,7 +148,12 @@ object AppDialogActions {
             onClick = onCancel,
             modifier = modifier.fillMaxWidth()
         ) {
-            Text(cancelText)
+            Text(
+                text = cancelText,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 

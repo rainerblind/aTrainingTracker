@@ -45,8 +45,8 @@ class GlobalTelemetryZoomToolbarTest {
     }
 
     @Test
-    fun testDefaults_toolbarHeight_is36dp() {
-        assertEquals("GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT must be exactly 36.dp", 36.dp, GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
+    fun testDefaults_toolbarHeight_is48dp() {
+        assertEquals("GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT must be 48.dp for WCAG touch target parity", 48.dp, GlobalTelemetryZoomToolbarDefaults.TOOLBAR_HEIGHT)
     }
 
     @Test

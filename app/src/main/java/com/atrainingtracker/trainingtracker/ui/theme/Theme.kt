@@ -19,8 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.theme
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.view.View
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
@@ -28,7 +30,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -151,22 +153,13 @@ fun ATrainingTrackerTheme(
 
     val view = LocalView.current
     if (setWindowColors && !view.isInEditMode) {
-        SideEffect {
-            var context = view.context
-            while (context is ContextWrapper) {
-                if (context is Activity) break
-                context = context.baseContext
-            }
-            val activity = context as? Activity
-            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
-                activity.window?.let { window ->
-                    window.statusBarColor = colorScheme.surface.toArgb()
-                    window.navigationBarColor = colorScheme.surface.toArgb()
-                    val insetsController = WindowCompat.getInsetsController(window, view)
-                    insetsController.isAppearanceLightStatusBars = !darkTheme
-                    insetsController.isAppearanceLightNavigationBars = !darkTheme
-                }
-            }
+        DisposableEffect(view, darkTheme, colorScheme.surface) {
+            val restoreSystemBars = applySystemBarColors(
+                view = view,
+                surfaceColor = colorScheme.surface,
+                darkTheme = darkTheme
+            )
+            onDispose { restoreSystemBars?.invoke() }
         }
     }
 
@@ -175,4 +168,48 @@ fun ATrainingTrackerTheme(
         typography = Typography,
         content = content
     )
+}
+
+private fun findActiveActivity(startContext: Context): Activity? {
+    var context: Context? = startContext
+    while (context is ContextWrapper) {
+        if (context is Activity) break
+        context = context.baseContext
+    }
+    val activity = context as? Activity ?: return null
+    return activity.takeIf { !it.isFinishing && !it.isDestroyed }
+}
+
+@Suppress("DEPRECATION")
+private fun applySystemBarColors(
+    view: View,
+    surfaceColor: Color,
+    darkTheme: Boolean
+): (() -> Unit)? {
+    val activity = findActiveActivity(view.context)
+    val window = activity?.window
+    return if (activity != null && window != null) {
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        val previousStatusBarColor = window.statusBarColor
+        val previousNavigationBarColor = window.navigationBarColor
+        val previousLightStatusBars = insetsController.isAppearanceLightStatusBars
+        val previousLightNavBars = insetsController.isAppearanceLightNavigationBars
+
+        val surfaceArgb = surfaceColor.toArgb()
+        window.statusBarColor = surfaceArgb
+        window.navigationBarColor = surfaceArgb
+        insetsController.isAppearanceLightStatusBars = !darkTheme
+        insetsController.isAppearanceLightNavigationBars = !darkTheme
+
+        {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                window.statusBarColor = previousStatusBarColor
+                window.navigationBarColor = previousNavigationBarColor
+                insetsController.isAppearanceLightStatusBars = previousLightStatusBars
+                insetsController.isAppearanceLightNavigationBars = previousLightNavBars
+            }
+        }
+    } else {
+        null
+    }
 }

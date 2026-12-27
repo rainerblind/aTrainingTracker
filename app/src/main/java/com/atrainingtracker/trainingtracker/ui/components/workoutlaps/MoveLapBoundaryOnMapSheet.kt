@@ -27,7 +27,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +44,7 @@ import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.delay
@@ -94,7 +94,7 @@ fun MoveLapBoundaryOnMapSheet(
 
     AppModalBottomSheet(
         title = stringResource(R.string.move_lap_boundary_title),
-        iconPainter = painterResource(R.drawable.ic_lap_move_boundary),
+        iconPainter = safePainterResource(R.drawable.ic_lap_move_boundary),
         scrollable = true,
         onDismissRequest = { if (!isMoving) onDismiss() },
         actions = {
@@ -242,7 +242,7 @@ private fun MoveLapBoundaryActions(
         Spacer(modifier = Modifier.width(8.dp))
         Button(onClick = onConfirm, enabled = confirmEnabled) {
             Icon(
-                painter = painterResource(R.drawable.ic_lap_move_boundary),
+                painter = safePainterResource(R.drawable.ic_lap_move_boundary),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp)
             )

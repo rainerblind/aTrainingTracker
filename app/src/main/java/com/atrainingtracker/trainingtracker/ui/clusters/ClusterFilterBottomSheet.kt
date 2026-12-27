@@ -100,8 +100,8 @@ fun ClusterFilterBottomSheet(
     val isImperial = FilterFormattingUtils.rememberIsImperialUnits()
     val distanceMultiplier = remember(isImperial) { FilterFormattingUtils.getDistanceMultiplier(isImperial) }
     val elevationMultiplier = remember(isImperial) { FilterFormattingUtils.getElevationMultiplier(isImperial) }
-    val distanceUnit = FilterFormattingUtils.getDistanceUnit(isImperial)
-    val elevationUnit = FilterFormattingUtils.getElevationUnit(isImperial)
+    val distanceUnit = FilterFormattingUtils.localizedDistanceUnit(isImperial)
+    val elevationUnit = FilterFormattingUtils.localizedElevationUnit(isImperial)
 
     var minDistanceText by remember(criteria.minDistanceMeters, distanceMultiplier) {
         mutableStateOf(FilterFormattingUtils.formatDistanceInputValue(criteria.minDistanceMeters, distanceMultiplier))
@@ -158,7 +158,7 @@ fun ClusterFilterBottomSheet(
         NumericIntervalFilterSection(
             title = stringResource(R.string.filter_section_distance),
             unit = distanceUnit,
-            presets = remember(isImperial) { FilterFormattingUtils.getDistancePresets(isImperial) },
+            presets = FilterFormattingUtils.localizedDistancePresets(isImperial),
             minMeters = draft.minDistanceMeters,
             maxMeters = draft.maxDistanceMeters,
             minText = minDistanceText,
@@ -176,7 +176,7 @@ fun ClusterFilterBottomSheet(
         NumericIntervalFilterSection(
             title = stringResource(R.string.sort_elevation_gain),
             unit = elevationUnit,
-            presets = remember(isImperial) { FilterFormattingUtils.getElevationPresets(isImperial) },
+            presets = FilterFormattingUtils.localizedElevationPresets(isImperial),
             minMeters = draft.minElevationGainMeters,
             maxMeters = draft.maxElevationGainMeters,
             minText = minElevationText,

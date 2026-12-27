@@ -2640,4 +2640,8 @@
     <string name="settings_app_language_title">App-Sprache</string>
     <string name="settings_app_language_subtitle">Bevorzugte Sprache für diese App wählen</string>
     <string name="settings_app_language_unavailable">App-spezifische Spracheinstellungen sind auf diesem Gerät nicht verfügbar</string>
+    <!-- ATT-10261: Design Guidelines, Localization & Accessibility -->
+    <string name="workout_diagnostic_no_email_app">Keine E-Mail-App zum Senden des Berichts gefunden.</string>
+    <string name="accessibility_state_expanded">Aufgeklappt</string>
+    <string name="accessibility_state_collapsed">Eingeklappt</string>
 </resources>

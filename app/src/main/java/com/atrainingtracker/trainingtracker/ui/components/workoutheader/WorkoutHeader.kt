@@ -54,7 +54,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +71,7 @@ import com.atrainingtracker.trainingtracker.ui.dialogs.SensorDiagnosticShareShee
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -178,7 +178,7 @@ fun WorkoutHeader(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.testTag(WorkoutHeaderTestTags.GLOBAL_TABS_PILL)
                     ) {
-                        Box(modifier = Modifier.padding(2.dp)) {
+                        Box {
                             HeaderActionTooltipButton(
                                 onClick = onOpenTabsConfig,
                                 icon = Icons.Default.Tune,
@@ -189,7 +189,7 @@ fun WorkoutHeader(
                         }
                     }
                     if (hasPerWorkoutActions) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                         VerticalDivider(
                             modifier = Modifier
                                 .height(16.dp)
@@ -197,7 +197,7 @@ fun WorkoutHeader(
                             thickness = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                     }
                 }
 
@@ -216,7 +216,7 @@ fun WorkoutHeader(
                     IconButton(
                         onClick = { showDiagnosticSheet = true },
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag(com.atrainingtracker.trainingtracker.ui.dialogs.WorkoutDiagnosticTestTags.BADGE)
                     ) {
                         Icon(
@@ -254,10 +254,10 @@ fun WorkoutHeader(
                     Box {
                         IconButton(
                             onClick = { showMenu = true },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_baseline_more_vert_24),
+                                painter = safePainterResource(id = R.drawable.ic_baseline_more_vert_24),
                                 contentDescription = stringResource(R.string.ExportFiles),
                             )
                         }
@@ -296,7 +296,9 @@ fun WorkoutHeader(
                                     showMenu = false
                                     onSaveAsRoute()
                                 },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_route), contentDescription = null) }
+                                leadingIcon = {
+                                    Icon(safePainterResource(R.drawable.ic_route), contentDescription = null)
+                                }
                             )
 
                             // Check if Strava is globally enabled AND if this workout specifically allows it
@@ -310,7 +312,7 @@ fun WorkoutHeader(
                                     text = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
-                                                painter = painterResource(R.drawable.logo_square_strava),
+                                                painter = safePainterResource(R.drawable.logo_square_strava),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                                 tint = Color.Unspecified
@@ -386,17 +388,18 @@ fun WorkoutHeader(
         Box(modifier = Modifier.fillMaxWidth()) {
 
             if (isLandscape) {
-                // Landscape: Compact single horizontal row utilizing wide viewport (REQ-UI-433.2 / ATT-4774)
+                // Landscape: Compact single horizontal row utilizing wide viewport
+                // (REQ-UI-433.2 / ATT-4774, REQ-UI-2820.4)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 44.dp)
-                        .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 8.dp),
+                        .heightIn(max = 48.dp)
+                        .padding(start = 12.dp, top = 0.dp, bottom = 0.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = data.bSportType.iconResId),
+                        painter = safePainterResource(id = data.bSportType.iconResId),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                         colorFilter = null
@@ -412,34 +415,37 @@ fun WorkoutHeader(
                     )
 
                     if (data.clusterId > 0 && !data.clusterName.isNullOrBlank()) {
-                        Button(
-                            onClick = { onClusterClick?.invoke(data.clusterId) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(26.dp),
-                            shape = RoundedCornerShape(6.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            elevation = null
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .clickable { onClusterClick?.invoke(data.clusterId) },
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
+                                contentColor = MaterialTheme.colorScheme.primary
                             ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_favorite_route),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = data.clusterName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        painter = safePainterResource(id = R.drawable.ic_favorite_route),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = data.clusterName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -496,7 +502,7 @@ fun WorkoutHeader(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = data.bSportType.iconResId),
+                            painter = safePainterResource(id = data.bSportType.iconResId),
                             contentDescription = null,
                             modifier = Modifier.size(32.dp),
                             colorFilter = null // Original color
@@ -510,57 +516,61 @@ fun WorkoutHeader(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Dynamic Spacer for the Action / Menu Button area to prevent title overlap (ATT-5809 / ATT-8097)
+                        // Dynamic Spacer for the Action / Menu Button area to prevent title overlap
+                        // (ATT-5809 / ATT-8097 / ATT-10261)
                         val hasPerWorkoutSpacer = onChangeCluster != null ||
                             !data.recordingErrors.isNullOrBlank() ||
                             onEditWorkout != null ||
                             onShareWorkout != null ||
                             menuEnabled
                         val actionSpacerWidth = (if (onOpenTabsConfig != null) {
-                            36.dp + if (hasPerWorkoutSpacer) 17.dp else 4.dp
+                            48.dp + if (hasPerWorkoutSpacer) 5.dp else 0.dp
                         } else 0.dp) +
-                            (if (onChangeCluster != null) 32.dp else 0.dp) +
-                            (if (!data.recordingErrors.isNullOrBlank()) 32.dp else 0.dp) +
-                            (if (menuEnabled) 32.dp else 0.dp) +
-                            (if (onEditWorkout != null) 32.dp else 0.dp) +
-                            (if (onShareWorkout != null) 32.dp else 0.dp)
+                            (if (onChangeCluster != null) 48.dp else 0.dp) +
+                            (if (!data.recordingErrors.isNullOrBlank()) 48.dp else 0.dp) +
+                            (if (menuEnabled) 48.dp else 0.dp) +
+                            (if (onEditWorkout != null) 48.dp else 0.dp) +
+                            (if (onShareWorkout != null) 48.dp else 0.dp)
                         val measuredActionsDp = with(LocalDensity.current) { measuredActionsWidthPx.toDp() }
                         val effectiveActionSpacerWidth = maxOf(actionSpacerWidth, measuredActionsDp)
                         if (effectiveActionSpacerWidth > 0.dp) {
-                            Spacer(modifier = Modifier.width(effectiveActionSpacerWidth.coerceAtLeast(40.dp)))
+                            Spacer(modifier = Modifier.width(effectiveActionSpacerWidth.coerceAtLeast(48.dp)))
                         }
                     }
 
                     // --- Workout Cluster Info (ATT-388 / ATT-503): Positioned directly below the name ---
                     if (data.clusterId > 0 && !data.clusterName.isNullOrBlank()) {
-                        Button(
-                            onClick = { onClusterClick?.invoke(data.clusterId) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            elevation = null
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .clickable { onClusterClick?.invoke(data.clusterId) },
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint),
+                                contentColor = MaterialTheme.colorScheme.primary
                             ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_favorite_route),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = data.clusterName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        painter = safePainterResource(id = R.drawable.ic_favorite_route),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = data.clusterName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -570,7 +580,7 @@ fun WorkoutHeader(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_favorite_route),
+                                painter = safePainterResource(id = R.drawable.ic_favorite_route),
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
@@ -795,7 +805,7 @@ private fun IconTextRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = safePainterResource(id = iconRes),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = color
@@ -938,7 +948,7 @@ private fun HeaderActionTooltipButton(
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(32.dp)
+                .size(48.dp)
                 .testTag(buttonTag)
         ) {
             Icon(

@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
@@ -92,7 +92,7 @@ fun StravaActivitySection(
         // --- Header Row ---
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                painter = painterResource(R.drawable.logo_square_strava),
+                painter = safePainterResource(R.drawable.logo_square_strava),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = Color.Unspecified
@@ -328,13 +328,18 @@ internal fun SegmentPrCelebrationBanner(
                     ) {
                         if (effort.komRank == 1) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_crown),
+                                painter = safePainterResource(R.drawable.ic_crown),
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
                                 tint = TTColor.Gold
                             )
                         } else {
-                            Text(text = "🥇", style = MaterialTheme.typography.bodySmall)
+                            Icon(
+                                imageVector = Icons.Default.WorkspacePremium,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = TTColor.Gold
+                            )
                         }
                         Text(
                             text = effort.name,
@@ -463,7 +468,7 @@ private fun OverallRankBadge(rank: Int) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (rank <= 3) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_crown),
+                    painter = safePainterResource(R.drawable.ic_crown),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                     tint = color
@@ -472,7 +477,11 @@ private fun OverallRankBadge(rank: Int) {
             }
             
             Text(
-                text = if (rank == 1) "KOM" else "Rank #$rank",
+                text = if (rank == 1) {
+                    stringResource(R.string.strava_kom_short)
+                } else {
+                    stringResource(R.string.strava_rank_format, rank)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = color
@@ -484,13 +493,6 @@ private fun OverallRankBadge(rank: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RankBadge(rank: Int) {
-    val emoji = when (rank) {
-        1 -> "🥇"
-        2 -> "🥈"
-        3 -> "🥉"
-        else -> null
-    }
-
     val color = when (rank) {
         1 -> TTColor.Gold
         2 -> TTColor.Silver
@@ -508,21 +510,19 @@ private fun RankBadge(rank: Int) {
         state = rememberTooltipState()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.WorkspacePremium,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = color
+            )
+            Spacer(Modifier.width(2.dp))
             Text(
-                text = if (emoji != null) "PR $emoji" else "PR #$rank",
+                text = stringResource(R.string.strava_pr_rank_format, rank),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = color
             )
-            if (emoji == null) {
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.Default.WorkspacePremium,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = color
-                )
-            }
         }
     }
 }

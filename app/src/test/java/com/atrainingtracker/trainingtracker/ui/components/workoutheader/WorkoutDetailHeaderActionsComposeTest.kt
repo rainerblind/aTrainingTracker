@@ -78,7 +78,7 @@ class WorkoutDetailHeaderActionsComposeTest {
     private companion object {
         const val WIDTH_411_DP = 411
         const val WIDTH_360_DP = 360
-        const val ICON_SIZE_DP = 32f
+        const val ICON_SIZE_DP = 48f
         const val DP_TOLERANCE = 1.5f
         const val PREVIEW_HOST_TAG = "att_8079_header_actions_preview"
         const val PREVIEW_PNG_REL_PATH = "docs/engineering/walkthroughs/img/ATT-8079_header_actions_preview.png"

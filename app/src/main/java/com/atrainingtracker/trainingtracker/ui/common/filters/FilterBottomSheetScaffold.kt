@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.common.filters
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,7 +141,7 @@ internal fun FilterBottomSheetBody(
             IconButton(onClick = onDismissRequest) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.Cancel)
+                    contentDescription = stringResource(R.string.close)
                 )
             }
         }
@@ -172,22 +173,26 @@ internal fun FilterBottomSheetBody(
         ) {
             OutlinedButton(
                 onClick = onClearAll,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = stringResource(R.string.filter_reset),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Button(
                 onClick = onApply,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = stringResource(R.string.OK),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }

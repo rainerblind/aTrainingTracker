@@ -18,11 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 
@@ -160,9 +160,11 @@ data class BatterySnackbarColors(
  * @param severity The severity tier of the low battery alert.
  * @return The corresponding [BatterySnackbarColors] tailored to the current dark/light theme.
  */
+private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
+
 @Composable
 fun getBatterySnackbarColors(severity: WorkoutNavigationEvents.BatteryAlertSeverity): BatterySnackbarColors {
-    val isDark = isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE_THRESHOLD
     return when (severity) {
         WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL -> BatterySnackbarColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,

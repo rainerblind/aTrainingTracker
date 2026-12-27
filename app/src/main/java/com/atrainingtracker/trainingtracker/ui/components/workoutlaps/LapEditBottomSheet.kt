@@ -50,9 +50,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -75,6 +75,7 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverla
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
@@ -255,7 +256,7 @@ fun LapEditBottomSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha))
                     .pointerInput(Unit) {
                         detectTapGestures {
                             currentAnimateDismiss()
@@ -384,7 +385,12 @@ fun LapEditBottomSheet(
                                     onClick = { animateDismiss() },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(stringResource(R.string.cancel))
+                                    Text(
+                                        text = stringResource(R.string.cancel),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Button(
                                     onClick = {
@@ -393,14 +399,19 @@ fun LapEditBottomSheet(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(stringResource(R.string.save))
+                                    Text(
+                                        text = stringResource(R.string.save),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
                             // 3. Sequential Lap Navigation Bar (< Previous | X / Y | Next >)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
@@ -410,18 +421,27 @@ fun LapEditBottomSheet(
                                             currentLapNr = laps[currentIndex - 1].lapNr
                                         }
                                     },
-                                    enabled = currentIndex > 0
+                                    enabled = currentIndex > 0,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
                                     Icon(Icons.Default.ChevronLeft, contentDescription = null)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.previous_lap))
+                                    Text(
+                                        text = stringResource(R.string.previous_lap),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
                                 Text(
                                     text = "$lapDisplayIndex / $totalLaps",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
 
                                 OutlinedButton(
@@ -431,9 +451,16 @@ fun LapEditBottomSheet(
                                             currentLapNr = laps[currentIndex + 1].lapNr
                                         }
                                     },
-                                    enabled = currentIndex < totalLaps - 1
+                                    enabled = currentIndex < totalLaps - 1,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    Text(stringResource(R.string.next_lap))
+                                    Text(
+                                        text = stringResource(R.string.next_lap),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(Icons.Default.ChevronRight, contentDescription = null)
                                 }
@@ -449,12 +476,17 @@ fun LapEditBottomSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_lap_move_boundary),
+                                        painter = safePainterResource(R.drawable.ic_lap_move_boundary),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.move_lap_boundary_action))
+                                    Text(
+                                        text = stringResource(R.string.move_lap_boundary_action),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
@@ -471,12 +503,17 @@ fun LapEditBottomSheet(
                                     )
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_delete),
+                                        painter = safePainterResource(R.drawable.ic_delete),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.delete_lap_action))
+                                    Text(
+                                        text = stringResource(R.string.delete_lap_action),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
@@ -667,8 +704,15 @@ fun LapEditBottomSheet(
                                         }
 
                                         Box(modifier = Modifier.fillMaxSize()) {
+                                            val mapCanvasColor = if (isDark) {
+                                                TTColor.DarkMapCanvas
+                                            } else {
+                                                TTColor.LightMapCanvas
+                                            }
                                             GoogleMap(
-                                                modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(mapCanvasColor),
                                                 cameraPositionState = cameraPositionState,
                                                 mapViewFactory = ::CleanupMapView,
                                                 uiSettings = MapUiSettings(
