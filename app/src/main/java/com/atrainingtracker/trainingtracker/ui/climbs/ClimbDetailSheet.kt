@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.ui.components.core.EntityDetailSheetScaffold
-import com.google.android.gms.maps.model.LatLng
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.google.android.gms.maps.model.LatLngBounds
 
 private const val ZERO_AREA_BOUNDS_PAD_DEG = 0.001
@@ -38,26 +38,7 @@ fun calculateClimbBounds(climb: Climb): LatLngBounds? {
     } else {
         listOf(climb.startLatLng, climb.endLatLng)
     }
-    if (points.isEmpty()) return null
-    val builder = LatLngBounds.builder()
-    points.forEach { builder.include(it) }
-    val bounds = builder.build()
-    return if (bounds.northeast.latitude == bounds.southwest.latitude &&
-        bounds.northeast.longitude == bounds.southwest.longitude
-    ) {
-        LatLngBounds(
-            LatLng(
-                bounds.southwest.latitude - ZERO_AREA_BOUNDS_PAD_DEG,
-                bounds.southwest.longitude - ZERO_AREA_BOUNDS_PAD_DEG
-            ),
-            LatLng(
-                bounds.northeast.latitude + ZERO_AREA_BOUNDS_PAD_DEG,
-                bounds.northeast.longitude + ZERO_AREA_BOUNDS_PAD_DEG
-            )
-        )
-    } else {
-        bounds
-    }
+    return buildValidatedLatLngBounds(points = points, zeroAreaPadDeg = ZERO_AREA_BOUNDS_PAD_DEG)
 }
 
 /**

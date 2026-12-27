@@ -62,8 +62,11 @@ import com.atrainingtracker.trainingtracker.routes.TurnNavigationState
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.util.safeCoerceIn
+import com.atrainingtracker.trainingtracker.util.safeNonNegativeRoundToInt
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
+
+private const val SOLID_CUE_ALPHA = 1f
 
 /**
  * High-visibility turn-by-turn navigation HUD prompt and off-route warning banner
@@ -113,6 +116,12 @@ fun TurnPromptBanner(
 
     val isVisible = promptsEnabled && !isDismissed && (navigationState.isApproaching || navigationState.isOffRoute)
 
+    val safeAlpha = overlayAlpha.safeCoerceIn(
+        min = 0f,
+        max = 1f,
+        fallback = SOLID_CUE_ALPHA
+    )
+
     AnimatedVisibility(
         visible = isVisible,
         enter = fadeIn() + expandVertically(),
@@ -120,9 +129,9 @@ fun TurnPromptBanner(
         modifier = modifier
     ) {
         if (navigationState.isOffRoute) {
-            OffRouteCard(navigationState = navigationState, overlayAlpha = overlayAlpha)
+            OffRouteCard(navigationState = navigationState, overlayAlpha = safeAlpha)
         } else if (navigationState.isApproaching && navigationState.upcomingCue != null) {
-            TurnCueCard(navigationState = navigationState, overlayAlpha = overlayAlpha)
+            TurnCueCard(navigationState = navigationState, overlayAlpha = safeAlpha)
         }
     }
 }
@@ -134,7 +143,7 @@ private fun TurnCueCard(
 ) {
     val cue = navigationState.upcomingCue ?: return
     val isTurnNow = navigationState.isTurnNow
-    val distanceRemaining = navigationState.distanceToNextCueMeters.roundToInt()
+    val distanceRemaining = navigationState.distanceToNextCueMeters.safeNonNegativeRoundToInt()
 
     val containerColor = if (isTurnNow) {
         MaterialTheme.colorScheme.primaryContainer
@@ -224,7 +233,7 @@ private fun OffRouteCard(
     navigationState: TurnNavigationState,
     overlayAlpha: Float
 ) {
-    val deviation = navigationState.crossTrackDistanceMeters.roundToInt()
+    val deviation = navigationState.crossTrackDistanceMeters.safeNonNegativeRoundToInt()
 
     val containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = overlayAlpha)
     val borderColor = MaterialTheme.colorScheme.error.copy(alpha = overlayAlpha.coerceAtLeast(0.4f))

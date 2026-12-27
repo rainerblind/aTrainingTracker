@@ -91,6 +91,7 @@ import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDownloadState
@@ -112,7 +113,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 enum class RouteBreakdownTab {
     CLIMBS,
@@ -379,13 +379,14 @@ private fun buildRouteOnMapAnalyticsLambda(
     null
 }
 
-private fun computeExplicitRouteBounds(
+internal fun computeExplicitRouteBounds(
     routeSummary: RouteSummary?
-): com.google.android.gms.maps.model.LatLngBounds? {
-    val sw = routeSummary?.minLat?.let { lat -> routeSummary.minLng?.let { lng -> LatLng(lat, lng) } }
-    val ne = routeSummary?.maxLat?.let { lat -> routeSummary.maxLng?.let { lng -> LatLng(lat, lng) } }
-    return if (sw != null && ne != null) com.google.android.gms.maps.model.LatLngBounds(sw, ne) else null
-}
+): com.google.android.gms.maps.model.LatLngBounds? = buildValidatedLatLngBounds(
+    minLat = routeSummary?.minLat,
+    minLng = routeSummary?.minLng,
+    maxLat = routeSummary?.maxLat,
+    maxLng = routeSummary?.maxLng
+)
 
 private fun filterVisibleRouteClimbs(
     climbs: List<Climb>,

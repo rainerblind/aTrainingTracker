@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser
 import java.util.Locale
 import kotlin.math.round
 
@@ -36,29 +37,38 @@ object KnownLocationsUnitConversions {
     private const val TENTHS_SCALE = 10.0
     private const val MIN_VALID_ALTITUDE = -500.0
     private const val MAX_VALID_ALTITUDE = 9000.0
+    private const val INVALID_ALTITUDE_PLACEHOLDER = "--"
 
     /**
      * Converts meters to feet rounded to the nearest whole foot.
+     * Returns `0L` for non-finite inputs (`REQ-STB-058.1`).
      */
     fun metersToFeet(meters: Double): Long {
-        return round(meters / FEET_TO_METERS).toLong()
+        if (!meters.isFinite()) return 0L
+        val rounded = round(meters / FEET_TO_METERS)
+        return if (rounded.isFinite()) rounded.toLong() else 0L
     }
 
     /**
      * Converts feet to meters rounded to 0.1m precision for persistent storage.
      */
     fun feetToMeters(feet: Double): Double {
+        if (!feet.isFinite()) return Double.NaN
         return round(feet * FEET_TO_METERS * TENTHS_SCALE) / TENTHS_SCALE
     }
 
     /**
      * Formats altitude for UI cards and markers based on metric/imperial preference.
+     * Returns `"--"` for non-finite inputs (`REQ-STB-058.1`).
      */
     fun formatAltitude(meters: Double, isMetric: Boolean): String {
+        if (!meters.isFinite()) return INVALID_ALTITUDE_PLACEHOLDER
         return if (isMetric) {
             val rounded = round(meters * TENTHS_SCALE) / TENTHS_SCALE
-            if (rounded % 1.0 == 0.0) {
-                "${rounded.toInt()} m"
+            if (!rounded.isFinite()) {
+                INVALID_ALTITUDE_PLACEHOLDER
+            } else if (rounded % 1.0 == 0.0) {
+                "${rounded.toLong()} m"
             } else {
                 String.format(Locale.US, "%.1f m", rounded)
             }
@@ -70,12 +80,16 @@ object KnownLocationsUnitConversions {
 
     /**
      * Formats altitude for editable text input (without unit suffix).
+     * Returns `""` for non-finite inputs (`REQ-STB-058.1`).
      */
     fun formatAltitudeForEdit(meters: Double, isMetric: Boolean): String {
+        if (!meters.isFinite()) return ""
         return if (isMetric) {
             val rounded = round(meters * TENTHS_SCALE) / TENTHS_SCALE
-            if (rounded % 1.0 == 0.0) {
-                "${rounded.toInt()}"
+            if (!rounded.isFinite()) {
+                ""
+            } else if (rounded % 1.0 == 0.0) {
+                "${rounded.toLong()}"
             } else {
                 String.format(Locale.US, "%.1f", rounded)
             }
@@ -85,18 +99,21 @@ object KnownLocationsUnitConversions {
     }
 
     /**
-     * Parses user input text into meters, handling decimal commas and points.
-     * Returns null if string is not a valid positive number.
+     * Parses user input text into meters, handling decimal commas and points (`REQ-STB-058.1`).
+     * Converts feet to meters prior to validating `[-500.0, 9000.0]` m bounds so valid imperial
+     * elevations (`-1,640 ft .. 29,527 ft`) are accepted cleanly.
      */
     fun parseInputToMeters(input: String, isMetric: Boolean): Double? {
-        val sanitized = input.trim().replace(',', '.')
-        val parsed = sanitized.toDoubleOrNull()
-        val isInRange = parsed != null && parsed.isFinite() && parsed in MIN_VALID_ALTITUDE..MAX_VALID_ALTITUDE
-        if (!isInRange) return null
-        return if (isMetric) {
-            round(parsed!! * TENTHS_SCALE) / TENTHS_SCALE
+        val parsed = LocaleNumberParser.parseFiniteDoubleOrNull(input) ?: return null
+        val meters = if (isMetric) {
+            round(parsed * TENTHS_SCALE) / TENTHS_SCALE
         } else {
-            feetToMeters(parsed!!)
+            feetToMeters(parsed)
+        }
+        return if (meters.isFinite() && meters in MIN_VALID_ALTITUDE..MAX_VALID_ALTITUDE) {
+            meters
+        } else {
+            null
         }
     }
 

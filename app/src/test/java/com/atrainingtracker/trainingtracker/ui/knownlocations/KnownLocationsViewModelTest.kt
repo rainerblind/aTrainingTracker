@@ -725,4 +725,87 @@ class KnownLocationsViewModelTest {
         assertEquals(0, vm.uiState.value.activeFilterCount)
         assertEquals(setOf(1L, 2L, 3L, 4L, 5L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
     }
+
+    @Tst("TST-STB-058.2")
+    @Test
+    fun testCreateLocationNullIslandGuard_reactiveUnits_linearizableState_andAsyncMerge() = runTest {
+        var defaultDispatches = 0
+        val countingDefaultDispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                defaultDispatches++
+                testDispatcher.dispatch(context, block)
+            }
+        }
+        val isMetricFlow = MutableStateFlow(true)
+        val minStartsFlow = MutableStateFlow(5)
+        val vm = KnownLocationsViewModel(
+            application = mockApplication,
+            repository = mockRepository,
+            initialIsMetric = null,
+            clusterRepository = mockClusterRepository,
+            workoutRepository = mockWorkoutRepository,
+            defaultDispatcher = countingDefaultDispatcher,
+            knownLocationsMinStartsFlow = minStartsFlow,
+            isMetricFlow = isMetricFlow
+        )
+
+        // Frame 0 starts in isLoading = true until first spatial emission completes
+        assertTrue(vm.uiState.value.isLoading)
+
+        // Open create dialog with empty locations -> showMap = true, sentinel (0, 0), altitude = 0.0
+        vm.openCreateDialog()
+        assertTrue(vm.uiState.value.showMapInEditDialog)
+        assertEquals(0.0, vm.uiState.value.selectedLocationForEdit!!.altitude, 0.001)
+
+        // Null-Island and NaN coordinates must be rejected by createLocation, updateLocation(0L), and updateEditingCoordinates
+        vm.createLocation("Null Spot", 500.0, 200, LatLng(0.0, 0.0))
+        vm.createLocation("NaN Spot", 500.0, 200, LatLng(Double.NaN, 11.5))
+        vm.updateLocation(0L, "Null Template", 500.0, 200, ElevationSource.MANUAL_USER, false)
+        vm.updateEditingCoordinates(LatLng(0.0, 0.0))
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 0) { mockRepository.addLocation(any(), any(), any(), any(), any(), any()) }
+
+        // Selecting a valid map coordinate updates editing template and permits creation
+        val picked = LatLng(48.1371, 11.5761)
+        vm.updateEditingCoordinates(picked)
+        assertEquals(picked, vm.uiState.value.selectedLocationForEdit?.latLng)
+        vm.updateLocation(0L, "Picked Spot", 520.0, 200, ElevationSource.MANUAL_USER, true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) {
+            mockRepository.addLocation("Picked Spot", 520.0, 200, picked, ElevationSource.MANUAL_USER, true)
+        }
+
+        // Reactive unit updates flow into uiState.isMetric
+        assertTrue(vm.uiState.value.isMetric)
+        isMetricFlow.value = false
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isMetric)
+
+        // Concurrent spatial emission + dialog + search + minStarts change must not clobber each other
+        val loc1 = KnownLocationItem(1L, "Munich", Double.NaN, 200, LatLng(48.137, 11.576), 10, true, ElevationSource.MANUAL_USER)
+        val loc2 = KnownLocationItem(2L, "Near Munich", 515.0, 200, LatLng(48.138, 11.577), 10, false, ElevationSource.AUTO_LEARNED)
+        fakeLocationsFlow.value = listOf(loc1, loc2)
+        vm.openEditDialog(loc1, showMap = true)
+        vm.setSearchQuery("Mun")
+        minStartsFlow.value = 3
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals(1L, state.selectedLocationForEdit?.id)
+        assertEquals("Mun", state.searchQuery)
+        assertEquals(3, state.configuredMinStarts)
+        assertEquals(3, state.filterCriteria.minStarts)
+
+        // openCreateDialog guards non-finite defaultAltitude from loc1 (NaN -> 0.0)
+        vm.openCreateDialog()
+        assertEquals(0.0, vm.uiState.value.selectedLocationForEdit!!.altitude, 0.001)
+
+        // loadCandidateLocationsForMerge executes on injected defaultDispatcher
+        val dispatchesBefore = defaultDispatches
+        val candidates = vm.loadCandidateLocationsForMerge(loc1)
+        assertTrue(defaultDispatches > dispatchesBefore)
+        assertEquals(1, candidates.size)
+        assertEquals(2L, candidates[0].first.id)
+    }
 }

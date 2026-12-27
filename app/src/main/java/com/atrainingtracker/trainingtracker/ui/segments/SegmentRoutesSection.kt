@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.routes.SegmentMatchedRoute
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import kotlin.math.roundToInt
+import com.atrainingtracker.trainingtracker.util.safeNonNegativeRoundToInt
 
 /**
  * Breakdown section displaying saved routes that contain the currently viewed segment
@@ -119,7 +119,11 @@ fun SegmentRoutesSection(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val routeDistStr = formatters.distance.format_with_units(summary.distance)
+                        val routeDistStr = if (summary.distance.isFinite()) {
+                            formatters.distance.format_with_units(summary.distance)
+                        } else {
+                            null
+                        }
                         if (!routeDistStr.isNullOrBlank()) {
                             Text(
                                 text = routeDistStr,
@@ -129,7 +133,11 @@ fun SegmentRoutesSection(
                             )
                         }
 
-                        val eleGainStr = formatters.altitude.format_with_units(summary.elevationGain)
+                        val eleGainStr = if (summary.elevationGain.isFinite()) {
+                            formatters.altitude.format_with_units(summary.elevationGain)
+                        } else {
+                            null
+                        }
                         if (!eleGainStr.isNullOrBlank()) {
                             Text(
                                 text = eleGainStr,
@@ -138,12 +146,14 @@ fun SegmentRoutesSection(
                             )
                         }
 
+                        val formattedStart = if (startDistMeters.isFinite()) {
+                            formatters.distance.format_with_units(startDistMeters)
+                                ?: "${(startDistMeters / 1000.0).safeNonNegativeRoundToInt()} km"
+                        } else {
+                            "--"
+                        }
                         Text(
-                            text = stringResource(
-                                R.string.routes_segment_start_at,
-                                formatters.distance.format_with_units(startDistMeters)
-                                    ?: "${(startDistMeters / 1000.0).roundToInt()} km"
-                            ),
+                            text = stringResource(R.string.routes_segment_start_at, formattedStart),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

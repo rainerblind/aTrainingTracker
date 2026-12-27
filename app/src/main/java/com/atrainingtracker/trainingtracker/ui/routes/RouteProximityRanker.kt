@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.routes
 
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.RouteAutoDetector
 import com.atrainingtracker.trainingtracker.routes.RouteSportMatcher
 import com.google.android.gms.maps.model.LatLng
@@ -47,31 +48,44 @@ object RouteProximityRanker {
         radiusMeters: Float = DEFAULT_FILTER_RADIUS_METERS,
         activeSport: BSportType? = null
     ): List<RouteWithPath> {
-        if (routes.isEmpty() || currentLocation == null) return emptyList()
-
-        val qualifyingRoutes = mutableListOf<Pair<RouteWithPath, Float>>()
-        for (route in routes) {
-            if (!matchesSport(route.summary.bSportType, activeSport)) {
-                continue
-            }
-            val startPoint = route.path.firstOrNull()?.latLng ?: continue
-            val dist = RouteAutoDetector.computeDistanceMeters(
-                currentLocation.latitude,
-                currentLocation.longitude,
-                startPoint.latitude,
-                startPoint.longitude
-            )
-            if (dist <= radiusMeters) {
-                qualifyingRoutes.add(Pair(route, dist))
-            }
+        val validLocation = currentLocation?.takeIf {
+            GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude)
+        }
+        val validRadius = radiusMeters.isFinite() && radiusMeters >= 0f
+        if (routes.isEmpty() || validLocation == null || !validRadius) {
+            return emptyList()
         }
 
-        return qualifyingRoutes
+        return routes
+            .mapNotNull { route ->
+                computeQualifiedRouteDistance(route, validLocation, radiusMeters, activeSport)
+                    ?.let { dist -> route to dist }
+            }
             .sortedWith(
                 compareByDescending<Pair<RouteWithPath, Float>> { it.first.summary.syncedAt }
                     .thenBy { it.second }
                     .thenBy { it.first.summary.name }
             )
             .map { it.first }
+    }
+
+    private fun computeQualifiedRouteDistance(
+        route: RouteWithPath,
+        currentLocation: LatLng,
+        radiusMeters: Float,
+        activeSport: BSportType?
+    ): Float? {
+        val startPoint = route.path.firstOrNull()?.latLng?.takeIf {
+            matchesSport(route.summary.bSportType, activeSport) &&
+                GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude)
+        } ?: return null
+
+        val dist = RouteAutoDetector.computeDistanceMeters(
+            currentLocation.latitude,
+            currentLocation.longitude,
+            startPoint.latitude,
+            startPoint.longitude
+        )
+        return dist.takeIf { it.isFinite() && it <= radiusMeters }
     }
 }

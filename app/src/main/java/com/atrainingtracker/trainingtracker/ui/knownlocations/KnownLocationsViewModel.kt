@@ -19,8 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import android.app.Application
+import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.viewModelScope
+import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -29,6 +31,7 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
@@ -53,7 +56,6 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -104,7 +106,8 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     private val clusterRepository: WorkoutClusterRepository = WorkoutClusterRepository.getInstance(application),
     workoutRepository: WorkoutRepository? = null,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    knownLocationsMinStartsFlow: Flow<Int>? = null
+    knownLocationsMinStartsFlow: Flow<Int>? = null,
+    isMetricFlow: Flow<Boolean>? = null
 ) : BaseMappableListViewModel<KnownLocationItem, KnownLocationSortOrder>(
     application = application,
     initialSortOrder = KnownLocationSortOrder.STARTS,
@@ -115,13 +118,26 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         val locations: List<KnownLocationItem> = emptyList(),
         val clustersByLocationId: Map<Long, List<WorkoutCluster>> = emptyMap(),
         val startsByLocationId: Map<Long, Int> = emptyMap(),
-        val sportStartsByLocationId: Map<Long, SportStartsCount> = emptyMap()
+        val sportStartsByLocationId: Map<Long, SportStartsCount> = emptyMap(),
+        val isLoaded: Boolean = false
     )
 
     private data class EditDialogState(
         val selected: KnownLocationItem? = null,
         val showMap: Boolean = false
     )
+
+    private data class UiInputs(
+        val spatial: SpatialGroupingResult = SpatialGroupingResult(),
+        val sortOrder: KnownLocationSortOrder = KnownLocationSortOrder.STARTS,
+        val filterCriteria: KnownLocationsFilterCriteria,
+        val configuredMinStarts: Int,
+        val userLocation: LatLng? = null,
+        val editDialogState: EditDialogState = EditDialogState(),
+        val isMetric: Boolean = true
+    )
+
+    private val stateLock = Any()
 
     private val banalRepo: BANALServiceRepository? = banalServiceRepository ?: try {
         BANALServiceRepository.getInstance(application)
@@ -135,11 +151,12 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         null
     }
 
-    private val isMetricSetting: Boolean = initialIsMetric ?: try {
-        TrainingApplication.getUnit() == MyUnits.METRIC
-    } catch (_: Exception) {
-        true
-    }
+    private var unitPrefs: SharedPreferences? = null
+    private var unitPrefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    private val initialIsMetricValue: Boolean = initialIsMetric ?: resolveIsMetricFromPrefs(
+        safeDefaultSharedPreferences(application)
+    )
 
     private val tuningDataStore: TuningPreferencesDataStore? = if (knownLocationsMinStartsFlow == null) {
         runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull()
@@ -161,13 +178,6 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     @Volatile
     private var lastObservedConfiguredMinStarts: Int? = null
 
-    private val _configuredMinStarts = MutableStateFlow(initialConfiguredMinStarts)
-
-    private val _filterCriteria = MutableStateFlow(
-        KnownLocationsFilterCriteria(minStarts = initialConfiguredMinStarts)
-    )
-    private val _editDialogState = MutableStateFlow(EditDialogState())
-
     private val locationFlow: Flow<LatLng?> = banalRepo?.currentLocation ?: flowOf(null)
 
     override val isLocationAvailable: StateFlow<Boolean> = locationFlow
@@ -178,17 +188,18 @@ class KnownLocationsViewModel @JvmOverloads constructor(
             initialValue = banalRepo?.currentLocation?.value != null
         )
 
-    private val _uiState = MutableStateFlow(
-        KnownLocationsUiState(
-            filterCriteria = _filterCriteria.value,
-            configuredMinStarts = initialConfiguredMinStarts,
-            isMetric = isMetricSetting,
-            isLoading = true
-        )
+    private var currentInputs: UiInputs = UiInputs(
+        filterCriteria = KnownLocationsFilterCriteria(minStarts = initialConfiguredMinStarts),
+        configuredMinStarts = initialConfiguredMinStarts,
+        isMetric = initialIsMetricValue
     )
+
+    private val _uiState = MutableStateFlow(buildUiState(currentInputs))
     val uiState: StateFlow<KnownLocationsUiState> = _uiState.asStateFlow()
 
     init {
+        observeUnitPreference(application, initialIsMetric, isMetricFlow)
+
         // REQ-STB-020.4: Only finished workouts participate in O(locations * N) start counting.
         val finishedWorkoutsFlow: Flow<List<WorkoutData>> = workoutRepo?.allWorkouts
             ?.map { workouts -> workouts.filter { it.finished } }
@@ -206,7 +217,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
             Triple(locations, clusters, finishedWorkouts)
         }.map { (locations, clusters, finishedWorkouts) ->
             if (locations.isEmpty()) {
-                SpatialGroupingResult(locations = locations)
+                SpatialGroupingResult(locations = locations, isLoaded = true)
             } else {
                 val (sportStartsMapping, clustersMapping) = withContext(defaultDispatcher) {
                     Pair(
@@ -218,77 +229,42 @@ class KnownLocationsViewModel @JvmOverloads constructor(
                     locations = locations,
                     clustersByLocationId = clustersMapping,
                     startsByLocationId = sportStartsMapping.mapValues { it.value.total },
-                    sportStartsByLocationId = sportStartsMapping
+                    sportStartsByLocationId = sportStartsMapping,
+                    isLoaded = true
                 )
             }
         }
 
-        val filterStateFlow = combine(_filterCriteria, _configuredMinStarts) { criteria, configuredMin ->
-            Pair(criteria, configuredMin)
+        viewModelScope.launch {
+            spatialGroupingFlow.collect { spatial ->
+                updateInputsAndState { it.copy(spatial = spatial) }
+            }
         }
 
         viewModelScope.launch {
-            combine(
-                spatialGroupingFlow,
-                _sortOrder,
-                filterStateFlow,
-                locationFlow,
-                _editDialogState
-            ) { spatial, sortOrder, filterState, userLoc, dialogState ->
-                val (filterCriteria, configuredMinStarts) = filterState
-                val sorted = applySort(spatial.locations, sortOrder, userLoc, spatial.startsByLocationId)
-                val filtered = applyFilter(sorted, filterCriteria, spatial.startsByLocationId)
-                val resolvedEditSelection = dialogState.selected?.let { sel ->
-                    if (sel.id == 0L) sel else spatial.locations.find { it.id == sel.id } ?: sel
-                }
-                KnownLocationsUiState(
-                    locations = sorted,
-                    filteredLocations = filtered,
-                    clustersByLocationId = spatial.clustersByLocationId,
-                    startsByLocationId = spatial.startsByLocationId,
-                    sportStartsByLocationId = spatial.sportStartsByLocationId,
-                    sortOrder = sortOrder,
-                    isLocationAvailable = userLoc != null,
-                    userLocation = userLoc,
-                    searchQuery = filterCriteria.query,
-                    filterCriteria = filterCriteria,
-                    configuredMinStarts = configuredMinStarts,
-                    isMetric = isMetricSetting,
-                    isLoading = false,
-                    selectedLocationForEdit = resolvedEditSelection,
-                    showMapInEditDialog = dialogState.showMap
-                )
-            }.collect { nextState ->
-                _uiState.value = nextState
+            locationFlow.distinctUntilChanged().collect { userLoc ->
+                updateInputsAndState { it.copy(userLocation = userLoc) }
             }
         }
 
         viewModelScope.launch {
             minStartsFlow.distinctUntilChanged().collect { configuredMinStarts ->
-                val previousObserved = lastObservedConfiguredMinStarts
-                lastObservedConfiguredMinStarts = configuredMinStarts
-                _configuredMinStarts.value = configuredMinStarts
-                val settingChanged = previousObserved != null && previousObserved != configuredMinStarts
-                if (settingChanged) {
-                    hasUserEditedMinStartsFilter = false
-                }
-                if (settingChanged || !hasUserEditedMinStartsFilter) {
-                    val updated = _filterCriteria.value.copy(minStarts = configuredMinStarts)
-                    if (updated != _filterCriteria.value || _uiState.value.configuredMinStarts != configuredMinStarts) {
-                        _filterCriteria.value = updated
-                        _uiState.update { state ->
-                            val filtered = applyFilter(state.locations, updated, state.startsByLocationId)
-                            state.copy(
-                                filterCriteria = updated,
-                                configuredMinStarts = configuredMinStarts,
-                                filteredLocations = filtered
-                            )
-                        }
+                updateInputsAndState { inputs ->
+                    val previousObserved = lastObservedConfiguredMinStarts
+                    lastObservedConfiguredMinStarts = configuredMinStarts
+                    val settingChanged = previousObserved != null && previousObserved != configuredMinStarts
+                    if (settingChanged) {
+                        hasUserEditedMinStartsFilter = false
                     }
-                } else if (_uiState.value.configuredMinStarts != configuredMinStarts) {
-                    _uiState.update { state ->
-                        state.copy(configuredMinStarts = configuredMinStarts)
+                    val nextCriteria = if (settingChanged || !hasUserEditedMinStartsFilter) {
+                        inputs.filterCriteria.copy(minStarts = configuredMinStarts)
+                    } else {
+                        inputs.filterCriteria
                     }
+                    inputs.copy(
+                        configuredMinStarts = configuredMinStarts,
+                        filterCriteria = nextCriteria
+                    )
                 }
             }
         }
@@ -300,36 +276,106 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         }
     }
 
+    override fun onCleared() {
+        unitPrefListener?.let { listener ->
+            runCatching { unitPrefs?.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        unitPrefListener = null
+        unitPrefs = null
+        super.onCleared()
+    }
+
+    private fun observeUnitPreference(
+        application: Application,
+        initialIsMetric: Boolean?,
+        isMetricFlow: Flow<Boolean>?
+    ) {
+        when {
+            isMetricFlow != null -> {
+                viewModelScope.launch {
+                    isMetricFlow.distinctUntilChanged().collect { isMetric ->
+                        updateInputsAndState { it.copy(isMetric = isMetric) }
+                    }
+                }
+            }
+            initialIsMetric == null -> {
+                val prefs = safeDefaultSharedPreferences(application) ?: return
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+                    if (key == TrainingApplication.SP_UNITS || key == null) {
+                        val updated = resolveIsMetricFromPrefs(shared)
+                        updateInputsAndState { it.copy(isMetric = updated) }
+                    }
+                }
+                unitPrefs = prefs
+                unitPrefListener = listener
+                runCatching { prefs.registerOnSharedPreferenceChangeListener(listener) }
+            }
+        }
+    }
+
+    private fun safeDefaultSharedPreferences(application: Application): SharedPreferences? =
+        runCatching { PreferenceManager.getDefaultSharedPreferences(application) }.getOrNull()
+
+    private fun resolveIsMetricFromPrefs(prefs: SharedPreferences?): Boolean {
+        if (prefs != null && runCatching { prefs.contains(TrainingApplication.SP_UNITS) }.getOrDefault(false)) {
+            val raw = runCatching {
+                prefs.getString(TrainingApplication.SP_UNITS, MyUnits.METRIC.name)
+            }.getOrNull()
+            return raw != MyUnits.IMPERIAL.name
+        }
+        return runCatching { TrainingApplication.getUnit() == MyUnits.METRIC }.getOrDefault(true)
+    }
+
+    private inline fun updateInputsAndState(transform: (UiInputs) -> UiInputs) {
+        synchronized(stateLock) {
+            val next = transform(currentInputs)
+            if (next != currentInputs) {
+                currentInputs = next
+                _uiState.value = buildUiState(next)
+            }
+        }
+    }
+
+    private fun buildUiState(inputs: UiInputs): KnownLocationsUiState {
+        val spatial = inputs.spatial
+        val sorted = applySort(spatial.locations, inputs.sortOrder, inputs.userLocation, spatial.startsByLocationId)
+        val filtered = applyFilter(sorted, inputs.filterCriteria, spatial.startsByLocationId)
+        val resolvedEditSelection = inputs.editDialogState.selected?.let { sel ->
+            if (sel.id == 0L) sel else spatial.locations.find { it.id == sel.id } ?: sel
+        }
+        return KnownLocationsUiState(
+            locations = sorted,
+            filteredLocations = filtered,
+            clustersByLocationId = spatial.clustersByLocationId,
+            startsByLocationId = spatial.startsByLocationId,
+            sportStartsByLocationId = spatial.sportStartsByLocationId,
+            sortOrder = inputs.sortOrder,
+            isLocationAvailable = inputs.userLocation != null,
+            userLocation = inputs.userLocation,
+            searchQuery = inputs.filterCriteria.query,
+            filterCriteria = inputs.filterCriteria,
+            configuredMinStarts = inputs.configuredMinStarts,
+            isMetric = inputs.isMetric,
+            isLoading = !spatial.isLoaded,
+            selectedLocationForEdit = resolvedEditSelection,
+            showMapInEditDialog = inputs.editDialogState.showMap
+        )
+    }
+
     /**
      * Sets the active sort order for known locations.
      */
     override fun setSortOrder(order: KnownLocationSortOrder) {
         super.setSortOrder(order)
-        _uiState.update { state ->
-            val sorted = applySort(state.locations, order, state.userLocation, state.startsByLocationId)
-            val filtered = applyFilter(sorted, state.filterCriteria, state.startsByLocationId)
-            state.copy(
-                sortOrder = order,
-                locations = sorted,
-                filteredLocations = filtered
-            )
-        }
+        updateInputsAndState { it.copy(sortOrder = order) }
     }
 
     /**
      * Updates active text search query and recomputes filtered locations.
      */
     fun setSearchQuery(query: String) {
-        val updatedCriteria = _filterCriteria.value.copy(query = query)
-        _filterCriteria.value = updatedCriteria
-        _uiState.update { state ->
-            val newCriteria = state.filterCriteria.copy(query = query)
-            val filtered = applyFilter(state.locations, newCriteria, state.startsByLocationId)
-            state.copy(
-                searchQuery = query,
-                filterCriteria = newCriteria,
-                filteredLocations = filtered
-            )
+        updateInputsAndState { inputs ->
+            inputs.copy(filterCriteria = inputs.filterCriteria.copy(query = query))
         }
     }
 
@@ -337,17 +383,11 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Applies new multi-dimensional filter criteria (REQ-UI-466).
      */
     fun setFilterCriteria(criteria: KnownLocationsFilterCriteria) {
-        if (criteria.minStarts != _filterCriteria.value.minStarts) {
-            hasUserEditedMinStartsFilter = true
-        }
-        _filterCriteria.value = criteria
-        _uiState.update { state ->
-            val filtered = applyFilter(state.locations, criteria, state.startsByLocationId)
-            state.copy(
-                searchQuery = criteria.query,
-                filterCriteria = criteria,
-                filteredLocations = filtered
-            )
+        updateInputsAndState { inputs ->
+            if (criteria.minStarts != inputs.filterCriteria.minStarts) {
+                hasUserEditedMinStartsFilter = true
+            }
+            inputs.copy(filterCriteria = criteria)
         }
     }
 
@@ -356,15 +396,8 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      */
     fun setMinStarts(minStarts: Int?) {
         hasUserEditedMinStartsFilter = true
-        val updatedCriteria = _filterCriteria.value.copy(minStarts = minStarts)
-        _filterCriteria.value = updatedCriteria
-        _uiState.update { state ->
-            val newCriteria = state.filterCriteria.copy(minStarts = minStarts)
-            val filtered = applyFilter(state.locations, newCriteria, state.startsByLocationId)
-            state.copy(
-                filterCriteria = newCriteria,
-                filteredLocations = filtered
-            )
+        updateInputsAndState { inputs ->
+            inputs.copy(filterCriteria = inputs.filterCriteria.copy(minStarts = minStarts))
         }
     }
 
@@ -372,15 +405,8 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Toggles whether manually added locations bypass the minimum-starts threshold (REQ-UI-466.1, REQ-UI-466.4).
      */
     fun setAlwaysShowManualLocations(enabled: Boolean) {
-        val updatedCriteria = _filterCriteria.value.copy(alwaysShowManualLocations = enabled)
-        _filterCriteria.value = updatedCriteria
-        _uiState.update { state ->
-            val newCriteria = state.filterCriteria.copy(alwaysShowManualLocations = enabled)
-            val filtered = applyFilter(state.locations, newCriteria, state.startsByLocationId)
-            state.copy(
-                filterCriteria = newCriteria,
-                filteredLocations = filtered
-            )
+        updateInputsAndState { inputs ->
+            inputs.copy(filterCriteria = inputs.filterCriteria.copy(alwaysShowManualLocations = enabled))
         }
     }
 
@@ -402,26 +428,25 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Opens modal edit dialog for the specified location item.
      */
     fun openEditDialog(location: KnownLocationItem, showMap: Boolean = false) {
-        _editDialogState.value = EditDialogState(selected = location, showMap = showMap)
-        _uiState.update {
-            it.copy(
-                selectedLocationForEdit = location,
-                showMapInEditDialog = showMap
-            )
+        updateInputsAndState { inputs ->
+            inputs.copy(editDialogState = EditDialogState(selected = location, showMap = showMap))
         }
     }
 
     /**
-     * Opens modal edit dialog with a new location template for athlete creation (REQ-UI-470.3).
+     * Opens modal edit dialog with a new location template for athlete creation (REQ-UI-470.3, REQ-STB-058.2).
+     * Always enables the interactive map picker (`showMap = true`) and guards non-finite altitude defaults.
      */
     fun openCreateDialog() {
-        val userLoc = _uiState.value.userLocation
-        val defaultLatLng = if (userLoc != null) {
-            LatLng(userLoc.latitude, userLoc.longitude)
-        } else {
-            _uiState.value.locations.firstOrNull()?.latLng ?: LatLng(0.0, 0.0)
+        val state = _uiState.value
+        val validUserLoc = state.userLocation?.takeIf {
+            GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude)
         }
-        val defaultAltitude = _uiState.value.locations.firstOrNull()?.altitude ?: 0.0
+        val firstValidLocation = state.locations.firstOrNull {
+            GeoUtils.isValidGpsCoordinate(it.latLng.latitude, it.latLng.longitude)
+        }
+        val defaultLatLng = validUserLoc ?: firstValidLocation?.latLng ?: LatLng(0.0, 0.0)
+        val defaultAltitude = firstValidLocation?.altitude?.takeIf { it.isFinite() } ?: 0.0
 
         val newTemplate = KnownLocationItem(
             id = 0L,
@@ -434,11 +459,21 @@ class KnownLocationsViewModel @JvmOverloads constructor(
             source = ElevationSource.MANUAL_USER,
             isHome = false
         )
-        _editDialogState.value = EditDialogState(selected = newTemplate, showMap = false)
-        _uiState.update {
-            it.copy(
-                selectedLocationForEdit = newTemplate,
-                showMapInEditDialog = false
+        updateInputsAndState { inputs ->
+            inputs.copy(editDialogState = EditDialogState(selected = newTemplate, showMap = true))
+        }
+    }
+
+    /**
+     * Updates pending coordinates in the active create/edit dialog after interactive map selection
+     * (`REQ-STB-058.2`). Rejects Null-Island and non-finite coordinates.
+     */
+    fun updateEditingCoordinates(latLng: LatLng) {
+        if (!GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude)) return
+        updateInputsAndState { inputs ->
+            val selected = inputs.editDialogState.selected ?: return@updateInputsAndState inputs
+            inputs.copy(
+                editDialogState = inputs.editDialogState.copy(selected = selected.copy(latLng = latLng))
             )
         }
     }
@@ -447,12 +482,14 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Dismisses modal edit dialog.
      */
     fun dismissEditDialog() {
-        _editDialogState.value = EditDialogState(selected = null, showMap = false)
-        _uiState.update { it.copy(selectedLocationForEdit = null) }
+        updateInputsAndState { inputs ->
+            inputs.copy(editDialogState = EditDialogState(selected = null, showMap = false))
+        }
     }
 
     /**
-     * Creates a new known location manually via repository (REQ-UI-470.3).
+     * Creates a new known location manually via repository (REQ-UI-470.3, REQ-STB-058.2).
+     * Rejects Null-Island `(0.0, 0.0)`, out-of-range, and non-finite coordinates.
      */
     fun createLocation(
         name: String,
@@ -462,6 +499,9 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         source: ElevationSource = ElevationSource.MANUAL_USER,
         isHome: Boolean = false
     ) {
+        if (!GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude) || !altitude.isFinite()) {
+            return
+        }
         viewModelScope.launch {
             repository.addLocation(
                 name = name,
@@ -510,7 +550,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     ) {
         if (id == 0L) {
             val template = _uiState.value.selectedLocationForEdit
-            val latLng = template?.latLng ?: LatLng(0.0, 0.0)
+            val latLng = template?.latLng ?: return
             createLocation(name, altitude, radius, latLng, source, isHome)
             return
         }
@@ -570,8 +610,18 @@ class KnownLocationsViewModel @JvmOverloads constructor(
                 val dist = KnownLocationsGeometryMath.calculateDistanceMeters(source.latLng, candidate.latLng)
                 Pair(candidate, dist)
             }
-            .filter { it.second <= 2000.0 }
+            .filter { it.second.isFinite() && it.second <= 2000.0 }
             .sortedBy { it.second }
+    }
+
+    /**
+     * Asynchronously computes merge candidates off the main thread on [defaultDispatcher]
+     * (`REQ-STB-058.2`, `REQ-NFR-018`) without swallowing coroutine cancellation.
+     */
+    suspend fun loadCandidateLocationsForMerge(
+        source: KnownLocationItem
+    ): List<Pair<KnownLocationItem, Double>> = withContext(defaultDispatcher) {
+        getCandidateLocationsForMerge(source)
     }
 
     /**

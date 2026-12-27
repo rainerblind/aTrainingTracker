@@ -28,10 +28,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,9 +49,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -249,6 +260,190 @@ class EditKnownLocationSheetComposeTest {
             File("app/build/outputs/att10487_screenshots")
         } else {
             File("build/outputs/att10487_screenshots")
+        }
+    }
+
+    @Tst("TST-STB-058.2")
+    @Test
+    fun editKnownLocationSheet_disablesSaveOnNullIsland_keysStateOnIdAndMetric_andShowsLocalizedError() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val nullIslandTemplate = KnownLocationItem(
+            id = 0L,
+            name = "",
+            altitude = 500.0,
+            radius = 200,
+            latLng = LatLng(0.0, 0.0),
+            hitCount = 0,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER
+        )
+        val existingLoc = KnownLocationItem(
+            id = 42L,
+            name = "Zuhause",
+            altitude = 520.0,
+            radius = 200,
+            latLng = LatLng(48.137, 11.576),
+            hitCount = 12,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER
+        )
+        var activeLocation by mutableStateOf(nullIslandTemplate)
+        var isMetric by mutableStateOf(true)
+        var confirmCalls = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    EditKnownLocationSheetContent(
+                        location = activeLocation,
+                        isMetric = isMetric,
+                        showMap = false,
+                        onConfirm = { _, _, _, _, _, _ -> confirmCalls++ },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        // Null-Island creation disables Save, displays localized error, and forces interactive map visible
+        composeTestRule.onNodeWithTag("edit_location_coordinates_error").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_location_mini_map").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).assertIsNotEnabled()
+        assertEquals(0, confirmCalls)
+
+        // Switching location.id resets form fields cleanly and enables Save
+        activeLocation = existingLoc
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("edit_location_coordinates_error").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Zuhause").assertIsDisplayed()
+        composeTestRule.onNodeWithText("520").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).assertIsEnabled()
+
+        // Toggling isMetric reformats altitudeText reactively (520 m -> 1706 ft)
+        isMetric = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("1706").assertIsDisplayed()
+
+        // Invalid altitude displays localized error string
+        composeTestRule.onNodeWithTag("edit_location_altitude_input").performTextReplacement("not-a-number")
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("edit_location_altitude_error").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.known_location_invalid_altitude_error))
+            .assertIsDisplayed()
+        assertEquals(0, confirmCalls)
+
+        // resolveFinalKnownLocationName uses selectedLatLng (not stale template coords)
+        val fallbackName = resolveFinalKnownLocationName(context, "", LatLng(48.137, 11.576), "")
+        assertTrue(fallbackName.contains("48.13700") && fallbackName.contains("11.57600"))
+    }
+
+    @Tst("TST-STB-058.2")
+    @Test
+    fun legacyNullIslandEditMode_keepsSaveEnabledAndAllowsMetadataUpdatesWithoutDeadEnd() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        var confirmedName: String? = null
+        var confirmedAlt: Double? = null
+        val legacyNullIslandFavorite = KnownLocationItem(
+            id = 99L,
+            name = "Legacy Spot",
+            altitude = 400.0,
+            radius = 200,
+            latLng = LatLng(0.0, 0.0),
+            hitCount = 5,
+            isLocked = false,
+            source = ElevationSource.AUTO_LEARNED
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    EditKnownLocationSheetContent(
+                        location = legacyNullIslandFavorite,
+                        isMetric = true,
+                        showMap = false,
+                        onConfirm = { _, name, alt, _, _, _ ->
+                            confirmedName = name
+                            confirmedAlt = alt
+                        },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("edit_location_coordinates_error").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).assertIsEnabled()
+        composeTestRule.onNodeWithTag("edit_location_name_input").performTextReplacement("Recovered Legacy")
+        composeTestRule.onNodeWithTag("edit_location_altitude_input").performTextReplacement("450")
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals("Recovered Legacy", confirmedName)
+        assertNotNull(confirmedAlt)
+        assertEquals(450.0, confirmedAlt!!, 0.01)
+    }
+
+    @Tst("TST-STB-058.2")
+    @Test
+    fun createModeWithViewModel_updateEditingCoordinatesEnablesSaveAndCreatesLocation() {
+        val application: Application = ApplicationProvider.getApplicationContext()
+        val repo = mockk<KnownLocationsRepository>(relaxed = true)
+        every { repo.locationsFlow } returns MutableStateFlow(emptyList())
+        val viewModel = KnownLocationsViewModel(
+            application = application,
+            repository = repo,
+            initialIsMetric = true
+        )
+        viewModel.openCreateDialog()
+
+        composeTestRule.setContent {
+            val uiState by viewModel.uiState.collectAsState()
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    uiState.selectedLocationForEdit?.let { item ->
+                        EditKnownLocationSheetContent(
+                            location = item,
+                            isMetric = uiState.isMetric,
+                            showMap = uiState.showMapInEditDialog,
+                            onConfirm = { _, name, alt, radius, source, isHome ->
+                                val activeLatLng = viewModel.uiState.value.selectedLocationForEdit?.latLng
+                                    ?: item.latLng
+                                viewModel.createLocation(name, alt, radius, activeLatLng, source, isHome)
+                            },
+                            onDismiss = { viewModel.dismissEditDialog() },
+                            onLocationSelected = viewModel::updateEditingCoordinates
+                        )
+                    }
+                }
+            }
+        }
+
+        // Before picking coordinates: Save is disabled and coordinate error + map are displayed
+        composeTestRule.onNodeWithTag("edit_location_coordinates_error").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_location_mini_map").assertIsDisplayed()
+        composeTestRule.onNodeWithText(application.getString(R.string.save)).assertIsNotEnabled()
+
+        // Picking a valid coordinate via ViewModel enables Save and persists the picked LatLng
+        val picked = LatLng(48.137, 11.576)
+        viewModel.updateEditingCoordinates(picked)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("edit_location_coordinates_error").assertDoesNotExist()
+        composeTestRule.onNodeWithText(application.getString(R.string.save)).assertIsEnabled()
+        composeTestRule.onNodeWithTag("edit_location_name_input").performTextReplacement("Picked Start")
+        composeTestRule.onNodeWithText(application.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+
+        coVerify(exactly = 1) {
+            repo.addLocation(
+                name = "Picked Start",
+                altitude = 0.0,
+                radius = 200,
+                latLng = picked,
+                source = ElevationSource.MANUAL_USER,
+                isHome = false
+            )
         }
     }
 }

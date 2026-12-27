@@ -59,6 +59,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 
@@ -345,26 +346,16 @@ fun WorkoutClusterSplitSheet(
     }
 }
 
-private fun hasNonZeroEndpoints(cluster: WorkoutCluster): Boolean {
-    val hasStart = cluster.startLat != 0.0 && cluster.startLng != 0.0
-    val hasEnd = cluster.endLat != 0.0 && cluster.endLng != 0.0
-    return hasStart && hasEnd
-}
-
-private fun computeSplitClusterBounds(cluster: WorkoutCluster): LatLngBounds? {
-    val sw = cluster.minLat?.let { lat -> cluster.minLng?.let { lng -> LatLng(lat, lng) } }
-    val ne = cluster.maxLat?.let { lat -> cluster.maxLng?.let { lng -> LatLng(lat, lng) } }
-    return when {
-        sw != null && ne != null -> LatLngBounds(sw, ne)
-        hasNonZeroEndpoints(cluster) -> {
-            val builder = LatLngBounds.Builder()
-            builder.include(LatLng(cluster.startLat, cluster.startLng))
-            builder.include(LatLng(cluster.endLat, cluster.endLng))
-            if (cluster.maxDispLat != 0.0 && cluster.maxDispLng != 0.0) {
-                builder.include(LatLng(cluster.maxDispLat, cluster.maxDispLng))
-            }
-            runCatching { builder.build() }.getOrNull()
-        }
-        else -> null
-    }
-}
+internal fun computeSplitClusterBounds(cluster: WorkoutCluster): LatLngBounds? =
+    buildValidatedLatLngBounds(
+        minLat = cluster.minLat,
+        minLng = cluster.minLng,
+        maxLat = cluster.maxLat,
+        maxLng = cluster.maxLng
+    ) ?: buildValidatedLatLngBounds(
+        listOf(
+            LatLng(cluster.startLat, cluster.startLng),
+            LatLng(cluster.endLat, cluster.endLng),
+            LatLng(cluster.maxDispLat, cluster.maxDispLng)
+        )
+    )

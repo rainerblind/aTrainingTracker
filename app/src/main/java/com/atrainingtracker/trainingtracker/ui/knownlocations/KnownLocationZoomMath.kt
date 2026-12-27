@@ -53,6 +53,9 @@ object KnownLocationZoomMath {
         latitude: Double = 0.0,
         thumbnailHeightDp: Double = DEFAULT_THUMBNAIL_HEIGHT_DP
     ): Float {
+        if (!latitude.isFinite() || !thumbnailHeightDp.isFinite() || thumbnailHeightDp <= 0.0) {
+            return DEFAULT_THUMBNAIL_ZOOM
+        }
         val safeRadius = radiusMeters.coerceAtLeast(MIN_RADIUS_METERS)
         val latRad = Math.toRadians(latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE))
         val cosLat = cos(latRad).coerceAtLeast(MIN_COS_LATITUDE)
@@ -63,6 +66,6 @@ object KnownLocationZoomMath {
         val numerator = thumbnailHeightDp * MERCATOR_METERS_PER_DP_ZOOM_0 * cosLat
         val rawZoom = (ln(numerator / targetSpanMeters) / ln(2.0)).toFloat()
 
-        return rawZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        return if (rawZoom.isFinite()) rawZoom.coerceIn(MIN_ZOOM, MAX_ZOOM) else DEFAULT_THUMBNAIL_ZOOM
     }
 }

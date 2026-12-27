@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.267  
+**Version**: 1.0.270  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 185
+**Total Tests**: 186
 **Total Tests**: 169
 
 ---
@@ -2768,6 +2768,30 @@
 
 ---
 
+### TST-STB-058: **KnownLocations Imperial/State/Null-Island Hardening & `LatLngBounds`/ZoomMath/TrendMath/LiveClimb/`roundToInt` Non-Finite Safety Suite (`ATT-10275`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-058` (`REQ-STB-058.1`–`REQ-STB-058.5`)
+- **Component**: `SafeLatLngBounds.kt`, `NumericSafety.kt`, `KnownLocationsUnitConversions.kt`, `KnownLocationsFilterBottomSheet.kt`, `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `EditKnownLocationDialog.kt`, `KnownLocationMergeDialogs.kt`, `KnownLocationZoomMath.kt`, `RouteOnMapScreen.kt`, `RouteProximityRanker.kt`, `ForkDecisionCard.kt`, `TurnPromptBanner.kt`, `RouteSegmentsBreakdownSection.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClusterMapThumbnail.kt`, `WorkoutClusterSplitSheet.kt`, `WorkoutClusterTrendMath.kt`, `ManualClusterScreen.kt`, `ClusterTuningContent.kt`, `SegmentOnMapScreen.kt`, `SegmentRoutesSection.kt`, `ClimbDetailSheet.kt`, `ClimbOnMapScreen.kt`, `LiveClimbSheet.kt`, `values*/strings_filters.xml`
+- **Jira**: `ATT-10275`
+- **Test Description**:
+  1. *Imperial Altitude Bounds, Non-Finite Formatting & Filter Clear-All Reset (`TST-STB-058.1`, `KnownLocationsUnitConversionTest.kt`, `KnownLocationsFilterUiTest.kt`)*:
+     • Verify `KnownLocationsUnitConversions.parseInputToMeters` accepts valid imperial elevations `10000`, `29527`, and `-1640` ft (converting before checking `[-500.0, 9000.0]` m) and rejects `29528`, `-1641`, `NaN`, and `Infinity`; verify `formatAltitude` returns `"--"` and `formatAltitudeForEdit` returns `""` on `NaN`/`±Infinity` (with `toLong()` avoiding 32-bit truncation), and `metersToFeet` returns `0L` on non-finite meters.
+     • Verify `KnownLocationsFilterBottomSheet` Clear All resets draft and applied `minStarts` to `null` (`alwaysShowManualLocations = false`, `query = ""`). Tag `@Tst("TST-STB-058.1")`.
+  2. *Null-Island-Free Creation, Frame-0 Loading, Linearizable Reactive Units/Merge & Keyed 9-Locale Editor (`TST-STB-058.2`, `KnownLocationsViewModelTest.kt`, `KnownLocationsScreenTest.kt`, `EditKnownLocationDialogTest.kt`, `EditKnownLocationSheetComposeTest.kt`, `TranslationParityTest.kt`)*:
+     • Verify `openCreateDialog()` sets `showMap = true` and guards non-finite `defaultAltitude`, `createLocation()`/`updateLocation(id = 0L)`/`updateEditingCoordinates()` reject `(0.0, 0.0)` / non-finite coordinates, and `EditKnownLocationSheetContent` disables Save on Null-Island until a valid coordinate is selected via map picker (passing `selectedLatLng` to `resolveFinalKnownLocationName` & `LocationMiniMap`, and `emptyList()` to `rememberOfflineBaseMapState` while invalid).
+     • Verify `KnownLocationsListContent` renders a loading indicator instead of the empty state when `isLoading = true`; verify reactive `isMetricFlow` updates `uiState.isMetric` while preserving `initialIsMetric` precedence; verify linearizable `UiInputs` prevents dual-write clobbering and multi-field tearing; verify `loadCandidateLocationsForMerge` executes on `defaultDispatcher` filtering finite `dist <= 2000.0` without swallowing cancellation; verify `EditKnownLocationSheetContent` resets on `location.id`/`isMetric` change, keys `selectedLatLng` on `(location.id, location.latLng)`, and displays 9-locale localized `known_location_invalid_altitude_error` / `known_location_coordinates_required_error` passing `TranslationParityTest`. Tag `@Tst("TST-STB-058.2")`.
+  3. *Shared Validated `LatLngBounds` Construction & Null-Island Filtering (`TST-STB-058.3`, `SafeLatLngBoundsAndNumericSafetyTest.kt`, `ClimbDetailSheetContractTest.kt`, `WorkoutClusterSplitMapPreviewTest.kt`)*:
+     • Verify `buildValidatedLatLngBounds` and all 6 in-scope map viewport builders (`RouteOnMapScreen`, `WorkoutClusterHeatmapScreen`, `WorkoutClusterMapThumbnail`, `WorkoutClusterSplitSheet`, `SegmentOnMapScreen`, `ClimbDetailSheet`) return `null` without throwing on `minLat > maxLat`, `NaN`/`Infinity`, out-of-range coordinates, or Null-Island `(0.0, 0.0)`, fall back from invalid explicit box bounds to valid start/end/apex in thumbnail and split sheet, preserve antimeridian wraps (`minLng > maxLng`), validate `zeroAreaPadDeg`, clamp polar zero-area climb padding to `[-90.0, 90.0]`, and wrap longitude to `[-180.0, 180.0)`. Tag `@Tst("TST-STB-058.3")`.
+  4. *Finite-Value Protection Across Zoom, Trend, Live-Climb, Proximity, Manual-Cluster & Tuning (`TST-STB-058.4`, `KnownLocationZoomMathTest.kt`, `WorkoutClusterTrendMathTest.kt`, `RouteProximityRankerTest.kt`, `ClusterTuningUiBehaviorTest.kt`, `ManualClusterValidationTest.kt`, `TurnPromptAndLiveClimbSafetyTest.kt`)*:
+     • Verify `KnownLocationZoomMath` returns finite zoom within `[MIN_ZOOM, MAX_ZOOM]` on `NaN`/`Infinity` latitude or `thumbnailHeightDp <= 0`; verify `WorkoutClusterTrendMath` excludes `Double.POSITIVE_INFINITY` and subnormal overflow speeds, guards `avgSpeed`/`avgPace`/`scaleMax - scaleMin` overflow, and guards all `findNearestPoint` inputs/point coords/distances; verify `LiveClimbSheet` passes `null` (not `NaN`) on non-finite `currentProgressFraction`; verify `RouteProximityRanker.filterAndRankRoutes` rejects invalid/Null-Island coordinates and non-finite/negative radii; verify `ManualClusterScreen` rejects `<= 0.0`/`NaN`/`Infinity` distances and Null-Island coordinates via `LocaleNumberParser`; verify `ClusterTuningContent` clamps `currentMasterValue` and all 5 sub-sliders before `TuningSliderItem` and `String.format`. Tag `@Tst("TST-STB-058.4")`.
+  5. *Safe Finite Rounding & Climb Telemetry Sanitization (`TST-STB-058.5`, `SafeLatLngBoundsAndNumericSafetyTest.kt`, `ForkDecisionCardTest.kt`, `TurnPromptAndLiveClimbSafetyTest.kt`, `ClimbDetailSheetContractTest.kt`)*:
+     • Verify `safeRoundToInt` / `safeCoerceIn` (including non-finite or `min > max` bounds) across finite, overflow, `NaN`, and `±Infinity` inputs; verify `ForkDecisionCard`, `TurnPromptBanner` (turn + off-route + `overlayAlpha`), `RouteSegmentsBreakdownSection`, `SegmentRoutesSection`, `ClimbOnMapScreen` (`NaN` grades/altitudes), and `EditKnownLocationDialog` render cleanly on non-finite inputs without throwing `IllegalArgumentException` or emitting `"NaN"`/`"Infinity"` strings. Tag `@Tst("TST-STB-058.5")`.
+- **Verification Evidence**: `162/162` Tier-1 targeted unit/Compose/contract tests PASS across `26` suites (`:app:testPlayDebugUnitTest`, including `TranslationParityTest` `12/12` and `ArchitectureConformanceContractTest` `17/17`), `:app:detekt` `0` issues, `:app:assemblePlayDebug` PASS, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNGs in `docs/engineering/walkthroughs/img/ATT-10275_*.png`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10275/`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3436,6 +3460,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.270` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Promoted `TST-STB-058` (`TST-STB-058.1`–`.5`, `@Tst`-linked across `SafeLatLngBoundsAndNumericSafetyTest`, `ManualClusterValidationTest`, `TurnPromptAndLiveClimbSafetyTest`, `KnownLocationsUnitConversionTest`, `KnownLocationsFilterUiTest`, `KnownLocationsViewModelTest`, `KnownLocationsScreenTest`, `EditKnownLocationSheetComposeTest`, `KnownLocationZoomMathTest`, `WorkoutClusterTrendMathTest`, `RouteProximityRankerTest`) to `[Verified]` after Stage 6 Bounce 1–2 healing (snapshot-safe `LaunchedEffect`, legacy Null-Island edit + VM map-pick E2E tests, `LiveClimbSheet` KDoc fix, `TurnPromptBanner` non-deprecated alpha fallback), `:app:detekt` `0` issues, live `emulator-5554` smoke (`0` crashes, `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10275/`. |
+| `1.0.269` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Gate 3 (`ATT-10974`) Rev 1 hardening of `[Planned]` `TST-STB-058`: removed `PathPreviewMap.kt`/`MapScreenWithTrack.kt` from scope (`ATT-10950` cross-lane isolation), added create-mode `selectedLatLng`/offline-map-empty-targets, linearizable `UiInputs`, bounds box-to-points fallback, and `safeCoerceIn`/TrendMath overflow assertions. |
+| `1.0.268` | 2026-12-27 | Lane 3 Author (`ATT-10275`, `--as agent1`) | `ATT-10275` | Added `[Planned]` `TST-STB-058` (`TST-STB-058.1`–`.5`) verifying KnownLocations imperial altitude bounds, non-finite formatting, Clear-All `minStarts = null`, Null-Island-free interactive creation, Frame-0 loading state, single-projection reactive ViewModel with off-Main merge discovery, keyed 9-locale `EditKnownLocationDialog`, shared validated `LatLngBounds` across 6 map builders, non-finite math guards (ZoomMath, TrendMath, LiveClimb, ProximityRanker, ManualCluster, ClusterTuning), and finite-safe `.roundToInt()` / climb telemetry guards. |
 | `1.0.267` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Promoted `TST-PRO-188` (`TST-PRO-188.1`–`.5`, `@tst`-linked across `test_jira_util.py`, `test_verify_requirement_governance.py`, `test_auto_gate.py`, `test_jira_accounts.py`, `test_flock_serialization.py`, `test_check_secrets_hygiene.py`, `test_method_scorecard.py`, `test_jira_created_vs_resolved.py`) to `[Verified]` after `42/42` `tools/test_*.py` modules (`1,234` tests, all `< 60s`) + `64/64` `tools/hoechstmass/tools/test_*.py` PASS and `auto_gate.py` SHA-256 bundle PASS. |
 | `1.0.266` | 2026-12-26 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Gate 3 (`ATT-10973`) Rev 1 hardening of `[Planned]` `TST-PRO-188` (`.1`, `.2`, `.4`): added control-plane & 2-hop reverse-dep selection coverage, dual-alias `_facade()` + `_facade_file()` + `test_host_memory_hygiene.py:619` CLI exec + `TST-PRO-181.3` recursive timeout audit, `test_auto_gate.py:5499,5817` & `TST-PRO-180.2` preservation, mechanical `SECRET_PATTERNS` `_COMBINED_PREFILTER_RE` equivalence, retained live-repo `test_method_scorecard` coverage, and full `tools/hoechstmass/**` discovery. |
 | `1.0.265` | 2026-12-26 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Added `[Planned]` `TST-PRO-188` (`TST-PRO-188.1`–`.5`) covering modular `_jira/` & `_governance/` facades with zero silent `except: pass`, `hoechstmass`/`archive`/`review_agent` parity, deterministic `flock` & pinned clocks, `< 60s` per-module test performance, and minor tooling polish (`G-09`/`G-10`/`G-11`). |

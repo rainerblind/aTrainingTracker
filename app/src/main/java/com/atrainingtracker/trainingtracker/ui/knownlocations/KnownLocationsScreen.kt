@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -361,36 +363,21 @@ private fun KnownLocationsDialogsHost(
             showMap = uiState.showMapInEditDialog,
             onConfirm = { id, name, altitude, radius, source, isHome ->
                 if (id == 0L) {
-                    viewModel.createLocation(name, altitude, radius, itemToEdit.latLng, source, isHome)
+                    val activeLatLng = viewModel.uiState.value.selectedLocationForEdit?.latLng ?: itemToEdit.latLng
+                    viewModel.createLocation(name, altitude, radius, activeLatLng, source, isHome)
                 } else {
                     viewModel.updateLocation(id, name, altitude, radius, source, isHome)
                 }
             },
-            onDismiss = { viewModel.dismissEditDialog() }
+            onDismiss = { viewModel.dismissEditDialog() },
+            onLocationSelected = viewModel::updateEditingCoordinates
         )
     }
 
-    locationToMerge?.let { sourceItem ->
-        val candidates = remember(sourceItem, uiState.locations) {
-            viewModel.getCandidateLocationsForMerge(sourceItem)
-        }
-        KnownLocationMergeSelectionDialog(
-            source = sourceItem,
-            candidates = candidates,
-            onSelectTarget = { targetItem -> onSelectMergeTarget(sourceItem, targetItem) },
-            onDismiss = onDismissMergeSelection
-        )
-    }
-
-    pendingMergePair?.let { (source, target) ->
-        KnownLocationMergeConfirmationDialog(
-            source = source,
-            target = target,
-            onConfirm = { onConfirmMerge(source, target) },
-            onDismiss = onDismissMergeConfirm
-        )
-    }
-
+    KnownLocationsMergeDialogs(
+        uiState, viewModel, locationToMerge, onSelectMergeTarget, onDismissMergeSelection,
+        pendingMergePair, onConfirmMerge, onDismissMergeConfirm
+    )
     locationPendingDeletion?.let { itemToDelete ->
         DeleteConfirmationDialog(
             title = stringResource(R.string.delete),
@@ -401,9 +388,40 @@ private fun KnownLocationsDialogsHost(
     }
 }
 
-/**
- * List Perspective: High-density location cards or empty state.
- */
+@Composable
+private fun KnownLocationsMergeDialogs(
+    uiState: KnownLocationsUiState,
+    viewModel: KnownLocationsViewModel,
+    locationToMerge: KnownLocationItem?,
+    onSelectMergeTarget: (KnownLocationItem, KnownLocationItem) -> Unit,
+    onDismissMergeSelection: () -> Unit,
+    pendingMergePair: Pair<KnownLocationItem, KnownLocationItem>?,
+    onConfirmMerge: (KnownLocationItem, KnownLocationItem) -> Unit,
+    onDismissMergeConfirm: () -> Unit
+) {
+    locationToMerge?.let { sourceItem ->
+        val candidates by produceState<List<Pair<KnownLocationItem, Double>>?>(null, sourceItem, uiState.locations) {
+            value = viewModel.loadCandidateLocationsForMerge(sourceItem)
+        }
+        KnownLocationMergeSelectionDialog(
+            source = sourceItem,
+            candidates = candidates.orEmpty(),
+            onSelectTarget = { targetItem -> onSelectMergeTarget(sourceItem, targetItem) },
+            onDismiss = onDismissMergeSelection,
+            isLoadingCandidates = candidates == null
+        )
+    }
+    pendingMergePair?.let { (source, target) ->
+        KnownLocationMergeConfirmationDialog(
+            source = source,
+            target = target,
+            onConfirm = { onConfirmMerge(source, target) },
+            onDismiss = onDismissMergeConfirm
+        )
+    }
+}
+
+/** List Perspective: High-density location cards or empty state. */
 @VisibleForTesting
 @Composable
 internal fun KnownLocationsListContent(
@@ -418,57 +436,59 @@ internal fun KnownLocationsListContent(
     modifier: Modifier = Modifier
 ) {
     val bottomNavPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
     when {
-        uiState.locations.isEmpty() -> {
-            KnownLocationsEmptyState(
-                title = stringResource(R.string.known_locations_empty_title),
-                description = stringResource(R.string.known_locations_empty_desc),
-                bottomNavPadding = bottomNavPadding,
-                modifier = modifier
+        uiState.isLoading && uiState.locations.isEmpty() -> Box(
+            modifier = modifier.fillMaxSize().padding(bottom = bottomNavPadding)
+                .testTag("known_locations_loading_indicator"),
+            contentAlignment = Alignment.Center
+        ) { CircularProgressIndicator() }
+        uiState.locations.isEmpty() -> KnownLocationsEmptyState(
+            stringResource(R.string.known_locations_empty_title),
+            stringResource(R.string.known_locations_empty_desc), bottomNavPadding, modifier
+        )
+        uiState.filteredLocations.isEmpty() -> KnownLocationsEmptyState(
+            stringResource(R.string.filter_no_matching_locations), null, bottomNavPadding, modifier
+        )
+        else -> KnownLocationsLazyList(
+            uiState, bottomNavPadding, onEdit, onShowOnMap, onShowWorkouts,
+            onShowWorkoutsForSport, onShowRoutes, onMerge, onDelete, modifier
+        )
+    }
+}
+
+@Composable
+private fun KnownLocationsLazyList(
+    uiState: KnownLocationsUiState,
+    bottomNavPadding: Dp,
+    onEdit: (KnownLocationItem) -> Unit,
+    onShowOnMap: (KnownLocationItem) -> Unit,
+    onShowWorkouts: (KnownLocationItem) -> Unit,
+    onShowWorkoutsForSport: (KnownLocationItem, BSportType) -> Unit,
+    onShowRoutes: (KnownLocationItem) -> Unit,
+    onMerge: (KnownLocationItem) -> Unit,
+    onDelete: (KnownLocationItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("known_locations_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomNavPadding + 80.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(items = uiState.filteredLocations, key = { it.id }) { item ->
+            KnownLocationCard(
+                item = item,
+                isMetric = uiState.isMetric,
+                linkedClusters = uiState.clustersByLocationId[item.id] ?: emptyList(),
+                startsCount = uiState.startsByLocationId[item.id] ?: item.hitCount,
+                sportStarts = uiState.sportStartsByLocationId[item.id] ?: SportStartsCount(),
+                onEdit = { onEdit(item) },
+                onShowOnMap = { onShowOnMap(item) },
+                onShowWorkouts = { onShowWorkouts(item) },
+                onShowWorkoutsForSport = onShowWorkoutsForSport,
+                onShowRoutes = { onShowRoutes(item) },
+                onMerge = { onMerge(item) },
+                onDelete = { onDelete(item) }
             )
-        }
-        uiState.filteredLocations.isEmpty() -> {
-            KnownLocationsEmptyState(
-                title = stringResource(R.string.filter_no_matching_locations),
-                description = null,
-                bottomNavPadding = bottomNavPadding,
-                modifier = modifier
-            )
-        }
-        else -> {
-            LazyColumn(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("known_locations_list"),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = bottomNavPadding + 80.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(
-                    items = uiState.filteredLocations,
-                    key = { it.id }
-                ) { item ->
-                    KnownLocationCard(
-                        item = item,
-                        isMetric = uiState.isMetric,
-                        linkedClusters = uiState.clustersByLocationId[item.id] ?: emptyList(),
-                        startsCount = uiState.startsByLocationId[item.id] ?: item.hitCount,
-                        sportStarts = uiState.sportStartsByLocationId[item.id] ?: SportStartsCount(),
-                        onEdit = { onEdit(item) },
-                        onShowOnMap = { onShowOnMap(item) },
-                        onShowWorkouts = { onShowWorkouts(item) },
-                        onShowWorkoutsForSport = onShowWorkoutsForSport,
-                        onShowRoutes = { onShowRoutes(item) },
-                        onMerge = { onMerge(item) },
-                        onDelete = { onDelete(item) }
-                    )
-                }
-            }
         }
     }
 }

@@ -81,4 +81,7 @@
     <string name="filter_unit_mi">mi</string>
     <string name="filter_unit_m">m</string>
     <string name="filter_unit_ft">ft</string>
+    <!-- ATT-10275: KnownLocations Validation Errors -->
+    <string name="known_location_invalid_altitude_error">Please enter a valid altitude</string>
+    <string name="known_location_coordinates_required_error">Tap the map to select a valid location</string>
 </resources>

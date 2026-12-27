@@ -52,12 +52,12 @@ import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.routes.RouteSegmentMatcher
 import com.atrainingtracker.trainingtracker.routes.SegmentMatchedRoute
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
-import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,10 +162,11 @@ internal fun rememberMatchingRoutesForSegment(
     }
 }
 
-private fun computeExplicitSegmentBounds(
+internal fun computeExplicitSegmentBounds(
     segmentSummary: SegmentSummary?
-): com.google.android.gms.maps.model.LatLngBounds? {
-    val sw = segmentSummary?.minLat?.let { lat -> segmentSummary.minLng?.let { lng -> LatLng(lat, lng) } }
-    val ne = segmentSummary?.maxLat?.let { lat -> segmentSummary.maxLng?.let { lng -> LatLng(lat, lng) } }
-    return if (sw != null && ne != null) com.google.android.gms.maps.model.LatLngBounds(sw, ne) else null
-}
+): com.google.android.gms.maps.model.LatLngBounds? = buildValidatedLatLngBounds(
+    minLat = segmentSummary?.minLat,
+    minLng = segmentSummary?.minLng,
+    maxLat = segmentSummary?.maxLat,
+    maxLng = segmentSummary?.maxLng
+)

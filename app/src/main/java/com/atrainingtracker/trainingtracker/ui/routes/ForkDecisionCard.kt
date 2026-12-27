@@ -68,8 +68,8 @@ import com.atrainingtracker.trainingtracker.routes.ForkDirection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.google.android.gms.maps.model.LatLng
+import com.atrainingtracker.trainingtracker.util.safeNonNegativeRoundToInt
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Ambient HUD card presenting branching route options at a fork in the road.
@@ -124,7 +124,7 @@ fun ForkDecisionCard(
                         text = stringResource(R.string.fork_alert_title) + " (" +
                                 stringResource(
                                     R.string.fork_approaching_in_m,
-                                    decisionState.distanceToForkMeters.roundToInt()
+                                    decisionState.distanceToForkMeters.safeNonNegativeRoundToInt()
                                 ) + ")",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,

@@ -97,9 +97,9 @@ import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessSt
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.map.buildValidatedLatLngBounds
 import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
 
 private const val LOW_HIT_COUNT_THRESHOLD = 5
 private const val MEDIUM_HIT_COUNT_THRESHOLD = 20
@@ -273,14 +273,12 @@ fun WorkoutClusterHeatmapScreen(
 
     val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val clusterBounds = remember(cluster) {
-        if (cluster.minLat != null && cluster.maxLat != null && cluster.minLng != null && cluster.maxLng != null) {
-            LatLngBounds(
-                LatLng(cluster.minLat, cluster.minLng),
-                LatLng(cluster.maxLat, cluster.maxLng)
-            )
-        } else {
-            null
-        }
+        buildValidatedLatLngBounds(
+            minLat = cluster.minLat,
+            minLng = cluster.minLng,
+            maxLat = cluster.maxLat,
+            maxLng = cluster.maxLng
+        )
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

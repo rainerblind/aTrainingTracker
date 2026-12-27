@@ -127,7 +127,7 @@ class KnownLocationsFilterUiTest {
         )
     }
 
-    @Tst("TST-UI-466")
+    @Tst("TST-UI-466", "TST-STB-058.1")
     @Test
     fun filterBottomSheet_resetAllClearsStartsAndManualToggle() {
         val context: Context = ApplicationProvider.getApplicationContext()
@@ -160,6 +160,33 @@ class KnownLocationsFilterUiTest {
         composeTestRule.onNodeWithText(context.getString(R.string.OK)).performClick()
         assertEquals("", applied?.query)
         assertNull(applied?.minStarts)
+        assertEquals(false, applied?.alwaysShowManualLocations)
+    }
+
+    @Tst("TST-STB-058.1")
+    @Test
+    fun knownLocationsFilterBottomSheet_clearAllResetsMinStartsToNull_regressionLock() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        var cleared = false
+        var applied: KnownLocationsFilterCriteria? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                KnownLocationsFilterBottomSheet(
+                    criteria = KnownLocationsFilterCriteria(query = "Home", minStarts = 5, alwaysShowManualLocations = true),
+                    onApplyCriteria = { applied = it },
+                    onClearAll = { cleared = true },
+                    onDismissRequest = {},
+                    configuredMinStarts = 5
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_reset)).performClick()
+        assertTrue("Clear All must invoke onClearAll", cleared)
+        composeTestRule.onNodeWithText(context.getString(R.string.OK)).performClick()
+        assertEquals("", applied?.query)
+        assertNull("Draft minStarts must reset to null (not default 5) on Clear All", applied?.minStarts)
         assertEquals(false, applied?.alwaysShowManualLocations)
     }
 

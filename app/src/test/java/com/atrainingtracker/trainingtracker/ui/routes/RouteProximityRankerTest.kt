@@ -233,5 +233,23 @@ class RouteProximityRankerTest {
         assertTrue(RouteProximityRanker.matchesSport(BSportType.UNKNOWN, BSportType.RUN))
         org.junit.Assert.assertFalse(RouteProximityRanker.matchesSport(BSportType.BIKE, BSportType.RUN))
     }
+
+    @Tst("TST-STB-058.4")
+    @Test
+    fun testFilterAndRankRoutes_guardsNullIslandAndNonFiniteCoordinatesAndRadius() {
+        val validLoc = LatLng(48.137, 11.576)
+        val validRoute = createRoute(1L, "Valid", startLat = 48.138, startLng = 11.576)
+        val nanRoute = createRoute(2L, "NaN Route", startLat = Double.NaN, startLng = 11.576)
+        val nullIslandRoute = createRoute(3L, "Null Island", startLat = 0.0, startLng = 0.0)
+
+        assertTrue(RouteProximityRanker.filterAndRankRoutes(listOf(validRoute), LatLng(0.0, 0.0)).isEmpty())
+        assertTrue(RouteProximityRanker.filterAndRankRoutes(listOf(validRoute), LatLng(Double.NaN, 11.5)).isEmpty())
+        assertTrue(RouteProximityRanker.filterAndRankRoutes(listOf(validRoute), validLoc, radiusMeters = Float.NaN).isEmpty())
+        assertTrue(RouteProximityRanker.filterAndRankRoutes(listOf(validRoute), validLoc, radiusMeters = Float.POSITIVE_INFINITY).isEmpty())
+        assertTrue(RouteProximityRanker.filterAndRankRoutes(listOf(validRoute), validLoc, radiusMeters = -10f).isEmpty())
+
+        val filtered = RouteProximityRanker.filterAndRankRoutes(listOf(validRoute, nanRoute, nullIslandRoute), validLoc)
+        assertEquals(listOf(1L), filtered.map { it.summary.id })
+    }
 }
 

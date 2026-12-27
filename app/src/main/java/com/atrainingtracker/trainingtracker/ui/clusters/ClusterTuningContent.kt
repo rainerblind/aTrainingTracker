@@ -45,6 +45,45 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.util.safeCoerceIn
+
+private const val MASTER_SENSITIVITY_FALLBACK = 0.5f
+
+/**
+ * Computes normalized master cluster sensitivity strictly within `[0f, 1f]` (`REQ-STB-058.4`),
+ * sanitizing any non-finite or out-of-range tolerance inputs before averaging.
+ */
+internal fun computeClusterMasterSensitivity(
+    endpointTolerance: Float,
+    apexTolerance: Float,
+    distanceTolerance: Float,
+    altitudePositionTolerance: Float,
+    clusterScoreThreshold: Float,
+    useAltitudePosForClustering: Boolean,
+    endRange: ClosedFloatingPointRange<Float> = 10f..500f,
+    apexRange: ClosedFloatingPointRange<Float> = 10f..500f,
+    distRange: ClosedFloatingPointRange<Float> = 0.01f..0.2f,
+    altRange: ClosedFloatingPointRange<Float> = 10f..500f,
+    scoreRange: ClosedFloatingPointRange<Float> = TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD..
+        TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD
+): Float {
+    val safeEnd = endpointTolerance.safeCoerceIn(endRange.start, endRange.endInclusive)
+    val safeApex = apexTolerance.safeCoerceIn(apexRange.start, apexRange.endInclusive)
+    val safeDist = distanceTolerance.safeCoerceIn(distRange.start, distRange.endInclusive)
+    val safeScore = clusterScoreThreshold.safeCoerceIn(scoreRange.start, scoreRange.endInclusive)
+    val nEnd = (safeEnd - endRange.start) / (endRange.endInclusive - endRange.start)
+    val nApex = (safeApex - apexRange.start) / (apexRange.endInclusive - apexRange.start)
+    val nDist = (safeDist - distRange.start) / (distRange.endInclusive - distRange.start)
+    val nScore = (safeScore - scoreRange.start) / (scoreRange.endInclusive - scoreRange.start)
+    val raw = if (useAltitudePosForClustering) {
+        val safeAlt = altitudePositionTolerance.safeCoerceIn(altRange.start, altRange.endInclusive)
+        val nAlt = (safeAlt - altRange.start) / (altRange.endInclusive - altRange.start)
+        (nEnd + nApex + nDist + nAlt + nScore) / 5f
+    } else {
+        (nEnd + nApex + nDist + nScore) / 4f
+    }
+    return raw.safeCoerceIn(0f, 1f, MASTER_SENSITIVITY_FALLBACK)
+}
 
 /**
  * Reusable, canonical workout route clustering tuning content (REQ-SET-075, Rule 36).
@@ -83,21 +122,30 @@ fun ClusterTuningContent(
     val scoreRange = TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD..
         TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD
 
-    // Derived master sensitivity (average of normalized values)
+    val safeEndpointTol = endpointTolerance.safeCoerceIn(endRange.start, endRange.endInclusive)
+    val safeApexTol = apexTolerance.safeCoerceIn(apexRange.start, apexRange.endInclusive)
+    val safeDistanceTol = distanceTolerance.safeCoerceIn(distRange.start, distRange.endInclusive)
+    val safeAltitudePosTol = altitudePositionTolerance.safeCoerceIn(altRange.start, altRange.endInclusive)
+    val safeScoreThreshold = clusterScoreThreshold.safeCoerceIn(scoreRange.start, scoreRange.endInclusive)
+
+    // Derived master sensitivity (average of normalized values, clamped to [0f, 1f])
     val currentMasterValue = remember(
-        endpointTolerance, apexTolerance, distanceTolerance,
-        altitudePositionTolerance, clusterScoreThreshold, useAltitudePosForClustering
+        safeEndpointTol, safeApexTol, safeDistanceTol,
+        safeAltitudePosTol, safeScoreThreshold, useAltitudePosForClustering
     ) {
-        val nEnd = (endpointTolerance - endRange.start) / (endRange.endInclusive - endRange.start)
-        val nApex = (apexTolerance - apexRange.start) / (apexRange.endInclusive - apexRange.start)
-        val nDist = (distanceTolerance - distRange.start) / (distRange.endInclusive - distRange.start)
-        val nScore = (clusterScoreThreshold - scoreRange.start) / (scoreRange.endInclusive - scoreRange.start)
-        if (useAltitudePosForClustering) {
-            val nAlt = (altitudePositionTolerance - altRange.start) / (altRange.endInclusive - altRange.start)
-            (nEnd + nApex + nDist + nAlt + nScore) / 5f
-        } else {
-            (nEnd + nApex + nDist + nScore) / 4f
-        }
+        computeClusterMasterSensitivity(
+            endpointTolerance = safeEndpointTol,
+            apexTolerance = safeApexTol,
+            distanceTolerance = safeDistanceTol,
+            altitudePositionTolerance = safeAltitudePosTol,
+            clusterScoreThreshold = safeScoreThreshold,
+            useAltitudePosForClustering = useAltitudePosForClustering,
+            endRange = endRange,
+            apexRange = apexRange,
+            distRange = distRange,
+            altRange = altRange,
+            scoreRange = scoreRange
+        )
     }
 
     val verticalSpacing = if (isDialog) 12.dp else 24.dp
@@ -188,10 +236,10 @@ fun ClusterTuningContent(
             // B. Tolerance Sliders
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_endpoint_label),
-                valueText = String.format(locale, "%.3f %s", endpointTolerance * lengthMultiplier, lengthUnit),
+                valueText = String.format(locale, "%.3f %s", safeEndpointTol * lengthMultiplier, lengthUnit),
                 helperText = "",
                 defaultText = "",
-                value = endpointTolerance,
+                value = safeEndpointTol,
                 onValueChange = onEndpointToleranceChange,
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = endRange,
@@ -200,10 +248,10 @@ fun ClusterTuningContent(
 
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_apex_label),
-                valueText = String.format(locale, "%.3f %s", apexTolerance * lengthMultiplier, lengthUnit),
+                valueText = String.format(locale, "%.3f %s", safeApexTol * lengthMultiplier, lengthUnit),
                 helperText = "",
                 defaultText = "",
-                value = apexTolerance,
+                value = safeApexTol,
                 onValueChange = onApexToleranceChange,
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = apexRange,
@@ -213,11 +261,11 @@ fun ClusterTuningContent(
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_distance_label),
                 valueText = String.format(
-                    locale, "%.0f %s", distanceTolerance * 100f, stringResource(R.string.units_percent)
+                    locale, "%.0f %s", safeDistanceTol * 100f, stringResource(R.string.units_percent)
                 ),
                 helperText = "",
                 defaultText = "",
-                value = distanceTolerance,
+                value = safeDistanceTol,
                 onValueChange = onDistanceToleranceChange,
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = distRange,
@@ -226,10 +274,10 @@ fun ClusterTuningContent(
 
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_altitude_pos_label),
-                valueText = String.format(locale, "%.3f %s", altitudePositionTolerance * lengthMultiplier, lengthUnit),
+                valueText = String.format(locale, "%.3f %s", safeAltitudePosTol * lengthMultiplier, lengthUnit),
                 helperText = "",
                 defaultText = "",
-                value = altitudePositionTolerance,
+                value = safeAltitudePosTol,
                 onValueChange = onAltitudePositionToleranceChange,
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = altRange,
@@ -238,10 +286,10 @@ fun ClusterTuningContent(
 
             TuningSliderItem(
                 title = stringResource(R.string.cluster_tuning_score_threshold_label),
-                valueText = String.format(locale, "%.1f", clusterScoreThreshold),
+                valueText = String.format(locale, "%.1f", safeScoreThreshold),
                 helperText = stringResource(R.string.cluster_tuning_score_threshold_helper),
                 defaultText = "",
-                value = clusterScoreThreshold,
+                value = safeScoreThreshold,
                 onValueChange = onClusterScoreThresholdChange,
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = scoreRange,

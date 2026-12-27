@@ -212,4 +212,41 @@ class KnownLocationsScreenTest {
         assertEquals("Favorite Locations", enMap["drawer_start_locations"])
         assertEquals("Favorite Locations", enMap["known_locations_title"])
     }
+
+    @Tst("TST-STB-058.2")
+    @Test
+    fun testLoadingState_showsSpinnerInsteadOfEmptyFlash_andNewErrorKeysInAll9Locales() {
+        val loadingState = KnownLocationsUiState(
+            locations = emptyList(),
+            filteredLocations = emptyList(),
+            isLoading = true
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                KnownLocationsListContent(
+                    uiState = loadingState,
+                    onEdit = {},
+                    onShowOnMap = {},
+                    onDelete = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("known_locations_loading_indicator").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(com.atrainingtracker.R.string.known_locations_empty_title))
+            .assertDoesNotExist()
+
+        for (locale in LocalizationTestCache.LOCALES) {
+            val filterStrings = LocalizationTestCache.getStrings(locale, "strings_filters.xml")
+            assertFalse(
+                "known_location_invalid_altitude_error must be non-blank in $locale",
+                filterStrings["known_location_invalid_altitude_error"].isNullOrBlank()
+            )
+            assertFalse(
+                "known_location_coordinates_required_error must be non-blank in $locale",
+                filterStrings["known_location_coordinates_required_error"].isNullOrBlank()
+            )
+        }
+    }
 }
