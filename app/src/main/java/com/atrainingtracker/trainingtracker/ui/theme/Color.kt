@@ -947,6 +947,8 @@ object TTColor {
     val WellnessAlcoholLightOnDark = Color(0xFF1A0900)     // High-contrast ink on bright dark-mode pills
     val WellnessTagSickLight = Color(0xFFBE185D)           // Rose 700
     val WellnessTagSickDark = Color(0xFFF472B6)            // Pink 400
+    val WellnessTagInjuredLight = Color(0xFFC2410C)        // Orange 700 (REQ-HRV-060.4)
+    val WellnessTagInjuredDark = Color(0xFFFDBA74)         // Orange 300 (REQ-HRV-060.4)
     val WellnessTagTravelLight = Color(0xFF0284C7)         // Sky 600
     val WellnessTagTravelDark = Color(0xFF38BDF8)          // Sky 400
     val WellnessTagRestLight = Color(0xFF7C3AED)           // Violet 600
@@ -968,6 +970,7 @@ object TTColor {
         val alcoholHigh: Color,
         val alcoholHighText: Color,
         val tagSick: Color,
+        val tagInjured: Color,
         val tagTravel: Color,
         val tagRest: Color
     )
@@ -989,6 +992,7 @@ object TTColor {
             alcoholHigh = WellnessAlcoholHighDark,
             alcoholHighText = WellnessAlcoholLightOnDark,
             tagSick = WellnessTagSickDark,
+            tagInjured = WellnessTagInjuredDark,
             tagTravel = WellnessTagTravelDark,
             tagRest = WellnessTagRestDark
         )
@@ -1006,6 +1010,7 @@ object TTColor {
             alcoholHigh = WellnessAlcoholHighLight,
             alcoholHighText = WellnessAlcoholDarkOnColor,
             tagSick = WellnessTagSickLight,
+            tagInjured = WellnessTagInjuredLight,
             tagTravel = WellnessTagTravelLight,
             tagRest = WellnessTagRestLight
         )

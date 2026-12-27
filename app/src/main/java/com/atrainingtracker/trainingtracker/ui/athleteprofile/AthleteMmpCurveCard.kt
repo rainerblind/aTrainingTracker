@@ -303,7 +303,8 @@ object AthleteMmpMath {
         val snappedDur = when {
             t <= 0.03 -> bLo.durationSeconds
             t >= 0.97 -> bHi.durationSeconds
-            else -> durationSec.roundToInt().coerceIn(bLo.durationSeconds, bHi.durationSeconds)
+            else -> AthleteMetricsPlotMath.safeRoundToIntOrNull(durationSec)
+                ?.coerceIn(bLo.durationSeconds, bHi.durationSeconds) ?: bLo.durationSeconds
         }
         val interpWatts = bLo.peakWatts + effectiveT * (bHi.peakWatts - bLo.peakWatts)
         return snappedDur to interpWatts
@@ -517,13 +518,15 @@ fun AthleteMmpCurveCard(
                         testTag = "athlete_mmp_legend_all_time"
                     )
                 }
-                if (hasCpOverlay && cpWatts != null && wPrimeKj != null) {
+                val safeCp = cpWatts?.takeIf { it.isFinite() }
+                val safeWPrime = wPrimeKj?.takeIf { it.isFinite() }
+                if (hasCpOverlay && safeCp != null && safeWPrime != null) {
                     MmpLegendItem(
                         color = TTColor.PmcTsbAmber,
                         label = stringResource(
                             R.string.athlete_profile_mmp_legend_cp_model,
-                            cpWatts.roundToInt(),
-                            wPrimeKj
+                            safeCp.roundToInt(),
+                            safeWPrime
                         ),
                         dashed = true,
                         testTag = "athlete_mmp_legend_cp_model"
@@ -865,23 +868,15 @@ private fun MmpBenchmarkTile(
     val wPerKg = remember(benchmark, athleteWeightKg) {
         benchmark?.let { AthleteMmpMath.computeBenchmarkWPerKg(it.peakWatts, athleteWeightKg) }
     }
-    val wattsText = benchmark?.let {
-        stringResource(R.string.workout_mmp_watts_format, it.peakWatts.roundToInt())
-    } ?: "—"
+    val roundedWatts = benchmark?.let { AthleteMetricsPlotMath.safeRoundToIntOrNull(it.peakWatts) }
+    val wattsText = roundedWatts?.let { stringResource(R.string.workout_mmp_watts_format, it) } ?: "—"
     val dateText = benchmark?.takeIf { it.timestampMs > 0L }?.let {
         AthleteMetricsPlotMath.formatShortDate(it.timestampMs, locale)
-    } ?: ""
-
-    val accessibilityLabel = if (benchmark != null) {
-        stringResource(
-            R.string.athlete_profile_mmp_benchmark_cd,
-            durationLabel,
-            benchmark.peakWatts.roundToInt(),
-            benchmark.workoutName.ifBlank { dateText }
-        )
-    } else {
-        "$durationLabel: —"
-    }
+    }.orEmpty()
+    val workoutLabel = benchmark?.workoutName.orEmpty().ifBlank { dateText }
+    val accessibilityLabel = roundedWatts?.let {
+        stringResource(R.string.athlete_profile_mmp_benchmark_cd, durationLabel, it, workoutLabel)
+    } ?: "$durationLabel: —"
 
     val tileModifier = modifier
         .semantics { contentDescription = accessibilityLabel }
@@ -1103,7 +1098,11 @@ private fun AthleteMmpCurveCanvas(
         for (i in 0..ySteps) {
             val frac = i.toFloat() / ySteps
             val y = topPadding + (1f - frac) * plotHeight
-            val wattsLabel = String.format(currentLocale, wattsCompactFmt, (frac * maxWatts).roundToInt())
+            val wattsLabel = String.format(
+                currentLocale,
+                wattsCompactFmt,
+                AthleteMetricsPlotMath.safeRoundToIntOrNull(frac * maxWatts) ?: 0
+            )
 
             drawLine(
                 color = outlineColor.copy(alpha = 0.45f),
@@ -1287,7 +1286,8 @@ private fun AthleteMmpCurveCanvas(
                 radius = 2.dp.toPx(),
                 center = offset
             )
-            val label = String.format(currentLocale, wattsCompactFmt, point.watts.roundToInt())
+            val label = AthleteMetricsPlotMath.safeRoundToIntOrNull(point.watts)
+                ?.let { String.format(currentLocale, wattsCompactFmt, it) } ?: "—"
             val halfLabel = valuePaint.measureText(label) / 2f
             val minLabelX = leftPadding + halfLabel + 6.dp.toPx()
             val maxLabelX = (size.width - halfLabel - 2.dp.toPx()).coerceAtLeast(minLabelX)

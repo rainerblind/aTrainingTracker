@@ -395,6 +395,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
             assertEquals(MorningHrvPhase.READY, state.phase)
             assertEquals(0, state.extensionElapsedSec)
             assertEquals(R.string.morning_hrv_extension_aborted_dropout, state.errorMessageResId)
+            assertNull("Dropout abort must not populate hardcoded English errorMessage", state.errorMessage)
             assertFalse("No HRV row should be saved on dropout abort", state.isSaved)
             assertNull(state.savedEntryId)
             assertTrue("Edited wellness must be preserved as standalone entry", state.isWellnessSaved)
@@ -427,6 +428,7 @@ class MorningHrvAdaptiveExtensionViewModelTest {
             assertFalse(state.isHrSensorAvailable)
             assertFalse(state.isRrStreamAvailable)
             assertEquals(R.string.morning_hrv_extension_aborted_dropout, state.errorMessageResId)
+            assertNull("Dropout abort must not populate hardcoded English errorMessage", state.errorMessage)
         }
 
     @Test
@@ -639,5 +641,33 @@ class MorningHrvAdaptiveExtensionViewModelTest {
             )
             assertTrue(state.highArtifactWarning)
             assertEquals(120, state.computedEntry?.durationSec)
+        }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.2")
+    fun testPhaseGuardedBeatHandlers_doNotClobberReadyPhaseAfterCancel_TST_HRV_060_2() =
+        runTest(testDispatcher) {
+            val uiState = kotlinx.coroutines.flow.MutableStateFlow(MorningHrvUiState(phase = MorningHrvPhase.READY))
+            val coordinator = MorningHrvExtensionCoordinator(
+                uiState = uiState,
+                artifactFilter = com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter(),
+                hasActiveHrSensorInRepo = { true },
+                onComplete = {},
+                onAbortCleanup = {}
+            )
+            // Simulated BLE beat racing after phase transitioned back to READY must not clobber READY state
+            coordinator.handleMeasuringRrBeat(
+                event = RrBeatEvent(1_000L, 850.0, 0, ProtocolType.BLE),
+                hr = 71,
+                hasValidLiveBeat = true
+            )
+            coordinator.handleExtendingRrBeat(
+                event = RrBeatEvent(1_850L, 850.0, 1, ProtocolType.BLE),
+                hr = 71,
+                hasValidLiveBeat = true
+            )
+            assertEquals(MorningHrvPhase.READY, uiState.value.phase)
+            assertEquals(0, uiState.value.beatCount)
+            assertNull(uiState.value.currentHeartRateBpm)
         }
 }

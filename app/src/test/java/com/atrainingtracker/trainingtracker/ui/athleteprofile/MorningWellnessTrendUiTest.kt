@@ -505,4 +505,88 @@ class MorningWellnessTrendUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.wellness_readout_score_fmt, muscle, 1)).assertIsDisplayed()
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.4")
+    fun `wellness chart renders Injured tag icon, 4-tag compact dots, and localized Injured legend (TST-HRV-060_4)`() {
+        val entries = listOf(
+            HrvReadinessEntry(
+                id = 301L,
+                timestampMs = 1_764_200_000_000L,
+                dateIso = endDate.minusDays(2).toString(),
+                timezoneId = "UTC",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                contextTags = "Injured:s=2;d=knee"
+            ),
+            HrvReadinessEntry(
+                id = 302L,
+                timestampMs = 1_764_300_000_000L,
+                dateIso = endDate.minusDays(1).toString(),
+                timezoneId = "UTC",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 450,
+                sleepQuality1To5 = 4,
+                morningEnergy1To5 = 4,
+                muscleSoreness1To5 = 2,
+                contextTags = "Alcohol:2,Sick:s=1;d=fatigue,Injured:s=3;d=calf,Travel,Rest"
+            ),
+            HrvReadinessEntry(
+                id = 303L,
+                timestampMs = 1_764_386_400_000L,
+                dateIso = endDate.toString(),
+                timezoneId = "UTC",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 480,
+                sleepQuality1To5 = 5,
+                morningEnergy1To5 = 4,
+                muscleSoreness1To5 = 1,
+                contextTags = "Injured:s=1;d=achilles"
+            )
+        )
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val series7 = MorningWellnessTrendProjector.buildSeries(entries, WellnessTimeRange.DAYS_7, allEnabled, endDate)
+        val series28 = MorningWellnessTrendProjector.buildSeries(entries, WellnessTimeRange.WEEKS_4, allEnabled, endDate)
+        val shotDir = System.getenv("ATT10264_SCREENSHOT_DIR") ?: System.getProperty("att10264.screenshot.dir")
+
+        fun captureIfRequested(name: String) {
+            if (shotDir == null) return
+            val outDir = File(shotDir).apply { mkdirs() }
+            val bmp = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            FileOutputStream(File(outDir, name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+
+        // Light + Dark/AMOLED + Stress Locales (en, de, pl) verifying Injured legend item & 7d/28d rendering
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = baseContext,
+            locales = listOf("en", "de", "pl"),
+            widthDp = 360.dp,
+            fontScale = 1.3f,
+            content = { localeTag, _ ->
+                val activeSeries = if (localeTag == "pl") series28 else series7
+                val activeRange = if (localeTag == "pl") WellnessTimeRange.WEEKS_4 else WellnessTimeRange.DAYS_7
+                ATrainingTrackerTheme(darkTheme = localeTag == "de", amoled = localeTag == "de") {
+                    MorningWellnessTrendCard(
+                        series = activeSeries,
+                        selectedTimeRange = activeRange,
+                        onSelectTimeRange = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                composeRule.onNodeWithTag("wellness_trend_canvas").assertIsDisplayed()
+                composeRule.onNodeWithTag("wellness_legend_row").assertIsDisplayed()
+                val injuredLegend = localizedContext.getString(R.string.morning_hrv_tag_injured)
+                composeRule.onNodeWithText(injuredLegend).assertIsDisplayed()
+                when (localeTag) {
+                    "en" -> captureIfRequested("ATT-10264_wellness_injured_7d_light_en.png")
+                    "de" -> captureIfRequested("ATT-10264_wellness_injured_7d_amoled_de.png")
+                    "pl" -> captureIfRequested("ATT-10264_wellness_injured_28d_light_pl.png")
+                }
+            }
+        )
+    }
 }

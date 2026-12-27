@@ -996,6 +996,97 @@ class MorningHrvCheckViewModelTest {
         vm.onCleared()
         assertEquals("MorningHrvCheckViewModel.onCleared() must unbind BANALServiceRepository", before, refField.getInt(banalRepository))
     }
+
+    @Test
+    @Tst("TST-HRV-060.1")
+    fun testLaunchHealthConnectHrvImport_propagatesCancellationException_andOnClearedUnbinds_TST_HRV_060_1() =
+        runTest(testDispatcher) {
+            mockkObject(com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter)
+            mockkStatic(TrainingApplication::class)
+            try {
+                every { TrainingApplication.isHealthConnectHrvImportEnabled() } returns true
+                every { TrainingApplication.getLastHrvPosture() } returns HrvPosture.SUPINE.name
+                every { TrainingApplication.isHrvProtocolHintDismissed() } returns false
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+                var importCalls = 0
+                coEvery {
+                    com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
+                        any(),
+                        any(),
+                        any()
+                    )
+                } coAnswers {
+                    importCalls++
+                    throw kotlinx.coroutines.CancellationException("cancelled import")
+                }
+
+                val refField = BANALServiceRepository::class.java
+                    .getDeclaredField("bindReferenceCount").apply { isAccessible = true }
+                val before = refField.getInt(banalRepository)
+
+                val vm = newViewModel()
+                advanceUntilIdle()
+                assertEquals(1, importCalls)
+                assertEquals(before + 1, refField.getInt(banalRepository))
+
+                vm.onCleared()
+                assertEquals(before, refField.getInt(banalRepository))
+            } finally {
+                unmockkStatic(TrainingApplication::class)
+                unmockkObject(com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter)
+            }
+        }
+
+    @Test
+    @Tst("TST-HRV-060.2")
+    fun testHandleRrBeatAndPersistence_guardNonFiniteAndOutOfRangeRr_andUseResourceOnlyErrors_TST_HRV_060_2() =
+        runTest(testDispatcher) {
+            val vm = newViewModel()
+            advanceUntilIdle()
+
+            // Extreme / non-finite / out-of-range RR values must not crash, overflow BPM, or unlock RR_READY
+            val badRrs = listOf(0.0, 1e-300, -50.0, 50.0, Double.NaN, Double.POSITIVE_INFINITY, 5000.0)
+            badRrs.forEachIndexed { idx, rr ->
+                vm.handleRrBeat(RrBeatEvent(1000L + idx * 100L, rr, idx, ProtocolType.BLE))
+            }
+            assertNull(vm.uiState.value.currentHeartRateBpm)
+            assertFalse(vm.uiState.value.isRrStreamAvailable)
+
+            // Valid physiological RR unlocks RR_READY cleanly
+            vm.handleRrBeat(RrBeatEvent(2000L, 1000.0, 10, ProtocolType.BLE))
+            assertEquals(60, vm.uiState.value.currentHeartRateBpm)
+            assertTrue(vm.uiState.value.isRrStreamAvailable)
+
+            // Zero-RR completion sets localized errorMessageResId and keeps errorMessage == null
+            vm.setStabilizationDurationSec(1)
+            vm.setDurationSec(1)
+            vm.startMeasurement()
+            advanceTimeBy(2_500L)
+            advanceUntilIdle()
+            assertEquals(com.atrainingtracker.R.string.morning_hrv_error_no_rr, vm.uiState.value.errorMessageResId)
+            assertNull("Hardcoded English fallback errorMessage must be null", vm.uiState.value.errorMessage)
+
+            // WellnessPersistenceHelper.analyzeCompletedBeats & computeSampleSdnn stay finite on corrupted RRs
+            val helper = MorningHrvWellnessPersistenceHelper(hrvRepository) { java.time.LocalDate.of(2026, 12, 27) }
+            val corruptedBeats = badRrs.mapIndexed { idx, rr ->
+                RrBeatEvent(1000L + idx * 100L, rr, idx, ProtocolType.BLE)
+            }
+            val analysis = helper.analyzeCompletedBeats(
+                beats = corruptedBeats,
+                artifactFilter = com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter(),
+                durationSec = 60,
+                posture = HrvPosture.SUPINE
+            )
+            assertEquals(60, analysis.entry.restingHrBpm)
+            assertNull(analysis.entry.sdnnMs)
+
+            val corruptedNormalFiltered = listOf(
+                com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat(1000L, Double.NaN, 800.0, 0, false),
+                com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat(1800L, 1e-300, 800.0, 0, false)
+            )
+            assertNull(MorningHrvWellnessPersistenceHelper.computeSampleSdnn(corruptedNormalFiltered))
+            vm.onCleared()
+        }
 }
 
 internal data class MockBanalSensorHarness(

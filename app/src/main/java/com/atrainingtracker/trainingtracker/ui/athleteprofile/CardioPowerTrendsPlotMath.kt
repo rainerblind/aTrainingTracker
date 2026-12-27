@@ -62,7 +62,7 @@ object CardioPowerTrendsPlotMath {
                 CardioTrendMetric.TAU -> sample.tauStart
                 CardioTrendMetric.SLOPE -> sample.aerobicSlopeStart
             }
-            if (v != null && v > 0.0) {
+            if (v != null && v.isFinite() && v > 0.0) {
                 CardioPlotPoint(
                     timestampMs = sample.timestampMs,
                     value = v,
@@ -75,24 +75,49 @@ object CardioPowerTrendsPlotMath {
     }
 
     /**
-     * Computes a 30-day moving window rolling average curve over chronological [points].
+     * Computes a moving-window rolling average curve over chronological [points] in O(N) time
+     * (`REQ-REV-011`, `REQ-UI-2825.2`), filtering non-finite values before accumulation and
+     * preserving exact duplicate-timestamp window inclusion semantics.
      */
     fun computeRollingTrend(
         points: List<CardioPlotPoint>,
         windowDays: Int = 30
     ): List<CardioPlotPoint> {
-        if (points.isEmpty()) return emptyList()
-        val windowMs = windowDays.toLong() * MILLIS_PER_DAY
-        return points.map { current ->
-            val windowStart = current.timestampMs - windowMs
-            val windowPoints = points.filter { it.timestampMs in windowStart..current.timestampMs }
-            val avg = if (windowPoints.isNotEmpty()) windowPoints.map { it.value }.average() else current.value
-            CardioPlotPoint(
-                timestampMs = current.timestampMs,
-                value = avg,
-                workoutId = current.workoutId
-            )
+        val finitePoints = points.filter { it.value.isFinite() }
+        if (finitePoints.isEmpty()) return emptyList()
+        val ordered = if (isMonotonicTimestamps(finitePoints)) {
+            finitePoints
+        } else {
+            finitePoints.sortedBy { it.timestampMs }
         }
+        val windowMs = windowDays.coerceAtLeast(0).toLong() * MILLIS_PER_DAY
+        val result = ArrayList<CardioPlotPoint>(ordered.size)
+        var left = 0
+        var right = 0
+        var windowSum = 0.0
+        for (current in ordered) {
+            val currentTs = current.timestampMs
+            val windowStart = currentTs - windowMs
+            while (right < ordered.size && ordered[right].timestampMs <= currentTs) {
+                windowSum += ordered[right].value
+                right++
+            }
+            while (left < right && ordered[left].timestampMs < windowStart) {
+                windowSum -= ordered[left].value
+                left++
+            }
+            val count = right - left
+            val avg = if (count > 0) windowSum / count else current.value
+            result.add(CardioPlotPoint(currentTs, avg, current.workoutId))
+        }
+        return result
+    }
+
+    private fun isMonotonicTimestamps(points: List<CardioPlotPoint>): Boolean {
+        for (i in 1 until points.size) {
+            if (points[i].timestampMs < points[i - 1].timestampMs) return false
+        }
+        return true
     }
 
     /**
@@ -121,16 +146,17 @@ object CardioPowerTrendsPlotMath {
         values: List<Double>,
         metric: CardioTrendMetric
     ): Pair<Double, Double> {
-        if (values.isEmpty()) {
+        val finiteValues = values.filter { it.isFinite() }
+        if (finiteValues.isEmpty()) {
             return when (metric) {
                 CardioTrendMetric.HR_200W -> 110.0 to 170.0
                 CardioTrendMetric.TAU -> 20.0 to 80.0
                 CardioTrendMetric.SLOPE -> 3.0 to 8.0
             }
         }
-        if (values.size < 4) {
-            val min = values.minOrNull() ?: 0.0
-            val max = values.maxOrNull() ?: 1.0
+        if (finiteValues.size < 4) {
+            val min = finiteValues.minOrNull() ?: 0.0
+            val max = finiteValues.maxOrNull() ?: 1.0
             val span = (max - min).coerceAtLeast(1e-3)
             val pad = when (metric) {
                 CardioTrendMetric.HR_200W -> if (span < 5.0) 5.0 else span * 0.1
@@ -142,7 +168,7 @@ object CardioPowerTrendsPlotMath {
             return yMin to yMax
         }
 
-        val sorted = values.sorted()
+        val sorted = finiteValues.sorted()
         val n = sorted.size
         val q1 = sorted[(n * 0.25).toInt().coerceIn(0, n - 1)]
         val q3 = sorted[(n * 0.75).toInt().coerceIn(0, n - 1)]
@@ -166,9 +192,10 @@ object CardioPowerTrendsPlotMath {
     }
 
     /**
-     * Formats Y-axis tick values with explicit domain units per Rule 48.
+     * Formats Y-axis tick values with explicit domain units per Rule 48 (`REQ-UI-2825.2`).
      */
     fun formatYAxisValue(value: Double, metric: CardioTrendMetric): String {
+        if (!value.isFinite()) return AthleteMetricsPlotMath.NON_FINITE_FALLBACK
         return when (metric) {
             CardioTrendMetric.HR_200W -> "${value.roundToInt()} bpm"
             CardioTrendMetric.TAU -> "${value.roundToInt()} s"

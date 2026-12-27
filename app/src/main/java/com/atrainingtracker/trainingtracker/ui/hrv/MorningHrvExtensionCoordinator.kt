@@ -22,12 +22,12 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.hrv.FilterResult
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
+import com.atrainingtracker.banalservice.devices.hrv.LiveCausalSummary
 import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.CopyOnWriteArrayList
 
 private const val PROTOCOL_TICK_MS = 1_000L
 
@@ -39,12 +39,27 @@ private const val PROTOCOL_TICK_MS = 1_000L
  */
 internal class MorningHrvExtensionCoordinator(
     private val uiState: MutableStateFlow<MorningHrvUiState>,
-    private val bufferedBeats: CopyOnWriteArrayList<RrBeatEvent>,
     private val artifactFilter: RrArtifactFilter,
     private val hasActiveHrSensorInRepo: () -> Boolean,
     private val onComplete: suspend (recordedDurationSec: Int) -> Unit,
     private val onAbortCleanup: (previousState: MorningHrvUiState) -> Unit
 ) {
+    private val beatsLock = Any()
+    private val bufferedBeats = ArrayList<RrBeatEvent>()
+    private var hasOpticalBeat = false
+    private val liveCausalTracker = artifactFilter.newLiveCausalTracker()
+
+    /** Atomically resets buffered beats, optical flag, and incremental live causal state. */
+    fun clearBeats() = synchronized(beatsLock) {
+        bufferedBeats.clear()
+        hasOpticalBeat = false
+        liveCausalTracker.reset()
+    }
+
+    /** Returns an immutable snapshot of all currently buffered RR/PPI beats. */
+    fun snapshotBeats(): List<RrBeatEvent> = synchronized(beatsLock) {
+        ArrayList(bufferedBeats)
+    }
 
     /**
      * Executes stabilization, nominal measurement countdown, and post-window adaptive extension
@@ -58,7 +73,7 @@ internal class MorningHrvExtensionCoordinator(
         }
 
         val targetSec = uiState.value.durationSec
-        bufferedBeats.clear()
+        clearBeats()
         uiState.update {
             it.copy(
                 phase = MorningHrvPhase.MEASURING,
@@ -78,7 +93,7 @@ internal class MorningHrvExtensionCoordinator(
     }
 
     private suspend fun evaluatePostMeasuringAndFinalize(targetSec: Int) {
-        val initialBeats = bufferedBeats.toList()
+        val initialBeats = snapshotBeats()
         val initialEval = if (initialBeats.isNotEmpty() && uiState.value.isRrStreamAvailable) {
             artifactFilter.filterBidirectionalBeats(initialBeats)
         } else {
@@ -154,7 +169,7 @@ internal class MorningHrvExtensionCoordinator(
     }
 
     private fun evaluateExtensionTick(targetSec: Int, extSec: Int, currentHeartRateBpm: Int?): Boolean {
-        val eval = artifactFilter.filterBidirectionalBeats(bufferedBeats.toList())
+        val eval = artifactFilter.filterBidirectionalBeats(snapshotBeats())
         val ratePct = eval.artifactRatePercent
         val estRemainingSec = computeEstimatedExtensionRemainingSec(
             beatCount = eval.totalCount,
@@ -181,63 +196,65 @@ internal class MorningHrvExtensionCoordinator(
 
     /**
      * Buffers an incoming RR/PPI beat during [MorningHrvPhase.MEASURING] and evaluates the live
-     * causal artifact warmup gate (`REQ-PER-032.4`).
+     * causal artifact warmup gate in O(1) bounded work (`REQ-PER-032.4`, `REQ-HRV-060.2`).
      */
     fun handleMeasuringRrBeat(event: RrBeatEvent, hr: Int?, hasValidLiveBeat: Boolean) {
-        bufferedBeats.add(event)
-        val currentBeats = bufferedBeats.toList()
-        val isOptical = currentBeats.any { it.isOpticalPpi }
-        val (rate, isHigh) = evaluateLiveCausalArtifactWarning(currentBeats)
+        val (count, isOptical, summary) = synchronized(beatsLock) {
+            bufferedBeats.add(event)
+            if (event.isOpticalPpi) hasOpticalBeat = true
+            Triple(bufferedBeats.size, hasOpticalBeat, liveCausalTracker.onBeat(event))
+        }
+        val liveWarning = summary?.let { evaluateLiveCausalWarning(it) }
 
         uiState.update {
-            it.copy(
-                currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
-                beatCount = currentBeats.size,
-                artifactRatePct = rate,
-                highArtifactWarning = isHigh,
-                isOpticalPpiSession = isOptical,
-                isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
-                isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
-            )
+            if (it.phase != MorningHrvPhase.MEASURING) {
+                it
+            } else {
+                it.copy(
+                    currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
+                    beatCount = count,
+                    artifactRatePct = liveWarning?.first ?: it.artifactRatePct,
+                    highArtifactWarning = liveWarning?.second ?: it.highArtifactWarning,
+                    isOpticalPpiSession = isOptical,
+                    isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
+                    isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
+                )
+            }
         }
     }
 
-    private fun evaluateLiveCausalArtifactWarning(
-        currentBeats: List<RrBeatEvent>
-    ): Pair<Double?, Boolean> {
-        val causalResult = artifactFilter.filterLiveCausal(currentBeats)
-        if (causalResult.totalCount <= 0) {
-            return Pair(uiState.value.artifactRatePct, uiState.value.highArtifactWarning)
-        }
-        val pct = causalResult.artifactRatePercent
-        val evaluatedInputCount = causalResult.inputArtifactFlags.size.takeIf { it > 0 }
-            ?: causalResult.totalCount
-        val flaggedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
-            causalResult.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
-        } else {
-            causalResult.artifactCount
-        }
-        val meetsWarmupGate = evaluatedInputCount >= MorningHrvCheckViewModel.LIVE_ARTIFACT_WARNING_MIN_BEATS &&
-            flaggedInputCount >= MorningHrvCheckViewModel.LIVE_ARTIFACT_WARNING_MIN_COUNT
-        return Pair(pct, meetsWarmupGate && pct > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT)
+    private fun evaluateLiveCausalWarning(summary: LiveCausalSummary): Pair<Double, Boolean> {
+        val meetsWarmupGate =
+            summary.evaluatedInputCount >= MorningHrvCheckViewModel.LIVE_ARTIFACT_WARNING_MIN_BEATS &&
+                summary.flaggedInputCount >= MorningHrvCheckViewModel.LIVE_ARTIFACT_WARNING_MIN_COUNT
+        return Pair(
+            summary.artifactRatePercent,
+            meetsWarmupGate && summary.artifactRatePercent > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
+        )
     }
 
     /**
      * Buffers an incoming RR/PPI beat during [MorningHrvPhase.EXTENDING] without overwriting the
-     * 1-Hz bidirectional [MorningHrvUiState.artifactRatePct].
+     * 1-Hz bidirectional [MorningHrvUiState.artifactRatePct] (`REQ-HRV-060.2`).
      */
     fun handleExtendingRrBeat(event: RrBeatEvent, hr: Int?, hasValidLiveBeat: Boolean) {
-        bufferedBeats.add(event)
-        val currentBeats = bufferedBeats.toList()
-        val isOptical = currentBeats.any { it.isOpticalPpi }
+        val (count, isOptical) = synchronized(beatsLock) {
+            bufferedBeats.add(event)
+            if (event.isOpticalPpi) hasOpticalBeat = true
+            bufferedBeats.size to hasOpticalBeat
+        }
         uiState.update {
-            it.copy(
-                currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
-                beatCount = currentBeats.size,
-                isOpticalPpiSession = isOptical,
-                isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
-                isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
-            )
+            if (it.phase != MorningHrvPhase.EXTENDING) {
+                it
+            } else {
+                it.copy(
+                    currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
+                    beatCount = count,
+                    isOpticalPpiSession = isOptical,
+                    isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
+                    isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
+                )
+            }
         }
     }
 
@@ -270,7 +287,7 @@ internal class MorningHrvExtensionCoordinator(
                     isSaved = false,
                     isAutoSaved = false,
                     errorMessageResId = R.string.morning_hrv_extension_aborted_dropout,
-                    errorMessage = "Sensor signal lost during extension. Check heart rate sensor contact and try again."
+                    errorMessage = null
                 )
             }
         }

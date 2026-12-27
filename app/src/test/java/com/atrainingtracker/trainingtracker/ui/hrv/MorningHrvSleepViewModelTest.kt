@@ -828,4 +828,53 @@ class MorningHrvSleepViewModelTest {
             assertEquals(todaySick, hydratedTagVm.uiState.value.sickDetails)
             assertFalse(hydratedTagVm.uiState.value.hasUserEditedWellness)
         }
+
+    @Tst("TST-HRV-060.1")
+    @Test
+    fun testSleepCoordinator_propagatesCancellationExceptionOnLastSleepReadAndPersist_TST_HRV_060_1() =
+        runTest(testDispatcher) {
+            val mockStore = mockk<TuningPreferencesDataStore>(relaxed = true)
+            every { mockStore.lastSleepTimesFlow } returns kotlinx.coroutines.flow.flow {
+                throw kotlinx.coroutines.CancellationException("read cancelled")
+            }
+            coEvery { mockStore.saveLastSleepTimes(any(), any()) } throws
+                kotlinx.coroutines.CancellationException("save cancelled")
+
+            val uiState = kotlinx.coroutines.flow.MutableStateFlow(
+                MorningHrvUiState(
+                    enableSleepDurationAndQuality = true,
+                    sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+                )
+            )
+            val coordinator = MorningHrvSleepCoordinator(
+                uiState = uiState,
+                tuningDataStore = mockStore,
+                localTimeProvider = { LocalTime.of(7, 0) }
+            )
+
+            // 1. persistLastSleepTimesIfApplicable must rethrow CancellationException
+            var caughtPersistCancel = false
+            try {
+                coordinator.persistLastSleepTimesIfApplicable(uiState.value)
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                caughtPersistCancel = true
+            }
+            assertTrue("persistLastSleepTimesIfApplicable must propagate CancellationException", caughtPersistCancel)
+
+            // 2. launchInitialLoads lastSleepTimesFlow cancellation must propagate without applying fallback defaults
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns null
+            val childScope = CoroutineScope(testDispatcher + SupervisorJob())
+            try {
+                coordinator.launchInitialLoads(childScope, application, testDispatcher, testDispatcher)
+                advanceUntilIdle()
+                // Sleep bedtime/wake remain at untouched initial values since cancelled flow did not swallow & proceed
+                assertEquals(
+                    com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
+                    uiState.value.sleepBedtimeMinutes
+                )
+            } finally {
+                childScope.cancel()
+            }
+        }
 }

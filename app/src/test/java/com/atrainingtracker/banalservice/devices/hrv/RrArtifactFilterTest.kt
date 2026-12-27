@@ -291,4 +291,80 @@ class RrArtifactFilterTest {
         assertEquals(RrBeatEvent.ARTIFACT_GAP, result.inputArtifactFlags[95])
         assertEquals(3, result.inputGapBeats[95])
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-060.2")
+    fun testLiveCausalTracker_bitExactParityAcrossCounterexampleAndMixedStreams_TST_HRV_060_2() {
+        val baseTs = 1_700_000_000_000L
+
+        // 1. Exact Gate 3 counterexample where localMedians[i+5] & classifications[i] shift until n >= i + 11
+        val counterexampleRrs = listOf(600.0, 1200.0, 1200.0, 1200.0) + List(12) { 1500.0 } + List(10) { 900.0 }
+        val counterexampleBeats = counterexampleRrs.mapIndexed { idx, rr ->
+            RrBeatEvent(baseTs + idx * 1000L, rr, idx, ProtocolType.BLE)
+        }
+        assertIncrementalMatchesBatchEveryBeat(counterexampleBeats)
+
+        // 2. 180-beat mixed stream covering RSA, ectopic, merged/unmerged short, missed/long splits, and gaps
+        val mixedBeats = List(180) { i ->
+            val rr = when (i) {
+                12 -> 420.0
+                13 -> 1180.0
+                28, 29 -> 260.0
+                45 -> 270.0
+                62 -> 1650.0
+                85 -> 5196.29
+                105 -> 180.0
+                130 -> 1420.0
+                else -> 800.0 + (i % 5 - 2) * 8.0
+            }
+            val flag = if (i == 115) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+            val gap = if (i == 115) 3 else 0
+            RrBeatEvent(baseTs + i * 800L, rr, i, ProtocolType.BLE, gapBeats = gap, artifactFlag = flag)
+        }
+        val tracker = assertIncrementalMatchesBatchEveryBeat(mixedBeats)
+
+        // 3. Non-finite / huge RR values must never OOM or throw and remain bit-exact with filterLiveCausal
+        val pathologicalBeats = listOf(800.0, 810.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1e12, 805.0, 800.0, 815.0, 795.0, 802.0, 808.0)
+            .mapIndexed { idx, rr -> RrBeatEvent(baseTs + idx * 800L, rr, idx, ProtocolType.BLE) }
+        assertIncrementalMatchesBatchEveryBeat(pathologicalBeats)
+        val bidirPathological = filter.filterBidirectionalBeats(pathologicalBeats)
+        assertTrue("Expected bounded output for pathological RR stream", bidirPathological.totalCount in 1..200)
+
+        // 4. reset() reuses tracker cleanly with bit-exact parity on a fresh sequence
+        tracker.reset()
+        counterexampleBeats.forEachIndexed { idx, beat ->
+            val inc = tracker.onBeat(beat)
+            val batch = filter.filterLiveCausal(counterexampleBeats.subList(0, idx + 1))
+            assertSummaryMatchesBatch(idx + 1, inc, batch)
+        }
+    }
+
+    private fun assertIncrementalMatchesBatchEveryBeat(beats: List<RrBeatEvent>): RrArtifactFilter.LiveCausalTracker {
+        val tracker = filter.newLiveCausalTracker()
+        beats.forEachIndexed { idx, beat ->
+            val inc = tracker.onBeat(beat)
+            val batch = filter.filterLiveCausal(beats.subList(0, idx + 1))
+            assertSummaryMatchesBatch(idx + 1, inc, batch)
+        }
+        return tracker
+    }
+
+    private fun assertSummaryMatchesBatch(n: Int, inc: LiveCausalSummary?, batch: FilterResult) {
+        if (batch.totalCount <= 0) {
+            assertEquals("Expected null incremental summary at n=$n", null, inc)
+            return
+        }
+        val summary = requireNotNull(inc) { "Expected non-null incremental summary at n=$n" }
+        val expectedEvaluated = batch.inputArtifactFlags.size.takeIf { it > 0 } ?: batch.totalCount
+        val expectedFlagged = if (batch.inputArtifactFlags.isNotEmpty()) {
+            batch.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
+        } else {
+            batch.artifactCount
+        }
+        assertEquals("evaluatedInputCount mismatch at n=$n", expectedEvaluated, summary.evaluatedInputCount)
+        assertEquals("flaggedInputCount mismatch at n=$n", expectedFlagged, summary.flaggedInputCount)
+        assertEquals("filteredTotalCount mismatch at n=$n", batch.totalCount, summary.filteredTotalCount)
+        assertEquals("filteredArtifactCount mismatch at n=$n", batch.artifactCount, summary.filteredArtifactCount)
+        assertEquals("artifactRatePercent mismatch at n=$n", batch.artifactRatePercent, summary.artifactRatePercent, 1e-12)
+    }
 }

@@ -10,179 +10,203 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit tests verifying dynamic font-scale aware top clearance, container stability,
- * minimum chart height guarantees, and boundary ceiling / margin clamping for
- * climb category marker badges in [ElevationProfile] (TST-UI-322 / REQ-UI-274).
+ * Behavioral Compose UI and math tests verifying dynamic font-scale aware top clearance,
+ * container stability, minimum chart height guarantees, and boundary ceiling / margin clamping
+ * for climb category marker badges in [ElevationProfile]
+ * (TST-UI-322, TST-UI-2823.1, REQ-UI-274, REQ-UI-2823.1).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class ElevationProfileClimbBadgeClippingTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun buildClimbPath(): List<PathPoint> = listOf(
+        PathPoint(0.0, LatLng(48.10, 11.50), altitude = 500.0, timeSec = 0L),
+        PathPoint(500.0, LatLng(48.11, 11.51), altitude = 620.0, timeSec = 60L),
+        PathPoint(1000.0, LatLng(48.12, 11.52), altitude = 540.0, timeSec = 120L)
+    )
+
+    private fun buildSampleClimbs(path: List<PathPoint>): List<Climb> = listOf(
+        Climb(
+            id = 1L,
+            name = "Summit Peak",
+            startLat = path.first().latLng.latitude,
+            startLng = path.first().latLng.longitude,
+            endLat = path[1].latLng.latitude,
+            endLng = path[1].latLng.longitude,
+            distanceMeters = 500.0,
+            elevationGainMeters = 120.0,
+            avgGradePercent = 8.0,
+            maxGradePercent = 12.0,
+            category = ClimbCategory.CAT_2,
+            pathPoints = path.subList(0, 2)
+        )
+    )
+
     @Test
-    fun testClimbBadge_dynamicTopClearance_allocatesRequiredPadding() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt must exist", clazz)
+    @Tst("TST-UI-322", "TST-UI-2823.1")
+    fun testClimbBadge_dynamicTopClearance_expandsCompactCanvasPaddingWhenClimbsPresent() {
+        val path = buildClimbPath()
+        val climbs = buildSampleClimbs(path)
 
-        // Mathematical verification at standard font scale (1.0x)
-        val textSizeDp = 10f // 10.sp at 1.0x
-        val pillPaddingVDp = 4f // 2.dp * 2
-        val stemLengthDp = 8f
-        val safetyMarginDp = 2f
-        val requiredClearance = textSizeDp + pillPaddingVDp + stemLengthDp + safetyMarginDp
-        assertEquals("Standard font scale required clearance must be 24dp", 24f, requiredClearance, 0.001f)
-
-        val baseTopPadding = 16f
-        val overhead = (requiredClearance - baseTopPadding).coerceAtLeast(0f)
-        assertEquals("Overhead in compact preview must be 8dp", 8f, overhead, 0.001f)
-        val effectivePadding = baseTopPadding + overhead
-        assertEquals("Effective top padding in compact preview must be 24dp", 24f, effectivePadding, 0.001f)
-    }
-
-    @Test
-    fun testClimbBadge_zeroTopClearance_whenClimbsEmpty() {
-        val baseTopPadding = 16f
-        val climbsEmpty = true
-        val isTimeDomain = false
-        val requiredClearance = 24f
-
-        val overhead = if (!isTimeDomain && !climbsEmpty) {
-            (requiredClearance - baseTopPadding).coerceAtLeast(0f)
-        } else {
-            0f
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    Column {
+                        ElevationProfile(
+                            pathPoints = path,
+                            currentDistance = null,
+                            showZoomControls = false,
+                            climbs = emptyList(),
+                            modifier = Modifier.testTag("compact_no_climbs")
+                        )
+                        ElevationProfile(
+                            pathPoints = path,
+                            currentDistance = null,
+                            showZoomControls = false,
+                            climbs = climbs,
+                            modifier = Modifier.testTag("compact_with_climbs")
+                        )
+                    }
+                }
+            }
         }
-        assertEquals("Zero clearance overhead when climbs are empty", 0f, overhead, 0.001f)
-        val effectivePadding = baseTopPadding + overhead
-        assertEquals("Effective top padding must remain strictly 16dp when climbs are empty", 16f, effectivePadding, 0.001f)
+        composeTestRule.waitForIdle()
+
+        val noClimbsBounds = composeTestRule.onNodeWithTag("compact_no_climbs").getUnclippedBoundsInRoot()
+        val withClimbsBounds = composeTestRule.onNodeWithTag("compact_with_climbs").getUnclippedBoundsInRoot()
+        val noClimbsHeight = (noClimbsBounds.bottom - noClimbsBounds.top).value
+        val withClimbsHeight = (withClimbsBounds.bottom - withClimbsBounds.top).value
+
+        assertTrue(
+            "Compact ElevationProfile with climbs ($withClimbsHeight dp) must add top clearance over no-climbs ($noClimbsHeight dp)",
+            withClimbsHeight >= noClimbsHeight + 7.5f
+        )
     }
 
     @Test
-    fun testClimbBadge_zeroTopClearance_inDetailView() {
-        // In detail view, showZoomControls == true, so topPadding = 24.dp (calibrated in REQ-UI-489)
-        val topPadding = 24f
-        val requiredClearance = 24f // At 1.0x font scale
+    @Tst("TST-UI-322", "TST-UI-2823.1")
+    fun testClimbBadge_fixedHeight_preservesContainerHeightWithAndWithoutClimbs() {
+        val path = buildClimbPath()
+        val climbs = buildSampleClimbs(path)
 
-        val overhead = (requiredClearance - topPadding).coerceAtLeast(0f)
-        assertEquals("Zero clearance overhead in detail view since 24dp >= 24dp", 0f, overhead, 0.001f)
-        val effectivePadding = topPadding + overhead
-        assertEquals("Effective top padding must remain strictly 24dp in detail view", 24f, effectivePadding, 0.001f)
-    }
-
-    @Test
-    fun testClimbBadge_containerHeightStability_preservesTotalCanvasHeight() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt must exist", clazz)
-    }
-
-    @Test
-    fun testClimbBadge_fixedHeight_rescalesChartWithoutOverflow() {
-        val fixedHeight = 120f
-        val bottomPadding = 18f
-        val requiredClearance = 24f
-
-        val maxAllowedTop = (fixedHeight - bottomPadding - 32f).coerceAtLeast(8f)
-        val effectiveTopPadding = requiredClearance.coerceIn(8f, maxAllowedTop)
-        val chartHeight = fixedHeight - bottomPadding - effectiveTopPadding
-
-        assertEquals("Effective top padding must be 24dp in 120dp container", 24f, effectiveTopPadding, 0.001f)
-        assertEquals("Chart plotting height rescales cleanly to 78dp", 78f, chartHeight, 0.001f)
-        assertTrue("Chart plotting height exceeds 32dp minimum", chartHeight >= 32f)
-    }
-
-    @Test
-    fun testClimbBadge_accessibilityFontScaling_metrics() {
-        fun computeClearance(fontScale: Float): Float {
-            val textSizeDp = 10f * fontScale
-            val pillPaddingVDp = 4f
-            val stemLengthDp = 8f
-            val safetyMarginDp = 2f
-            return textSizeDp + pillPaddingVDp + stemLengthDp + safetyMarginDp
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    Column {
+                        ElevationProfile(
+                            pathPoints = path,
+                            currentDistance = null,
+                            showZoomControls = true,
+                            fixedHeight = 120.dp,
+                            climbs = emptyList(),
+                            modifier = Modifier.testTag("fixed_no_climbs")
+                        )
+                        ElevationProfile(
+                            pathPoints = path,
+                            currentDistance = null,
+                            showZoomControls = true,
+                            fixedHeight = 120.dp,
+                            climbs = climbs,
+                            modifier = Modifier.testTag("fixed_with_climbs")
+                        )
+                    }
+                }
+            }
         }
+        composeTestRule.waitForIdle()
 
-        val clearance10x = computeClearance(1.0f)
-        val clearance15x = computeClearance(1.5f)
-        val clearance20x = computeClearance(2.0f)
-
-        assertEquals("Clearance at 1.0x font scale", 24f, clearance10x, 0.001f)
-        assertEquals("Clearance at 1.5x font scale", 29f, clearance15x, 0.001f)
-        assertEquals("Clearance at 2.0x font scale", 34f, clearance20x, 0.001f)
+        val b1 = composeTestRule.onNodeWithTag("fixed_no_climbs").getUnclippedBoundsInRoot()
+        val b2 = composeTestRule.onNodeWithTag("fixed_with_climbs").getUnclippedBoundsInRoot()
+        assertEquals(
+            "Fixed-height ElevationProfile container must remain stable when climbs are present",
+            (b1.bottom - b1.top).value,
+            (b2.bottom - b2.top).value,
+            1.0f
+        )
     }
 
     @Test
-    fun testClimbBadge_constrainedHeight_minimumChartHeightGuarantee() {
-        // Tight 50dp container
-        val fixedHeight = 50f
-        val bottomPadding = 18f
-        val requiredClearance = 24f
+    @Tst("TST-UI-322", "TST-UI-2823.1")
+    fun testClimbBadge_accessibilityFontScaling_increasesCompactProfileHeight() {
+        val path = buildClimbPath()
+        val climbs = buildSampleClimbs(path)
 
-        val maxAllowedTop = (fixedHeight - bottomPadding - 32f).coerceAtLeast(8f)
-        // 50 - 18 - 32 = 0 -> coerced to 8dp
-        assertEquals("Max allowed top padding in 50dp container is clamped to 8dp", 8f, maxAllowedTop, 0.001f)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    Column {
+                        CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 1.0f)) {
+                            ElevationProfile(
+                                pathPoints = path,
+                                currentDistance = null,
+                                showZoomControls = false,
+                                climbs = climbs,
+                                modifier = Modifier.testTag("climbs_scale_1x")
+                            )
+                        }
+                        CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2.0f)) {
+                            ElevationProfile(
+                                pathPoints = path,
+                                currentDistance = null,
+                                showZoomControls = false,
+                                climbs = climbs,
+                                modifier = Modifier.testTag("climbs_scale_2x")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        val effectiveTopPadding = requiredClearance.coerceIn(8f, maxAllowedTop)
-        assertEquals("Effective top padding in 50dp container is 8dp", 8f, effectiveTopPadding, 0.001f)
-
-        val chartHeight = fixedHeight - bottomPadding - effectiveTopPadding
-        assertEquals("Chart height is exactly 24dp (or at least clamped safely)", 24f, chartHeight, 0.001f)
-
-        // Mathematical check on boundary ceiling clamp
-        val minAllowedPillTop = -effectiveTopPadding + 2f // -8 + 2 = -6dp
-        val summitY = 0f // peak altitude
-        val pillHeight = 14f
-        val unconstrainedPillBottom = summitY - 8f // -8dp
-        val unconstrainedPillTop = unconstrainedPillBottom - pillHeight // -22dp
-        val clampedPillTop = unconstrainedPillTop.coerceAtLeast(minAllowedPillTop) // -6dp
-        val yBox = effectiveTopPadding + clampedPillTop // 8 + (-6) = +2dp
-        assertEquals("Badge pill top in Box coordinates satisfies boundary ceiling guard", 2f, yBox, 0.001f)
+        composeTestRule.onNodeWithTag("climbs_scale_1x").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("climbs_scale_2x").assertIsDisplayed()
+        val h1x = composeTestRule.onNodeWithTag("climbs_scale_1x").getUnclippedBoundsInRoot()
+            .let { (it.bottom - it.top).value }
+        val h2x = composeTestRule.onNodeWithTag("climbs_scale_2x").getUnclippedBoundsInRoot()
+            .let { (it.bottom - it.top).value }
+        assertTrue("2.0x fontScale ($h2x dp) must reserve extra clearance over 1.0x ($h1x dp)", h2x > h1x)
     }
 
     @Test
-    fun testClimbBadge_verticalCeilingAndHorizontalSafetyMargins() {
-        // Mathematical verification of peak elevation summit (summitY = 0)
-        val effectiveTopPadding = 24f
-        val minAllowedPillTop = -effectiveTopPadding + 2f // -22dp
-        val unconstrainedPillTop = 0f - 8f - 14f // -22dp
-        val clampedPillTop = unconstrainedPillTop.coerceAtLeast(minAllowedPillTop)
-        val yBox = effectiveTopPadding + clampedPillTop
-        assertEquals("At peak elevation (Y=0), pill top in box coordinates is at least 2dp", 2f, yBox, 0.001f)
-
-        // Mathematical verification of horizontal clamping
-        val canvasWidth = 300f
-        val pillWidth = 40f
-        val minMargin = 2f
-
-        // Case A: Summit at route start (X = 0)
-        val clampedLeftStart = (0f - pillWidth / 2f).coerceIn(minMargin, canvasWidth - pillWidth - minMargin)
-        assertEquals("Pill left at route start is clamped to 2dp", 2f, clampedLeftStart, 0.001f)
-
-        // Case B: Summit at route finish (X = 300)
-        val clampedLeftFinish = (300f - pillWidth / 2f).coerceIn(minMargin, canvasWidth - pillWidth - minMargin)
-        assertEquals("Pill left at route finish is clamped to 258dp", 258f, clampedLeftFinish, 0.001f)
-        val clampedRightFinish = clampedLeftFinish + pillWidth
-        assertEquals("Pill right at route finish has 2dp margin from canvas edge", 298f, clampedRightFinish, 0.001f)
-    }
-
-    @Test
-    fun testClimbBadge_preservesExistingLayoutAndClimbContracts() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt must exist", clazz)
-    }
-
-    @Test
+    @Tst("TST-UI-322", "TST-UI-2823.1")
     fun testClimbBadge_directEngine_clearanceAndEffectivePadding() {
-        // Direct invocation of ElevationProfileZoomMath pure methods
-        val clearance10x = ElevationProfileZoomMath.calculateRequiredClimbTopClearance(10f)
-        val clearance15x = ElevationProfileZoomMath.calculateRequiredClimbTopClearance(15f)
-        val clearance20x = ElevationProfileZoomMath.calculateRequiredClimbTopClearance(20f)
+        assertEquals(24f, ElevationProfileZoomMath.calculateRequiredClimbTopClearance(10f), 0.001f)
+        assertEquals(29f, ElevationProfileZoomMath.calculateRequiredClimbTopClearance(15f), 0.001f)
+        assertEquals(34f, ElevationProfileZoomMath.calculateRequiredClimbTopClearance(20f), 0.001f)
 
-        assertEquals(24f, clearance10x, 0.001f)
-        assertEquals(29f, clearance15x, 0.001f)
-        assertEquals(34f, clearance20x, 0.001f)
-
-        // Compact view with climbs (16dp base -> 24dp effective)
         val effectiveCompact = ElevationProfileZoomMath.calculateEffectiveTopPadding(
             fixedHeightDp = null,
             baseTopPaddingDp = 16f,
@@ -193,7 +217,6 @@ class ElevationProfileClimbBadgeClippingTest {
         )
         assertEquals(24f, effectiveCompact, 0.001f)
 
-        // Detail view (24dp base -> 24dp effective, 0dp overhead, REQ-UI-489)
         val effectiveDetail = ElevationProfileZoomMath.calculateEffectiveTopPadding(
             fixedHeightDp = null,
             baseTopPaddingDp = 24f,
@@ -204,7 +227,16 @@ class ElevationProfileClimbBadgeClippingTest {
         )
         assertEquals(24f, effectiveDetail, 0.001f)
 
-        // Constrained view (50dp container: reserves 32dp chart, clamps top padding to 8dp)
+        val effectiveEmpty = ElevationProfileZoomMath.calculateEffectiveTopPadding(
+            fixedHeightDp = null,
+            baseTopPaddingDp = 16f,
+            bottomPaddingDp = 24f,
+            requiredClearanceDp = 24f,
+            isTimeDomain = false,
+            hasClimbs = false
+        )
+        assertEquals(16f, effectiveEmpty, 0.001f)
+
         val effectiveConstrained = ElevationProfileZoomMath.calculateEffectiveTopPadding(
             fixedHeightDp = 50f,
             baseTopPaddingDp = 16f,
@@ -218,8 +250,8 @@ class ElevationProfileClimbBadgeClippingTest {
     }
 
     @Test
+    @Tst("TST-UI-322", "TST-UI-2823.1")
     fun testClimbBadge_directEngine_clampedPillTopAndLeft_ltrAndRtl() {
-        // Test vertical ceiling guard at peak altitude (Y=0, pillTop = -22px with 24px top padding)
         val clampedTop = ElevationProfileZoomMath.calculateClampedPillTop(
             unconstrainedPillTop = -22f,
             effectiveTopPaddingPx = 24f,
@@ -228,7 +260,6 @@ class ElevationProfileClimbBadgeClippingTest {
         assertEquals(-22f, clampedTop, 0.001f)
         assertEquals(2f, 24f + clampedTop, 0.001f)
 
-        // Test clamped top in constrained container (effectiveTopPadding = 8px, unconstrained = -22px)
         val clampedTopConstrained = ElevationProfileZoomMath.calculateClampedPillTop(
             unconstrainedPillTop = -22f,
             effectiveTopPaddingPx = 8f,
@@ -237,7 +268,6 @@ class ElevationProfileClimbBadgeClippingTest {
         assertEquals(-6f, clampedTopConstrained, 0.001f)
         assertEquals(2f, 8f + clampedTopConstrained, 0.001f)
 
-        // Test horizontal boundary clamping (LTR/RTL symmetric margin guarantee)
         val leftClamped = ElevationProfileZoomMath.calculateClampedPillLeft(
             summitXPx = 0f,
             pillWidthPx = 40f,

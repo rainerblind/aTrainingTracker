@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.athleteprofile
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,14 +29,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -57,7 +61,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -250,7 +257,10 @@ class MorningHrvHistoryEditDialogTest {
         val edited = applyWellnessEditToEntry(
             original = stored1,
             draft = MorningHrvWellnessEditDraft.fromEntry(stored1, config)
-                .copy(sleepQuality1To5 = 5, morningEnergy1To5 = 4, muscleFeel1To5 = 5)
+                .withSleepDuration(450)
+                .withSleepQuality(5)
+                .withMorningEnergy(4)
+                .withMuscleFeel(5)
                 .toggleContextTag("Travel"),
             config = config
         )
@@ -443,7 +453,7 @@ class MorningHrvHistoryEditDialogTest {
         composeRule.onNodeWithTag("hrv_history_entry_sleep_5").assertDoesNotExist()
         composeRule.onNodeWithTag("hrv_history_entry_ratings_5").assertDoesNotExist()
 
-        // Tap row -> default bedtime/wake populated -> adjust energy to 4 & toggle Travel -> Save
+        // Tap row -> adjust ONLY energy to 4 & toggle Travel -> Save (must NOT fabricate untouched sleep!)
         composeRule.onNodeWithTag("hrv_history_entry_5").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("morning_hrv_morning_energy_4").performScrollTo().performClick()
@@ -451,10 +461,16 @@ class MorningHrvHistoryEditDialogTest {
         composeRule.onNodeWithTag("hrv_history_edit_save").performClick()
         composeRule.waitForIdle()
 
-        // Backfilled values immediately appear on the history row
-        composeRule.onNodeWithTag("hrv_history_entry_sleep_5").performScrollTo().assertIsDisplayed()
+        // Explicitly edited values appear; untouched sleep remains null (zero fabrication per REQ-HRV-060.3)
+        composeRule.onNodeWithTag("hrv_history_entry_sleep_5").assertDoesNotExist()
         composeRule.onNodeWithTag("hrv_history_entry_ratings_5").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("hrv_history_entry_tags_5").performScrollTo().assertIsDisplayed()
+        val updated = uiState.hrvReadinessEntries.single()
+        assertNull("Untouched sleepDurationMin must not be fabricated", updated.sleepDurationMin)
+        assertNull("Untouched sleepQuality1To5 must not be fabricated", updated.sleepQuality1To5)
+        assertEquals(4, updated.morningEnergy1To5)
+        assertNull("Untouched muscleSoreness1To5 must not be fabricated", updated.muscleSoreness1To5)
+        assertEquals("Travel", updated.contextTags)
     }
 
     @Test
@@ -770,5 +786,204 @@ class MorningHrvHistoryEditDialogTest {
             edited.injuredTagDetails
         )
         assertEquals(entry.rmssdMs, edited.rmssdMs)
+    }
+
+    @Test
+    @Tst("TST-HRV-060.3")
+    fun hrvOnlyEdit_neverFabricatesUntouchedFields_preservesUnknownStructuredTagsAndUntouchedSleepTimes_TST_HRV_060_3() {
+        val unknownStructuredToken = "Caffeine:s=2;d=espresso|late;n=double%20shot"
+        val hrvOnly = sampleMeasuredEntry(
+            id = 41L,
+            sleepDurationMin = null,
+            sleepBedtimeMin = null,
+            sleepWakeMin = null,
+            sleepQuality1To5 = null,
+            morningEnergy1To5 = null,
+            muscleSoreness1To5 = null,
+            contextTags = unknownStructuredToken
+        )
+        val config = MorningCheckEditConfig(
+            enableSleepDurationAndQuality = true,
+            sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE,
+            enableMorningEnergy = true,
+            enableMuscleSoreness = true,
+            enableContextTags = true
+        )
+
+        // 1. Saving with ONLY Travel toggled: zero sleep/rating fabrication, unknown structured tag preserved verbatim
+        val tagOnlyDraft = MorningHrvWellnessEditDraft.fromEntry(hrvOnly, config).toggleContextTag("Travel")
+        val savedTagOnly = applyWellnessEditToEntry(hrvOnly, tagOnlyDraft, config)
+        assertNull(savedTagOnly.sleepDurationMin)
+        assertNull(savedTagOnly.sleepBedtimeMin)
+        assertNull(savedTagOnly.sleepWakeMin)
+        assertNull(savedTagOnly.sleepQuality1To5)
+        assertNull(savedTagOnly.morningEnergy1To5)
+        assertNull(savedTagOnly.muscleSoreness1To5)
+        val tags = requireNotNull(savedTagOnly.contextTags)
+        assertTrue(tags.contains(unknownStructuredToken))
+        assertTrue(tags.contains("Travel"))
+
+        // 2. Saving with contextTags untouched returns original.contextTags verbatim
+        val energyOnlyDraft = MorningHrvWellnessEditDraft.fromEntry(hrvOnly, config).withMorningEnergy(5)
+        val savedEnergyOnly = applyWellnessEditToEntry(hrvOnly, energyOnlyDraft, config)
+        assertEquals(unknownStructuredToken, savedEnergyOnly.contextTags)
+        assertEquals(5, savedEnergyOnly.morningEnergy1To5)
+        assertNull(savedEnergyOnly.sleepDurationMin)
+
+        // 3. Duration-only existing sleep row keeps bedtime/wake null when sleep is untouched
+        val durationOnlySleep = sampleMeasuredEntry(
+            id = 42L,
+            sleepDurationMin = 420,
+            sleepBedtimeMin = null,
+            sleepWakeMin = null,
+            contextTags = null
+        )
+        val untouchedSleepDraft = MorningHrvWellnessEditDraft.fromEntry(durationOnlySleep, config).toggleContextTag("Rest")
+        val savedDurationOnly = applyWellnessEditToEntry(durationOnlySleep, untouchedSleepDraft, config)
+        assertEquals(420, savedDurationOnly.sleepDurationMin)
+        assertNull("Untouched sleep must not fabricate bedtime", savedDurationOnly.sleepBedtimeMin)
+        assertNull("Untouched sleep must not fabricate wake time", savedDurationOnly.sleepWakeMin)
+        assertEquals("Rest", savedDurationOnly.contextTags)
+    }
+
+    @Test
+    @Tst("TST-HRV-060.3")
+    fun editDialog_retainsUnsavedDraftAcrossConfigUpdates_andCapturesRule85Png_TST_HRV_060_3() {
+        val hrvOnly = sampleMeasuredEntry(
+            id = 45L,
+            sleepDurationMin = null,
+            sleepBedtimeMin = null,
+            sleepWakeMin = null,
+            sleepQuality1To5 = null,
+            morningEnergy1To5 = null,
+            muscleSoreness1To5 = null,
+            contextTags = null
+        )
+        var liveConfig by mutableStateOf(
+            MorningCheckEditConfig(
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = true,
+                enableContextTags = true,
+                defaultSleepBedtimeMin = 23 * 60,
+                defaultSleepWakeMin = 6 * 60 + 30
+            )
+        )
+        val savedEntries = mutableListOf<HrvReadinessEntry>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvHistoryEditDialog(
+                    entry = hrvOnly,
+                    config = liveConfig,
+                    onDismiss = {},
+                    onSave = { savedEntries.add(it) }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // User edits energy=5 and toggles Injured
+        composeRule.onNodeWithTag("morning_hrv_morning_energy_5").performScrollTo().performClick()
+        composeRule.onNodeWithTag("morning_hrv_context_tag_Injured").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Live DataStore config updates mid-edit -> remember(entry.id) MUST retain unsaved edits
+        liveConfig = liveConfig.copy(defaultSleepWakeMin = 7 * 60 + 15)
+        composeRule.waitForIdle()
+
+        // Scroll the Injured details panel completely into view so the Rule 8.5 PNG shows
+        // severity, body-region chips, and note field cleanly above the sticky Cancel/Save footer.
+        composeRule.onNodeWithTag("morning_hrv_injured_details_panel").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+
+        val shotDir = System.getenv("ATT10264_SCREENSHOT_DIR") ?: System.getProperty("att10264.screenshot.dir")
+        if (shotDir != null) {
+            val outDir = File(shotDir).apply { mkdirs() }
+            val bmp = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            FileOutputStream(File(outDir, "ATT-10264_history_edit_dialog_en_light.png")).use {
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+
+        composeRule.onNodeWithTag("hrv_history_edit_save").performClick()
+        composeRule.waitForIdle()
+
+        val saved = savedEntries.single()
+        assertEquals("Unsaved energy edit must survive config update", 5, saved.morningEnergy1To5)
+        assertTrue(
+            "Unsaved Injured tag must survive config update",
+            HrvContextTagCodec.hasTag(saved.contextTags, HrvContextTagCodec.TAG_INJURED)
+        )
+        assertNull("Untouched sleepDurationMin must stay null after config update", saved.sleepDurationMin)
+        assertNull("Untouched sleepBedtimeMin must stay null after config update", saved.sleepBedtimeMin)
+        assertNull("Untouched sleepWakeMin must stay null after config update", saved.sleepWakeMin)
+        assertNull("Untouched sleepQuality1To5 must stay null", saved.sleepQuality1To5)
+        assertNull("Untouched muscleSoreness1To5 must stay null", saved.muscleSoreness1To5)
+    }
+
+    @Test
+    @Tst("TST-HRV-060.3")
+    @Config(qualifiers = "de-w360dp-h800dp-xxhdpi")
+    fun editDialog_stressLocaleDe_360dp_fontScale1_3_rendersInjuredDetailsCleanly_TST_HRV_060_3() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val deLocale = Locale.forLanguageTag("de")
+        val deConfig = Configuration(baseContext.resources.configuration).apply {
+            setLocale(deLocale)
+        }
+        val deContext = baseContext.createConfigurationContext(deConfig)
+        val entry = sampleMeasuredEntry(
+            id = 46L,
+            contextTags = HrvContextTagCodec.encode(
+                selectedTags = setOf(HrvContextTagCodec.TAG_INJURED),
+                injuredDetails = StructuredHrvTagDetails(
+                    severity = HrvContextTagCodec.SEVERITY_MODERATE,
+                    detailKeys = setOf(HrvContextTagCodec.REGION_KNEE),
+                    note = "linkes Knie"
+                )
+            )
+        )
+        val allEnabledConfig = MorningCheckEditConfig(
+            enableSleepDurationAndQuality = true,
+            sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE,
+            enableMorningEnergy = true,
+            enableMuscleSoreness = true,
+            enableContextTags = true
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalContext provides deContext,
+                LocalConfiguration provides deConfig,
+                LocalDensity provides Density(density = LocalDensity.current.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    MorningHrvHistoryEditDialog(
+                        entry = entry,
+                        config = allEnabledConfig,
+                        onDismiss = {},
+                        onSave = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("morning_hrv_injured_details_panel").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+
+        val cancelBounds = composeRule.onNodeWithTag("hrv_history_edit_cancel").getUnclippedBoundsInRoot()
+        val saveBounds = composeRule.onNodeWithTag("hrv_history_edit_save").getUnclippedBoundsInRoot()
+        assertTrue("DE Cancel button must stay single-line", (cancelBounds.bottom - cancelBounds.top) <= 60.dp)
+        assertTrue("DE Save button must stay single-line", (saveBounds.bottom - saveBounds.top) <= 60.dp)
+        assertTrue("DE Cancel and Save must not overlap", cancelBounds.right <= saveBounds.left)
+
+        val shotDir = System.getenv("ATT10264_SCREENSHOT_DIR") ?: System.getProperty("att10264.screenshot.dir")
+        if (shotDir != null) {
+            val outDir = File(shotDir).apply { mkdirs() }
+            val bmp = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            FileOutputStream(File(outDir, "ATT-10264_history_edit_dialog_de_light.png")).use {
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
     }
 }

@@ -265,22 +265,24 @@ internal class MorningHrvContextTagCoordinator(
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun loadPriorCarryOverAsync() {
-        val resolved = try {
+        var resolved: PriorHealthCarryOver? = null
+        try {
             val allEntries = hrvReadinessRepository.getAllEntries()
-            resolvePriorCarryOver(allEntries, localDateProvider().toString())
+            resolved = resolvePriorCarryOver(allEntries, localDateProvider().toString())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Prior context tag carry-over lookup omitted: ${e.message}")
-            PriorHealthCarryOver()
-        }
-
-        synchronized(lock) {
-            priorCarryOver = resolved
-            priorCarryOverLoaded = true
-            priorCarryOverLoading = false
-            if (!isLoadedExistingEntry) {
-                applyLateCarryOverLocked(resolved)
+        } finally {
+            synchronized(lock) {
+                priorCarryOverLoading = false
+                if (resolved != null) {
+                    priorCarryOver = resolved
+                    priorCarryOverLoaded = true
+                    if (!isLoadedExistingEntry) {
+                        applyLateCarryOverLocked(resolved)
+                    }
+                }
             }
         }
     }

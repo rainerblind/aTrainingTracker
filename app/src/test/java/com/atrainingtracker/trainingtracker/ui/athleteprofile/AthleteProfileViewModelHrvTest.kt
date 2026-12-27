@@ -70,6 +70,7 @@ class AthleteProfileViewModelHrvTest {
     private lateinit var mockWorkoutRepo: WorkoutRepository
     private lateinit var mockHrvRepo: HrvReadinessRepository
     private lateinit var mockSettingsDataStore: SettingsDataStore
+    private lateinit var readinessMutationEvents: kotlinx.coroutines.flow.MutableSharedFlow<Unit>
 
     @Before
     fun setUp() {
@@ -84,6 +85,8 @@ class AthleteProfileViewModelHrvTest {
         mockWorkoutRepo = mockk(relaxed = true)
         mockHrvRepo = mockk(relaxed = true)
         mockSettingsDataStore = mockk(relaxed = true)
+        readinessMutationEvents = kotlinx.coroutines.flow.MutableSharedFlow(extraBufferCapacity = 16)
+        every { mockHrvRepo.readinessMutationEvents } returns readinessMutationEvents
 
         mockkObject(AthleteMetricsRepository.Companion)
         every { AthleteMetricsRepository.getInstance(any()) } returns mockRepo
@@ -240,8 +243,12 @@ class AthleteProfileViewModelHrvTest {
     }
 
     @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
     fun testDeleteHrvReading_callsRepositoryAndReloads() = runTest(testDispatcher) {
-        coEvery { mockHrvRepo.deleteEntry(42L) } returns true
+        coEvery { mockHrvRepo.deleteEntry(42L) } coAnswers {
+            readinessMutationEvents.tryEmit(Unit)
+            true
+        }
         val viewModel = createViewModel(emptyList())
         testScheduler.advanceUntilIdle()
 
@@ -249,7 +256,8 @@ class AthleteProfileViewModelHrvTest {
         testScheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { mockHrvRepo.deleteEntry(42L) }
-        coVerify(atLeast = 2) { mockHrvRepo.getAllEntries() }
+        // Initial load (1) + single mutation-driven reload (1) = exactly 2 (no redundant loadHrvData())
+        coVerify(exactly = 2) { mockHrvRepo.getAllEntries() }
     }
 
     @Test
@@ -453,6 +461,7 @@ class AthleteProfileViewModelHrvTest {
         coEvery { mockHrvRepo.updateEntry(capture(savedSlot)) } answers {
             val updated = savedSlot.captured
             storedEntries.replaceAll { if (it.id == updated.id) updated else it }
+            readinessMutationEvents.tryEmit(Unit)
             true
         }
 
@@ -1056,4 +1065,93 @@ class AthleteProfileViewModelHrvTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    fun testReloadLocalHrvEntries_preservesLoadedEntriesOnTransientError_andPropagatesCancellation_tstUi2825_1() =
+        runTest(testDispatcher) {
+            val existing = HrvReadinessEntry(
+                id = 55L,
+                timestampMs = 1_760_200_000_000L,
+                dateIso = java.time.LocalDate.now().toString(),
+                timezoneId = "UTC",
+                restingHrBpm = 50,
+                rmssdMs = 64.0,
+                lnRmssd = 4.16,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true
+            )
+            var callCount = 0
+            coEvery { mockHrvRepo.getAllEntries() } coAnswers {
+                callCount++
+                when (callCount) {
+                    1 -> listOf(existing)
+                    2 -> throw IllegalStateException("Transient SQLite busy error")
+                    else -> throw kotlinx.coroutines.CancellationException("Cancelled reload")
+                }
+            }
+            val viewModel = AthleteProfileViewModel(
+                application = mockApplication,
+                workoutRepository = mockWorkoutRepo,
+                ioDispatcher = testDispatcher
+            )
+            val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.hrvUiState.collect {} }
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, viewModel.hrvUiState.value.hrvReadinessEntries.size)
+
+            // Non-cancellation error must NOT wipe previously loaded HRV entries
+            viewModel.loadHrvData()
+            testScheduler.advanceUntilIdle()
+            assertEquals(
+                "Transient DB error must preserve previously loaded HRV entries",
+                listOf(existing),
+                viewModel.hrvUiState.value.hrvReadinessEntries
+            )
+
+            // CancellationException must propagate rather than wiping entries
+            viewModel.loadHrvData()
+            testScheduler.advanceUntilIdle()
+            assertEquals(
+                "CancellationException must not wipe previously loaded HRV entries",
+                listOf(existing),
+                viewModel.hrvUiState.value.hrvReadinessEntries
+            )
+            collectJob.cancel()
+        }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.1")
+    fun testDisabledModels_skipSqliteQueriesAndHydrateWhenReEnabled_tstUi2825_1() =
+        runTest(testDispatcher) {
+            val tuningFlow = MutableStateFlow(
+                TuningConfig(
+                    enablePmcModel = false,
+                    enableCardioPowerDynamics = false
+                )
+            )
+            val customTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+            every { customTuning.tuningConfigFlow } returns tuningFlow
+            every { TuningPreferencesDataStore.getInstance(any()) } returns customTuning
+            every { mockSettingsDataStore.mmpDensityHeatmapEnabledFlow } returns flowOf(false)
+            every { mockWorkoutRepo.getAthleteMmpBenchmarks(any(), any()) } returns emptyList()
+
+            val viewModel = createViewModel(emptyList())
+            val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            testScheduler.advanceUntilIdle()
+
+            io.mockk.verify(exactly = 0) { mockWorkoutRepo.getCardioPowerDynamicsFitnessTrendSamples(any()) }
+            io.mockk.verify(exactly = 0) { mockWorkoutRepo.getWorkoutTrainingLoadRecords() }
+            io.mockk.verify(exactly = 1) {
+                mockWorkoutRepo.getAthleteMmpBenchmarks(com.atrainingtracker.trainingtracker.database.MmpTimeWindow.ALL_TIME, any())
+            }
+            io.mockk.verify(exactly = 0) { mockWorkoutRepo.getAthleteMmpDensityGrid(any(), any()) }
+
+            // Re-enabling Cardio-Power & PMC hydrates skipped queries reactively
+            tuningFlow.value = TuningConfig(enablePmcModel = true, enableCardioPowerDynamics = true)
+            testScheduler.advanceUntilIdle()
+            io.mockk.verify(exactly = 1) { mockWorkoutRepo.getCardioPowerDynamicsFitnessTrendSamples(0.50) }
+            io.mockk.verify(exactly = 1) { mockWorkoutRepo.getWorkoutTrainingLoadRecords() }
+
+            collectJob.cancel()
+        }
 }

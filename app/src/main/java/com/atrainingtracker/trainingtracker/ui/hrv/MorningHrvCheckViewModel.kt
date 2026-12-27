@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.RrBeatNormalization
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
@@ -70,7 +71,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -93,7 +93,6 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val localDateProvider: () -> LocalDate = { LocalDate.now() }
 ) : AndroidViewModel(application) {
 
-    private val bufferedBeats = CopyOnWriteArrayList<RrBeatEvent>()
     private val artifactFilter = RrArtifactFilter()
     private val timerJob = AtomicReference<Job?>(null)
     private val rrStalenessJob = AtomicReference<Job?>(null)
@@ -166,7 +165,6 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         )
         extensionCoordinator = MorningHrvExtensionCoordinator(
             uiState = _uiState,
-            bufferedBeats = bufferedBeats,
             artifactFilter = artifactFilter,
             hasActiveHrSensorInRepo = { hadActiveHrSensorInRepo.get() },
             onComplete = { recordedDurationSec -> completeMeasurement(recordedDurationSec) },
@@ -311,6 +309,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     daysBack = HEALTH_CONNECT_IMPORT_DAYS_BACK,
                     repository = hrvReadinessRepository
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("MorningHrvCheckVM", "Background Health Connect HRV refresh failed: ${e.message}")
             }
@@ -504,7 +504,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
         autoStartConsumed.set(true)
         timerJob.getAndSet(null)?.cancel()
-        bufferedBeats.clear()
+        extensionCoordinator.clearBeats()
         isFinalizingMeasurement.set(false)
         resetRrStalenessWatchdog()
 
@@ -563,7 +563,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private fun cleanupAfterExtensionAbort(previousState: MorningHrvUiState) {
         syncPolarStreamingLease(MorningHrvPhase.READY)
         timerJob.getAndSet(null)?.cancel()
-        bufferedBeats.clear()
+        extensionCoordinator.clearBeats()
         isFinalizingMeasurement.set(false)
         if (wellnessPersistence.hasUnsavedUserWellnessEdits(previousState)) {
             viewModelScope.launch(dispatcher) {
@@ -700,7 +700,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         clearPersistedWellnessIfCombined: Boolean
     ): MorningHrvUiState {
         timerJob.getAndSet(null)?.cancel()
-        bufferedBeats.clear()
+        extensionCoordinator.clearBeats()
         isFinalizingMeasurement.set(false)
         if (!_uiState.value.isRrStreamAvailable) {
             cancelRrStalenessWatchdog()
@@ -753,7 +753,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
      * (`REQ-PER-032.3`, `REQ-HRV-049.2`, `REQ-HRV-052.1`).
      */
     fun handleRrBeat(event: RrBeatEvent) {
-        val hasValidRrMs = event.rrMs > 0.0 && event.rrMs.isFinite()
+        val hasValidRrMs = !RrBeatNormalization.isOutOfPhysiologicalRange(event.rrMs)
         val hr = if (hasValidRrMs) (MS_PER_MINUTE / event.rrMs).roundToInt() else null
         val hasValidLiveBeat = hasValidRrMs && event.artifactFlag != RrBeatEvent.ARTIFACT_GAP
 
@@ -789,7 +789,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         val isActivePhase = entryPhase == MorningHrvPhase.MEASURING || entryPhase == MorningHrvPhase.EXTENDING
         if (!isActivePhase || !isFinalizingMeasurement.compareAndSet(false, true)) return
         try {
-            val beats = bufferedBeats.toList()
+            val beats = extensionCoordinator.snapshotBeats()
             if (beats.isEmpty()) {
                 _uiState.update {
                     it.copy(
@@ -800,7 +800,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                         currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
                         isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
                         errorMessageResId = R.string.morning_hrv_error_no_rr,
-                        errorMessage = "No RR intervals recorded. Please check heart rate sensor connection."
+                        errorMessage = null
                     )
                 }
                 autoSaveStandaloneWellnessIfEdited()

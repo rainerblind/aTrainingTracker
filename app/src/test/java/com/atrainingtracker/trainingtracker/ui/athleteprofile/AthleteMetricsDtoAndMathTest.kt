@@ -473,4 +473,29 @@ class AthleteMetricsDtoAndMathTest {
         assertEquals(AthleteMetricType.LTHR_RUN_BPM, batch[0].metricType)
         assertEquals(AthleteMetricType.LT1_PWR_BIKE_WATTS, batch[1].metricType)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2825.2")
+    fun `formatters and derived math safely guard NaN and Infinity without throwing (TST-UI-2825_2)`() {
+        val nonFinite = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        for (v in nonFinite) {
+            assertNull(AthleteMetricsPlotMath.safeRoundToIntOrNull(v))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatHrRestValue(v))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatFtpValue(v))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatCpValue(v))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatWeightValue(v, isImperial = false))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatWeightValue(v, isImperial = true))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatWPrimeValue(v))
+            assertEquals(AthleteMetricsPlotMath.NON_FINITE_FALLBACK, AthleteMetricsPlotMath.formatPowerToWeightValue(v))
+            assertNull(AthleteMetricsPlotMath.computeCurrentPowerToWeight(v, 70.0))
+            assertNull(AthleteMetricsPlotMath.computeCurrentPowerToWeight(280.0, v))
+        }
+        val series = AthleteMetricsPlotMath.computeDerivedPowerToWeightSeries(
+            listOf(
+                AthleteMetricEntry(1L, 1_700_000_000_000L, AthleteMetricType.WEIGHT_KG, Double.POSITIVE_INFINITY),
+                AthleteMetricEntry(2L, 1_700_000_001_000L, AthleteMetricType.FTP_WATTS, Double.NaN)
+            )
+        )
+        assertTrue(series.isEmpty())
+    }
 }

@@ -517,24 +517,34 @@ private fun WellnessTrendLegendRow(
             )
         }
         if (visibility.showContextTags) {
-            WellnessAlcoholScaleLegendItem(palette = palette)
-            WellnessLegendItem(
-                color = palette.tagSick,
-                label = stringResource(R.string.morning_hrv_tag_sick),
-                isBar = false
-            )
-            WellnessLegendItem(
-                color = palette.tagTravel,
-                label = stringResource(R.string.morning_hrv_tag_travel),
-                isBar = false
-            )
-            WellnessLegendItem(
-                color = palette.tagRest,
-                label = stringResource(R.string.morning_hrv_tag_rest),
-                isBar = false
-            )
+            WellnessContextTagLegendItems(palette = palette)
         }
     }
+}
+
+@Composable
+private fun WellnessContextTagLegendItems(palette: TTColor.WellnessChartPalette) {
+    WellnessAlcoholScaleLegendItem(palette = palette)
+    WellnessLegendItem(
+        color = palette.tagSick,
+        label = stringResource(R.string.morning_hrv_tag_sick),
+        isBar = false
+    )
+    WellnessLegendItem(
+        color = palette.tagInjured,
+        label = stringResource(R.string.morning_hrv_tag_injured),
+        isBar = false
+    )
+    WellnessLegendItem(
+        color = palette.tagTravel,
+        label = stringResource(R.string.morning_hrv_tag_travel),
+        isBar = false
+    )
+    WellnessLegendItem(
+        color = palette.tagRest,
+        label = stringResource(R.string.morning_hrv_tag_rest),
+        isBar = false
+    )
 }
 
 @Composable
@@ -649,7 +659,7 @@ private fun WellnessEmptyStateCard(
 private fun sampleWellnessEntries(endDate: LocalDate): List<HrvReadinessEntry> = listOf(
     sampleEntry(1L, endDate.minusDays(5), 470, (22 * 60 + 50) to (6 * 60 + 40), Triple(4, 5, 2), "Rest"),
     sampleEntry(2L, endDate.minusDays(4), 385, (23 * 60 + 55) to (6 * 60 + 20), Triple(2, 3, 4), "Alcohol:3,Travel"),
-    sampleEntry(3L, endDate.minusDays(2), 440, null, Triple(4, 4, 3), "Alcohol:1"),
+    sampleEntry(3L, endDate.minusDays(2), 440, null, Triple(4, 4, 3), "Alcohol:1,Injured:s=2;d=knee"),
     sampleEntry(4L, endDate, 495, (22 * 60 + 30) to (6 * 60 + 45), Triple(5, 4, 1), "Alcohol:4+,Sick")
 )
 

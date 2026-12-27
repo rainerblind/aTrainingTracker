@@ -94,7 +94,10 @@ class AthleteProfileViewModelCardioPowerTest {
 
         val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
         every { mockTuningDataStore.tuningConfigFlow } returns flowOf(
-            TuningConfig(enableCardioPowerDynamics = true)
+            TuningConfig(
+                enablePmcModel = true,
+                enableCardioPowerDynamics = true
+            )
         )
         mockkObject(TuningPreferencesDataStore.Companion)
         every { TuningPreferencesDataStore.getInstance(any()) } returns mockTuningDataStore

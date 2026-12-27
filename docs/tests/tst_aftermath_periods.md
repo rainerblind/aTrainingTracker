@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.154  
+**Version**: 1.0.156  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 105
+**Total Tests**: 106
 
 ---
 
@@ -2072,6 +2072,24 @@
 
 ---
 
+### TST-HRV-060: **Morning HRV Concurrency Hygiene, Lossless Wellness Merge, Incremental Causal Parity, Non-Fabricating History Edit & Wellness `Injured` Chart Verification Suite** (`ATT-10264`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-060` (`REQ-HRV-060.1`–`REQ-HRV-060.4`)
+- **Component**: `RrArtifactFilter.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvContextTagCoordinator.kt`, `MorningHrvWellnessPersistenceHelper.kt`, `MorningHrvExtensionCoordinator.kt`, `MorningHrvHistoryEditDialog.kt`, `MorningWellnessTrendModel.kt`, `MorningWellnessTrendChart.kt`, `MorningWellnessTrendCard.kt`, `Color.kt`, `RrArtifactFilterTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvSleepViewModelTest.kt`, `MorningHrvStructuredTagsViewModelTest.kt`, `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvAdaptiveExtensionViewModelTest.kt`, `MorningHrvHistoryEditDialogTest.kt`, `MorningWellnessTrendProjectorTest.kt`, `MorningWellnessTrendUiTest.kt`
+- **Verification Evidence**: `docs/engineering/test_evidence/tickets/ATT-10264/manifest.json` (`164/164` PASS across `12` suites, `:app:detekt` `0` issues, live `emulator-5554` `APP_PID=18473`, `CRASH_COUNT=0`)
+- **Jira**: `ATT-10264`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `N/A - 0 new string keys (reuses existing 9/9 localized morning_hrv_tag_injured, morning_hrv_error_no_rr, morning_hrv_extension_aborted_dropout; removes hardcoded English errorMessage fallbacks)`
+- **Test Description**:
+  1. *Coroutine Cancellation Propagation, Service Unbind & Transient Carry-Over Recovery (`TST-HRV-060.1`)*: Verify `@Tst("TST-HRV-060.1")` unit tests across `MorningHrvCheckViewModelTest`, `MorningHrvSleepViewModelTest`, and `MorningHrvStructuredTagsViewModelTest` confirming `CancellationException` propagates out of `launchHealthConnectHrvImport`, `launchInitialLoads` (`lastSleepTimesFlow`), `persistLastSleepTimesIfApplicable`, and `loadPriorCarryOverAsync`; `onCleared()` unbinds `BANALServiceRepository`; and transient error/cancellation in `loadPriorCarryOverAsync` clears `priorCarryOverLoading` without latching `priorCarryOverLoaded = true` so subsequent tag toggles retry and hydrate carry-over.
+  2. *Lossless Disabled-Column Merge, Physiological RR Bounds, Bit-Exact Incremental Causal Filtering & Resource-Only Errors (`TST-HRV-060.2`)*: Verify `@Tst("TST-HRV-060.2")` unit tests in `RrArtifactFilterTest`, `MorningHrvAutoSaveAndWellnessDecouplingTest`, `MorningHrvCheckViewModelTest`, and `MorningHrvAdaptiveExtensionViewModelTest` confirming in-place wellness/HRV merges preserve stored disabled columns (while enabled `DURATION_SLIDER` still nulls bedtime/wake), non-finite/out-of-range RR intervals (`0.0`, `1e-300`, `50.0`, `NaN`, `Infinity`, `5000.0`) never crash or overflow BPM/SDNN, pure-JVM incremental live causal tracking matches `filterLiveCausal()` bit-for-bit across `1..180` beat streams (clean, gap, ectopic, short-merge, missed-split) without per-beat full-buffer copies, and error states set `errorMessage == null` alongside localized `errorMessageResId`.
+  3. *Non-Fabricating History Edit Backfill, Config Recomposition Stability, Verbatim Unknown Tags & Safe Locale (`TST-HRV-060.3`)*: Verify `@Tst("TST-HRV-060.3")` unit and Robolectric Compose UI tests in `MorningHrvHistoryEditDialogTest` confirming HRV-only edits touching only context tags or energy leave untouched sleep/ratings `null`, explicit sleep/rating edits persist only those edited dimensions, live `config` updates preserve unsaved draft edits (`remember(entry.id)`), unknown structured tags (`"Caffeine:s=2;d=late;n=double%20shot"`) round-trip verbatim, and `formatHrvHistoryMetricsSummary` formats via `LocalConfiguration.current.safePrimaryLocale()`.
+  4. *Wellness Chart `Injured` Projection, Distinct Glyph/Compact Dots, Legend Parity & Multi-Theme/Locale Visual Audit (`TST-HRV-060.4`)*: Verify `@Tst("TST-HRV-060.4")` tests in `MorningWellnessTrendProjectorTest`, `MorningWellnessTrendUiTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` confirming `hasInjured` / `hasAnyContextTag` projection (including Injured-only days), distinct Light/Dark/AMOLED `TTColor` token, dedicated Canvas glyph and 4-tag compact-dot layout, localized `morning_hrv_tag_injured` legend item with zero overflow across `de`/`pl`/`es`/`fr` (`360.dp @ 1.3x`), `Rule 8.5` PNG visual audit via `read_file`, and live `emulator-5554` verification (`CRASH_LOG=0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2228,3 +2246,5 @@
 | `1.0.152` | 2026-12-26 | Lane 1 Author (`ATT-10269`, `--as agent1`) | `ATT-10269` | Promoted `TST-SPT-014` (`.1`–`.3`, symmetric with `REQ-SPT-010` `v1.0.142`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-014.*")` citations across `SportingJourneyShareSheetUiTest` (`5/5`), `SportingJourneyPhotoStripTest` (`1/1`), `SportingJourneyCardRendererTest` (`5/5`), `SportingJourneyShareDispatchTest` (`5/5`), `SportingJourneyShareHelperTest` (`5/5`), `SportingJourneyViewModelTest` (`5/5`), `SportingJourneyRepositoryTest` (`15/15`), all sibling `ui.sportingjourney.*`, `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `190/190` PASS across `25` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` & live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10269/`). |
 | `1.0.153` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Added `[Planned]` `TST-SPT-015` (`.1`–`.3`, symmetric with `REQ-SPT-011` `v1.0.143`) specifying unit, Robolectric SQLite/Canvas, Compose UI, and 9-locale parity verification for standalone `RaceResults` badge parity, shared `evaluateRacePlacement`, compact-height/`130%` Canvas `coerceIn` safety, `NaN`/`Infinity` guards, Power+Speed EF cohort visibility/switcher, reactive `SP_UNITS` observation, canonical formatters, `pointerInput(Unit)` stability, and `ExplorerRitualGemCard` clamping. |
 | `1.0.154` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Promoted `TST-SPT-015` (`.1`–`.3`, symmetric with `REQ-SPT-011` `v1.0.144`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-015.*")` citations across `SportingJourneyRepositoryTest` (`16/16`), `SportingJourneyCalculatorTest` (`28/28`), `SportingJourneyTelemetryRepositoryTest` (`4/4`), `SportingJourneyChartsUiTest` (`8/8`), `SportingJourneyTelemetryUiTest` (`7/7`), `SportingJourneyViewModelTest` (`6/6`), `SportingJourneyScreenUiTest` (`7/7`), sibling `ui.sportingjourney.*`, `SpeedFormatterTest` (`3/3`), `PaceFormatterTest` (`5/5`), `DistanceFormatterTest` (`3/3`), `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `211/211` PASS across `28` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` Compose + live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10270/`). |
+| `1.0.155` | 2026-12-27 | Lane 2 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Added `[Planned]` `TST-HRV-060` (`.1`–`.4`, symmetric with `REQ-HRV-060` `v1.0.145`) specifying pure-JVM DSP parity, coroutine cancellation/unbind/carry-over retry, lossless disabled-column merge, physiological RR-to-BPM/SDNN bounds, non-fabricating history edit & verbatim unknown tags, and Wellness chart `Injured` tag/legend unit, Robolectric Compose UI, `Rule 8.5` PNG, and live `emulator-5554` verification. |
+| `1.0.156` | 2026-12-27 | Lane 1 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Promoted `TST-HRV-060` (`.1`–`.4`, symmetric with `REQ-HRV-060` `v1.0.146`) to `[Verified]` with verbatim passing `@Tst("TST-HRV-060.*")` citations across `RrArtifactFilterTest` (`11/11`), `MorningHrvCheckViewModelTest` (`37/37`), `MorningHrvSleepViewModelTest` (`15/15`), `MorningHrvStructuredTagsViewModelTest` (`5/5`), `MorningHrvAutoSaveAndWellnessDecouplingTest` (`19/19`), `MorningHrvAdaptiveExtensionViewModelTest` (`13/13`), `MorningHrvHistoryEditDialogTest` (`12/12`), `MorningWellnessTrendProjectorTest` (`8/8`), `MorningWellnessTrendUiTest` (`7/7`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`7/7`), and `ArchitectureConformanceContractTest` (`18/18`) — `164/164` PASS across `12` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `4` `Rule 8.5` PNGs audited via `read_file`, live `emulator-5554` verification (`APP_PID=18473`, `CRASH_COUNT=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10264/`). |

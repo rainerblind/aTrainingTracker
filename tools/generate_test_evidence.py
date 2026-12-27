@@ -559,6 +559,12 @@ CRITICAL_SUBSYSTEMS = {
         "line_floor": 70.0,
         "branch_floor": 55.0,
     },
+    "ui_map": {
+        "name": "Critical Map & Telemetry UI",
+        "packages": ["com.atrainingtracker.trainingtracker.ui.map"],
+        "line_floor": 60.0,
+        "branch_floor": 45.0,
+    },
 }
 
 GROUP_B_MANUAL_NFRS = [

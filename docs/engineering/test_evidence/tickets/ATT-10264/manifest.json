@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "509310e6654502b398aa23fe1704bcf3dab3cefd",
+  "files": {
+    "evidence_summary.json": "130939c4508f29144019b87c02caea0ce0d9cccf043b5cc73d8b7f6ff0273bb9",
+    "junit_summary.json": "cba96feb5dd6cb195a65c96d245e03b9c235e557f9a4d202405ffad17ea3cead",
+    "screenshots/ATT-10264_history_edit_dialog_de_light.png": "19331c1298bedae412c6377ff22c5430c9599b2d38704c407eda2e4174838bbe",
+    "screenshots/ATT-10264_history_edit_dialog_en_light.png": "9868e46c97a537c88c86e3bd727ee56c1e58c027c4ee6c19607306123f4de785",
+    "screenshots/ATT-10264_wellness_injured_28d_light_pl.png": "510abba2eb84bf9632d2fddbd2ef72f97d7269d3ffa809f17709e98f2767afd8",
+    "screenshots/ATT-10264_wellness_injured_7d_amoled_de.png": "c20fc828b941b92c2083fdb0613cff28254ec69cbb629910ef77d5a3d80dde84",
+    "screenshots/ATT-10264_wellness_injured_7d_light_en.png": "7be0d76b035060aa43f024dc0a082b6b6a4a3ebd4699883c39714d3dc4f80330"
+  },
+  "generated_by": {
+    "script_sha256": "7e299a40535f8b57c1d4e356ed48319a375a42909458bd8f421372c3c517fb5a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "06e4b735023cb59226d2466ebea45b56793304d4",
+  "integrated_source_tree_sha": "e13a82b92624cd2f3e995db93a705bb713d3159b94e12cb52cff4eb633f84b02",
+  "integrated_sprint": "sprint/2026-12-27_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "509310e6654502b398aa23fe1704bcf3dab3cefd",
+  "run_started_utc": "2026-12-27T16:12:33.154569+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10264"
+}

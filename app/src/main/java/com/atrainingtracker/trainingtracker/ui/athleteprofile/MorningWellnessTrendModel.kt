@@ -92,6 +92,7 @@ data class MorningWellnessDayPoint(
     val alcoholIsPlus: Boolean = false,
     val alcoholIntensity: AlcoholIntensity? = null,
     val hasSick: Boolean = false,
+    val hasInjured: Boolean = false,
     val hasTravel: Boolean = false,
     val hasRest: Boolean = false,
     val rawContextTags: String? = null
@@ -109,7 +110,7 @@ data class MorningWellnessDayPoint(
         }
 
     val hasAnyContextTag: Boolean
-        get() = hasAlcohol || hasSick || hasTravel || hasRest
+        get() = hasAlcohol || hasSick || hasInjured || hasTravel || hasRest
 
     companion object {
         private const val MINUTES_PER_HOUR = 60f
@@ -343,6 +344,7 @@ object MorningWellnessTrendProjector {
             alcoholIsPlus = alcoholTag?.isPlus == true,
             alcoholIntensity = alcoholTag?.let { classifyAlcoholIntensity(it.count) },
             hasSick = tags.any { it.key.equals(HrvContextTagCodec.TAG_SICK, ignoreCase = true) },
+            hasInjured = tags.any { it.key.equals(HrvContextTagCodec.TAG_INJURED, ignoreCase = true) },
             hasTravel = tags.any { it.key.equals(HrvContextTagCodec.TAG_TRAVEL, ignoreCase = true) },
             hasRest = tags.any { it.key.equals(HrvContextTagCodec.TAG_REST, ignoreCase = true) },
             rawContextTags = if (visibility.showContextTags) entry.contextTags else null

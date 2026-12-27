@@ -18,59 +18,130 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
-import org.junit.Assert.assertNotNull
+import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural and architectural contract tests for [MapDetailLayout] and [ElevationProfile]
- * verifying the persistent floating [ScrubbingTelemetryBadge] overlay pinned above scrollable graphs
- * (TST-UI-200.1 / REQ-UI-241 / ATT-2016).
+ * Behavioral Robolectric Compose UI contract tests for [MapDetailLayout] and [ElevationProfile]
+ * verifying that `MapDetailLayout` suppresses `ElevationProfile`'s internal badge and pins a
+ * single floating [ScrubbingTelemetryBadge] at top-end above the scrollable lower charts
+ * (TST-UI-200.1 / REQ-UI-241 / TST-UI-205; REQ-UI-2824.1).
  */
-// Linked test specs: TST-UI-205
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class MapDetailLayoutScrubbingBadgeContractTest {
 
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun samplePath(): List<PathPoint> = listOf(
+        PathPoint(distance = 0.0, latLng = LatLng(48.13, 11.57), altitude = 500.0, timeSec = 0L, hr = 132, power = 190, speedMps = 7.0),
+        PathPoint(distance = 150.0, latLng = LatLng(48.135, 11.575), altitude = 515.0, timeSec = 20L, hr = 156, power = 250, speedMps = 7.5),
+        PathPoint(distance = 300.0, latLng = LatLng(48.14, 11.58), altitude = 530.0, timeSec = 40L, hr = 165, power = 280, speedMps = 8.0)
+    )
+
     @Test
-    fun testElevationProfile_declaresShowScrubbingBadgeParameterWithDefaultTrue() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt class must exist", clazz)
-        val methods = clazz.declaredMethods.filter { it.name.startsWith("ElevationProfile") }
-        assertTrue("ElevationProfile composable methods must exist", methods.isNotEmpty())
+    @Tst("TST-UI-2824.1")
+    fun testElevationProfile_showScrubbingBadgeParameterControlsInternalBadgeVisibility() {
+        val path = samplePath()
+        var showBadge by mutableStateOf(true)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                ElevationProfile(
+                    pathPoints = path,
+                    currentDistance = 150.0,
+                    showZoomControls = true,
+                    showScrubbingBadge = showBadge,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("scrubbing_telemetry_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("156 bpm", substring = true).assertIsDisplayed()
+
+        composeRule.runOnUiThread { showBadge = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scrubbing_telemetry_badge").assertDoesNotExist()
     }
 
     @Test
-    fun testElevationProfile_internalBadgeGatedByShowScrubbingBadge() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.ElevationProfileKt")
-        assertNotNull("ElevationProfileKt class must exist", clazz)
-    }
+    @Tst("TST-UI-2824.1")
+    fun testMapDetailLayout_suppressesInternalBadgeAndPinsSingleFloatingBadgeAtTopEndWithZones() {
+        val hrThresholds = HeartRateZoneThresholds(120, 140, 160, 175)
+        val powerThresholds = PowerZoneThresholds(138, 188, 225, 263, 300, 375)
 
-    @Test
-    fun testMapDetailLayout_suppressesInternalBadgeInElevationProfile() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
-    }
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                MapDetailLayout(
+                    bSportType = BSportType.BIKE,
+                    zoomFocus = MapZoomFocus.FIT_PRIMARY,
+                    activeScrubPath = samplePath(),
+                    displayOptions = MapDetailDisplayOptions(
+                        useStatusBarsPadding = false,
+                        showHeader = false,
+                        showMap = false,
+                        showElevationProfile = true,
+                        showZoomControls = true,
+                        showTelemetryCharts = true
+                    ),
+                    analyticsOptions = MapDetailAnalyticsOptions(
+                        externalScrubDistance = 150.0,
+                        hrZoneThresholds = hrThresholds,
+                        powerZoneThresholds = powerThresholds
+                    ),
+                    header = { Text("Badge Header") }
+                )
+            }
+        }
+        composeRule.waitForIdle()
 
-    @Test
-    fun testMapDetailLayout_anchorsScrubbingTelemetryBadgeAtTopEnd() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
-    }
+        // Strictly one unified badge (internal ElevationProfile badge is suppressed)
+        composeRule.onAllNodesWithTag("scrubbing_telemetry_badge").assertCountEquals(1)
+        val badgeBounds = composeRule.onNodeWithTag("scrubbing_telemetry_badge").getBoundsInRoot()
+        val toolbarBounds = composeRule.onNodeWithTag("global_telemetry_zoom_toolbar").getBoundsInRoot()
 
-    @Test
-    fun testMapDetailLayout_unifiesToolbarAndLowerColumnInSharedBox() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
-    }
-
-    @Test
-    fun testMapDetailLayout_hoistsScrubbingPointAndAltitudeWithTracklessSupport() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
-    }
-
-    @Test
-    fun testMapDetailLayout_memoizesHeartRateAndPowerThresholds() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutKt")
-        assertNotNull("MapDetailLayoutKt class must exist", clazz)
+        assertTrue(
+            "Floating badge (${badgeBounds.right}) must align toward top-end within toolbar band",
+            badgeBounds.right > 250.dp && badgeBounds.top <= toolbarBounds.bottom
+        )
+        composeRule.onNode(
+            hasText("156 bpm", substring = true) and hasAnyAncestor(hasTestTag("scrubbing_telemetry_badge"))
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasText("250 W", substring = true) and hasAnyAncestor(hasTestTag("scrubbing_telemetry_badge"))
+        ).assertIsDisplayed()
     }
 }

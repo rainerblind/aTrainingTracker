@@ -73,7 +73,14 @@ internal class MorningHrvSleepCoordinator(
         ioDispatcher: CoroutineDispatcher
     ) {
         scope.launch(mainDispatcher) {
-            val savedTimes = runCatching { tuningDataStore.lastSleepTimesFlow.firstOrNull() }.getOrNull()
+            val savedTimes = try {
+                tuningDataStore.lastSleepTimesFlow.firstOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Reading last sleep times omitted: ${e.message}")
+                null
+            }
             synchronized(lock) {
                 if (savedTimes != null) {
                     lastSavedSleepTimes.set(
@@ -241,6 +248,8 @@ internal class MorningHrvSleepCoordinator(
         lastSavedSleepTimes.set(normBed to normWake)
         try {
             tuningDataStore.saveLastSleepTimes(normBed, normWake)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Persisting last sleep times omitted: ${e.message}")
         }

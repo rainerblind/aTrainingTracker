@@ -1096,4 +1096,65 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             assertEquals(ENERGY_FIVE, preservedAfterDiscard.morningEnergy1To5)
             assertTrue(vm4.uiState.value.isWellnessSaved)
         }
+
+    @Test
+    @Tst("TST-HRV-060.2")
+    fun testInPlaceMerge_preservesDisabledWellnessColumnsWithoutWiping_TST_HRV_060_2() =
+        runTest(testDispatcher) {
+            val existingId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = System.currentTimeMillis(),
+                    dateIso = LocalDate.now().toString(),
+                    timezoneId = "UTC",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = SLEEP_DURATION_EDITED_MIN,
+                    sleepBedtimeMin = 23 * 60,
+                    sleepWakeMin = 7 * 60,
+                    sleepQuality1To5 = SLEEP_QUALITY_FOUR,
+                    morningEnergy1To5 = ENERGY_FIVE,
+                    muscleSoreness1To5 = SORENESS_TWO,
+                    contextTags = "Alcohol:2,Travel"
+                )
+            )
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+            // Disable sleep, muscle soreness, and context tags — keep only morning energy enabled
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = false,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = false,
+                enableContextTags = false
+            )
+            assertEquals(existingId, vm.uiState.value.savedWellnessEntryId)
+
+            vm.setMorningEnergy(ENERGY_THREE)
+            assertEquals(existingId, vm.saveStandaloneWellness())
+            advanceUntilIdle()
+
+            val afterStandalone = hrvRepository.getEntryById(existingId)!!
+            assertEquals(ENERGY_THREE, afterStandalone.morningEnergy1To5)
+            assertEquals("Disabled sleepDurationMin must not be wiped", SLEEP_DURATION_EDITED_MIN, afterStandalone.sleepDurationMin)
+            assertEquals("Disabled sleepBedtimeMin must not be wiped", 23 * 60, afterStandalone.sleepBedtimeMin)
+            assertEquals("Disabled sleepWakeMin must not be wiped", 7 * 60, afterStandalone.sleepWakeMin)
+            assertEquals("Disabled sleepQuality1To5 must not be wiped", SLEEP_QUALITY_FOUR, afterStandalone.sleepQuality1To5)
+            assertEquals("Disabled muscleSoreness1To5 must not be wiped", SORENESS_TWO, afterStandalone.muscleSoreness1To5)
+            assertEquals("Disabled contextTags must not be wiped", "Alcohol:2,Travel", afterStandalone.contextTags)
+
+            // Also verify in-place HRV completion merge with edited energy preserves disabled columns
+            vm.setMorningEnergy(ENERGY_FIVE)
+            runCleanMeasurementToCompletion(vm)
+            val afterHrvMerge = hrvRepository.getEntryById(existingId)!!
+            assertNotNull(afterHrvMerge.rmssdMs)
+            assertEquals(ENERGY_FIVE, afterHrvMerge.morningEnergy1To5)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, afterHrvMerge.sleepDurationMin)
+            assertEquals(23 * 60, afterHrvMerge.sleepBedtimeMin)
+            assertEquals(7 * 60, afterHrvMerge.sleepWakeMin)
+            assertEquals(SLEEP_QUALITY_FOUR, afterHrvMerge.sleepQuality1To5)
+            assertEquals(SORENESS_TWO, afterHrvMerge.muscleSoreness1To5)
+            assertEquals("Alcohol:2,Travel", afterHrvMerge.contextTags)
+            vm.onCleared()
+        }
 }

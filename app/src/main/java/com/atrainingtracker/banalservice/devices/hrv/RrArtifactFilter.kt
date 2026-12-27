@@ -56,11 +56,24 @@ data class FilterResult(
 )
 
 /**
+ * Incremental live causal artifact summary aligned with [RrArtifactFilter.filterLiveCausal]
+ * (`REQ-HRV-060.2`, `REQ-PER-032.4`).
+ */
+data class LiveCausalSummary(
+    val evaluatedInputCount: Int,
+    val flaggedInputCount: Int,
+    val filteredTotalCount: Int,
+    val filteredArtifactCount: Int,
+    val artifactRatePercent: Double
+)
+
+/**
  * Robust RR interval artifact detection and correction engine implementing the Lipponen & Tarvainen (2019)
  * quartile subspace algorithm pursuant to REQ-TRK-060.2.
  *
  * Provides:
- * - Mode A: Live causal streaming (5-beat look-ahead buffer + 90-beat trailing quartile window).
+ * - Mode A: Live causal streaming (5-beat look-ahead buffer + 90-beat trailing quartile window),
+ *   plus O(1)-per-beat frozen-prefix [LiveCausalTracker] with bit-exact parity to [filterLiveCausal].
  * - Mode B: Post-hoc bidirectional centered window (91-beat centered window for offline / post-workout analysis).
  */
 class RrArtifactFilter(
@@ -76,6 +89,180 @@ class RrArtifactFilter(
         const val LOOKAHEAD_BEATS = 5
         const val MEDIAN_HALF_WINDOW = 5 // 11-beat window: [-5, +5]
         const val QD_WINDOW_SIZE = 91
+        private const val INITIAL_TRACKER_CAPACITY = 128
+        private const val UNSETTLED_MEDIAN_TAIL = MEDIAN_HALF_WINDOW + 1
+        private const val UNSETTLED_CLASSIFICATION_TAIL = MEDIAN_HALF_WINDOW + 1
+        private const val SHORT_MERGE_TOLERANCE_RATIO = 0.3
+        private const val LONG_SPLIT_RATIO = 1.5
+        private const val PERCENT_SCALE = 100.0
+        private const val MAX_GAP_EXPANSION_BEATS = 120
+    }
+
+    /** Creates an incremental pure-JVM live causal artifact tracker with O(1) bounded work per beat. */
+    fun newLiveCausalTracker(): LiveCausalTracker = LiveCausalTracker()
+
+    /**
+     * Frozen-prefix + bounded unsettled-tail live causal tracker (`REQ-HRV-060.2`, O(1)/beat,
+     * bit-exact parity with [filterLiveCausal]).
+     */
+    inner class LiveCausalTracker {
+        private val beats = ArrayList<RrBeatEvent>(INITIAL_TRACKER_CAPACITY)
+        private var rawRrs = DoubleArray(INITIAL_TRACKER_CAPACITY)
+        private var dRrs = DoubleArray(INITIAL_TRACKER_CAPACITY)
+        private var localMedians = DoubleArray(INITIAL_TRACKER_CAPACITY)
+        private var allMRrs = DoubleArray(INITIAL_TRACKER_CAPACITY)
+        private var classifications = IntArray(INITIAL_TRACKER_CAPACITY)
+        private var th2List = DoubleArray(INITIAL_TRACKER_CAPACITY)
+        private val medianScratch = DoubleArray(2 * MEDIAN_HALF_WINDOW + 1)
+        private val qdScratch = DoubleArray(QD_WINDOW_SIZE + 1)
+        private var commitCursor = 0
+        private var committedEvaluatedInputs = 0
+        private var committedFlaggedInputs = 0
+        private var committedFilteredTotal = 0
+        private var committedFilteredArtifacts = 0
+
+        /** Clears buffered beats and prefix accumulators for a new measurement window. */
+        fun reset() {
+            beats.clear()
+            commitCursor = 0
+            committedEvaluatedInputs = 0
+            committedFlaggedInputs = 0
+            committedFilteredTotal = 0
+            committedFilteredArtifacts = 0
+        }
+
+        /** Appends [event] and returns updated [LiveCausalSummary], or `null` during lookahead warmup. */
+        fun onBeat(event: RrBeatEvent): LiveCausalSummary? {
+            val idx = beats.size
+            val n = idx + 1
+            ensureCapacity(n)
+            beats.add(event)
+            rawRrs[idx] = event.rrMs
+            dRrs[idx] = if (idx > 0) rawRrs[idx] - rawRrs[idx - 1] else 0.0
+            updateTailMedians(n)
+            if (n <= LOOKAHEAD_BEATS) return null
+            val evaluateUntil = n - LOOKAHEAD_BEATS
+            reclassifyUnsettledTail(n, evaluateUntil)
+            advanceCommittedPrefix(evaluateUntil)
+            return foldSummaryWithUnsettledTail(evaluateUntil)
+        }
+
+        private fun ensureCapacity(required: Int) {
+            if (required <= rawRrs.size) return
+            val newCap = max(required, rawRrs.size * 2)
+            rawRrs = rawRrs.copyOf(newCap)
+            dRrs = dRrs.copyOf(newCap)
+            localMedians = localMedians.copyOf(newCap)
+            allMRrs = allMRrs.copyOf(newCap)
+            classifications = classifications.copyOf(newCap)
+            th2List = th2List.copyOf(newCap)
+        }
+
+        private fun updateTailMedians(n: Int) {
+            val startJ = max(0, n - UNSETTLED_MEDIAN_TAIL)
+            for (j in startJ until n) {
+                val med = computeSingleLocalMedian(rawRrs, n, j, medianScratch)
+                localMedians[j] = med
+                allMRrs[j] = rawRrs[j] - med
+            }
+        }
+
+        private fun reclassifyUnsettledTail(n: Int, evaluateUntil: Int) {
+            val startK = max(0, evaluateUntil - UNSETTLED_CLASSIFICATION_TAIL)
+            for (k in startK until evaluateUntil) {
+                val event = beats[k]
+                if (isGapOrOutOfPhysiologicalRange(event)) {
+                    classifications[k] = RrBeatEvent.ARTIFACT_GAP
+                    continue
+                }
+                val qdStart = max(0, k - (QD_WINDOW_SIZE - LOOKAHEAD_BEATS))
+                val qdEnd = min(n, k + LOOKAHEAD_BEATS + 1)
+                val th1 = max(c1 * computeQuartileDeviationWindow(dRrs, qdStart, qdEnd, qdScratch), minThresholdMs)
+                val th2 = max(c2 * computeQuartileDeviationWindow(allMRrs, qdStart, qdEnd, qdScratch), minThresholdMs)
+                th2List[k] = th2
+                classifications[k] = classifyBeat(
+                    rr = event.rrMs,
+                    dRR = dRrs[k],
+                    mRR = allMRrs[k],
+                    nextDRR = if (k + 1 < n) dRrs[k + 1] else 0.0,
+                    prevDRR = if (k > 0) dRrs[k - 1] else 0.0,
+                    th1 = th1,
+                    th2 = th2,
+                    med = localMedians[k],
+                    nextRR = if (k + 1 < n) rawRrs[k + 1] else null,
+                    prevRR = if (k > 0) rawRrs[k - 1] else null
+                )
+            }
+        }
+
+        private fun advanceCommittedPrefix(evaluateUntil: Int) {
+            val settledUntil = max(0, evaluateUntil - MEDIAN_HALF_WINDOW)
+            val safeCommitLimit = max(0, settledUntil - 1)
+            while (commitCursor < safeCommitLimit) {
+                commitCursor = stepBeatCounting(commitCursor, settledUntil) { evalD, flagD, totD, artD ->
+                    committedEvaluatedInputs += evalD
+                    committedFlaggedInputs += flagD
+                    committedFilteredTotal += totD
+                    committedFilteredArtifacts += artD
+                }
+            }
+        }
+
+        private fun foldSummaryWithUnsettledTail(evaluateUntil: Int): LiveCausalSummary? {
+            var evaluated = committedEvaluatedInputs
+            var flagged = committedFlaggedInputs
+            var total = committedFilteredTotal
+            var artifacts = committedFilteredArtifacts
+            var i = commitCursor
+            while (i < evaluateUntil) {
+                i = stepBeatCounting(i, evaluateUntil) { evalD, flagD, totD, artD ->
+                    evaluated += evalD
+                    flagged += flagD
+                    total += totD
+                    artifacts += artD
+                }
+            }
+            if (total <= 0) return null
+            val rate = (artifacts.toDouble() / total) * PERCENT_SCALE
+            return LiveCausalSummary(evaluated, flagged, total, artifacts, rate)
+        }
+
+        private inline fun stepBeatCounting(
+            i: Int,
+            limit: Int,
+            accumulate: (Int, Int, Int, Int) -> Unit
+        ): Int {
+            val event = beats[i]
+            val classification = classifications[i]
+            val med = localMedians[i]
+            return when {
+                classification == RrBeatEvent.ARTIFACT_GAP || isGapOrOutOfPhysiologicalRange(event) -> {
+                    val gapCount = computeGapBeatCount(event, med)
+                    accumulate(1, 1, gapCount, gapCount)
+                    i + 1
+                }
+                classification == RrBeatEvent.ARTIFACT_SHORT -> {
+                    val nextIndex = i + 1
+                    val canMerge = nextIndex < limit && (
+                        classifications[nextIndex] == RrBeatEvent.ARTIFACT_SHORT ||
+                            abs(event.rrMs + beats[nextIndex].rrMs - med) <= SHORT_MERGE_TOLERANCE_RATIO * med
+                        )
+                    accumulate(if (canMerge) 2 else 1, if (canMerge) 2 else 1, 1, 1)
+                    if (canMerge) i + 2 else i + 1
+                }
+                classification == RrBeatEvent.ARTIFACT_MISSED ||
+                    (classification == RrBeatEvent.ARTIFACT_LONG && event.rrMs >= LONG_SPLIT_RATIO * med) -> {
+                    val k = computeSplitBeatCount(event.rrMs, med)
+                    accumulate(1, 1, k, k)
+                    i + 1
+                }
+                else -> {
+                    val flagged = if (classification != RrBeatEvent.ARTIFACT_NORMAL) 1 else 0
+                    accumulate(1, flagged, 1, flagged)
+                    i + 1
+                }
+            }
+        }
     }
 
     /**
@@ -210,19 +397,8 @@ class RrArtifactFilter(
         while (i < limit) {
             val event = beats[i]
             if (classifications[i] == RrBeatEvent.ARTIFACT_GAP || isGapOrOutOfPhysiologicalRange(event)) {
-                val rawMed = localMedians[i]
-                val safeMed = if (rawMed.isFinite() &&
-                    rawMed in RrBeatNormalization.MIN_RR_MS..RrBeatNormalization.MAX_RR_MS
-                ) {
-                    rawMed
-                } else {
-                    RrBeatNormalization.DEFAULT_REFERENCE_RR_MS
-                }
-                val gapCount = when {
-                    event.gapBeats > 0 -> event.gapBeats + 1
-                    event.rrMs > RrBeatNormalization.MAX_RR_MS -> max(2, (event.rrMs / safeMed).roundToInt())
-                    else -> 1
-                }
+                val safeMed = resolveSafeMedian(localMedians[i])
+                val gapCount = computeGapBeatCount(event, localMedians[i])
                 inputFlags[i] = RrBeatEvent.ARTIFACT_GAP
                 inputGaps[i] = max(event.gapBeats, gapCount - 1)
                 val splitRaw = event.rrMs / gapCount
@@ -274,7 +450,7 @@ class RrArtifactFilter(
             if (classification == RrBeatEvent.ARTIFACT_MISSED ||
                 (classification == RrBeatEvent.ARTIFACT_LONG && event.rrMs >= 1.5 * med)
             ) {
-                val k = max(2, (event.rrMs / med).roundToInt())
+                val k = computeSplitBeatCount(event.rrMs, med)
                 inputFlags[i] = classification
                 inputGaps[i] = k - 1
                 val splitRr = event.rrMs / k
@@ -310,10 +486,29 @@ class RrArtifactFilter(
         )
     }
 
-    private fun isGapOrOutOfPhysiologicalRange(event: RrBeatEvent): Boolean {
-        return event.artifactFlag == RrBeatEvent.ARTIFACT_GAP ||
-            RrBeatNormalization.isOutOfPhysiologicalRange(event.rrMs)
+    private fun resolveSafeMedian(rawMed: Double): Double =
+        if (rawMed.isFinite() && rawMed in RrBeatNormalization.MIN_RR_MS..RrBeatNormalization.MAX_RR_MS) {
+            rawMed
+        } else {
+            RrBeatNormalization.DEFAULT_REFERENCE_RR_MS
+        }
+
+    private fun computeGapBeatCount(event: RrBeatEvent, rawMed: Double): Int = when {
+        event.gapBeats > 0 -> (event.gapBeats + 1).coerceAtMost(MAX_GAP_EXPANSION_BEATS)
+        event.rrMs.isFinite() && event.rrMs > RrBeatNormalization.MAX_RR_MS ->
+            computeSplitBeatCount(event.rrMs, rawMed)
+        else -> 1
     }
+
+    private fun computeSplitBeatCount(rrMs: Double, rawMed: Double): Int =
+        if (rrMs.isFinite()) {
+            (rrMs / resolveSafeMedian(rawMed)).roundToInt().coerceIn(2, MAX_GAP_EXPANSION_BEATS)
+        } else {
+            2
+        }
+
+    private fun isGapOrOutOfPhysiologicalRange(event: RrBeatEvent): Boolean =
+        event.artifactFlag == RrBeatEvent.ARTIFACT_GAP || RrBeatNormalization.isOutOfPhysiologicalRange(event.rrMs)
 
     private fun classifyBeat(
         rr: Double,
@@ -369,18 +564,27 @@ class RrArtifactFilter(
         val medians = DoubleArray(n)
         val scratch = DoubleArray(2 * MEDIAN_HALF_WINDOW + 1)
         for (i in 0 until n) {
-            val start = max(0, i - MEDIAN_HALF_WINDOW)
-            val end = min(n, i + MEDIAN_HALF_WINDOW + 1)
-            val len = end - start
-            System.arraycopy(series, start, scratch, 0, len)
-            Arrays.sort(scratch, 0, len)
-            medians[i] = if (len % 2 == 1) {
-                scratch[len / 2]
-            } else {
-                (scratch[len / 2 - 1] + scratch[len / 2]) / 2.0
-            }
+            medians[i] = computeSingleLocalMedian(series, n, i, scratch)
         }
         return medians
+    }
+
+    private fun computeSingleLocalMedian(
+        series: DoubleArray,
+        n: Int,
+        index: Int,
+        scratch: DoubleArray
+    ): Double {
+        val start = max(0, index - MEDIAN_HALF_WINDOW)
+        val end = min(n, index + MEDIAN_HALF_WINDOW + 1)
+        val len = end - start
+        System.arraycopy(series, start, scratch, 0, len)
+        Arrays.sort(scratch, 0, len)
+        return if (len % 2 == 1) {
+            scratch[len / 2]
+        } else {
+            (scratch[len / 2 - 1] + scratch[len / 2]) / 2.0
+        }
     }
 
     private fun computeQuartileDeviationWindow(
@@ -390,21 +594,15 @@ class RrArtifactFilter(
         scratch: DoubleArray
     ): Double {
         val len = end - start
-        if (len < 4) {
-            return minThresholdMs / c1
-        }
+        if (len < 4) return minThresholdMs / c1
         val buf = if (len <= scratch.size) scratch else DoubleArray(len)
         System.arraycopy(values, start, buf, 0, len)
         Arrays.sort(buf, 0, len)
-        val q1 = percentileArray(buf, len, 0.25)
-        val q3 = percentileArray(buf, len, 0.75)
-        return (q3 - q1) / 2.0
+        return (percentileArray(buf, len, 0.75) - percentileArray(buf, len, 0.25)) / 2.0
     }
 
     internal fun computeQuartileDeviation(values: List<Double>): Double {
-        if (values.size < 4) {
-            return minThresholdMs / c1
-        }
+        if (values.size < 4) return minThresholdMs / c1
         val arr = DoubleArray(values.size) { values[it] }
         return computeQuartileDeviationWindow(arr, 0, arr.size, arr)
     }

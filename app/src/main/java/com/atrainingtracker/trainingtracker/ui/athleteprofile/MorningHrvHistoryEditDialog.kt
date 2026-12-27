@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagBadgesRow
@@ -104,7 +106,12 @@ internal data class MorningHrvWellnessEditDraft(
     val preservedUnknownTags: Set<String>,
     val alcoholPortions: Int?,
     val injuredDetails: StructuredHrvTagDetails? = null,
-    val sickDetails: StructuredHrvTagDetails? = null
+    val sickDetails: StructuredHrvTagDetails? = null,
+    val sleepDurationEdited: Boolean = false,
+    val sleepQualityEdited: Boolean = false,
+    val morningEnergyEdited: Boolean = false,
+    val muscleFeelEdited: Boolean = false,
+    val contextTagsEdited: Boolean = false
 ) {
     fun toggleContextTag(tagKey: String): MorningHrvWellnessEditDraft {
         val updatedTags = if (tagKey in selectedContextTags) {
@@ -134,9 +141,13 @@ internal data class MorningHrvWellnessEditDraft(
             selectedContextTags = updatedTags,
             alcoholPortions = updatedPortions,
             injuredDetails = updatedInjured,
-            sickDetails = updatedSick
+            sickDetails = updatedSick,
+            contextTagsEdited = true
         )
     }
+
+    fun withAlcoholPortions(portions: Int): MorningHrvWellnessEditDraft =
+        copy(alcoholPortions = portions, contextTagsEdited = true)
 
     fun withStructuredTagDetails(
         tagKey: String,
@@ -149,18 +160,31 @@ internal data class MorningHrvWellnessEditDraft(
         )
         return when {
             tagKey.equals(HrvContextTagCodec.TAG_INJURED, ignoreCase = true) ->
-                copy(injuredDetails = sanitized)
+                copy(injuredDetails = sanitized, contextTagsEdited = true)
             tagKey.equals(HrvContextTagCodec.TAG_SICK, ignoreCase = true) ->
-                copy(sickDetails = sanitized)
+                copy(sickDetails = sanitized, contextTagsEdited = true)
             else -> this
         }
     }
+
+    fun withSleepDuration(minutes: Int): MorningHrvWellnessEditDraft =
+        copy(sleepDurationMin = minutes, sleepDurationEdited = true)
+
+    fun withSleepQuality(score: Int): MorningHrvWellnessEditDraft =
+        copy(sleepQuality1To5 = score, sleepQualityEdited = true)
+
+    fun withMorningEnergy(score: Int): MorningHrvWellnessEditDraft =
+        copy(morningEnergy1To5 = score, morningEnergyEdited = true)
+
+    fun withMuscleFeel(feel: Int): MorningHrvWellnessEditDraft =
+        copy(muscleFeel1To5 = feel, muscleFeelEdited = true)
 
     fun withBedtime(minutes: Int): MorningHrvWellnessEditDraft {
         val normBed = SleepScheduleMath.normalizeMinutes(minutes)
         return copy(
             sleepBedtimeMin = normBed,
-            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(normBed, sleepWakeMin)
+            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(normBed, sleepWakeMin),
+            sleepDurationEdited = true
         )
     }
 
@@ -168,7 +192,8 @@ internal data class MorningHrvWellnessEditDraft(
         val normWake = SleepScheduleMath.normalizeMinutes(minutes)
         return copy(
             sleepWakeMin = normWake,
-            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(sleepBedtimeMin, normWake)
+            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(sleepBedtimeMin, normWake),
+            sleepDurationEdited = true
         )
     }
 
@@ -191,18 +216,21 @@ internal data class MorningHrvWellnessEditDraft(
             config: MorningCheckEditConfig
         ): MorningHrvWellnessEditDraft {
             val (bedtimeMin, wakeMin, durationMin) = resolveInitialSleep(entry, config)
-            val parsed = HrvContextTagCodec.parse(entry.contextTags)
             val canonicalSelected = LinkedHashSet<String>()
             val unknownPreserved = LinkedHashSet<String>()
-            for (tag in parsed) {
-                val canonical = CANONICAL_TAGS_BY_LOWER[tag.key.lowercase(Locale.ROOT)]
-                if (canonical != null) {
-                    canonicalSelected.add(canonical)
-                } else {
-                    val token = tag.formattedCount?.let { "${tag.key}:$it" } ?: tag.key
-                    unknownPreserved.add(token)
+            entry.contextTags
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.forEach { rawToken ->
+                    val key = rawToken.substringBefore(':').trim()
+                    val canonical = CANONICAL_TAGS_BY_LOWER[key.lowercase(Locale.ROOT)]
+                    if (canonical != null) {
+                        canonicalSelected.add(canonical)
+                    } else if (key.isNotEmpty()) {
+                        unknownPreserved.add(rawToken)
+                    }
                 }
-            }
             return MorningHrvWellnessEditDraft(
                 sleepDurationMin = durationMin,
                 sleepBedtimeMin = bedtimeMin,
@@ -260,28 +288,32 @@ internal fun applyWellnessEditToEntry(
     draft: MorningHrvWellnessEditDraft,
     config: MorningCheckEditConfig
 ): HrvReadinessEntry {
-    val updatedSleepDuration = if (config.enableSleepDurationAndQuality) {
-        draft.sleepDurationMin
-    } else {
-        original.sleepDurationMin
-    }
-    val updatedSleepQuality = if (config.enableSleepDurationAndQuality) {
-        draft.sleepQuality1To5.coerceIn(RATING_MIN, RATING_MAX)
-    } else {
-        original.sleepQuality1To5
-    }
+    val updatedSleepDuration = resolveEditedInt(
+        enabled = config.enableSleepDurationAndQuality,
+        edited = draft.sleepDurationEdited,
+        original = original.sleepDurationMin,
+        candidate = draft.sleepDurationMin
+    )
+    val updatedSleepQuality = resolveEditedInt(
+        enabled = config.enableSleepDurationAndQuality,
+        edited = draft.sleepQualityEdited,
+        original = original.sleepQuality1To5,
+        candidate = draft.sleepQuality1To5.coerceIn(RATING_MIN, RATING_MAX)
+    )
     val (updatedBedtime, updatedWake) = resolveUpdatedSleepTimes(original, draft, config)
-    val updatedEnergy = if (config.enableMorningEnergy) {
-        draft.morningEnergy1To5.coerceIn(RATING_MIN, RATING_MAX)
-    } else {
-        original.morningEnergy1To5
-    }
-    val updatedSoreness = if (config.enableMuscleSoreness) {
-        HrvReadinessEntry.muscleFeelToSoreness(draft.muscleFeel1To5)
-    } else {
-        original.muscleSoreness1To5
-    }
-    val updatedContextTags = if (config.enableContextTags) {
+    val updatedEnergy = resolveEditedInt(
+        enabled = config.enableMorningEnergy,
+        edited = draft.morningEnergyEdited,
+        original = original.morningEnergy1To5,
+        candidate = draft.morningEnergy1To5.coerceIn(RATING_MIN, RATING_MAX)
+    )
+    val updatedSoreness = resolveEditedInt(
+        enabled = config.enableMuscleSoreness,
+        edited = draft.muscleFeelEdited,
+        original = original.muscleSoreness1To5,
+        candidate = HrvReadinessEntry.muscleFeelToSoreness(draft.muscleFeel1To5)
+    )
+    val updatedContextTags = if (config.enableContextTags && draft.contextTagsEdited) {
         HrvContextTagCodec.encode(
             selectedTags = draft.selectedContextTags + draft.preservedUnknownTags,
             alcoholPortions = draft.alcoholPortions,
@@ -302,12 +334,23 @@ internal fun applyWellnessEditToEntry(
     )
 }
 
+private fun resolveEditedInt(
+    enabled: Boolean,
+    edited: Boolean,
+    original: Int?,
+    candidate: Int
+): Int? {
+    val shouldWrite = enabled && (edited || (original != null && candidate != original))
+    return if (shouldWrite) candidate else original
+}
+
 private fun resolveUpdatedSleepTimes(
     original: HrvReadinessEntry,
     draft: MorningHrvWellnessEditDraft,
     config: MorningCheckEditConfig
 ): Pair<Int?, Int?> = when {
-    !config.enableSleepDurationAndQuality -> original.sleepBedtimeMin to original.sleepWakeMin
+    !config.enableSleepDurationAndQuality || !draft.sleepDurationEdited ->
+        original.sleepBedtimeMin to original.sleepWakeMin
     config.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE ->
         SleepScheduleMath.normalizeMinutes(draft.sleepBedtimeMin) to
             SleepScheduleMath.normalizeMinutes(draft.sleepWakeMin)
@@ -329,7 +372,7 @@ internal fun MorningHrvHistoryEditDialog(
     onDismiss: () -> Unit,
     onSave: (HrvReadinessEntry) -> Unit
 ) {
-    var draft by remember(entry.id, config) {
+    var draft by remember(entry.id) {
         mutableStateOf(MorningHrvWellnessEditDraft.fromEntry(entry, config))
     }
 
@@ -382,12 +425,12 @@ private fun MorningHrvEditDialogBody(
             effectiveInjuredDetails = draft.injuredDetails ?: StructuredHrvTagDetails(),
             effectiveSickDetails = draft.sickDetails ?: StructuredHrvTagDetails()
         ),
-        onSleepDurationChange = { onDraftChange(draft.copy(sleepDurationMin = it)) },
-        onSleepQualityChange = { onDraftChange(draft.copy(sleepQuality1To5 = it)) },
-        onMorningEnergyChange = { onDraftChange(draft.copy(morningEnergy1To5 = it)) },
-        onMuscleFeelChange = { onDraftChange(draft.copy(muscleFeel1To5 = it)) },
+        onSleepDurationChange = { onDraftChange(draft.withSleepDuration(it)) },
+        onSleepQualityChange = { onDraftChange(draft.withSleepQuality(it)) },
+        onMorningEnergyChange = { onDraftChange(draft.withMorningEnergy(it)) },
+        onMuscleFeelChange = { onDraftChange(draft.withMuscleFeel(it)) },
         onToggleContextTag = { onDraftChange(draft.toggleContextTag(it)) },
-        onAlcoholPortionsChange = { onDraftChange(draft.copy(alcoholPortions = it)) },
+        onAlcoholPortionsChange = { onDraftChange(draft.withAlcoholPortions(it)) },
         onSleepBedtimeChange = { onDraftChange(draft.withBedtime(it)) },
         onSleepWakeChange = { onDraftChange(draft.withWake(it)) },
         onStructuredTagDetailsChange = { tagKey, details ->
@@ -636,7 +679,8 @@ private fun HrvHistoryEntryDetailsColumn(
 
 @Composable
 private fun formatHrvHistoryMetricsSummary(entry: HrvReadinessEntry): String {
-    val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
+    val locale = LocalConfiguration.current.safePrimaryLocale()
+    val lnStr = entry.lnRmssd?.let { String.format(locale, "%.2f", it) } ?: "--"
     val rmssdStr = entry.rmssdMs?.let { stringResource(R.string.hrv_value_ms_fmt, it) } ?: "--"
     val hrStr = entry.restingHrBpm?.let { stringResource(R.string.hrv_value_bpm_fmt, it) } ?: "--"
     return stringResource(R.string.hrv_history_metrics_summary_fmt, lnStr, rmssdStr, hrStr)
