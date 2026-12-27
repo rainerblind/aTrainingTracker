@@ -145,29 +145,95 @@ fun AdvancedTuningScreen(
     val persistedWorkoutSectionsOrder by preferenceManager.workoutSectionsOrderFlow.collectAsState(initial = null)
     val persistedDetailTabs by preferenceManager.workoutDetailTabsOrderFlow.collectAsState(initial = null)
 
-    var elevationXAxisDomain by remember { mutableStateOf(TuningPreferencesDefaults.ELEVATION_X_AXIS_DOMAIN) }; var telemetryXAxisDomain by remember { mutableStateOf(TuningPreferencesDefaults.TELEMETRY_X_AXIS_DOMAIN) }
-    var fullDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.FULL_DIM_FACTOR) }; var mediumDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.MEDIUM_DIM_FACTOR) }
-    var slopeFlat by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_FLAT_THRESHOLD) }; var slopeSteep by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_STEEP_THRESHOLD) }
-    var wakeupSec by remember { mutableIntStateOf(TuningPreferencesDefaults.WAKEUP_DURATION_SEC) }; var downwardDelaySec by remember { mutableIntStateOf(TuningPreferencesDefaults.DOWNWARD_DELAY_SEC) }
-    var gpsAccuracy by remember { mutableFloatStateOf(TuningPreferencesDefaults.GPS_ACCURACY_THRESHOLD_M) }; var altitudeWindowSec by remember { mutableIntStateOf(TuningPreferencesDefaults.ALTITUDE_FILTER_WINDOW_SEC) }
-    var slopeMinSpeed by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS) }; var paceCeilingMinKm by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM) }
+    var elevationXAxisDomain by remember {
+        mutableStateOf(TuningPreferencesDefaults.ELEVATION_X_AXIS_DOMAIN)
+    }
+    var telemetryXAxisDomain by remember {
+        mutableStateOf(TuningPreferencesDefaults.TELEMETRY_X_AXIS_DOMAIN)
+    }
+    var fullDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.FULL_DIM_FACTOR) }
+    var mediumDimFactor by remember { mutableFloatStateOf(TuningPreferencesDefaults.MEDIUM_DIM_FACTOR) }
+    var slopeFlat by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_FLAT_THRESHOLD) }
+    var slopeSteep by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_STEEP_THRESHOLD) }
+    var wakeupSec by remember { mutableIntStateOf(TuningPreferencesDefaults.WAKEUP_DURATION_SEC) }
+    var downwardDelaySec by remember { mutableIntStateOf(TuningPreferencesDefaults.DOWNWARD_DELAY_SEC) }
+    var gpsAccuracy by remember { mutableFloatStateOf(TuningPreferencesDefaults.GPS_ACCURACY_THRESHOLD_M) }
+    var altitudeWindowSec by remember { mutableIntStateOf(TuningPreferencesDefaults.ALTITUDE_FILTER_WINDOW_SEC) }
+    var slopeMinSpeed by remember { mutableFloatStateOf(TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS) }
+    var paceCeilingMinKm by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM)
+    }
     var postWorkoutErtsSmoothingEnabled by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED) }
-    var cockpitFontFamily by remember { mutableStateOf(TuningPreferencesDefaults.COCKPIT_FONT_FAMILY) }; var cockpitFontWeight by remember { mutableStateOf(TuningPreferencesDefaults.COCKPIT_FONT_WEIGHT) }
-    var sensorFieldVariant by remember { mutableStateOf(TuningPreferencesDefaults.SENSOR_FIELD_VARIANT) }; var sensorFieldCornerRadius by remember { mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_CORNER_RADIUS) }
-    var sensorFieldBorderThickness by remember { mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_BORDER_THICKNESS) }; var sensorFieldBorderContrast by remember { mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_BORDER_CONTRAST) }
-    var routeSelectionRadiusKm by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_ROUTE_SELECTION_RADIUS_KM) }; var navigationCueDismissDurationSec by remember { mutableIntStateOf(TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC) }
+    var cockpitFontFamily by remember { mutableStateOf(TuningPreferencesDefaults.COCKPIT_FONT_FAMILY) }
+    var cockpitFontWeight by remember { mutableStateOf(TuningPreferencesDefaults.COCKPIT_FONT_WEIGHT) }
+    var sensorFieldVariant by remember { mutableStateOf(TuningPreferencesDefaults.SENSOR_FIELD_VARIANT) }
+    var sensorFieldCornerRadius by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_CORNER_RADIUS)
+    }
+    var sensorFieldBorderThickness by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_BORDER_THICKNESS)
+    }
+    var sensorFieldBorderContrast by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.SENSOR_FIELD_BORDER_CONTRAST)
+    }
+    var routeSelectionRadiusKm by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_ROUTE_SELECTION_RADIUS_KM)
+    }
+    var navigationCueDismissDurationSec by remember {
+        mutableIntStateOf(TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC)
+    }
     var elevationSmoothingSigmaMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS) }
-    var showAntMissingAdapterWarnings by remember { mutableStateOf(!TuningPreferencesDefaults.SUPPRESS_ANT_MISSING_ADAPTER_DIALOG) }; var autoFollowUniqueRouteEnabled by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED) }
+    var showAntMissingAdapterWarnings by remember {
+        mutableStateOf(!TuningPreferencesDefaults.SUPPRESS_ANT_MISSING_ADAPTER_DIALOG)
+    }
+    var autoFollowUniqueRouteEnabled by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED)
+    }
     var turnCueCountdownDistanceMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS) }
     var climbScoringFormula by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA) }
-    var clusterTolEndpoints by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS) }; var clusterTolApex by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_APEX) }
-    var clusterTolDistance by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE) }; var clusterTolAltitudePos by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS) }
-    var clusterUseSportType by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE) }; var clusterUseAltitudePos by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS) }; var clusterScoreThreshold by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD) }; var askOnNewClusterDuringImport by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT) }; var knownLocationsMinStarts by remember { mutableIntStateOf(TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS) }
-    var enableCogganPowerMetrics by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS) }; var showCogganPowerInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY) }; var enablePmcModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL) }
-    var enableAerobicEfficiencyModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL) }; var showAerobicEfficiencyInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY) }
-    var enableCriticalPowerModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL) }; var showCriticalPowerInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY) }
-    var enableCardioPowerDynamics by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS) }; var showCardioPowerInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY) }
-    var dfaA1ThresholdT1 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1) }; var dfaA1ThresholdT2 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2) }; var hrvArtifactGateThresholdPercent by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT) }
+    var clusterTolEndpoints by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS) }
+    var clusterTolApex by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_APEX) }
+    var clusterTolDistance by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE) }
+    var clusterTolAltitudePos by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS) }
+    var clusterUseSportType by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE) }
+    var clusterUseAltitudePos by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS) }
+    var clusterScoreThreshold by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD) }
+    var askOnNewClusterDuringImport by remember {
+        mutableStateOf(TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT)
+    }
+    var knownLocationsMinStarts by remember {
+        mutableIntStateOf(TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS)
+    }
+    var enableCogganPowerMetrics by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS)
+    }
+    var showCogganPowerInWorkoutSummary by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY)
+    }
+    var enablePmcModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL) }
+    var enableAerobicEfficiencyModel by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL)
+    }
+    var showAerobicEfficiencyInWorkoutSummary by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY)
+    }
+    var enableCriticalPowerModel by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL)
+    }
+    var showCriticalPowerInWorkoutSummary by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY)
+    }
+    var enableCardioPowerDynamics by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS)
+    }
+    var showCardioPowerInWorkoutSummary by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY)
+    }
+    var dfaA1ThresholdT1 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1) }
+    var dfaA1ThresholdT2 by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2) }
+    var hrvArtifactGateThresholdPercent by remember {
+        mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT)
+    }
     var rawSensorRetentionPolicy by remember { mutableStateOf(TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY) }
     var recordSmartphoneRawTelemetryEnabled by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED) }
     var carDrivingReminderEnabled by remember {
@@ -209,9 +275,12 @@ fun AdvancedTuningScreen(
     var stagedStravaRadarSummary by remember { mutableStateOf(false) }
     var isIoPrefsHydrated by remember { mutableStateOf(false) }
 
-    var workoutCardPrefs by remember { mutableStateOf(WorkoutCardSectionPreferences()) }; var isAftermathPrefsInitialized by remember { mutableStateOf(false) }
-    var workoutDetailPrefs by remember { mutableStateOf(WorkoutDetailPreferences()) }; var isDetailPrefsInitialized by remember { mutableStateOf(false) }
-    var workoutSectionsOrder by remember { mutableStateOf(WorkoutSectionType.DEFAULT_ORDER) }; var isSectionsOrderInitialized by remember { mutableStateOf(false) }
+    var workoutCardPrefs by remember { mutableStateOf(WorkoutCardSectionPreferences()) }
+    var isAftermathPrefsInitialized by remember { mutableStateOf(false) }
+    var workoutDetailPrefs by remember { mutableStateOf(WorkoutDetailPreferences()) }
+    var isDetailPrefsInitialized by remember { mutableStateOf(false) }
+    var workoutSectionsOrder by remember { mutableStateOf(WorkoutSectionType.DEFAULT_ORDER) }
+    var isSectionsOrderInitialized by remember { mutableStateOf(false) }
     var workoutDetailTabs by remember { mutableStateOf(WorkoutDetailTabConfig.DEFAULT_TABS) }
     var isDetailTabsInitialized by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
@@ -254,43 +323,96 @@ fun AdvancedTuningScreen(
                 safeLoad(false) { stravaRadarSummaryLoader() }
             )
         }
-        persistedSwimActivated = swimActive; isSwimActivated = swimActive
-        sensorSearchPrefs = loadedSearchPrefs; stagedStravaRadarSummary = loadedStravaRadar
+        persistedSwimActivated = swimActive
+        isSwimActivated = swimActive
+        sensorSearchPrefs = loadedSearchPrefs
+        stagedStravaRadarSummary = loadedStravaRadar
         isIoPrefsHydrated = true
     }
 
-    LaunchedEffect(persistedWorkoutCardPrefs) { persistedWorkoutCardPrefs?.let { if (!isAftermathPrefsInitialized) { workoutCardPrefs = it; isAftermathPrefsInitialized = true } } }
-    LaunchedEffect(persistedWorkoutDetailPrefs) { persistedWorkoutDetailPrefs?.let { if (!isDetailPrefsInitialized) { workoutDetailPrefs = it; isDetailPrefsInitialized = true } } }
-    LaunchedEffect(persistedWorkoutSectionsOrder) { persistedWorkoutSectionsOrder?.let { if (!isSectionsOrderInitialized) { workoutSectionsOrder = it; isSectionsOrderInitialized = true } } }
+    LaunchedEffect(persistedWorkoutCardPrefs) {
+        persistedWorkoutCardPrefs?.let {
+            if (!isAftermathPrefsInitialized) {
+                workoutCardPrefs = it
+                isAftermathPrefsInitialized = true
+            }
+        }
+    }
+    LaunchedEffect(persistedWorkoutDetailPrefs) {
+        persistedWorkoutDetailPrefs?.let {
+            if (!isDetailPrefsInitialized) {
+                workoutDetailPrefs = it
+                isDetailPrefsInitialized = true
+            }
+        }
+    }
+    LaunchedEffect(persistedWorkoutSectionsOrder) {
+        persistedWorkoutSectionsOrder?.let {
+            if (!isSectionsOrderInitialized) {
+                workoutSectionsOrder = it
+                isSectionsOrderInitialized = true
+            }
+        }
+    }
     LaunchedEffect(persistedDetailTabs) {
         val tabs = persistedDetailTabs
-        if (!isDetailTabsInitialized && tabs != null) { workoutDetailTabs = tabs; isDetailTabsInitialized = true }
+        if (!isDetailTabsInitialized && tabs != null) {
+            workoutDetailTabs = tabs
+            isDetailTabsInitialized = true
+        }
     }
 
-    fun applyConfig(config: TuningConfig) {
-        elevationXAxisDomain = config.elevationXAxisDomain; telemetryXAxisDomain = config.telemetryXAxisDomain
-        cockpitFontFamily = config.cockpitFontFamily; cockpitFontWeight = config.cockpitFontWeight
-        sensorFieldVariant = config.sensorFieldVariant; sensorFieldCornerRadius = config.sensorFieldCornerRadius
-        sensorFieldBorderThickness = config.sensorFieldBorderThickness; sensorFieldBorderContrast = config.sensorFieldBorderContrast
-        fullDimFactor = config.fullDimFactor; mediumDimFactor = config.mediumDimFactor
-        slopeFlat = config.slopeFlatThreshold; slopeSteep = config.slopeSteepThreshold
-        wakeupSec = config.wakeupDurationSec; downwardDelaySec = config.downwardDelaySec
-        gpsAccuracy = config.gpsAccuracyThresholdMeters; altitudeWindowSec = config.altitudeFilterWindowSec
-        slopeMinSpeed = config.slopeMinSpeedMps; paceCeilingMinKm = config.paceCeilingMinKm
+    fun applyCoreAndMapConfig(config: TuningConfig) {
+        elevationXAxisDomain = config.elevationXAxisDomain
+        telemetryXAxisDomain = config.telemetryXAxisDomain
+        cockpitFontFamily = config.cockpitFontFamily
+        cockpitFontWeight = config.cockpitFontWeight
+        sensorFieldVariant = config.sensorFieldVariant
+        sensorFieldCornerRadius = config.sensorFieldCornerRadius
+        sensorFieldBorderThickness = config.sensorFieldBorderThickness
+        sensorFieldBorderContrast = config.sensorFieldBorderContrast
+        fullDimFactor = config.fullDimFactor
+        mediumDimFactor = config.mediumDimFactor
+        slopeFlat = config.slopeFlatThreshold
+        slopeSteep = config.slopeSteepThreshold
+        wakeupSec = config.wakeupDurationSec
+        downwardDelaySec = config.downwardDelaySec
+        gpsAccuracy = config.gpsAccuracyThresholdMeters
+        altitudeWindowSec = config.altitudeFilterWindowSec
+        slopeMinSpeed = config.slopeMinSpeedMps
+        paceCeilingMinKm = config.paceCeilingMinKm
         postWorkoutErtsSmoothingEnabled = config.postWorkoutErtsSmoothingEnabled
-        routeSelectionRadiusKm = config.routeSelectionRadiusKm; navigationCueDismissDurationSec = config.navigationCueDismissDurationSec
-        elevationSmoothingSigmaMeters = config.elevationSmoothingSigmaMeters; showAntMissingAdapterWarnings = config.showAntMissingAdapterWarnings
-        autoFollowUniqueRouteEnabled = config.autoFollowUniqueRouteEnabled; turnCueCountdownDistanceMeters = config.turnCueCountdownDistanceMeters
+        routeSelectionRadiusKm = config.routeSelectionRadiusKm
+        navigationCueDismissDurationSec = config.navigationCueDismissDurationSec
+        elevationSmoothingSigmaMeters = config.elevationSmoothingSigmaMeters
+        showAntMissingAdapterWarnings = config.showAntMissingAdapterWarnings
+        autoFollowUniqueRouteEnabled = config.autoFollowUniqueRouteEnabled
+        turnCueCountdownDistanceMeters = config.turnCueCountdownDistanceMeters
         climbScoringFormula = config.climbScoringFormula
-        clusterTolEndpoints = config.clusterTolEndpoints; clusterTolApex = config.clusterTolApex
-        clusterTolDistance = config.clusterTolDistance; clusterTolAltitudePos = config.clusterTolAltitudePos
-        clusterUseSportType = config.clusterUseSportType; clusterUseAltitudePos = config.clusterUseAltitudePos; clusterScoreThreshold = config.clusterScoreThreshold; askOnNewClusterDuringImport = config.askOnNewClusterDuringImport; knownLocationsMinStarts = config.knownLocationsMinStarts
+    }
+
+    fun applyAnalyticsAndWorkoutConfig(config: TuningConfig) {
+        clusterTolEndpoints = config.clusterTolEndpoints
+        clusterTolApex = config.clusterTolApex
+        clusterTolDistance = config.clusterTolDistance
+        clusterTolAltitudePos = config.clusterTolAltitudePos
+        clusterUseSportType = config.clusterUseSportType
+        clusterUseAltitudePos = config.clusterUseAltitudePos
+        clusterScoreThreshold = config.clusterScoreThreshold
+        askOnNewClusterDuringImport = config.askOnNewClusterDuringImport
+        knownLocationsMinStarts = config.knownLocationsMinStarts
         enablePmcModel = config.enablePmcModel
-        enableCogganPowerMetrics = config.enableCogganPowerMetrics; showCogganPowerInWorkoutSummary = config.showCogganPowerInWorkoutSummary
-        enableAerobicEfficiencyModel = config.enableAerobicEfficiencyModel; showAerobicEfficiencyInWorkoutSummary = config.showAerobicEfficiencyInWorkoutSummary
-        enableCriticalPowerModel = config.enableCriticalPowerModel; showCriticalPowerInWorkoutSummary = config.showCriticalPowerInWorkoutSummary
-        enableCardioPowerDynamics = config.enableCardioPowerDynamics; showCardioPowerInWorkoutSummary = config.showCardioPowerInWorkoutSummary
-        dfaA1ThresholdT1 = config.dfaA1ThresholdT1; dfaA1ThresholdT2 = config.dfaA1ThresholdT2; hrvArtifactGateThresholdPercent = config.hrvArtifactGateThresholdPercent
+        enableCogganPowerMetrics = config.enableCogganPowerMetrics
+        showCogganPowerInWorkoutSummary = config.showCogganPowerInWorkoutSummary
+        enableAerobicEfficiencyModel = config.enableAerobicEfficiencyModel
+        showAerobicEfficiencyInWorkoutSummary = config.showAerobicEfficiencyInWorkoutSummary
+        enableCriticalPowerModel = config.enableCriticalPowerModel
+        showCriticalPowerInWorkoutSummary = config.showCriticalPowerInWorkoutSummary
+        enableCardioPowerDynamics = config.enableCardioPowerDynamics
+        showCardioPowerInWorkoutSummary = config.showCardioPowerInWorkoutSummary
+        dfaA1ThresholdT1 = config.dfaA1ThresholdT1
+        dfaA1ThresholdT2 = config.dfaA1ThresholdT2
+        hrvArtifactGateThresholdPercent = config.hrvArtifactGateThresholdPercent
         rawSensorRetentionPolicy = config.rawSensorRetentionPolicy
         recordSmartphoneRawTelemetryEnabled = config.recordSmartphoneRawTelemetryEnabled
         carDrivingReminderEnabled = config.carDrivingReminderEnabled
@@ -305,13 +427,21 @@ fun AdvancedTuningScreen(
         morningCheckCutoffHour = config.morningCheckCutoffHour
         defaultPoolLengthMeters = config.defaultPoolLengthMeters
         defaultPoolLengthUnit = config.defaultPoolLengthUnit
-        selectedPoolLengthPreset = resolvePoolLengthPreset(config.defaultPoolLengthMeters, config.defaultPoolLengthUnit)
+        selectedPoolLengthPreset = resolvePoolLengthPreset(
+            config.defaultPoolLengthMeters,
+            config.defaultPoolLengthUnit
+        )
         showStepLength = config.showStepLength
         showVerticalOscillation = config.showVerticalOscillation
         showGroundContactTime = config.showGroundContactTime
         showVerticalRatio = config.showVerticalRatio
         showGroundContactBalance = config.showGroundContactBalance
         stagedRadarConfig = config
+    }
+
+    fun applyConfig(config: TuningConfig) {
+        applyCoreAndMapConfig(config)
+        applyAnalyticsAndWorkoutConfig(config)
     }
     var isInitialized by remember { mutableStateOf(false) }
     LaunchedEffect(persistedConfig) {
@@ -330,16 +460,28 @@ fun AdvancedTuningScreen(
         scope.launch {
             try {
                 tuningDataStore.resetToDefaults()
-                preferenceManager.setWorkoutCardPreferences(WorkoutCardSectionPreferences()); workoutCardPrefs = WorkoutCardSectionPreferences()
-                preferenceManager.setWorkoutDetailPreferences(WorkoutDetailPreferences()); workoutDetailPrefs = WorkoutDetailPreferences()
-                preferenceManager.setWorkoutSectionsOrder(WorkoutSectionType.DEFAULT_ORDER); workoutSectionsOrder = WorkoutSectionType.DEFAULT_ORDER
-                preferenceManager.resetWorkoutDetailTabs(); workoutDetailTabs = WorkoutDetailTabConfig.DEFAULT_TABS
-                withContext(ioDispatcher) { sensorSearchResetter(appContext); stravaRadarSummarySaver(false) }
-                sensorSearchPrefs = SensorSearchPreferences(); stagedStravaRadarSummary = false
+                preferenceManager.setWorkoutCardPreferences(WorkoutCardSectionPreferences())
+                workoutCardPrefs = WorkoutCardSectionPreferences()
+                preferenceManager.setWorkoutDetailPreferences(WorkoutDetailPreferences())
+                workoutDetailPrefs = WorkoutDetailPreferences()
+                preferenceManager.setWorkoutSectionsOrder(WorkoutSectionType.DEFAULT_ORDER)
+                workoutSectionsOrder = WorkoutSectionType.DEFAULT_ORDER
+                preferenceManager.resetWorkoutDetailTabs()
+                workoutDetailTabs = WorkoutDetailTabConfig.DEFAULT_TABS
+                withContext(ioDispatcher) {
+                    sensorSearchResetter(appContext)
+                    stravaRadarSummarySaver(false)
+                }
+                sensorSearchPrefs = SensorSearchPreferences()
+                stagedStravaRadarSummary = false
                 isSwimActivated = persistedSwimActivated
                 applyConfig(TuningConfig())
-                isInitialized = true; isAftermathPrefsInitialized = true; isDetailPrefsInitialized = true
-                isSectionsOrderInitialized = true; isDetailTabsInitialized = true; isIoPrefsHydrated = true
+                isInitialized = true
+                isAftermathPrefsInitialized = true
+                isDetailPrefsInitialized = true
+                isSectionsOrderInitialized = true
+                isDetailTabsInitialized = true
+                isIoPrefsHydrated = true
                 onSettingsChanged?.invoke()
                 Toast.makeText(appContext, R.string.reset_to_defaults_success, Toast.LENGTH_SHORT).show()
             } finally { isSaving = false }
@@ -409,15 +551,19 @@ fun AdvancedTuningScreen(
         scope.launch {
             try {
                 tuningDataStore.saveTuningConfig(newConfig)
-                preferenceManager.setWorkoutCardPreferences(workoutCardPrefs); preferenceManager.setWorkoutDetailPreferences(workoutDetailPrefs)
-                preferenceManager.setWorkoutSectionsOrder(workoutSectionsOrder); preferenceManager.setWorkoutDetailTabs(workoutDetailTabs)
+                preferenceManager.setWorkoutCardPreferences(workoutCardPrefs)
+                preferenceManager.setWorkoutDetailPreferences(workoutDetailPrefs)
+                preferenceManager.setWorkoutSectionsOrder(workoutSectionsOrder)
+                preferenceManager.setWorkoutDetailTabs(workoutDetailTabs)
                 val shouldActivateSwim = isSwimActivated && !persistedSwimActivated
                 withContext(ioDispatcher) {
                     if (shouldActivateSwim) swimActivator(appContext)
-                    sensorSearchSaver(appContext, sensorSearchPrefs); stravaRadarSummarySaver(stagedStravaRadarSummary)
+                    sensorSearchSaver(appContext, sensorSearchPrefs)
+                    stravaRadarSummarySaver(stagedStravaRadarSummary)
                 }
                 if (shouldActivateSwim) persistedSwimActivated = true
-                onSettingsChanged?.invoke(); onNavigateBack()
+                onSettingsChanged?.invoke()
+                onNavigateBack()
             } finally { isSaving = false }
         }
     }

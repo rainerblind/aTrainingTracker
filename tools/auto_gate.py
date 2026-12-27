@@ -1148,9 +1148,10 @@ def select_dependent_tests(
     }
 
 
-def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
-    """Parse MAX_MONOLITH_LOC_THRESHOLD and MAX_MONOLITH_FILE_LOC_BASELINE from ArchitectureConformanceContractTest.kt."""
-    threshold = 1500
+def _load_monolith_loc_config(repo_root=REPO_ROOT):
+    """Parse ADVISORY_MONOLITH_LOC_THRESHOLD, MAX_MONOLITH_LOC_THRESHOLD, and MAX_MONOLITH_FILE_LOC_BASELINE."""
+    advisory_threshold = 1500
+    hard_threshold = 3000
     baseline = {}
     contract_path = os.path.join(
         repo_root,
@@ -1158,12 +1159,15 @@ def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
         "ArchitectureConformanceContractTest.kt",
     )
     if not os.path.isfile(contract_path):
-        return threshold, baseline
+        return advisory_threshold, hard_threshold, baseline
     with open(contract_path, "r", encoding="utf-8", errors="replace") as fh:
         text = fh.read()
+    m_adv = re.search(r"ADVISORY_MONOLITH_LOC_THRESHOLD\s*=\s*(\d+)", text)
+    if m_adv:
+        advisory_threshold = int(m_adv.group(1))
     m_thr = re.search(r"MAX_MONOLITH_LOC_THRESHOLD\s*=\s*(\d+)", text)
     if m_thr:
-        threshold = int(m_thr.group(1))
+        hard_threshold = int(m_thr.group(1))
     m_map = re.search(
         r"MAX_MONOLITH_FILE_LOC_BASELINE\b[^=]*=\s*(?:mapOf\s*\(|\{)([\s\S]*?)\n\s*[)\}]",
         text,
@@ -1171,41 +1175,64 @@ def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
     if m_map:
         for entry in re.finditer(r'"([^"]+)"\s+to\s+(\d+)', m_map.group(1)):
             baseline[entry.group(1)] = int(entry.group(2))
-    return threshold, baseline
+    return advisory_threshold, hard_threshold, baseline
+
+
+def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
+    """Parse MAX_MONOLITH_LOC_THRESHOLD and MAX_MONOLITH_FILE_LOC_BASELINE from ArchitectureConformanceContractTest.kt."""
+    _, hard_threshold, baseline = _load_monolith_loc_config(repo_root=repo_root)
+    return hard_threshold, baseline
 
 
 def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
     """
-    Deterministically check monolith LoC ceilings (ArchitectureConformanceContractTest parity)
+    Deterministically check two-tier monolith LoC governance (ArchitectureConformanceContractTest parity:
+    1,501..3,000 LoC non-blocking ADVISORY / WARN; > 3,000 LoC hard ceiling with grandfathered baselines)
     and any Stage 3 / Tier-B plan LoC budget table declarations against actual file line counts.
     """
-    threshold, baseline = _load_monolith_loc_baseline(repo_root)
+    advisory_threshold, hard_threshold, baseline = _load_monolith_loc_config(repo_root)
     violations = []
+    advisories = []
     checked = 0
 
-    prod_prefixes = ("app/src/main/java/", "app/src/play/java/", "app/src/opensource/java/")
+    prod_prefixes = (
+        ("app/src/main/java/", ""),
+        ("app/src/play/java/", "play/"),
+        ("app/src/opensource/java/", "opensource/"),
+    )
     for rel in changed_files:
-        matched_prefix = next((p for p in prod_prefixes if rel.startswith(p)), None)
-        if not (matched_prefix and rel.endswith((".kt", ".java"))):
+        norm_rel = rel.replace("\\", "/")
+        matched = next(((p, pref) for p, pref in prod_prefixes if norm_rel.startswith(p)), None)
+        if not (matched and norm_rel.endswith((".kt", ".java"))):
             continue
-        full = os.path.join(repo_root, rel)
+        matched_prefix, flavor_prefix = matched
+        full = os.path.join(repo_root, norm_rel)
         if not os.path.isfile(full):
             continue
         checked += 1
         with open(full, "r", encoding="utf-8", errors="replace") as fh:
             loc = sum(1 for _ in fh)
-        rel_from_java = rel[len(matched_prefix):]
-        ceiling = baseline.get(rel_from_java, threshold)
+        rel_key = flavor_prefix + norm_rel[len(matched_prefix):]
+        ceiling = baseline.get(rel_key, hard_threshold)
         if loc > ceiling:
-            kind = "monolith ceiling" if rel_from_java in baseline else "1,500 LoC cap"
-            violations.append(f"{rel_from_java}: {loc} LoC > {ceiling} ({kind})")
+            kind = "monolith ceiling" if rel_key in baseline else f"{hard_threshold:,} LoC hard ceiling"
+            violations.append(f"{rel_key}: {loc} LoC > {ceiling} ({kind})")
+        elif advisory_threshold < loc <= hard_threshold:
+            advisories.append(
+                f"ADVISORY / WARN: {rel_key}: {loc} LoC in {advisory_threshold + 1}..{hard_threshold} "
+                f"advisory band (confirm architectural cohesion rationale in Stage 3 / Stage 6 review)"
+            )
 
     # Check Stage 3 / Tier-B declared LoC budgets if a plan/ticket doc exists
     plan_candidates = [
         os.path.join(repo_root, "docs", "engineering", "plans", f"{ticket_key}_plan.md"),
         os.path.join(repo_root, "docs", "engineering", "tickets", f"{ticket_key}.md"),
     ]
-    main_java_dir = os.path.join(repo_root, "app", "src", "main", "java")
+    source_dirs = [
+        os.path.join(repo_root, "app", "src", "main", "java"),
+        os.path.join(repo_root, "app", "src", "play", "java"),
+        os.path.join(repo_root, "app", "src", "opensource", "java"),
+    ]
     for p in plan_candidates:
         if not os.path.isfile(p):
             continue
@@ -1227,17 +1254,18 @@ def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
             if not cap_match:
                 continue
             cap = int(cap_match.group(1).replace(",", ""))
-            if not os.path.isdir(main_java_dir):
-                continue
             matched_files = []
-            for dirpath, _, filenames in os.walk(main_java_dir):
-                for fn in filenames:
-                    full = os.path.join(dirpath, fn)
-                    rel_java = os.path.relpath(full, main_java_dir).replace(os.sep, "/")
-                    if fn == os.path.basename(target_name) and (
-                        "/" not in target_name or rel_java.endswith(target_name)
-                    ):
-                        matched_files.append((rel_java, full))
+            for src_dir in source_dirs:
+                if not os.path.isdir(src_dir):
+                    continue
+                for dirpath, _, filenames in os.walk(src_dir):
+                    for fn in filenames:
+                        full = os.path.join(dirpath, fn)
+                        rel_java = os.path.relpath(full, src_dir).replace(os.sep, "/")
+                        if fn == os.path.basename(target_name) and (
+                            "/" not in target_name or rel_java.endswith(target_name)
+                        ):
+                            matched_files.append((rel_java, full))
             if len(matched_files) == 1:
                 checked += 1
                 rel_java, full = matched_files[0]
@@ -1248,7 +1276,324 @@ def check_loc_budgets(ticket_key, tier, changed_files, repo_root=REPO_ROOT):
 
     if violations:
         return False, violations
-    return True, f"LoC budgets passed ({checked} file/budget check(s))."
+    summary = f"LoC budgets passed ({checked} file/budget check(s))."
+    if advisories:
+        summary = f"{summary} " + " | ".join(advisories)
+    return True, summary
+
+
+def scan_semicolon_packed_lines(content, is_kotlin):
+    """
+    Single-pass lexical state-machine detector for semicolon-packed multi-statement lines
+    in Kotlin/Java production code (REQ-PRO-129.5 / ATT-10656).
+    Symmetric with ArchitectureConformanceContractTest.findSemicolonPackedLines.
+    """
+    lines = content.splitlines()
+    n = len(content)
+    i = 0
+    line_no = 1
+    in_line_comment = False
+    block_comment_depth = 0
+    in_char_literal = False
+    lex_stack = [["NORMAL"]]
+    delim_stack = []
+    last_word = ""
+    cur_word = []
+    line_tokens = {}
+
+    def add_token(tok, ctx=None):
+        line_tokens.setdefault(line_no, []).append((tok, ctx))
+
+    def flush_word():
+        nonlocal last_word, cur_word
+        if cur_word:
+            last_word = "".join(cur_word)
+            cur_word = []
+
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+        if ch == "\n":
+            flush_word()
+            in_line_comment = False
+            line_no += 1
+            i += 1
+            continue
+        if in_line_comment:
+            i += 1
+            continue
+        if block_comment_depth > 0:
+            if is_kotlin and ch == "/" and nxt == "*":
+                block_comment_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_comment_depth -= 1
+                i += 2
+            else:
+                i += 1
+            continue
+        if in_char_literal:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch == "'":
+                in_char_literal = False
+                add_token("S")
+                i += 1
+            else:
+                i += 1
+            continue
+
+        top_mode = lex_stack[-1]
+        mode_name = top_mode[0]
+        if mode_name == "DOUBLE_STRING":
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif is_kotlin and ch == "$" and nxt == "{":
+                lex_stack.append(["TEMPLATE_EXPR", 1])
+                i += 2
+            elif ch == '"':
+                lex_stack.pop()
+                add_token("S")
+                i += 1
+            else:
+                i += 1
+            continue
+        if mode_name == "RAW_STRING":
+            if is_kotlin and ch == "$" and nxt == "{":
+                lex_stack.append(["TEMPLATE_EXPR", 1])
+                i += 2
+            elif ch == '"' and i + 2 < n and content[i + 1] == '"' and content[i + 2] == '"':
+                run_end = i + 3
+                while run_end < n and content[run_end] == '"':
+                    run_end += 1
+                lex_stack.pop()
+                add_token("S")
+                i = run_end
+            else:
+                i += 1
+            continue
+
+        # NORMAL or TEMPLATE_EXPR
+        if ch == "/" and nxt == "/":
+            flush_word()
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            flush_word()
+            block_comment_depth = 1
+            i += 2
+            continue
+        if ch == '"' and i + 2 < n and content[i + 1] == '"' and content[i + 2] == '"':
+            flush_word()
+            lex_stack.append(["RAW_STRING"])
+            i += 3
+            continue
+        if ch == '"':
+            flush_word()
+            lex_stack.append(["DOUBLE_STRING"])
+            i += 1
+            continue
+        if ch == "'":
+            flush_word()
+            in_char_literal = True
+            i += 1
+            continue
+        if ch.isalnum() or ch == "_":
+            cur_word.append(ch)
+            add_token("C")
+            i += 1
+            continue
+
+        if cur_word:
+            flush_word()
+        if ch == "(":
+            if not is_kotlin and last_word == "for":
+                kind = "for_paren"
+            elif not is_kotlin and last_word == "try":
+                kind = "try_paren"
+            else:
+                kind = "paren"
+            delim_stack.append(kind)
+            last_word = ""
+            add_token("(", kind)
+        elif ch == ")":
+            if delim_stack:
+                delim_stack.pop()
+            last_word = ""
+            add_token(")")
+        elif ch == "{":
+            if mode_name == "TEMPLATE_EXPR":
+                top_mode[1] += 1
+            delim_stack.append("brace")
+            last_word = ""
+            add_token("{")
+        elif ch == "}":
+            last_word = ""
+            if mode_name == "TEMPLATE_EXPR":
+                top_mode[1] -= 1
+                if top_mode[1] == 0:
+                    lex_stack.pop()
+                else:
+                    if delim_stack:
+                        delim_stack.pop()
+                    add_token("}")
+            else:
+                if delim_stack:
+                    delim_stack.pop()
+                add_token("}")
+        elif ch == ";":
+            top_delim = delim_stack[-1] if delim_stack else None
+            last_word = ""
+            add_token(";", top_delim)
+        elif not ch.isspace():
+            last_word = ""
+            add_token(ch)
+        i += 1
+
+    hits = []
+    for ln, toks in sorted(line_tokens.items()):
+        for idx, (tok, ctx) in enumerate(toks):
+            if tok == ";" and ctx not in ("for_paren", "try_paren"):
+                has_before = any(t not in ("{", ";") for t, _ in toks[:idx])
+                has_after = any(t not in ("}", ")", ";") for t, _ in toks[idx + 1:])
+                if has_before and has_after:
+                    raw = lines[ln - 1] if 0 <= ln - 1 < len(lines) else ""
+                    hits.append((ln, raw))
+                    break
+    return hits
+
+
+_UNIFIED_HUNK_NEW_RE = re.compile(r"^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@")
+
+
+def _parse_diff_added_line_numbers(diff_text, target_rel=None):
+    """Extract 1-based added/modified working-tree line numbers from unified diff -U0 output."""
+    added = set()
+    active_file_matches = target_rel is None
+    for line in (diff_text or "").splitlines():
+        if line.startswith("+++ "):
+            path_part = line[4:].strip()
+            if path_part.startswith("b/"):
+                path_part = path_part[2:]
+            active_file_matches = (target_rel is None) or (path_part == target_rel)
+            continue
+        if not active_file_matches:
+            continue
+        m = _UNIFIED_HUNK_NEW_RE.match(line)
+        if m:
+            start = int(m.group(1))
+            count = int(m.group(2)) if m.group(2) is not None else 1
+            if count > 0:
+                added.update(range(start, start + count))
+    return added
+
+
+def _resolve_semicolon_diff_line_filters(prod_rels, base_ref, repo_root):
+    """
+    Resolve per-file working-tree added/modified line sets from git merge-base(base_ref, HEAD).
+    Returns {rel: set[int] | None}, where None means fail-closed full-file scan (untracked,
+    net-new, non-git, or diff failure).
+    """
+    if not base_ref:
+        return {rel: None for rel in prod_rels}
+    try:
+        mb = subprocess.run(
+            ["git", "-C", repo_root, "merge-base", base_ref, "HEAD"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        merge_base = (mb.stdout or "").strip()
+        if mb.returncode != 0 or not merge_base:
+            return {rel: None for rel in prod_rels}
+    except Exception:
+        return {rel: None for rel in prod_rels}
+
+    rename_map = {}
+    try:
+        rn = subprocess.run(
+            ["git", "-C", repo_root, "diff", "-M", "--name-status", merge_base],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if rn.returncode == 0:
+            for row in (rn.stdout or "").splitlines():
+                parts = row.split("\t")
+                if len(parts) >= 3 and parts[0].startswith("R"):
+                    rename_map[parts[2].replace("\\", "/")] = parts[1].replace("\\", "/")
+    except Exception:
+        pass
+
+    filters = {}
+    for rel in prod_rels:
+        try:
+            existed = subprocess.run(
+                ["git", "-C", repo_root, "cat-file", "-e", f"{merge_base}:{rel}"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if existed.returncode == 0:
+                diff_proc = subprocess.run(
+                    ["git", "-C", repo_root, "diff", "-U0", merge_base, "--", rel],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+                if diff_proc.returncode == 0:
+                    filters[rel] = _parse_diff_added_line_numbers(diff_proc.stdout, target_rel=rel)
+                else:
+                    filters[rel] = None
+            elif rel in rename_map:
+                old_rel = rename_map[rel]
+                diff_proc = subprocess.run(
+                    ["git", "-C", repo_root, "diff", "-M", "-U0", merge_base, "--", old_rel, rel],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+                if diff_proc.returncode == 0:
+                    filters[rel] = _parse_diff_added_line_numbers(diff_proc.stdout, target_rel=rel)
+                else:
+                    filters[rel] = None
+            else:
+                # Untracked or net-new file absent at merge_base: fail closed (scan all lines).
+                filters[rel] = None
+        except Exception:
+            filters[rel] = None
+    return filters
+
+
+def check_semicolon_packing(changed_files, base_ref=None, repo_root=REPO_ROOT):
+    """
+    Fail-closed anti-semicolon-packing check across modified Kotlin/Java production files
+    (REQ-PRO-129.5 / ATT-10656). Scans full files lexically while scoping reported violations
+    to working-tree merge-base added/modified lines for existing/renamed files and all lines
+    for untracked/net-new files or non-git fixtures.
+    """
+    prod_prefixes = ("app/src/main/java/", "app/src/play/java/", "app/src/opensource/java/")
+    targets = []
+    for rel in changed_files:
+        norm_rel = rel.replace("\\", "/")
+        if not (norm_rel.startswith(prod_prefixes) and norm_rel.endswith((".kt", ".java"))):
+            continue
+        full = os.path.join(repo_root, norm_rel)
+        if not os.path.isfile(full):
+            continue
+        targets.append((norm_rel, full))
+
+    if not targets:
+        return True, "Semicolon-packing check passed (0 production Kotlin/Java file(s) modified)."
+
+    line_filters = _resolve_semicolon_diff_line_filters(
+        [rel for rel, _ in targets], base_ref=base_ref, repo_root=repo_root
+    )
+    violations = []
+    for norm_rel, full in targets:
+        with open(full, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        hits = scan_semicolon_packed_lines(text, is_kotlin=norm_rel.endswith(".kt"))
+        allowed_lines = line_filters.get(norm_rel)
+        if allowed_lines is not None:
+            hits = [(ln, raw) for ln, raw in hits if ln in allowed_lines]
+        for ln, raw in hits:
+            violations.append(f"{norm_rel}:{ln}: {raw.strip()[:120]}")
+
+    if violations:
+        return False, violations
+    return True, f"Semicolon-packing check passed ({len(targets)} modified production file(s) clean)."
 
 
 def lint_ticket_deliverables(ticket_key, tier, repo_root=REPO_ROOT):
@@ -4761,12 +5106,20 @@ def run_automated_gates(
         "details": "; ".join(deliv_msgs),
     })
 
-    # 4. LoC Budget Check (monolith ratchet + Stage 3 plan declared ceilings)
+    # 4. LoC Budget Check (two-tier monolith governance + Stage 3 plan declared ceilings)
     loc_ok, loc_info = check_loc_budgets(ticket_key, effective_tier, files, repo_root=repo_root)
     checks.append({
         "name": "loc_budgets",
         "passed": loc_ok,
         "details": loc_info if isinstance(loc_info, str) else "; ".join(loc_info),
+    })
+
+    # 4b. Fail-Closed Anti-Semicolon-Packing Code-Golf Guard (REQ-PRO-129.5 / ATT-10656)
+    semi_ok, semi_info = check_semicolon_packing(files, base_ref=base_ref, repo_root=repo_root)
+    checks.append({
+        "name": "semicolon_packing",
+        "passed": semi_ok,
+        "details": semi_info if isinstance(semi_info, str) else "; ".join(semi_info),
     })
 
     # 5. Conflict Markers Check

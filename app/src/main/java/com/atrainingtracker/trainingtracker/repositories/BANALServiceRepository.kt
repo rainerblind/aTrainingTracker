@@ -513,8 +513,12 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     private fun releaseServiceConnectionLocked(unbindFromContext: Boolean) {
-        _serviceBinder.value = null; _isSearchingForNewDevices.value = false; _searchingForDevice.value = null
-        isBoundToBanalService = false; isBinding = false; pendingScopedSearchDeviceType = null
+        _serviceBinder.value = null
+        _isSearchingForNewDevices.value = false
+        _searchingForDevice.value = null
+        isBoundToBanalService = false
+        isBinding = false
+        pendingScopedSearchDeviceType = null
         if (unbindFromContext) {
             try { appContext.unbindService(banalServiceConnection) } catch (e: IllegalArgumentException) {
                 runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
@@ -533,10 +537,14 @@ class BANALServiceRepository private constructor(context: Context) {
             val accepted = synchronized(connectionLock) {
                 isBinding = false
                 if (bindReferenceCount <= 0) {
-                    releaseServiceConnectionLocked(unbindFromContext = true); false
+                    releaseServiceConnectionLocked(unbindFromContext = true)
+                    false
                 } else {
-                    isBoundToBanalService = true; _serviceBinder.value = binder
-                    pendingScopedSearch = pendingScopedSearchDeviceType; pendingScopedSearchDeviceType = null; true
+                    isBoundToBanalService = true
+                    _serviceBinder.value = binder
+                    pendingScopedSearch = pendingScopedSearchDeviceType
+                    pendingScopedSearchDeviceType = null
+                    true
                 }
             }
             if (!accepted) return
@@ -585,7 +593,10 @@ class BANALServiceRepository private constructor(context: Context) {
             foregroundHostLeaseActive = true
             try {
                 if (!bindLocked()) foregroundHostLeaseActive = false
-            } catch (t: Throwable) { foregroundHostLeaseActive = false; throw t }
+            } catch (t: Throwable) {
+                foregroundHostLeaseActive = false
+                throw t
+            }
         }
     }
 
@@ -606,7 +617,8 @@ class BANALServiceRepository private constructor(context: Context) {
             if (DEBUG) {
                 Log.i(TAG, "forceUnbindFromBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
             }
-            foregroundHostLeaseActive = false; bindReferenceCount = 0
+            foregroundHostLeaseActive = false
+            bindReferenceCount = 0
             releaseServiceConnectionLocked(unbindFromContext = isBoundToBanalService || isBinding)
         }
     }
@@ -652,7 +664,8 @@ class BANALServiceRepository private constructor(context: Context) {
                         delay(1000) // Pulse every second — strictly outside try/catch so errors never spin
                     }
                 } else {
-                    _isSearchingForNewDevices.value = false; _searchingForDevice.value = null
+                    _isSearchingForNewDevices.value = false
+                    _searchingForDevice.value = null
                     if (DEBUG) Log.i(TAG, "Binder is null, observation loop is suspended")
                 }
             }
@@ -1305,22 +1318,31 @@ class BANALServiceRepository private constructor(context: Context) {
     // --- Helper methods to communicate with BANALService via Binder ---
 
     fun createFilter(filterData: FilterData) {
-        _serviceBinder.value?.let { it.createFilter(filterData); return }
+        _serviceBinder.value?.let {
+            it.createFilter(filterData)
+            return
+        }
         val key = filterData.hashKey
         pendingFilters[key] = filterData
         _serviceBinder.value?.let { live -> pendingFilters.remove(key)?.let { live.createFilter(it) } }
     }
 
     fun setUserSelectedSportType(bSportType: BSportType) {
-        _bSportType.value = bSportType; _isUserSportLocked.value = true; _explicitUserSportTypeId.value = null
+        _bSportType.value = bSportType
+        _isUserSportLocked.value = true
+        _explicitUserSportTypeId.value = null
         val binder = _serviceBinder.value
         if (binder != null) binder.setUserSelectedSportType(bSportType) else _activeSportTypeId.value = null
     }
 
     /** Locks an explicit detailed `SportType` over sensors & base-sport defaults (`REQ-TRK-104.3`). */
     fun setUserSelectedSportTypeId(sportTypeId: Long) {
-        if (sportTypeId <= 0L) { clearUserSelectedSportType(); return }
-        _isUserSportLocked.value = true; _explicitUserSportTypeId.value = sportTypeId
+        if (sportTypeId <= 0L) {
+            clearUserSelectedSportType()
+            return
+        }
+        _isUserSportLocked.value = true
+        _explicitUserSportTypeId.value = sportTypeId
         _activeSportTypeId.value = sportTypeId
         _serviceBinder.value?.setUserSelectedSportTypeId(sportTypeId)
     }
@@ -1331,9 +1353,12 @@ class BANALServiceRepository private constructor(context: Context) {
 
     /** Releases manual sport lock back to automatic detection (`REQ-SEN-043.2`, `REQ-SEN-043.3`). */
     fun clearUserSelectedSportType() {
-        _isUserSportLocked.value = false; _explicitUserSportTypeId.value = null
+        _isUserSportLocked.value = false
+        _explicitUserSportTypeId.value = null
         val binder = _serviceBinder.value ?: run {
-            _bSportType.value = BSportType.UNKNOWN; _activeSportTypeId.value = null; return
+            _bSportType.value = BSportType.UNKNOWN
+            _activeSportTypeId.value = null
+            return
         }
         binder.clearUserSelectedSportType()
         _bSportType.value = binder.bSportType
@@ -1467,7 +1492,8 @@ class BANALServiceRepository private constructor(context: Context) {
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: BANALServiceRepository? = null) {
             val previous = synchronized(this) {
-                val prev = INSTANCE; INSTANCE = newInstance
+                val prev = INSTANCE
+                INSTANCE = newInstance
                 if (newInstance == null) dispatcherOverrideForTesting = null
                 prev
             }

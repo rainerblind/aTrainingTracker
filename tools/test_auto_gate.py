@@ -214,13 +214,31 @@ class TestAutoGate(unittest.TestCase):
             self.assertTrue(ok_present, msgs_present)
             self.assertTrue(os.path.isfile(os.path.join(tmp, bundle_rel, "screenshots", "after.png")))
 
+    @tst("TST-PRO-129.2")
     def test_check_loc_budgets_detects_plan_overrun_and_monolith_breach(self):
-        """ATT-9523 AC 3: LoC budget violations are reported deterministically by tooling."""
+        """ATT-9523 / ATT-10656: Two-tier LoC budgets (1,501..3,000 advisory, > 3,000 hard ceiling & plan cap)."""
         with tempfile.TemporaryDirectory() as tmp:
             main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            play_dir = os.path.join(tmp, "app", "src", "play", "java", "com", "example")
+            contract_dir = os.path.join(
+                tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build"
+            )
             plan_dir = os.path.join(tmp, "docs", "engineering", "plans")
             os.makedirs(main_dir)
+            os.makedirs(play_dir)
+            os.makedirs(contract_dir)
             os.makedirs(plan_dir)
+
+            with open(os.path.join(contract_dir, "ArchitectureConformanceContractTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "object Companion {\n"
+                    "    const val ADVISORY_MONOLITH_LOC_THRESHOLD = 1500\n"
+                    "    const val MAX_MONOLITH_LOC_THRESHOLD = 3000\n"
+                    "    val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(\n"
+                    '        "com/example/LegacyBig.java" to 3200\n'
+                    "    )\n"
+                    "}\n"
+                )
 
             # 1. File exceeds Stage 3 plan declared budget (300 > 260)
             coord = os.path.join(main_dir, "SampleCoordinator.kt")
@@ -243,17 +261,62 @@ class TestAutoGate(unittest.TestCase):
             self.assertFalse(ok_fail)
             self.assertTrue(any("300 LoC > 260" in m for m in msgs_fail))
 
-            # 2. Net-new file > 1,500 LoC fails monolith ceiling even without plan
+            # 2. File in 1,501..3,000 LoC advisory band PASSES while emitting ADVISORY / WARN
+            advisory = os.path.join(main_dir, "CohesiveScreen.kt")
+            with open(advisory, "w", encoding="utf-8") as f:
+                f.write("class CohesiveScreen\n" * 1800)
+            ok_adv, msg_adv = auto_gate.check_loc_budgets(
+                "ATT-9951", "tier-b",
+                ["app/src/main/java/com/example/CohesiveScreen.kt"],
+                repo_root=tmp,
+            )
+            self.assertTrue(ok_adv, msg_adv)
+            self.assertIn("ADVISORY / WARN", msg_adv)
+            self.assertIn("1800 LoC", msg_adv)
+
+            # 3. Net-new file > 3,000 LoC fails hard ceiling even without plan
             big = os.path.join(main_dir, "NewGodClass.kt")
             with open(big, "w", encoding="utf-8") as f:
-                f.write("class NewGodClass\n" * 1501)
+                f.write("class NewGodClass\n" * 3001)
             ok_god, msgs_god = auto_gate.check_loc_budgets(
-                "ATT-9951", "tier-c",
+                "ATT-9952", "tier-c",
                 ["app/src/main/java/com/example/NewGodClass.kt"],
                 repo_root=tmp,
             )
             self.assertFalse(ok_god)
-            self.assertTrue(any("1501 LoC > 1500" in m for m in msgs_god))
+            self.assertTrue(any("3001 LoC > 3000" in m for m in msgs_god))
+
+            # 4. Grandfathered > 3,000 LoC file passes at baseline and fails on upward growth
+            legacy = os.path.join(main_dir, "LegacyBig.java")
+            with open(legacy, "w", encoding="utf-8") as f:
+                f.write("// line\n" * 3200)
+            ok_leg, _ = auto_gate.check_loc_budgets(
+                "ATT-9953", "tier-a",
+                ["app/src/main/java/com/example/LegacyBig.java"],
+                repo_root=tmp,
+            )
+            self.assertTrue(ok_leg)
+            with open(legacy, "w", encoding="utf-8") as f:
+                f.write("// line\n" * 3201)
+            ok_leg_grow, msgs_leg_grow = auto_gate.check_loc_budgets(
+                "ATT-9953", "tier-a",
+                ["app/src/main/java/com/example/LegacyBig.java"],
+                repo_root=tmp,
+            )
+            self.assertFalse(ok_leg_grow)
+            self.assertTrue(any("3201 LoC > 3200" in m for m in msgs_leg_grow))
+
+            # 5. Flavor-specific play/java file > 3,000 LoC fails with play/ prefix
+            play_big = os.path.join(play_dir, "PlayOnly.kt")
+            with open(play_big, "w", encoding="utf-8") as f:
+                f.write("class PlayOnly\n" * 3001)
+            ok_play, msgs_play = auto_gate.check_loc_budgets(
+                "ATT-9954", "tier-c",
+                ["app/src/play/java/com/example/PlayOnly.kt"],
+                repo_root=tmp,
+            )
+            self.assertFalse(ok_play)
+            self.assertTrue(any("play/com/example/PlayOnly.kt: 3001 LoC > 3000" in m for m in msgs_play))
 
     def test_select_dependent_tests_includes_architecture_contracts_on_arch_edit(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -271,8 +334,15 @@ class TestAutoGate(unittest.TestCase):
             self.assertIn("com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest", sel["android_tests"])
             self.assertIn("com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest", sel["android_tests"])
 
+    @tst("TST-PRO-129.2")
     def test_load_monolith_loc_baseline_parses_kotlin_mapof_and_live_contract(self):
-        """Regression test: _load_monolith_loc_baseline must parse Kotlin mapOf(...) syntax and live contract."""
+        """Regression test: _load_monolith_loc_config/_baseline parse Kotlin mapOf, fallback to (1500, 3000, {}), and match live contract."""
+        with tempfile.TemporaryDirectory() as empty_tmp:
+            adv_def, hard_def, base_def = auto_gate._load_monolith_loc_config(repo_root=empty_tmp)
+            self.assertEqual((adv_def, hard_def, base_def), (1500, 3000, {}))
+            thr_def, base_def2 = auto_gate._load_monolith_loc_baseline(repo_root=empty_tmp)
+            self.assertEqual((thr_def, base_def2), (3000, {}))
+
         with tempfile.TemporaryDirectory() as tmp:
             contract_dir = os.path.join(
                 tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build"
@@ -281,22 +351,26 @@ class TestAutoGate(unittest.TestCase):
             with open(os.path.join(contract_dir, "ArchitectureConformanceContractTest.kt"), "w", encoding="utf-8") as f:
                 f.write(
                     "object Companion {\n"
-                    "    const val MAX_MONOLITH_LOC_THRESHOLD = 1500\n"
+                    "    const val ADVISORY_MONOLITH_LOC_THRESHOLD = 1500\n"
+                    "    const val MAX_MONOLITH_LOC_THRESHOLD = 3000\n"
                     "    val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(\n"
-                    '        "com/example/Foo.kt" to 2100,\n'
-                    '        "com/example/Bar.java" to 1650\n'
+                    '        "com/example/Foo.kt" to 3400,\n'
+                    '        "com/example/Bar.java" to 3150\n'
                     "    )\n"
                     "}\n"
                 )
-            thr, baseline = auto_gate._load_monolith_loc_baseline(repo_root=tmp)
-            self.assertEqual(thr, 1500)
-            self.assertEqual(baseline, {"com/example/Foo.kt": 2100, "com/example/Bar.java": 1650})
+            adv, thr, baseline = auto_gate._load_monolith_loc_config(repo_root=tmp)
+            self.assertEqual((adv, thr), (1500, 3000))
+            self.assertEqual(baseline, {"com/example/Foo.kt": 3400, "com/example/Bar.java": 3150})
 
-        live_thr, live_baseline = auto_gate._load_monolith_loc_baseline()
-        self.assertEqual(live_thr, 1500)
-        self.assertEqual(len(live_baseline), 11)
-        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3220)
-        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"], 1635)
+        live_adv, live_thr, live_baseline = auto_gate._load_monolith_loc_config()
+        self.assertEqual((live_adv, live_thr), (1500, 3000))
+        self.assertEqual(len(live_baseline), 3)
+        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt"], 5117)
+        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3342)
+        self.assertEqual(
+            live_baseline["com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java"], 3148
+        )
 
     def test_partition_test_batches_deterministic_and_validated(self):
         """ATT-9844: Deterministic chunking splits 120 suites with batch_size=45 into 45+45+30."""
@@ -6005,6 +6079,178 @@ class TestAtt10509ControlPlaneAutoClassification(unittest.TestCase):
         )
         self.assertTrue(cp["matched"])
         self.assertEqual(cp["paths"], [".agents/rules/aspice_governance.md", "tools/auto_gate.py"])
+
+
+class TestAtt10656SemicolonPackingGuard(unittest.TestCase):
+    """ATT-10656 / TST-PRO-129.5: Lexical anti-semicolon-packing guard, git-diff scoping, and run_automated_gates wiring."""
+
+    @tst("TST-PRO-129.5")
+    def test_scan_semicolon_packed_lines_lexical_edge_cases_and_kotlin_templates(self):
+        """ATT-10656: Lexical scanner catches packed code golf and avoids false positives incl. Kotlin ${...} templates."""
+        kt_bad = (
+            "val a = 1; val b = 2\n"
+            "var flag: Boolean = false; private set\n"
+            'val packed = "${a(); b()}"\n'
+        )
+        self.assertEqual([ln for ln, _ in auto_gate.scan_semicolon_packed_lines(kt_bad, is_kotlin=True)], [1, 2, 3])
+
+        kt_good = (
+            "// val a = 1; val b = 2\n"
+            "/* outer /* inner; nested; */ still; comment */\n"
+            'val mime = "text/csv; charset=utf-8"\n'
+            'val tag = "$tagKey:${parts.joinToString(";")}"\n'
+            'val quoteCount = "${s.count { it == \'"\' }}"\n'
+            'val raw = """\n'
+            "    line1; line2\n"
+            '    ${parts.joinToString(";")}\n'
+            '""""\n'
+            'val escaped = "a\\"; b"\n'
+            "val ch = ';'\n"
+            "enum class Mode {\n"
+            "    A, B;\n"
+            "    fun label() = name\n"
+            "}\n"
+        )
+        self.assertEqual(auto_gate.scan_semicolon_packed_lines(kt_good, is_kotlin=True), [])
+
+        java_bad = (
+            "int a = 1; int b = 2;\n"
+            "try { work(); } catch (Exception e) {}\n"
+            "if (ok) runA(); else runB();\n"
+            "for (Runnable r = () -> { a(); b(); }; ok; step()) {}\n"
+        )
+        self.assertEqual([ln for ln, _ in auto_gate.scan_semicolon_packed_lines(java_bad, is_kotlin=False)], [1, 2, 3, 4])
+
+        java_good = (
+            "// int a = 1; int b = 2;\n"
+            "/* a = 1; b = 2; */\n"
+            "public int getValue() { return value; }\n"
+            "void loop(int n) {\n"
+            "    for (int i = 0; i < n; i++) {\n"
+            "        step(i);\n"
+            "    }\n"
+            "    for (\n"
+            "        int j = 0;\n"
+            "        j < n;\n"
+            "        j++\n"
+            "    ) {\n"
+            "        step(j);\n"
+            "    }\n"
+            "    try (AutoCloseable a = openA(); AutoCloseable b = openB()) {\n"
+            "        use(a, b);\n"
+            "    }\n"
+            '    String s = "a; b";\n'
+            "    char c = ';';\n"
+            "}\n"
+        )
+        self.assertEqual(auto_gate.scan_semicolon_packed_lines(java_good, is_kotlin=False), [])
+
+    @tst("TST-PRO-129.5")
+    def test_check_semicolon_packing_git_diff_scoping_staged_unstaged_untracked_renamed(self):
+        """ATT-10656: Working-tree merge-base diff scoping + fail-closed untracked/net-new/renamed handling."""
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                proc = subprocess.run(["git", "-C", tmp, *args], capture_output=True, text=True, check=False)
+                self.assertEqual(proc.returncode, 0, f"git {args} failed: {proc.stderr}")
+                return proc.stdout
+
+            git("init")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test User")
+
+            pkg = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            os.makedirs(pkg)
+            existing_rel = "app/src/main/java/com/example/Existing.kt"
+            existing_path = os.path.join(tmp, existing_rel)
+            with open(existing_path, "w", encoding="utf-8") as fh:
+                fh.write("val legacy1 = 1; val legacy2 = 2\nval clean = 3\n")
+            rename_old_rel = "app/src/main/java/com/example/OldName.kt"
+            rename_old_path = os.path.join(tmp, rename_old_rel)
+            with open(rename_old_path, "w", encoding="utf-8") as fh:
+                fh.write("val oldLegacy1 = 1; val oldLegacy2 = 2\nval keep1 = 1\nval keep2 = 2\nval keep3 = 3\n")
+            git("add", ".")
+            git("commit", "-m", "base")
+            git("branch", "base-ref")
+
+            # 1. Existing file: clean unstaged edit ignores untouched legacy line 1
+            with open(existing_path, "a", encoding="utf-8") as fh:
+                fh.write("val addedClean = 4\n")
+            ok_clean, _ = auto_gate.check_semicolon_packing([existing_rel], base_ref="base-ref", repo_root=tmp)
+            self.assertTrue(ok_clean)
+
+            # 2. Existing file: unstaged semicolon-packed edit fails on line 4
+            with open(existing_path, "a", encoding="utf-8") as fh:
+                fh.write("val bad1 = 5; val bad2 = 6\n")
+            ok_unstaged, viol_unstaged = auto_gate.check_semicolon_packing([existing_rel], base_ref="base-ref", repo_root=tmp)
+            self.assertFalse(ok_unstaged)
+            self.assertTrue(any(":4:" in v for v in viol_unstaged), viol_unstaged)
+            self.assertFalse(any(":1:" in v for v in viol_unstaged), viol_unstaged)
+
+            # 3. Existing file: staged semicolon-packed edit still fails
+            git("add", existing_rel)
+            ok_staged, viol_staged = auto_gate.check_semicolon_packing([existing_rel], base_ref="base-ref", repo_root=tmp)
+            self.assertFalse(ok_staged)
+            self.assertTrue(any(":4:" in v for v in viol_staged), viol_staged)
+
+            # 4. Untracked net-new file (NOT git-added) fails closed (never fails open!)
+            untracked_rel = "app/src/main/java/com/example/UntrackedNew.kt"
+            with open(os.path.join(tmp, untracked_rel), "w", encoding="utf-8") as fh:
+                fh.write("val u1 = 1; val u2 = 2\n")
+            ok_untracked, viol_untracked = auto_gate.check_semicolon_packing(
+                [untracked_rel], base_ref="base-ref", repo_root=tmp
+            )
+            self.assertFalse(ok_untracked)
+            self.assertTrue(any("UntrackedNew.kt:1:" in v for v in viol_untracked), viol_untracked)
+
+            # 5. Staged net-new file also fails closed
+            git("add", untracked_rel)
+            ok_staged_new, viol_staged_new = auto_gate.check_semicolon_packing(
+                [untracked_rel], base_ref="base-ref", repo_root=tmp
+            )
+            self.assertFalse(ok_staged_new)
+            self.assertTrue(any("UntrackedNew.kt:1:" in v for v in viol_staged_new), viol_staged_new)
+
+            # 6. Renamed file (-M): untouched legacy line 1 passes; newly added packed line fails
+            rename_new_rel = "app/src/main/java/com/example/NewName.kt"
+            git("mv", rename_old_rel, rename_new_rel)
+            rename_new_path = os.path.join(tmp, rename_new_rel)
+            with open(rename_new_path, "a", encoding="utf-8") as fh:
+                fh.write("val cleanAfterRename = 4\n")
+            ok_ren_clean, viol_ren_clean = auto_gate.check_semicolon_packing(
+                [rename_new_rel], base_ref="base-ref", repo_root=tmp
+            )
+            self.assertTrue(ok_ren_clean, viol_ren_clean)
+            with open(rename_new_path, "a", encoding="utf-8") as fh:
+                fh.write("val badAfterRename1 = 5; val badAfterRename2 = 6\n")
+            ok_ren_bad, viol_ren_bad = auto_gate.check_semicolon_packing(
+                [rename_new_rel], base_ref="base-ref", repo_root=tmp
+            )
+            self.assertFalse(ok_ren_bad)
+            self.assertTrue(any("NewName.kt:6:" in v for v in viol_ren_bad), viol_ren_bad)
+
+    @tst("TST-PRO-129.5")
+    def test_run_gate_wires_semicolon_packing_check_and_fails_on_violation(self):
+        """ATT-10656: run_automated_gates() executes semicolon_packing check and blocks overall PASS on violation."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            os.makedirs(pkg)
+            bad_rel = "app/src/main/java/com/example/Packed.kt"
+            with open(os.path.join(tmp, bad_rel), "w", encoding="utf-8") as fh:
+                fh.write("val a = 1; val b = 2\n")
+            res = auto_gate.run_automated_gates(
+                "ATT-9991",
+                tier="tier-c",
+                repo_root=tmp,
+                base_ref=None,
+                changed_files=[bad_rel],
+                run_tests=False,
+                run_detekt=False,
+                jira_tier="tier-c",
+            )
+            semi_checks = [c for c in res["checks"] if c["name"] == "semicolon_packing"]
+            self.assertEqual(len(semi_checks), 1)
+            self.assertFalse(semi_checks[0]["passed"])
+            self.assertEqual(res["verdict"], "FAIL")
 
 
 if __name__ == "__main__":
