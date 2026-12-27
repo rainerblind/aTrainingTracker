@@ -173,7 +173,13 @@ private fun SensorSourceDialogBody(
                 )
             }
         }
-        if (shouldShowPowerQuickCalibration(sensorType, sourceDevice, onCalibratePowerMeter)) {
+        if (shouldShowPowerQuickCalibration(
+                sensorType = sensorType,
+                sourceDevice = sourceDevice,
+                powerMeterControlSnapshot = powerMeterControlSnapshot,
+                onCalibratePowerMeter = onCalibratePowerMeter
+            )
+        ) {
             val powerSource = sourceDevice!!
             add {
                 PowerMeterQuickCalibrationCard(
@@ -213,13 +219,32 @@ private fun SensorSourceDialogBody(
     }
 }
 
+private fun isPowerOffsetCalibrationSupported(
+    sourceDevice: DeviceUiData,
+    powerMeterControlSnapshot: PowerMeterControlSnapshot?
+): Boolean {
+    val persistedOffsetSupported =
+        sourceDevice.powerFeatures?.offsetCompensationSupported == true ||
+            sourceDevice.powerFeatures?.enhancedOffsetCompensationSupported == true
+    val fallbackSupported = persistedOffsetSupported || sourceDevice.protocol == Protocol.ANT_PLUS
+    return when {
+        powerMeterControlSnapshot == null -> fallbackSupported
+        powerMeterControlSnapshot.isConnected -> powerMeterControlSnapshot.offsetCompensationSupported
+        else -> powerMeterControlSnapshot.offsetCompensationSupported || fallbackSupported
+    }
+}
+
 private fun shouldShowPowerQuickCalibration(
     sensorType: SensorType,
     sourceDevice: DeviceUiData?,
+    powerMeterControlSnapshot: PowerMeterControlSnapshot?,
     onCalibratePowerMeter: ((Long) -> Unit)?
 ): Boolean {
-    val isBikePower = sourceDevice?.deviceType == DeviceType.BIKE_POWER
-    return sensorType == SensorType.POWER && isBikePower && onCalibratePowerMeter != null
+    return sensorType == SensorType.POWER &&
+        sourceDevice != null &&
+        sourceDevice.deviceType == DeviceType.BIKE_POWER &&
+        onCalibratePowerMeter != null &&
+        isPowerOffsetCalibrationSupported(sourceDevice, powerMeterControlSnapshot)
 }
 
 @Composable

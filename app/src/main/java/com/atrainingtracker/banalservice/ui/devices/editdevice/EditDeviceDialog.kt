@@ -197,15 +197,15 @@ fun EditDeviceDialog(
                 // 3. Specialized Calibration
                 CalibrationSection(data, wheelCircumferenceHistory, footPodCalibrationHistory, footPodScope, viewModel)
 
-                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1)
+                // 4. Power Meter Calibration, Conditional Crank Length & Features (REQ-UI-2813.1, ATT-10992)
                 if (data.deviceType == DeviceType.BIKE_POWER) {
                     val powerMeterControl by viewModel.powerMeterControlState.collectAsStateWithLifecycle()
                     PowerMeterCalibrationSection(
                         isConnected = isConnected,
-                        snapshot = powerMeterControl ?: PowerMeterControlSnapshot(
-                            deviceId = data.id,
+                        snapshot = resolvePowerMeterControlSnapshot(
+                            data = data,
                             isConnected = isConnected,
-                            offsetCompensationSupported = isConnected
+                            liveSnapshot = powerMeterControl
                         ),
                         persistedCrankLengthMm = data.crankLengthMm,
                         onCalibrateClick = { viewModel.calibratePowerMeter() },
@@ -294,6 +294,36 @@ fun EditDeviceDialog(
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+/**
+ * Resolves the effective [PowerMeterControlSnapshot] for [PowerMeterCalibrationSection]
+ * (`REQ-UI-2813.1`, `ATT-10992`).
+ *
+ * When connected with a live driver snapshot, trusts the live snapshot exclusively so BLE power meters
+ * without confirmed `0x2A65` Bit 9 / Bit 19 never render zero-offset calibration. When disconnected or
+ * before a live snapshot arrives, checks persisted [DeviceUiData.powerFeatures] (or ANT+ protocol)
+ * instead of hardcoding `offsetCompensationSupported = isConnected`.
+ */
+internal fun resolvePowerMeterControlSnapshot(
+    data: DeviceUiData,
+    isConnected: Boolean,
+    liveSnapshot: PowerMeterControlSnapshot?
+): PowerMeterControlSnapshot {
+    val persistedOffsetSupported =
+        data.powerFeatures?.offsetCompensationSupported == true ||
+            data.powerFeatures?.enhancedOffsetCompensationSupported == true
+    val fallbackOffsetSupported = persistedOffsetSupported || data.protocol == Protocol.ANT_PLUS
+    return when {
+        liveSnapshot == null -> PowerMeterControlSnapshot(
+            deviceId = data.id,
+            isConnected = isConnected,
+            offsetCompensationSupported = fallbackOffsetSupported
+        )
+        !liveSnapshot.isConnected && !liveSnapshot.offsetCompensationSupported && fallbackOffsetSupported ->
+            liveSnapshot.copy(offsetCompensationSupported = true)
+        else -> liveSnapshot
     }
 }
 
